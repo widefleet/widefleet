@@ -67,7 +67,11 @@
     }
   };
 
-  const refreshFailed = $derived(Boolean(details.error));
+  const refreshFailed = $derived(
+    Boolean(details.error) ||
+      (activeTab === "deployments" &&
+        Boolean(getApps({ organizationId: workspace.organizationId }).error)),
+  );
 
   const refresh = async () => {
     if (refreshing) return;

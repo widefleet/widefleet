@@ -11,10 +11,16 @@
 
   // The previews of this app that the person manages. Each is an app of its own, so it opens
   // its own page instead of joining this app's history.
+  const managed = $derived(getApps({ organizationId: workspace.organizationId }));
+
+  // Keep the confirmed list during transient failures, as the layout does with the app's details.
   const previews = $derived(
-    (await getApps({ organizationId: workspace.organizationId })).apps.filter(
-      (preview) => preview.parentId === app.data.app.id,
-    ),
+    (
+      await managed.catch((cause: unknown) => {
+        if (managed.error && managed.error.status >= 500 && managed.current) return managed.current;
+        throw cause;
+      })
+    ).apps.filter((preview) => preview.parentId === app.data.app.id),
   );
 </script>
 

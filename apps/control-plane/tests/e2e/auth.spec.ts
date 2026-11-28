@@ -1703,6 +1703,7 @@ test("registers an agent, creates an app and an isolated preview, then requests 
       hasText: "Notes Preview",
     }),
   ).toContainText("Deleting");
+  await expect(page.getByText("Not published yet", { exact: true })).toBeVisible();
 });
 
 test("manages organization roles and app access by name while members create their own apps", async ({
@@ -3051,6 +3052,14 @@ test.describe("workspace experience", () => {
     await expect(page.getByRole("alert")).toContainText("Could not refresh the status");
     await expect(page.getByText("Current version", { exact: true })).toBeVisible();
     await page.unroute("**/_app/remote/**");
+    await page.getByRole("button", { name: "Refresh app", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    // The app's previews refresh separately on this tab; their failure keeps the history too.
+    await page.route("**/_app/remote/**/getApps**", (route) => route.abort());
+    await page.getByRole("button", { name: "Refresh app", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Could not refresh the status");
+    await expect(page.getByText("Current version", { exact: true })).toBeVisible();
+    await page.unroute("**/_app/remote/**/getApps**");
     await page.getByRole("button", { name: "Refresh app", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.route("**/_app/remote/**", (route) =>
