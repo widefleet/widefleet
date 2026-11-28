@@ -128,7 +128,9 @@ export const serveAsset = async (
     return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
 
   const url = new URL(request.url);
-  const headerRules = await rules(environment, app, "/_headers");
+  // Header rules apply only to responses answered here. Paths that fall through
+  // to the app must not wait for them.
+  const headerRules = () => rules(environment, app, "/_headers");
   const redirectRules = await rules(environment, app, "/_redirects");
   let rewritten = false;
 
@@ -145,7 +147,7 @@ export const serveAsset = async (
 
     if ([301, 302, 303, 307, 308].includes(status)) {
       const headers = new Headers({ location: target.href });
-      applyHeaders(headerRules, new URL(request.url), headers);
+      applyHeaders(await headerRules(), new URL(request.url), headers);
 
       return new Response(null, { status, headers });
     }
@@ -213,7 +215,7 @@ export const serveAsset = async (
     "x-content-type-options": "nosniff",
   });
 
-  applyHeaders(headerRules, new URL(request.url), headers);
+  applyHeaders(await headerRules(), new URL(request.url), headers);
 
   // Pages served with a manifest link differ from the uploaded file, so browsers
   // must not reuse a copy cached without it.
