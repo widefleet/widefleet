@@ -1677,7 +1677,15 @@ test("registers an agent, creates an app and an isolated preview, then requests 
   });
 
   expect(createdPreview.status(), await createdPreview.text()).toBe(200);
-  await page.goto(`/widefleet/apps/${app.parse(await createdPreview.json()).id}`);
+  await page.goto("/widefleet/apps");
+  await expect(page.getByRole("listitem").filter({ hasText: "Team Notes" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Notes Preview" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Team Notes", exact: true }).click();
+  await page.getByRole("link", { name: "Deployments", exact: true }).click();
+  await page
+    .getByRole("list", { name: "Previews" })
+    .getByRole("link", { name: "Notes Preview", exact: true })
+    .click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Notes Preview");
   await expect(page.getByRole("link", { name: "Back to original app" })).toHaveAttribute(
     "href",
@@ -1688,13 +1696,14 @@ test("registers an agent, creates an app and an isolated preview, then requests 
   await page.getByText("Permanently delete app", { exact: true }).click();
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Delete app", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Manage", exact: true })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: "Notes Preview" })).toContainText(
-    "Deleting",
-  );
-  await expect(page.getByRole("listitem").filter({ hasText: "Team Notes" })).toContainText(
-    "Not published yet",
-  );
+  await expect(page).toHaveURL(new RegExp(`/widefleet/apps/${appId}/deployments$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Team Notes");
+  await expect(
+    page.getByRole("list", { name: "Previews" }).getByRole("listitem").filter({
+      hasText: "Notes Preview",
+    }),
+  ).toContainText("Deleting");
+  await expect(page.getByText("Not published yet", { exact: true })).toBeVisible();
 });
 
 test("manages organization roles and app access by name while members create their own apps", async ({
@@ -3043,6 +3052,14 @@ test.describe("workspace experience", () => {
     await expect(page.getByRole("alert")).toContainText("Could not refresh the status");
     await expect(page.getByText("Current version", { exact: true })).toBeVisible();
     await page.unroute("**/_app/remote/**");
+    await page.getByRole("button", { name: "Refresh app", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    // The app's previews refresh separately on this tab; their failure keeps the history too.
+    await page.route("**/_app/remote/**/getApps**", (route) => route.abort());
+    await page.getByRole("button", { name: "Refresh app", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Could not refresh the status");
+    await expect(page.getByText("Current version", { exact: true })).toBeVisible();
+    await page.unroute("**/_app/remote/**/getApps**");
     await page.getByRole("button", { name: "Refresh app", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.route("**/_app/remote/**", (route) =>

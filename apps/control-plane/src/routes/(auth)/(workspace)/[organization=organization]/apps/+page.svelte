@@ -11,12 +11,10 @@
   import Copy from "@lucide/svelte/icons/copy";
   import Plus from "@lucide/svelte/icons/plus";
   import Search from "@lucide/svelte/icons/search";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import PageHeading from "#shadcn/components/PageHeading.svelte";
   import EmptyState from "#shadcn/components/EmptyState.svelte";
   import TemplateList from "#shadcn/components/TemplateList.svelte";
-  import AppIcon from "#shadcn/components/AppIcon.svelte";
-  import AppStatus from "#shadcn/components/AppStatus.svelte";
+  import AppRow from "#shadcn/components/AppRow.svelte";
   import { page } from "$app/state";
   import { z } from "zod";
   import { getWorkspaceContext } from "#lib/workspace-context";
@@ -33,8 +31,16 @@
 
   const data = $derived(await getApps({ organizationId: workspace.organizationId }));
 
+  // Previews show on their original app's page. A preview whose original app the person
+  // cannot manage stays here, so it remains reachable.
+  const managed = $derived.by(() => {
+    const ids = new Set(data.apps.map((app) => app.id));
+
+    return data.apps.filter((app) => app.parentId === null || !ids.has(app.parentId));
+  });
+
   const apps = $derived(
-    data.apps.filter((app) => {
+    managed.filter((app) => {
       const matches = `${app.displayName} ${app.hostname}`
         .toLocaleLowerCase("en")
         .includes(route.search.toLocaleLowerCase("en"));
@@ -58,11 +64,11 @@
     }
   };
 
-  const connectors = $derived(data.apps.filter((app) => app.connector).length);
+  const connectors = $derived(managed.filter((app) => app.connector).length);
 
   const filters = $derived([
-    { value: "all", label: "All", count: data.apps.length },
-    { value: "apps", label: "Apps", count: data.apps.length - connectors },
+    { value: "all", label: "All", count: managed.length },
+    { value: "apps", label: "Apps", count: managed.length - connectors },
     { value: "connectors", label: "Connectors", count: connectors },
   ]);
 </script>
@@ -172,36 +178,13 @@
     </div>
     <ul class="divide-y" aria-label="Apps">
       {#each apps as app (app.id)}
-        <li
-          class="group relative grid grid-cols-[minmax(0,1fr)_24px] items-center gap-4 rounded-md px-3 py-3 hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_190px_24px]"
+        <AppRow {app}
+          >{#snippet badges()}{#if app.connector && route.filter === "all"}<Badge
+                variant="secondary"
+                class="text-[10px]">Connector</Badge
+              >{/if}{#if app.parentId}<Badge variant="secondary" class="text-[10px]">Preview</Badge
+              >{/if}{/snippet}</AppRow
         >
-          <div class="flex min-w-0 items-center gap-3">
-            <AppIcon
-              appId={app.id}
-              deploymentId={app.web && app.state === "active" ? app.activeDeploymentId : null}
-            />
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <a
-                  href={workspace.path(`/apps/${app.id}`)}
-                  class="truncate text-sm font-medium after:absolute after:inset-0 after:rounded-md"
-                  >{app.displayName}</a
-                >{#if app.connector && route.filter === "all"}<Badge
-                    variant="secondary"
-                    class="text-[10px]">Connector</Badge
-                  >{/if}{#if app.parentId}<Badge variant="secondary" class="text-[10px]"
-                    >Preview</Badge
-                  >{/if}
-              </div>
-              <p class="text-muted-foreground mt-1 truncate text-xs">
-                {app.web ? app.hostname : "Service only"}
-              </p>
-              <div class="mt-2 sm:hidden"><AppStatus state={app.state} /></div>
-            </div>
-          </div>
-          <div class="hidden sm:block"><AppStatus state={app.state} /></div>
-          <ChevronRight class="text-muted-foreground/50 group-hover:text-foreground size-4" />
-        </li>
       {/each}
     </ul>
   {/if}
