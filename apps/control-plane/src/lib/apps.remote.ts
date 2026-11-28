@@ -118,8 +118,19 @@ export const removeApp = form(
   }),
   async ({ appId, organizationId }) => {
     const { runtime, principal, organization } = await remoteContext({ organizationId });
+    const { parentId } = formValue(await runtime.apps.get(principal, appId));
     formValue(await runtime.apps.remove(principal, appId));
     await getApps({ organizationId }).refresh();
-    redirect(303, workspacePath(organization.slug, "/apps"));
+
+    // A removed preview stays listed with its original app's deployments while it is deleted.
+    const parent = parentId ? await runtime.apps.get(principal, parentId) : null;
+
+    redirect(
+      303,
+      workspacePath(
+        organization.slug,
+        parent?.isOk() ? `/apps/${parent.value.id}/deployments` : "/apps",
+      ),
+    );
   },
 );

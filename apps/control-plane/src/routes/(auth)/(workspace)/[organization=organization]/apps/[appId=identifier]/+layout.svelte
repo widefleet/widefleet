@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { getAppDetails, getAppSource } from "#lib/apps.remote";
+  import { getAppDetails, getApps, getAppSource } from "#lib/apps.remote";
   import { getAppConnections } from "#lib/connections.remote";
   import { getAppServices, getServiceDescription } from "#lib/services.remote";
   import type { manageWorkflow } from "#lib/workflows.remote";
@@ -82,6 +82,10 @@
           organizationId: workspace.organizationId,
           appId: route.appId,
         }).refresh();
+
+      // Previews appear, change state and disappear beside the app's own history.
+      if (activeTab === "deployments")
+        await getApps({ organizationId: workspace.organizationId }).refresh();
 
       if (activeTab === "source")
         await getAppSource({
