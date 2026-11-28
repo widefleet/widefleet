@@ -1,0 +1,51 @@
+// How the template generator offers each method of the Google Search Console API.
+// Review this file when the generator reports a new or removed method.
+//
+// Every method that is not a GET is listed with the kind of change it makes,
+// which decides when it asks the user first (see src/approval.ts), as `read`
+// when it only reads, or with the reason it is not offered. Only additions that
+// leave existing data and other owners untouched count as `create`; a sitemap
+// changes what Google crawls for everyone who owns the property, so submitting
+// one is an update. GET methods are offered unless listed.
+
+/** Where the generator reads the API, and the names of the generated code. */
+export const generator = {
+  kind: "discovery",
+  source: "https://searchconsole.googleapis.com/$discovery/rest?version=v1",
+  service: {
+    name: "Google Search Console",
+    className: "GoogleSearchConsoleApi",
+    result: "GoogleSearchConsoleResult",
+    properties: "GoogleSearchConsoleProperties",
+  },
+} as const;
+
+/**
+ * The full Search Console scope: adding and removing properties and sitemaps
+ * needs it, and every other method accepts it.
+ */
+export const scopes = ["https://www.googleapis.com/auth/webmasters"];
+
+/** Why a method is not offered. */
+export const reasons = {
+  retired:
+    "Google retired the Mobile-Friendly Test API in December 2023. The method stays in the API's description but no longer returns results.",
+} as const;
+
+type Hidden = { hidden: keyof typeof reasons };
+
+export type Change = "create" | "update" | "delete" | "send";
+
+export const operations = {
+  "webmasters.searchanalytics.query": "read",
+  "searchconsole.urlInspection.index.inspect": "read",
+  // Adds a property to the user's account; Google lists it as unverified until
+  // its ownership is verified.
+  "webmasters.sites.add": "create",
+  // Removes the property from the user's account.
+  "webmasters.sites.delete": "delete",
+  // Submits or resubmits a sitemap, which Google then crawls.
+  "webmasters.sitemaps.submit": "update",
+  "webmasters.sitemaps.delete": "delete",
+  "searchconsole.urlTestingTools.mobileFriendlyTest.run": { hidden: "retired" },
+} satisfies Record<string, Change | "read" | Hidden>;
