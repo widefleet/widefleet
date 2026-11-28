@@ -929,19 +929,22 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
 
     await writeFile(join(state, organizationId, "photo.png"), pixel);
 
+    // The note is shared through the page's remote form, as the browser sends it.
+    const form = z.string().parse(/action="\?\/remote=([^"]+)"/.exec(initial.stdout)?.[1]);
+
     const saved = await curl(
       "--form",
-      "message=Persisted starter note",
+      `message/${form}=Persisted starter note`,
       "--form",
-      "photo=@/state/photo.png;type=image/png",
-      "http://127.0.0.1:8080/",
+      `photo/${form}=@/state/photo.png;type=image/png`,
+      `http://127.0.0.1:8080/_app/remote/${form}`,
     );
 
-    expect(
-      z
-        .object({ type: z.literal("success"), status: z.literal(200) })
-        .parse(JSON.parse(saved.stdout)),
-    ).toMatchObject({ status: 200 });
+    const result = z
+      .object({ type: z.literal("result"), data: z.string() })
+      .parse(JSON.parse(saved.stdout));
+
+    expect(result.data).not.toContain('"issues"');
     const updated = await curl("http://127.0.0.1:8080/");
     expect(updated.stdout).toContain("Persisted starter note");
     const photo = z.string().parse(/src="(\/photos\/[a-f0-9-]+)"/.exec(updated.stdout)?.[1]);
