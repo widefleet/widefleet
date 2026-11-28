@@ -15,6 +15,10 @@ Declare resources in `wrangler.jsonc` and deploy through Widefleet.
 The Vite configuration selects the source entry for local development and builds the Worker declared by Wrangler. Keep the browser assets separate from server output.
 Run `pnpm types` after adding routes or changing bindings. Do not edit `.platform` generated files.
 
+## App page
+
+After the first deploy, set one sentence with `widefleet catalog describe APP_UUID "..."` and check that `widefleet catalog show APP_UUID` lists it as `description`. See https://widefleet.com/docs/guides/applications.md#show-what-the-app-is-for.
+
 ## Network and connectors
 
 External destinations require platform grants. Inspect `widefleet network` before assuming an API is reachable. An authorized owner/admin can use `widefleet network allow https://api.example.com`; add `--browser` only for browser access. Use the normal login with `network:manage` when changing grants. Network state is separate from Wrangler configuration and survives code rollback.

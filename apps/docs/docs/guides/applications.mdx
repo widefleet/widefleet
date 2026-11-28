@@ -1,7 +1,7 @@
 ---
 title: Applications
 description: Give colleagues access to a deployed app and publish it in the app catalog.
-lastModified: 2026-11-25
+lastModified: 2026-11-28
 ---
 
 Use this guide to share a deployed app with your team. You need app-owner or
@@ -62,6 +62,35 @@ group IDs from the CLI.
 
 Permission to edit an app does not bypass its access rules. Business permissions
 inside the app remain the app author's responsibility.
+
+## Show what the app is for
+
+Every app has a page that colleagues see before they open it, and that you see as
+its **Overview**. Fill it before you share the app:
+
+| Part        | Where it comes from                                                             |
+| ----------- | ------------------------------------------------------------------------------- |
+| Icon        | `/favicon.svg` among the app's static assets                                    |
+| Description | One sentence of up to 200 characters, set with `widefleet catalog describe`     |
+| Longer text | Optional Markdown of up to 2,000 characters, set with `widefleet catalog about` |
+
+Deploy, then set the texts with the app ID that `widefleet apps` shows:
+
+```sh
+widefleet catalog describe APP_UUID "Track open purchase orders and their approvals."
+widefleet catalog about APP_UUID "Shows every open order with its approver.
+
+- Filter by supplier or cost center
+- Approve or reject in one click"
+```
+
+An empty text removes the description or the longer text. Check the page:
+
+```sh
+widefleet catalog show APP_UUID
+```
+
+The result contains `description` and `about`.
 
 ## Make the app discoverable
 
