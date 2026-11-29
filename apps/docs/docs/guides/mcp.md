@@ -1,12 +1,13 @@
 ---
 title: Connect AI clients with MCP
-description: Use your organization's app services from Claude and other MCP clients.
-lastModified: 2026-11-18
+description: Use your organization's app services and manage Widefleet from Claude and other MCP clients.
+lastModified: 2026-11-30
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
 app services available to you, read their documentation and call them for you.
-You sign in with your company account, and each app's existing access rules apply.
+It can also manage your organization, as the [CLI](/reference/cli) does. You sign
+in with your company account, and each app's existing access rules apply.
 
 You need an MCP client that supports remote servers with OAuth sign-in.
 Self-hosted installations need Widefleet **0.7.6 or newer** with
@@ -93,6 +94,33 @@ effects, so check them before running a script again.
 The `widefleet` skill teaches the client to create and deploy apps with the
 [CLI](/reference/cli). Clients read it through the `skills` tool or as the
 `skill://widefleet/SKILL.md` resource.
+
+## Manage your organization
+
+The same tools manage Widefleet itself. `search` lists the management methods
+next to app services, at your installation's Widefleet address, such as
+`widefleet.example.com`. Ask the client, for example:
+
+- "Why did the last deployment of the inventory app fail?"
+- "Show the inventory app's errors from the last hour."
+- "Let the warehouse-readers group use the inventory app."
+- "Roll the inventory app back to yesterday's deployment."
+
+The methods follow the CLI commands:
+
+| Area        | Methods                                                           |
+| ----------- | ----------------------------------------------------------------- |
+| Apps        | `apps`, `history`, `events`, `logs`, `secrets`, `rollback`        |
+| Access      | `access`, `setAccess`, `groups`, `grant`, `revoke`                |
+| Members     | `members`, `setRole`, `invitations`, `invite`, `cancelInvitation` |
+| Connections | `connections`, `bindings`, `bind`, `unbind`                       |
+| Templates   | `catalog`, `templates`, `template`, `installTemplate`             |
+| Workflows   | `workflows`                                                       |
+
+Each call acts as you, so your [role](/guides/members) decides what succeeds,
+as in the CLI. `secrets` lists an app's secret names. Set secret values, and
+install templates that need them, in the Widefleet console or with the CLI.
+Deploy your own code with the CLI, as the `widefleet` skill describes.
 
 ## Choose who can use an app's services
 
