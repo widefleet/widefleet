@@ -164,6 +164,7 @@ describe("Copilot connector tokens", () => {
   });
 
   it("rejects organizations the installation does not admit", async () => {
+    keysAvailable = true;
     const closed = createIdentityService(
       environment.auth,
       environment.database.db,
