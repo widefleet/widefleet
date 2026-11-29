@@ -20,6 +20,7 @@ import { z } from "zod";
 import { generateDiscovery } from "./discovery.ts";
 import { generateGraphql } from "./graphql.ts";
 import { generateOpenapi, mergeDescriptions, parseDescription } from "./openapi.ts";
+import { applyPatches, patch } from "./patches.ts";
 import { bundleReferences, localCopy } from "./references.ts";
 
 const [target, sourceArgument] = process.argv.slice(2);
@@ -96,6 +97,7 @@ const configuration = z.discriminatedUnion("kind", [
     ),
     navigation: z.record(z.string(), z.record(z.string(), z.array(z.string()))).optional(),
     bindings: z.record(z.string(), z.array(z.string())).optional(),
+    patches: z.array(patch).optional(),
     undescribed: z
       .record(
         z.string(),
@@ -171,8 +173,13 @@ const generated =
     : rules.kind === "discovery"
       ? generateDiscovery(text, rules, rules.generator.service, header)
       : generateOpenapi(
+          // Corrections apply to the document as published, before its
+          // references to other files are read.
           await bundleReferences(
-            parseDescription(text, generator.source, rules.generator.variables),
+            applyPatches(
+              parseDescription(text, generator.source, rules.generator.variables),
+              rules.patches ?? [],
+            ),
             generator.source,
             load,
           ),
