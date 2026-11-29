@@ -11,6 +11,8 @@ const userId = "00000000-0000-4000-8000-000000000003";
 
 const authority = "https://login.microsoftonline.com";
 
+const copilotTokenStore = "ab3be6b7-f5df-413d-ac2d-abf1e3fd9c0b";
+
 const configuration = authConfiguration.parse({
   organizationId: "widefleet",
   provider: { type: "entra", tenantId },
@@ -26,8 +28,8 @@ describe("Entra tokens for MCP", () => {
   let publicKey: JWK;
   let exchanges: URLSearchParams[];
 
-  const entraToken = (audience = clientId) =>
-    new SignJWT({ ver: "2.0", tid: tenantId, oid: userId, scp: "access_as_user" })
+  const entraToken = (audience = clientId, azp = copilotTokenStore) =>
+    new SignJWT({ ver: "2.0", tid: tenantId, oid: userId, scp: "access_as_user", azp })
       .setProtectedHeader({ alg: "RS256", kid: "host-key" })
       .setIssuer(`${authority}/${tenantId}/v2.0`)
       .setAudience(audience)
@@ -102,6 +104,19 @@ describe("Entra tokens for MCP", () => {
       entraClaims(configuration, await entraToken(crypto.randomUUID())),
     ).rejects.toThrow();
     expect(exchanges).toEqual([]);
+  });
+
+  it("rejects tokens of other clients of the registration, such as Teams tabs", async () => {
+    await expect(
+      entraClaims(configuration, await entraToken(clientId, crypto.randomUUID())),
+    ).rejects.toThrow();
+    expect(exchanges).toEqual([]);
+  });
+
+  it("limits the caller proof to five minutes", async () => {
+    const { exp } = await entraClaims(configuration, await entraToken());
+
+    expect(exp).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 300);
   });
 
   it("tells Entra tokens from Widefleet tokens", async () => {
