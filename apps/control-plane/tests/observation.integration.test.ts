@@ -134,11 +134,18 @@ describe("Installation observation", () => {
       { method: "email-otp" },
     );
 
-    await internalAdapter.createSession(user.id);
-    expect(events.map((event) => event.event)).toEqual(["user_created", "user_signed_in"]);
-    expect(events.every((event) => event.userId === user.id)).toBe(true);
-    expect(events[0]?.person).toEqual({ name: "Observation", email: "observation@example.test" });
-    expect(events[1]?.person).toBeUndefined();
+    const session = await internalAdapter.createSession(user.id);
+
+    // Name and email travel only with the event that creates the user.
+    expect(events).toEqual([
+      {
+        event: "user_created",
+        id: user.id,
+        userId: user.id,
+        person: { name: "Observation", email: "observation@example.test" },
+      },
+      { event: "user_signed_in", id: session.id, userId: user.id },
+    ]);
   });
 
   it("observes interactive setup only after successful owner creation", async () => {
