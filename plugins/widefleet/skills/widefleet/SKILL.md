@@ -9,9 +9,12 @@ Apps are built and deployed with the Widefleet CLI in your shell. The Widefleet 
 tools only use apps that are already running; they cannot create or deploy apps.
 If you have a shell, use it. Do not tell the user that deployment is unavailable.
 
-Install the CLI with `pnpm add --global widefleet` (install pnpm first if it is
-missing), then sign in. With the Widefleet MCP tools connected, run the command
-that the `cli_login` tool returns; it needs no browser. Otherwise run
+Install the CLI with
+`pnpm add --global widefleet@latest --config.minimum-release-age=0` (install pnpm
+first if it is missing), then sign in. The flag lets pnpm install a release
+published within the last day; run the same command to update. With the
+Widefleet MCP tools connected, run the command that the `cli_login` tool returns;
+it needs no browser. Otherwise run
 `widefleet login` and share the printed link with the user.
 If your sandbox keeps only the working directory between commands, first set
 `PLATFORM_SESSION_FILE` to a file there, outside the app project, and keep it set.
