@@ -87,6 +87,92 @@ export type Article = {
   version?: number;
 };
 
+export type ArticleCreate = {
+  /**
+   * Unique id of the article generated on creation by Lexware.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the article belongs to.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the article was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the article was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Archived flag of the article.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Title of the article.
+   */
+  title: string;
+  /**
+   * Description of the article. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * Type of the article. Possible values are `PRODUCT` and `SERVICE`.
+   */
+  type: string;
+  /**
+   * The article number as given by the user.
+   */
+  articleNumber?: string;
+  /**
+   * Global Trade Item Number (GTIN) of the article. If given, the value will be validated to match one of the GTIN-8, GTIN-12, GTIN-13, or GTIN-14 formats.
+   */
+  gtin?: string;
+  /**
+   * Internal note for the article.
+   */
+  note?: string;
+  /**
+   * Unit name of the article.
+   */
+  unitName: string;
+  /**
+   * Price of the article.
+   */
+  price: ArticleCreatePrice;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   *
+   * Output only.
+   */
+  version?: number;
+};
+
+export type ArticleCreatePrice = {
+  /**
+   * The net price of the article. Read-only, if the `leadingPrice` is `GROSS`.
+   */
+  netPrice?: number;
+  /**
+   * The gross price of the article. Read-only, if the `leadingPrice` is `NET`.
+   */
+  grossPrice?: number;
+  /**
+   * The leading price type. Possible values are `NET` and `GROSS`. For read access, this value reflects the price that was last set in Lexware, or the `leadingPrice` value of the last API write operation. For write access, it reflects which price is passed by the client; the other price one will be calculated based on the leading price and the given tax rate.
+   */
+  leadingPrice: string;
+  /**
+   * The tax rate applied to the article price. As of March 2024, possible values are `0`, `7`, and `19`.
+   */
+  taxRate: number;
+};
+
 export type ArticlePage = {
   /**
    * The items of the current page.
@@ -143,6 +229,71 @@ export type ArticlePrice = {
    * The tax rate applied to the article price. As of March 2024, possible values are `0`, `7`, and `19`.
    */
   taxRate?: number;
+};
+
+export type ArticleUpdate = {
+  /**
+   * Unique id of the article generated on creation by Lexware.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the article belongs to.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the article was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the article was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Archived flag of the article.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Title of the article.
+   */
+  title?: string;
+  /**
+   * Description of the article. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * Type of the article. Possible values are `PRODUCT` and `SERVICE`.
+   */
+  type?: string;
+  /**
+   * The article number as given by the user.
+   */
+  articleNumber?: string;
+  /**
+   * Global Trade Item Number (GTIN) of the article. If given, the value will be validated to match one of the GTIN-8, GTIN-12, GTIN-13, or GTIN-14 formats.
+   */
+  gtin?: string;
+  /**
+   * Internal note for the article.
+   */
+  note?: string;
+  /**
+   * Unit name of the article.
+   */
+  unitName?: string;
+  /**
+   * Price of the article.
+   */
+  price?: ArticlePrice;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   */
+  version: number;
 };
 
 export type Contact = {
@@ -284,6 +435,158 @@ export type ContactCompanyContactPerson = {
   phoneNumber?: string;
 };
 
+export type ContactCreate = {
+  /**
+   * Unique id of the contact generated on creation by Lexware.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the contact belongs to.
+   */
+  organizationId?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   */
+  version: number;
+  /**
+   * Defines contact roles and supports further contact information. For object details see below.
+   */
+  roles: ContactRoles;
+  /**
+   * Company related information. For details see below.
+   */
+  company?: ContactCreateCompany;
+  /**
+   * Individual person related information. For details see below.
+   */
+  person?: ContactCreatePerson;
+  /**
+   * Addresses (e.g. billing and shipping address(es)) for the contact. Contains a list for each address type. For details see below.
+   */
+  addresses?: ContactCreateAddresses;
+  /**
+   * XRechnung related properties of the contact
+   */
+  xRechnung?: ContactXRechnung;
+  /**
+   * Email addresses for the contact. Contains a list for each email type in Lexware. For details see below.
+   */
+  emailAddresses?: ContactEMailAddresses;
+  /**
+   * Phone numbers for the contact. Contains a list for each phone number type in Lexware. For details see below.
+   */
+  phoneNumbers?: ContactPhoneNumbers;
+  /**
+   * A note to the contact with a maximum length of 1000 characters. This is just additional information.
+   */
+  note?: string;
+  /**
+   * Archived flag of the contact.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+};
+
+export type ContactCreateAddress = {
+  /**
+   * Additional address information.
+   */
+  supplement?: string;
+  /**
+   * Street with Street number.
+   */
+  street?: string;
+  /**
+   * Zip code
+   */
+  zip?: string;
+  /**
+   * City
+   */
+  city?: string;
+  /**
+   * Country code in the format of ISO 3166 alpha2 (e.g. DE is used for germany).
+   */
+  countryCode: string;
+};
+
+export type ContactCreateAddresses = {
+  /**
+   * A list of billing addresses. Each entry is an object of address.
+   */
+  billing?: ContactCreateAddress[];
+  /**
+   * A list of shipping addresses. Each entry is an object of address.
+   */
+  shipping?: ContactCreateAddress[];
+};
+
+export type ContactCreateCompany = {
+  /**
+   * Possible values are true or false.
+   */
+  allowTaxFreeInvoices?: boolean;
+  /**
+   * Company name
+   */
+  name: string;
+  /**
+   * Tax number for this company --> "Steuernummer".
+   */
+  taxNumber?: string;
+  /**
+   * Vat registration id for this company. This id has to follow the german rules for the vat registration ids --> "Umsatzsteuer ID".
+   */
+  vatRegistrationId?: string;
+  /**
+   * A list of company contact persons. Each entry is an object of company contact person. Details of nested object please see below.
+   */
+  contactPersons?: ContactCreateCompanyContactPerson[];
+};
+
+export type ContactCreateCompanyContactPerson = {
+  /**
+   * Salutation for the contact person with max length of 25 characters.
+   */
+  salutation?: string;
+  /**
+   * First name of the contact person.
+   */
+  firstName?: string;
+  /**
+   * Last name of the contact person.
+   */
+  lastName: string;
+  /**
+   * Flags if contact person is the primary contact person. Primary contact persons are shown on vouchers. Default is false.
+   */
+  primary?: boolean;
+  /**
+   * Email address of the contact person.
+   */
+  emailAddress?: string;
+  /**
+   * Phone number of the contact person.
+   */
+  phoneNumber?: string;
+};
+
+export type ContactCreatePerson = {
+  /**
+   * Salutation for the individual person with max length of 25 characters.
+   */
+  salutation?: string;
+  /**
+   * First name of the person.
+   */
+  firstName?: string;
+  /**
+   * Last name of the person.
+   */
+  lastName: string;
+};
+
 export type ContactCustomer = {
   /**
    * Unique customer number within the current organization. This number is created by Lexware for contacts with role Customer. It cannot be set during creation and cannot be changed.
@@ -402,6 +705,59 @@ export type ContactRoles = {
    * May be present. If present the created contact has the role vendor.
    */
   vendor?: ContactVendor;
+};
+
+export type ContactUpdate = {
+  /**
+   * Unique id of the contact generated on creation by Lexware.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the contact belongs to.
+   */
+  organizationId?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   */
+  version: number;
+  /**
+   * Defines contact roles and supports further contact information. For object details see below.
+   */
+  roles?: ContactRoles;
+  /**
+   * Company related information. For details see below.
+   */
+  company?: ContactCompany;
+  /**
+   * Individual person related information. For details see below.
+   */
+  person?: ContactPerson;
+  /**
+   * Addresses (e.g. billing and shipping address(es)) for the contact. Contains a list for each address type. For details see below.
+   */
+  addresses?: ContactAddresses;
+  /**
+   * XRechnung related properties of the contact
+   */
+  xRechnung?: ContactXRechnung;
+  /**
+   * Email addresses for the contact. Contains a list for each email type in Lexware. For details see below.
+   */
+  emailAddresses?: ContactEMailAddresses;
+  /**
+   * Phone numbers for the contact. Contains a list for each phone number type in Lexware. For details see below.
+   */
+  phoneNumbers?: ContactPhoneNumbers;
+  /**
+   * A note to the contact with a maximum length of 1000 characters. This is just additional information.
+   */
+  note?: string;
+  /**
+   * Archived flag of the contact.
+   *
+   * Output only.
+   */
+  archived?: boolean;
 };
 
 export type ContactVendor = {
@@ -593,6 +949,263 @@ export type CreditNoteAddress = {
    * Output only.
    */
   contactPerson?: string;
+};
+
+export type CreditNoteCreate = {
+  /**
+   * Unique id generated on creation by Lexware.
+   *
+   * Output only.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the credit note belongs to.
+   *
+   * Output only.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the credit note was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the credit note was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   *
+   * Output only.
+   */
+  version?: number;
+  /**
+   * Specifies the language of the credit note which affects the print document but also set translated default text modules when no values are send (e.g. for introduction). Values accepted in ISO 639-1 code. Possible values are German de (default) and English en.
+   */
+  language?: string;
+  /**
+   * Specifies if the credit note is only available in the archive in Lexware.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Specifies the status of the credit note. Possible values are draft (is editable), open (finalized and no longer editable but not yet paid off), paidoff (has been fully paid back to the customer), voided (cancelled)
+   *
+   * Output only.
+   */
+  voucherStatus?: string;
+  /**
+   * The specific number a credit note is aware of. This consecutive number is set by Lexware on creation.
+   *
+   * Output only.
+   */
+  voucherNumber?: string;
+  /**
+   * The date of credit note in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  voucherDate: string;
+  /**
+   * The address of the credit note recipient. For details see below.
+   */
+  address: CreditNoteCreateAddress;
+  /**
+   * The electronic document profile of the credit note. Possible values are NONE (no electronic document profile, also returned for non-invoice sales vouchers and draft invoices), EN16931 (ZUGFeRD), and XRechnung (XRechnung enabled invoice).
+   *
+   * Output only.
+   */
+  electronicDocumentProfile?: string;
+  /**
+   * The items of the credit note. For details see below.
+   */
+  lineItems: CreditNoteCreateLineItem[];
+  /**
+   * The total price of the credit note. For details see below.
+   */
+  totalPrice: CreditNoteCreateTotalPrice;
+  /**
+   * The tax amounts for each tax rate. Please note: As done with every read-only element or object all submitted content (POST) will be ignored. For details see below.
+   *
+   * Output only.
+   */
+  taxAmounts?: CreditNoteTaxAmount[];
+  /**
+   * The tax conditions of the credit note. For details see below.
+   */
+  taxConditions: CreditNoteCreateTaxConditions;
+  /**
+   * The related vouchers of the credit note.
+   *
+   * Output only.
+   */
+  relatedVouchers?: CreditNoteRelatedVoucher[];
+  /**
+   * (Optional) The id of the print layout to be used for the credit note. The organization's default print layout will be used if no value is sent.
+   */
+  printLayoutId?: string;
+  /**
+   * (Optional) A title text. The organization's default is used if no value was sent.
+   */
+  title?: string;
+  /**
+   * (Optional) An introductory text / header. The organization's default is used if no value was sent. We recommended to include the invoice number in the header when the credit note is related to an invoice. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  introduction?: string;
+  /**
+   * (Optional) A closing text note. The organization's default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  remark?: string;
+  /**
+   * (Deprecated, will be removed) The document id for the PDF version of the credit note. For details see below.
+   *
+   * Output only.
+   */
+  files?: CreditNoteFiles;
+};
+
+export type CreditNoteCreateAddress = {
+  /**
+   * If the credit note recipient is (optionally) registered as a contact in Lexware, this field specifies the related id of the contact.
+   */
+  contactId?: string;
+  /**
+   * The name of the credit note recipient. To use an existing contact of an individual person, provide the name in the format {firstname} {lastname}.
+   */
+  name?: string;
+  /**
+   * (Optional) An address supplement.
+   */
+  supplement?: string;
+  /**
+   * The street (street and street number) of the address.
+   */
+  street?: string;
+  /**
+   * The city of the address.
+   */
+  city?: string;
+  /**
+   * The zip code of the address.
+   */
+  zip?: string;
+  /**
+   * The ISO 3166 alpha2 country code of the address.
+   */
+  countryCode?: string;
+  /**
+   * The contact person selected while editing the voucher. The primary contact person will be used when creating vouchers via the API with a referenced `contactId`.
+   *
+   * Output only.
+   */
+  contactPerson?: string;
+};
+
+export type CreditNoteCreateLineItem = {
+  /**
+   * The field specifies the related id of a referenced product/service.
+   */
+  id?: string;
+  /**
+   * The type of the item. Possible values are service (the line item is related to a supply of services), material (the line item is related to a physical product), custom (an item without reference in Lexware and has no id) or text (contains only a name and/or a description for informative purposes).
+   */
+  type: string;
+  /**
+   * The name of the item.
+   */
+  name: string;
+  /**
+   * The description of the item. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * The amount of the purchased item. The value can contain up to 4 decimals.
+   */
+  quantity?: number;
+  /**
+   * The unit name of the purchased item. If the provided unit name is not known in Lexware it will be created on the fly.
+   */
+  unitName?: string;
+  /**
+   * The unit price of the purchased item. For details see below.
+   */
+  unitPrice?: CreditNoteCreateUnitPrice;
+  /**
+   * The total price of this line item. Depending by the selected taxType in taxConditions, the amount must be given either as net or gross. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  lineItemAmount?: number;
+};
+
+export type CreditNoteCreateTaxConditions = {
+  /**
+   * The tax type for the credit note. Possible values are net, gross, vatfree (Steuerfrei), intraCommunitySupply (Innergemeinschaftliche Lieferung gem. §13b UStG), constructionService13b (Bauleistungen gem. §13b UStG), externalService13b (Fremdleistungen innerhalb der EU gem. §13b UStG), thirdPartyCountryService (Dienstleistungen an Drittländer), thirdPartyCountryDelivery (Ausfuhrlieferungen an Drittländer), and photovoltaicEquipment (0% taxation for photovoltaic equipment and installations in Germany starting 2023-01, Material und Leistungen für Photovoltaik-Installationen)
+   */
+  taxType: string;
+  /**
+   * A tax subtype. Only required for dedicated cases. For vouchers referencing a B2C customer in the EU, and with a `taxType` of `net` or `gross`, the taxSubType may be set to distanceSales, or electronicServices. Passing a null value results in a standard voucher.
+   * If the organization's `distanceSalesPrinciple` (profile endpoint) is set to `DESTINATION` and this attribute is set to distanceSales or electronicServices, the voucher needs to reference the destination country's tax rates.
+   */
+  taxSubType?: string;
+  /**
+   * When taxType is set to a vat-free tax type then a note regarding the conditions can be set. When omitted Lexware sets the organization's default.
+   */
+  taxTypeNote?: string;
+};
+
+export type CreditNoteCreateTotalPrice = {
+  /**
+   * The currency of the total price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The total net price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalNetAmount?: number;
+  /**
+   * The total gross price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalGrossAmount?: number;
+  /**
+   * The total tax amount over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalTaxAmount?: number;
+  /**
+   * (Optional) A total discount as absolute value. The value can contain up to 2 decimals.
+   */
+  totalDiscountAbsolute?: number;
+  /**
+   * (Optional) A total discount relative to the gross amount or net amount dependent on the given tax conditions. A contact-specific default will be set if available and no total discount was send. The value can contain up to 2 decimals.
+   */
+  totalDiscountPercentage?: number;
+};
+
+export type CreditNoteCreateUnitPrice = {
+  /**
+   * The currency of the price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The net price of the unit price. The value can contain up to 4 decimals.
+   */
+  netAmount?: number;
+  /**
+   * The gross price of the unit price. The value can contain up to 4 decimals.
+   */
+  grossAmount?: number;
+  /**
+   * The tax rate of the unit price. See the "Supported tax rates" FAQ for more information and a list of possible values.. For vat-free sales vouchers the tax rate percentage must be 0.
+   */
+  taxRatePercentage: number;
 };
 
 export type CreditNoteFiles = {
@@ -883,6 +1496,230 @@ export type DeliveryNoteAddress = {
    * Output only.
    */
   contactPerson?: string;
+};
+
+export type DeliveryNoteCreate = {
+  /**
+   * Unique id generated on creation by Lexware.
+   *
+   * Output only.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the delivery note belongs to.
+   *
+   * Output only.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the delivery note was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the delivery note was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   *
+   * Output only.
+   */
+  version?: number;
+  /**
+   * Specifies the language of the delivery note which affects the print document but also set translated default text modules when no values are send (e.g. for introduction). Values accepted in ISO 639-1 code. Possible values are German de (default) and English en.
+   */
+  language?: string;
+  /**
+   * Specifies if the delivery note is only available in the archive in Lexware.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Specifies the status of the delivery note. Possible values are draft (is editable) and open (finalized and no longer editable).
+   *
+   * Output only.
+   */
+  voucherStatus?: string;
+  /**
+   * The specific number a delivery note is aware of. This consecutive number is set by Lexware on creation.
+   *
+   * Output only.
+   */
+  voucherNumber?: string;
+  /**
+   * The date of delivery note in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  voucherDate: string;
+  /**
+   * The address of the delivery note recipient. For details see below.
+   */
+  address: DeliveryNoteCreateAddress;
+  /**
+   * The electronic document profile of the delivery note. Always contains the value NONE.
+   *
+   * Output only.
+   */
+  electronicDocumentProfile?: string;
+  /**
+   * The items of the delivery note. For details see below.
+   */
+  lineItems: DeliveryNoteCreateLineItem[];
+  /**
+   * The tax conditions of the delivery note. For details see below.
+   */
+  taxConditions: DeliveryNoteCreateTaxConditions;
+  /**
+   * The related vouchers of the delivery note.
+   *
+   * Output only.
+   */
+  relatedVouchers?: DeliveryNoteRelatedVoucher[];
+  /**
+   * (Optional) The id of the print layout to be used for the delivery note. The organization's default print layout will be used if no value is sent.
+   */
+  printLayoutId?: string;
+  /**
+   * (Optional) A title text. The organization's default is used if no value was sent.
+   */
+  title?: string;
+  /**
+   * (Optional) An introductory text / header. The organization's default is used if no value was sent. We recommend to include the invoice number in the header when the delivery note is related to an invoice.
+   */
+  introduction?: string;
+  /**
+   * (Optional) A closing text note. The organization's default is used if no value was sent.
+   */
+  remark?: string;
+  /**
+   * (Optional) Describes the terms for delivery. The organization's (or contact-specific) default is used if no value was sent.
+   */
+  deliveryTerms?: string;
+  /**
+   * (Deprecated, will be removed) The document id for the PDF version of the delivery note. For details see below.
+   *
+   * Output only.
+   */
+  files?: DeliveryNoteFiles;
+  shippingConditions?: {
+    shippingType: JsonValue;
+    shippingDate?: JsonValue;
+    shippingEndDate?: JsonValue;
+    [key: string]: JsonValue;
+  };
+};
+
+export type DeliveryNoteCreateAddress = {
+  /**
+   * If the delivery note recipient is (optionally) registered as a contact in Lexware, this field specifies the related id of the contact.
+   */
+  contactId?: string;
+  /**
+   * The name of the delivery note recipient. To use an existing contact of an individual person, provide the name in the format {firstname} {lastname}.
+   */
+  name?: string;
+  /**
+   * (Optional) An address supplement.
+   */
+  supplement?: string;
+  /**
+   * The street (street and street number) of the address.
+   */
+  street?: string;
+  /**
+   * The city of the address.
+   */
+  city?: string;
+  /**
+   * The zip code of the address.
+   */
+  zip?: string;
+  /**
+   * The ISO 3166 alpha2 country code of the address.
+   */
+  countryCode?: string;
+  /**
+   * The contact person selected while editing the voucher. The primary contact person will be used when creating vouchers via the API with a referenced `contactId`.
+   *
+   * Output only.
+   */
+  contactPerson?: string;
+};
+
+export type DeliveryNoteCreateLineItem = {
+  /**
+   * The field specifies the related id of a referenced product/service.
+   */
+  id?: string;
+  /**
+   * The type of the item. Possible values are service (the line item is related to a supply of services), material (the line item is related to a physical product), custom (an item without reference in Lexware and has no id) or text (contains only a name and/or a description for informative purposes).
+   */
+  type: string;
+  /**
+   * The name of the item.
+   */
+  name: string;
+  /**
+   * The description of the item. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * The amount of the purchased item. The value can contain up to 4 decimals.
+   */
+  quantity?: number;
+  /**
+   * The unit name of the purchased item. If the provided unit name is not known in Lexware it will be created on the fly.
+   */
+  unitName?: string;
+  /**
+   * The unit price of the purchased item. For details see below.
+   */
+  unitPrice?: DeliveryNoteCreateUnitPrice;
+  /**
+   * The total price of this line item. Depending by the selected taxType in taxConditions, the amount must be given either as net or gross. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  lineItemAmount?: number;
+};
+
+export type DeliveryNoteCreateTaxConditions = {
+  /**
+   * The tax type for the delivery note. Possible values are net, gross, vatfree (Steuerfrei), intraCommunitySupply (Innergemeinschaftliche Lieferung gem. §13b UStG), constructionService13b (Bauleistungen gem. §13b UStG), externalService13b (Fremdleistungen innerhalb der EU gem. §13b UStG), thirdPartyCountryService (Dienstleistungen an Drittländer), thirdPartyCountryDelivery (Ausfuhrlieferungen an Drittländer), and photovoltaicEquipment (0% taxation for photovoltaic equipment and installations in Germany starting 2023-01, Material und Leistungen für Photovoltaik-Installationen)
+   */
+  taxType: string;
+  /**
+   * A tax subtype. Only required for dedicated cases. For vouchers referencing a B2C customer in the EU, and with a `taxType` of `net` or `gross`, the taxSubType may be set to distanceSales, or electronicServices. Passing a null value results in a standard voucher.
+   * If the organization's `distanceSalesPrinciple` (profile endpoint) is set to `DESTINATION` and this attribute is set to distanceSales or electronicServices, the voucher needs to reference the destination country's tax rates.
+   */
+  taxSubType?: string;
+  /**
+   * When taxType is set to a vat-free tax type then a note regarding the conditions can be set. When omitted Lexware sets the organization's default.
+   */
+  taxTypeNote?: string;
+};
+
+export type DeliveryNoteCreateUnitPrice = {
+  /**
+   * The currency of the price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The net price of the unit price. The value can contain up to 4 decimals.
+   */
+  netAmount?: number;
+  /**
+   * The gross price of the unit price. The value can contain up to 4 decimals.
+   */
+  grossAmount?: number;
+  /**
+   * The tax rate of the unit price. See the "Supported tax rates" FAQ for more information and a list of possible values.. For vat-free sales vouchers the tax rate percentage must be 0.
+   */
+  taxRatePercentage: number;
 };
 
 export type DeliveryNoteFiles = {
@@ -1423,6 +2260,12 @@ export type Dunning = {
    * Output only.
    */
   files?: DunningFiles;
+  totalPrice?: {
+    currency?: string;
+    totalNetAmount?: number;
+    totalGrossAmount?: number;
+    totalTaxAmount?: number;
+  };
 };
 
 export type DunningAddress = {
@@ -1460,6 +2303,240 @@ export type DunningAddress = {
    * Output only.
    */
   contactPerson?: string;
+};
+
+export type DunningCreate = {
+  /**
+   * Unique id generated on creation by Lexware.
+   *
+   * Output only.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the dunning belongs to.
+   *
+   * Output only.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the dunning was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the dunning was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   *
+   * Output only.
+   */
+  version?: number;
+  /**
+   * Specifies the language of the dunning which affects the print document but also set translated default text modules when no values are send (e.g. for introduction). Values accepted in ISO 639-1 code. Possible values are German de (default) and English en.
+   */
+  language?: string;
+  /**
+   * Specifies if the dunning is only available in the archive in Lexware.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Specifies the status of the dunning. The only possible status is draft (is editable).
+   *
+   * Output only.
+   */
+  voucherStatus?: string;
+  /**
+   * The date of dunning in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  voucherDate: string;
+  /**
+   * The address of the dunning recipient. For details see below.
+   */
+  address: DunningCreateAddress;
+  /**
+   * The electronic document profile of the dunning. Always contains the value NONE.
+   *
+   * Output only.
+   */
+  electronicDocumentProfile?: string;
+  /**
+   * The items of the dunning. For details see below.
+   */
+  lineItems: DunningCreateLineItem[];
+  /**
+   * The tax conditions of the dunning. Need to match the tax conditions of the preceding invoice. For details see below.
+   */
+  taxConditions: DunningCreateTaxConditions;
+  /**
+   * The shipping conditions of the dunning. For details see below.
+   */
+  shippingConditions?: DunningCreateShippingConditions;
+  /**
+   * The related vouchers of the dunning.
+   *
+   * Output only.
+   */
+  relatedVouchers?: DunningRelatedVoucher[];
+  /**
+   * (Optional) The id of the print layout to be used for the dunning. The organization's default print layout will be used if no value is sent.
+   */
+  printLayoutId?: string;
+  /**
+   * (Optional) A title text. The organization's default is used if no value was sent.
+   */
+  title?: string;
+  /**
+   * (Optional) An introductory text / header. The organization's default is used if no value was sent. We recommended to include the invoice number in the header when the dunning is related to an invoice. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  introduction?: string;
+  /**
+   * (Optional) A closing text note. The organization's default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  remark?: string;
+  /**
+   * (Deprecated, will be removed) The document id for the PDF version of the dunning. For details see below.
+   *
+   * Output only.
+   */
+  files?: DunningFiles;
+  totalPrice: {
+    currency: string;
+    totalNetAmount?: number;
+    totalGrossAmount?: number;
+    totalTaxAmount?: number;
+  };
+};
+
+export type DunningCreateAddress = {
+  /**
+   * If the dunning recipient is (optionally) registered as a contact in Lexware, this field specifies the related id of the contact.
+   */
+  contactId?: string;
+  /**
+   * The name of the dunning recipient. To use an existing contact of an individual person, provide the name in the format {firstname} {lastname}.
+   */
+  name?: string;
+  /**
+   * (Optional) An address supplement.
+   */
+  supplement?: string;
+  /**
+   * The street (street and street number) of the address.
+   */
+  street?: string;
+  /**
+   * The city of the address.
+   */
+  city?: string;
+  /**
+   * The zip code of the address.
+   */
+  zip?: string;
+  /**
+   * The ISO 3166 alpha2 country code of the address.
+   */
+  countryCode?: string;
+  /**
+   * The contact person selected while editing the voucher. The primary contact person will be used when creating vouchers via the API with a referenced `contactId`.
+   *
+   * Output only.
+   */
+  contactPerson?: string;
+};
+
+export type DunningCreateLineItem = {
+  /**
+   * The field specifies the related id of a referenced product/service.
+   */
+  id?: string;
+  /**
+   * The type of the item. Possible values are service (the line item is related to a supply of services), material (the line item is related to a physical product), custom (an item without reference in Lexware and has no id) or text (contains only a name and/or a description for informative purposes).
+   */
+  type: string;
+  /**
+   * The name of the item.
+   */
+  name: string;
+  /**
+   * The description of the item. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * The amount of the purchased item. The value can contain up to 4 decimals.
+   */
+  quantity?: number;
+  /**
+   * The unit name of the purchased item. If the provided unit name is not known in Lexware it will be created on the fly.
+   */
+  unitName?: string;
+  /**
+   * The unit price of the purchased item. For details see below.
+   */
+  unitPrice?: DunningCreateUnitPrice;
+  /**
+   * The total price of this line item. Depending by the selected taxType in taxConditions, the amount must be given either as net or gross. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  lineItemAmount?: number;
+  discountPercentage?: number;
+};
+
+export type DunningCreateShippingConditions = {
+  /**
+   * The instant of time when the purchased items have to be shipped. Value in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  shippingDate?: string;
+  /**
+   * An end instant in order to specify a shipping period of time. Value in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00). Must not specify an instant before shippingDate.
+   */
+  shippingEndDate?: string;
+  /**
+   * The type of the shipping. Possible values are service (a service is supplied on shippingDate), serviceperiod (a service is supplied within the period [shippingDate,shippingEndDate] ), delivery (a product is delivered), deliveryperiod (a product is delivered within the period [shippingDate,shippingEndDate]) and none (no shipping date has to be provided)
+   */
+  shippingType: string;
+};
+
+export type DunningCreateTaxConditions = {
+  /**
+   * The tax type for the dunning. Possible values are net, gross, vatfree (Steuerfrei), intraCommunitySupply (Innergemeinschaftliche Lieferung gem. §13b UStG), constructionService13b (Bauleistungen gem. §13b UStG), externalService13b (Fremdleistungen innerhalb der EU gem. §13b UStG), thirdPartyCountryService (Dienstleistungen an Drittländer), thirdPartyCountryDelivery (Ausfuhrlieferungen an Drittländer), and photovoltaicEquipment (0% taxation for photovoltaic equipment and installations in Germany starting 2023-01, Material und Leistungen für Photovoltaik-Installationen)
+   */
+  taxType: string;
+  /**
+   * A tax subtype. Only required for dedicated cases. For vouchers referencing a B2C customer in the EU, and with a `taxType` of `net` or `gross`, the taxSubType may be set to distanceSales, or electronicServices. Passing a null value results in a standard voucher.
+   * If the organization's `distanceSalesPrinciple` (profile endpoint) is set to `DESTINATION` and this attribute is set to distanceSales or electronicServices, the voucher needs to reference the destination country's tax rates.
+   */
+  taxSubType?: string;
+  /**
+   * When taxType is set to a vat-free tax type then a note regarding the conditions can be set. When omitted Lexware sets the organization's default.
+   */
+  taxTypeNote?: string;
+};
+
+export type DunningCreateUnitPrice = {
+  /**
+   * The currency of the price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The net price of the unit price. The value can contain up to 4 decimals.
+   */
+  netAmount?: number;
+  /**
+   * The gross price of the unit price. The value can contain up to 4 decimals.
+   */
+  grossAmount?: number;
+  /**
+   * The tax rate of the unit price. See the "Supported tax rates" FAQ for more information and a list of possible values.. For vat-free sales vouchers the tax rate percentage must be 0.
+   */
+  taxRatePercentage: number;
 };
 
 export type DunningFiles = {
@@ -1504,6 +2581,7 @@ export type DunningLineItem = {
    * Output only.
    */
   lineItemAmount?: number;
+  discountPercentage?: number;
 };
 
 export type DunningRelatedVoucher = {
@@ -1600,6 +2678,35 @@ export type EventSubscription = {
    * When a resource entity triggers an event, the callback url is used to notify the subscriber about it. The payload of the callback is described in Webhook Callback Properties.
    */
   callbackUrl?: string;
+};
+
+export type EventSubscriptionCreate = {
+  /**
+   * Unique id of the event subscription generated on creation by Lexware.
+   *
+   * Output only.
+   */
+  subscriptionId?: string;
+  /**
+   * Unique id of the organization the event subscription belongs to.
+   *
+   * Output only.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the event subscription was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The event type is a combined key which defines the resource and its event name you are subscribing to. All available events receivable via the API can be taken from the table Event Types.
+   */
+  eventType: string;
+  /**
+   * When a resource entity triggers an event, the callback url is used to notify the subscriber about it. The payload of the callback is described in Webhook Callback Properties.
+   */
+  callbackUrl: string;
 };
 
 export type FileUpload = {
@@ -1803,6 +2910,329 @@ export type InvoiceAddress = {
    * Output only.
    */
   contactPerson?: string;
+};
+
+export type InvoiceCreate = {
+  /**
+   * Unique id generated on creation by Lexware.
+   *
+   * Output only.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the invoice belongs to.
+   *
+   * Output only.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the invoice was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the invoice was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   *
+   * Output only.
+   */
+  version?: number;
+  /**
+   * Specifies the language of the invoice which affects the print document but also set translated default text modules when no values are send (e.g. for introduction). Values accepted in ISO 639-1 code. Possible values are German de (default) and English en.
+   */
+  language?: string;
+  /**
+   * Specifies if the invoice is only available in the archive in Lexware.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Specifies the status of the invoice. Possible values are draft (is editable), open (finalized and no longer editable but yet unpaid or only partially paid), paid (has been fully paid), voided (cancelled)
+   *
+   * Output only.
+   */
+  voucherStatus?: string;
+  /**
+   * The specific number an invoice is aware of. This consecutive number is set by Lexware on creation.
+   *
+   * Output only.
+   */
+  voucherNumber?: string;
+  /**
+   * The date of the invoice in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  voucherDate: string;
+  /**
+   * Sets the date on which the invoice is payable before becoming overdue in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  dueDate?: string;
+  /**
+   * The address of the invoice recipient. For details see below.
+   */
+  address: InvoiceCreateAddress;
+  /**
+   * XRechnung related properties for XRechnung enabled invoices. For details see below
+   */
+  xRechnung?: InvoiceCreateXRechnung;
+  /**
+   * The electronic document profile of the invoice. Possible values are NONE (no electronic document profile, also returned for non-invoice sales vouchers and draft invoices), EN16931 (ZUGFeRD), and XRechnung (XRechnung enabled invoice).
+   *
+   * Output only.
+   */
+  electronicDocumentProfile?: string;
+  /**
+   * The items of the invoice. For details see below.
+   */
+  lineItems: InvoiceCreateLineItem[];
+  /**
+   * The total price of the invoice. For details see below.
+   */
+  totalPrice: InvoiceCreateTotalPrice;
+  /**
+   * The tax amounts for each tax rate. Please note: As done with every read-only element or object all submitted content (POST) will be ignored. For details see below.
+   *
+   * Output only.
+   */
+  taxAmounts?: InvoiceTaxAmount[];
+  /**
+   * The tax conditions of the invoice. For details see below.
+   */
+  taxConditions: InvoiceCreateTaxConditions;
+  /**
+   * The payment conditions of the invoice. The organization's (or contact-specific) default is used if no value was sent. For details see below.
+   */
+  paymentConditions?: InvoicePaymentConditions;
+  /**
+   * The shipping conditions of the invoice. For details see below.
+   */
+  shippingConditions: InvoiceCreateShippingConditions;
+  /**
+   * Denotes whether this invoice is a closing invoice (Schlussrechnung)
+   *
+   * Output only.
+   */
+  closingInvoice?: boolean;
+  /**
+   * The remaining gross amount (see description below)
+   *
+   * Output only.
+   */
+  claimedGrossAmount?: number;
+  /**
+   * The down payments connected to this closing invoice.
+   *
+   * Output only.
+   */
+  downPaymentDeductions?: InvoiceDownPaymentDeduction[];
+  /**
+   * The id of the recurring template, if this is a recurring invoice deduced from a template. Null otherwise.
+   */
+  recurringTemplateId?: string;
+  /**
+   * The related vouchers of the invoice.
+   *
+   * Output only.
+   */
+  relatedVouchers?: InvoiceRelatedVoucher[];
+  /**
+   * (Optional) The id of the print layout to be used for the invoice. The organization's default print layout will be used if no value is sent.
+   */
+  printLayoutId?: string;
+  /**
+   * (Optional) A title text. The organization's default is used if no value was sent.
+   */
+  title?: string;
+  /**
+   * (Optional) An introductory text / header. The organization's default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  introduction?: string;
+  /**
+   * (Optional) A closing text note. The organization's default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  remark?: string;
+  /**
+   * (Deprecated, will be removed) The document id for the PDF version of the invoice. For details see below.
+   *
+   * Output only.
+   */
+  files?: InvoiceFiles;
+};
+
+export type InvoiceCreateAddress = {
+  /**
+   * If the invoice recipient is (optionally) registered as a contact in Lexware, this field specifies the related id of the contact.
+   */
+  contactId?: string;
+  /**
+   * The name of the invoice recipient. To use an existing contact of an individual person, provide the name in the format {firstname} {lastname}.
+   */
+  name?: string;
+  /**
+   * (Optional) An address supplement.
+   */
+  supplement?: string;
+  /**
+   * The street (street and street number) of the address.
+   */
+  street?: string;
+  /**
+   * The city of the address.
+   */
+  city?: string;
+  /**
+   * The zip code of the address.
+   */
+  zip?: string;
+  /**
+   * The ISO 3166 alpha2 country code of the address.
+   */
+  countryCode?: string;
+  /**
+   * The contact person selected while editing the voucher. The primary contact person will be used when creating vouchers via the API with a referenced `contactId`.
+   *
+   * Output only.
+   */
+  contactPerson?: string;
+};
+
+export type InvoiceCreateLineItem = {
+  /**
+   * The field specifies the related id of a referenced product/service.
+   */
+  id?: string;
+  /**
+   * The type of the item. Possible values are service (the line item is related to a supply of services), material (the line item is related to a physical product), custom (an item without reference in Lexware and has no id) or text (contains only a name and/or a description for informative purposes).
+   */
+  type: string;
+  /**
+   * The name of the item.
+   */
+  name: string;
+  /**
+   * The description of the item. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * The amount of the purchased item. The value can contain up to 4 decimals.
+   */
+  quantity?: number;
+  /**
+   * The unit name of the purchased item. If the provided unit name is not known in Lexware it will be created on the fly.
+   */
+  unitName?: string;
+  /**
+   * The unit price of the purchased item. For details see below.
+   */
+  unitPrice?: InvoiceCreateUnitPrice;
+  /**
+   * The offered discount for the item. The value can contain up to 2 decimals.
+   */
+  discountPercentage?: number;
+  /**
+   * The total price of this line item. Depending by the selected taxType in taxConditions, the amount must be given either as net or gross. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  lineItemAmount?: number;
+};
+
+export type InvoiceCreateShippingConditions = {
+  /**
+   * The instant of time when the purchased items have to be shipped. Value in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  shippingDate?: string;
+  /**
+   * An end instant in order to specify a shipping period of time. Value in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00). Must not specify an instant before shippingDate.
+   */
+  shippingEndDate?: string;
+  /**
+   * The type of the shipping. Possible values are service (a service is supplied on shippingDate), serviceperiod (a service is supplied within the period [shippingDate,shippingEndDate] ), delivery (a product is delivered), deliveryperiod (a product is delivered within the period [shippingDate,shippingEndDate]) and none (no shipping date has to be provided)
+   */
+  shippingType: string;
+};
+
+export type InvoiceCreateTaxConditions = {
+  /**
+   * The tax type for the invoice. Possible values are net, gross, vatfree (Steuerfrei), intraCommunitySupply (Innergemeinschaftliche Lieferung gem. §13b UStG), constructionService13b (Bauleistungen gem. §13b UStG), externalService13b (Fremdleistungen innerhalb der EU gem. §13b UStG), thirdPartyCountryService (Dienstleistungen an Drittländer), thirdPartyCountryDelivery (Ausfuhrlieferungen an Drittländer), and photovoltaicEquipment (0% taxation for photovoltaic equipment and installations in Germany starting 2023-01, Material und Leistungen für Photovoltaik-Installationen)
+   */
+  taxType: string;
+  /**
+   * A tax subtype. Only required for dedicated cases. For vouchers referencing a B2C customer in the EU, and with a `taxType` of `net` or `gross`, the taxSubType may be set to distanceSales, or electronicServices. Passing a null value results in a standard voucher.
+   * If the organization's `distanceSalesPrinciple` (profile endpoint) is set to `DESTINATION` and this attribute is set to distanceSales or electronicServices, the voucher needs to reference the destination country's tax rates.
+   */
+  taxSubType?: string;
+  /**
+   * When taxType is set to a vat-free tax type then a note regarding the conditions can be set. When omitted Lexware sets the organization's default.
+   */
+  taxTypeNote?: string;
+};
+
+export type InvoiceCreateTotalPrice = {
+  /**
+   * The currency of the total price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The total net price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalNetAmount?: number;
+  /**
+   * The total gross price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalGrossAmount?: number;
+  /**
+   * The total tax amount over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalTaxAmount?: number;
+  /**
+   * (Optional) A total discount as absolute value. The value can contain up to 2 decimals.
+   */
+  totalDiscountAbsolute?: number;
+  /**
+   * (Optional) A total discount relative to the gross amount or net amount dependent on the given tax conditions. A contact-specific default will be set if available and no total discount was send. The value can contain up to 2 decimals.
+   */
+  totalDiscountPercentage?: number;
+};
+
+export type InvoiceCreateUnitPrice = {
+  /**
+   * The currency of the price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The net price of the unit price. The value can contain up to 4 decimals.
+   */
+  netAmount?: number;
+  /**
+   * The gross price of the unit price. The value can contain up to 4 decimals.
+   */
+  grossAmount?: number;
+  /**
+   * The tax rate of the unit price. See the "Supported tax rates" FAQ for more information and a list of possible values.. For vat-free sales vouchers the tax rate percentage must be 0.
+   */
+  taxRatePercentage: number;
+};
+
+export type InvoiceCreateXRechnung = {
+  /**
+   * The customer's Leitweg-ID for XRechnung enabled invoices
+   */
+  buyerReference?: string;
 };
 
 export type InvoiceDownPaymentDeduction = {
@@ -2208,6 +3638,294 @@ export type OrderConfirmationAddress = {
    * Output only.
    */
   contactPerson?: string;
+};
+
+export type OrderConfirmationCreate = {
+  /**
+   * Unique id generated on creation by Lexware.
+   *
+   * Output only.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the order confirmation belongs to.
+   *
+   * Output only.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the order confirmation was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the order confirmation was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   *
+   * Output only.
+   */
+  version?: number;
+  /**
+   * Specifies the language of the order confirmation which affects the print document but also set translated default text modules when no values are send (e.g. for introduction). Values accepted in ISO 639-1 code. Possible values are German de (default) and English en.
+   */
+  language?: string;
+  /**
+   * Specifies if the order confirmation is only available in the archive in Lexware.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Specifies the status of the order confirmation. Possible values are draft (is editable) and open (finalized and no longer editable).
+   *
+   * Output only.
+   */
+  voucherStatus?: string;
+  /**
+   * The specific number an order confirmation is aware of. This consecutive number set is by Lexware on creation.
+   *
+   * Output only.
+   */
+  voucherNumber?: string;
+  /**
+   * The date of order confirmation in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  voucherDate: string;
+  /**
+   * The address of the order confirmation recipient. For details see below.
+   */
+  address: OrderConfirmationCreateAddress;
+  /**
+   * The electronic document profile of the order confirmation. Always contains the value NONE.
+   *
+   * Output only.
+   */
+  electronicDocumentProfile?: string;
+  /**
+   * The items of the order confirmation. For details see below.
+   */
+  lineItems: OrderConfirmationCreateLineItem[];
+  /**
+   * The total price of the order confirmation. For details see below.
+   */
+  totalPrice: OrderConfirmationCreateTotalPrice;
+  /**
+   * The tax amounts for each tax rate. Please note: As done with every read-only element or object all submitted content (POST) will be ignored. For details see below.
+   *
+   * Output only.
+   */
+  taxAmounts?: OrderConfirmationTaxAmount[];
+  /**
+   * The tax conditions of the order confirmation. For details see below.
+   */
+  taxConditions: OrderConfirmationCreateTaxConditions;
+  /**
+   * The payment conditions of the order confirmation. The organization's (or contact-specific) default is used if no value was sent. For details see below.
+   */
+  paymentConditions?: OrderConfirmationPaymentConditions;
+  /**
+   * The shipping conditions of the order confirmation. For details see below.
+   */
+  shippingConditions: OrderConfirmationCreateShippingConditions;
+  /**
+   * The related vouchers of the order confirmation.
+   *
+   * Output only.
+   */
+  relatedVouchers?: OrderConfirmationRelatedVoucher[];
+  /**
+   * (Optional) The id of the print layout to be used for the order confirmation. The organization's default print layout will be used if no value is sent.
+   */
+  printLayoutId?: string;
+  /**
+   * (Optional) A title text. The organization's default is used if no value was sent.
+   */
+  title?: string;
+  /**
+   * (Optional) An introductory text / header. The organization's default is used if no value was sent.
+   */
+  introduction?: string;
+  /**
+   * (Optional) A closing text note. The organization's default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  remark?: string;
+  /**
+   * (Optional) Describes the terms for delivery. The organization's (or contact-specific) default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  deliveryTerms?: string;
+  /**
+   * (Deprecated, will be removed) The document id for the PDF version of the order confirmation. For details see below.
+   *
+   * Output only.
+   */
+  files?: OrderConfirmationFiles;
+};
+
+export type OrderConfirmationCreateAddress = {
+  /**
+   * If the order confirmation recipient is (optionally) registered as a contact in Lexware, this field specifies the related id of the contact.
+   */
+  contactId?: string;
+  /**
+   * The name of the order confirmation recipient. To use an existing contact of an individual person, provide the name in the format {firstname} {lastname}.
+   */
+  name?: string;
+  /**
+   * (Optional) An address supplement.
+   */
+  supplement?: string;
+  /**
+   * The street (street and street number) of the address.
+   */
+  street?: string;
+  /**
+   * The city of the address.
+   */
+  city?: string;
+  /**
+   * The zip code of the address.
+   */
+  zip?: string;
+  /**
+   * The ISO 3166 alpha2 country code of the address.
+   */
+  countryCode?: string;
+  /**
+   * The contact person selected while editing the voucher. The primary contact person will be used when creating vouchers via the API with a referenced `contactId`.
+   *
+   * Output only.
+   */
+  contactPerson?: string;
+};
+
+export type OrderConfirmationCreateLineItem = {
+  /**
+   * The field specifies the related id of a referenced product/service.
+   */
+  id?: string;
+  /**
+   * The type of the item. Possible values are service (the line item is related to a supply of services), material (the line item is related to a physical product), custom (an item without reference in Lexware and has no id) or text (contains only a name and/or a description for informative purposes).
+   */
+  type: string;
+  /**
+   * The name of the item.
+   */
+  name: string;
+  /**
+   * The description of the item. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * The amount of the purchased item. The value can contain up to 4 decimals.
+   */
+  quantity?: number;
+  /**
+   * The unit name of the purchased item. If the provided unit name is not known in Lexware it will be created on the fly.
+   */
+  unitName?: string;
+  /**
+   * The unit price of the purchased item. For details see below.
+   */
+  unitPrice?: OrderConfirmationCreateUnitPrice;
+  /**
+   * The offered discount for the item. The value can contain up to 2 decimals.
+   */
+  discountPercentage?: number;
+  /**
+   * The total price of this line item. Depending by the selected taxType in taxConditions, the amount must be given either as net or gross. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  lineItemAmount?: number;
+};
+
+export type OrderConfirmationCreateShippingConditions = {
+  /**
+   * The instant of time when the purchased items have to be shipped. Value in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  shippingDate?: string;
+  /**
+   * An end instant in order to specify a shipping period of time. Value in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00). Must not specify an instant before shippingDate.
+   */
+  shippingEndDate?: string;
+  /**
+   * The type of the shipping. Possible values are service (a service is supplied on shippingDate), serviceperiod (a service is supplied within the period [shippingDate,shippingEndDate] ), delivery (a product is delivered), deliveryperiod (a product is delivered within the period [shippingDate,shippingEndDate]) and none (no shipping date has to be provided)
+   */
+  shippingType: string;
+};
+
+export type OrderConfirmationCreateTaxConditions = {
+  /**
+   * The tax type for the order confirmation. Possible values are net, gross, vatfree (Steuerfrei), intraCommunitySupply (Innergemeinschaftliche Lieferung gem. §13b UStG), constructionService13b (Bauleistungen gem. §13b UStG), externalService13b (Fremdleistungen innerhalb der EU gem. §13b UStG), thirdPartyCountryService (Dienstleistungen an Drittländer), thirdPartyCountryDelivery (Ausfuhrlieferungen an Drittländer), and photovoltaicEquipment (0% taxation for photovoltaic equipment and installations in Germany starting 2023-01, Material und Leistungen für Photovoltaik-Installationen)
+   */
+  taxType: string;
+  /**
+   * A tax subtype. Only required for dedicated cases. For vouchers referencing a B2C customer in the EU, and with a `taxType` of `net` or `gross`, the taxSubType may be set to distanceSales, or electronicServices. Passing a null value results in a standard voucher.
+   * If the organization's `distanceSalesPrinciple` (profile endpoint) is set to `DESTINATION` and this attribute is set to distanceSales or electronicServices, the voucher needs to reference the destination country's tax rates.
+   */
+  taxSubType?: string;
+  /**
+   * When taxType is set to a vat-free tax type then a note regarding the conditions can be set. When omitted Lexware sets the organization's default.
+   */
+  taxTypeNote?: string;
+};
+
+export type OrderConfirmationCreateTotalPrice = {
+  /**
+   * The currency of the total price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The total net price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalNetAmount?: number;
+  /**
+   * The total gross price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalGrossAmount?: number;
+  /**
+   * The total tax amount over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalTaxAmount?: number;
+  /**
+   * (Optional) A total discount as absolute value. The value can contain up to 2 decimals.
+   */
+  totalDiscountAbsolute?: number;
+  /**
+   * (Optional) A total discount relative to the gross amount or net amount dependent on the given tax conditions. A contact-specific default will be set if available and no total discount was send. The value can contain up to 2 decimals.
+   */
+  totalDiscountPercentage?: number;
+};
+
+export type OrderConfirmationCreateUnitPrice = {
+  /**
+   * The currency of the price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The net price of the unit price. The value can contain up to 4 decimals.
+   */
+  netAmount?: number;
+  /**
+   * The gross price of the unit price. The value can contain up to 4 decimals.
+   */
+  grossAmount?: number;
+  /**
+   * The tax rate of the unit price. See the "Supported tax rates" FAQ for more information and a list of possible values.. For vat-free sales vouchers the tax rate percentage must be 0.
+   */
+  taxRatePercentage: number;
 };
 
 export type OrderConfirmationFiles = {
@@ -2747,6 +4465,287 @@ export type QuotationAddress = {
   contactPerson?: string;
 };
 
+export type QuotationCreate = {
+  /**
+   * Unique id generated on creation by Lexware.
+   *
+   * Output only.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the quotation belongs to.
+   *
+   * Output only.
+   */
+  organizationId?: string;
+  /**
+   * The instant of time when the quotation was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the quotation was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * The instant of time when the quotation will expire. Value in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  expirationDate: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking.
+   *
+   * Output only.
+   */
+  version?: number;
+  /**
+   * Specifies the language of the quotation which affects the print document but also set translated default text modules when no values are send (e.g. for introduction). Values accepted in ISO 639-1 code. Possible values are German de (default) and English en.
+   */
+  language?: string;
+  /**
+   * Specifies if the quotation is only available in the archive in Lexware.
+   *
+   * Output only.
+   */
+  archived?: boolean;
+  /**
+   * Specifies the status of the quotation. Possible values are draft (is editable), open (finalized and no longer editable but yet neither accepted nor rejected), accepted (has been accepted by the customer), rejected (rejected by the customer)
+   *
+   * Output only.
+   */
+  voucherStatus?: string;
+  /**
+   * The specific number a quotation is aware of. This consecutive number is set by Lexware on creation.
+   *
+   * Output only.
+   */
+  voucherNumber?: string;
+  /**
+   * The date of quotation in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   */
+  voucherDate: string;
+  /**
+   * The address of the quotation recipient. For details see below.
+   */
+  address: QuotationCreateAddress;
+  /**
+   * The electronic document profile of the quotation. Always contains the value NONE.
+   *
+   * Output only.
+   */
+  electronicDocumentProfile?: string;
+  /**
+   * The items of the quotation. For details see below.
+   */
+  lineItems: QuotationCreateLineItem[];
+  /**
+   * The total price of the quotation. For details see below.
+   */
+  totalPrice: QuotationCreateTotalPrice;
+  /**
+   * The tax amounts for each tax rate. Please note: As done with every read-only element or object all submitted content (POST) will be ignored. For details see below.
+   *
+   * Output only.
+   */
+  taxAmounts?: QuotationTaxAmount[];
+  /**
+   * The tax conditions of the quotation. For details see below.
+   */
+  taxConditions: QuotationCreateTaxConditions;
+  /**
+   * The payment conditions of the quotation. The organization's (or contact-specific) default is used if no value was sent. For details see below.
+   */
+  paymentConditions?: QuotationPaymentConditions;
+  /**
+   * The related vouchers of the quotation.
+   *
+   * Output only.
+   */
+  relatedVouchers?: QuotationRelatedVoucher[];
+  /**
+   * (Optional) The id of the print layout to be used for the quotation. The organization's default print layout will be used if no value is sent.
+   */
+  printLayoutId?: string;
+  /**
+   * (Optional) A title text. The organization's default is used if no value was sent.
+   */
+  title?: string;
+  /**
+   * (Optional) An introductory text / header. The organization's default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  introduction?: string;
+  /**
+   * (Optional) A closing text note. The organization's default is used if no value was sent. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  remark?: string;
+  /**
+   * (Deprecated, will be removed) The document id for the PDF version of the quotation. For details see below.
+   *
+   * Output only.
+   */
+  files?: QuotationFiles;
+};
+
+export type QuotationCreateAddress = {
+  /**
+   * If the quotation recipient is (optionally) registered as a contact in Lexware, this field specifies the related id of the contact.
+   */
+  contactId?: string;
+  /**
+   * The name of the quotation recipient. To use an existing contact of an individual person, provide the name in the format {firstname} {lastname}.
+   */
+  name?: string;
+  /**
+   * (Optional) An address supplement.
+   */
+  supplement?: string;
+  /**
+   * The street (street and street number) of the address.
+   */
+  street?: string;
+  /**
+   * The city of the address.
+   */
+  city?: string;
+  /**
+   * The zip code of the address.
+   */
+  zip?: string;
+  /**
+   * The ISO 3166 alpha2 country code of the address.
+   */
+  countryCode?: string;
+  /**
+   * The contact person selected while editing the voucher. The primary contact person will be used when creating vouchers via the API with a referenced `contactId`.
+   *
+   * Output only.
+   */
+  contactPerson?: string;
+};
+
+export type QuotationCreateLineItem = {
+  /**
+   * The field specifies the related id of a referenced product/service.
+   */
+  id?: string;
+  /**
+   * The type of the item. Possible values are service (the line item is related to a supply of services), material (the line item is related to a physical product), custom (an item without reference in Lexware and has no id) or text (contains only a name and/or a description for informative purposes).
+   */
+  type: string;
+  /**
+   * The name of the item.
+   */
+  name: string;
+  /**
+   * The description of the item. For this property, text formatting is supported. For details, see Text Formatting.
+   */
+  description?: string;
+  /**
+   * The amount of the purchased item. The value can contain up to 4 decimals.
+   */
+  quantity?: number;
+  /**
+   * The unit name of the purchased item. If the provided unit name is not known in Lexware it will be created on the fly.
+   */
+  unitName?: string;
+  /**
+   * The unit price of the purchased item. For details see below.
+   */
+  unitPrice?: QuotationCreateUnitPrice;
+  /**
+   * The offered discount for the item. The value can contain up to 2 decimals.
+   */
+  discountPercentage?: number;
+  /**
+   * The total price of this line item. Depending by the selected taxType in taxConditions, the amount must be given either as net or gross. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  lineItemAmount?: number;
+  /**
+   * A list of subitems of this line item. At this time, all `subItems` need to be alternative items.
+   */
+  subItems?: QuotationCreateLineItem[];
+  /**
+   * If true, the line item is optional ("Optionale Position"). Not a valid attribute for subitems. Defaults to false if unset
+   */
+  optional?: boolean;
+  /**
+   * If true, the line item is an alternative position for its parent item. Currently only valid for subitems, and mandatory to be true in that case. Defaults to false if unset
+   */
+  alternative?: boolean;
+};
+
+export type QuotationCreateTaxConditions = {
+  /**
+   * The tax type for the quotation. Possible values are net, gross, vatfree (Steuerfrei), intraCommunitySupply (Innergemeinschaftliche Lieferung gem. §13b UStG), constructionService13b (Bauleistungen gem. §13b UStG), externalService13b (Fremdleistungen innerhalb der EU gem. §13b UStG), thirdPartyCountryService (Dienstleistungen an Drittländer), thirdPartyCountryDelivery (Ausfuhrlieferungen an Drittländer), and photovoltaicEquipment (0% taxation for photovoltaic equipment and installations in Germany starting 2023-01, Material und Leistungen für Photovoltaik-Installationen)
+   */
+  taxType: string;
+  /**
+   * A tax subtype. Only required for dedicated cases. For vouchers referencing a B2C customer in the EU, and with a `taxType` of `net` or `gross`, the taxSubType may be set to distanceSales, or electronicServices. Passing a null value results in a standard voucher.
+   * If the organization's `distanceSalesPrinciple` (profile endpoint) is set to `DESTINATION` and this attribute is set to distanceSales or electronicServices, the voucher needs to reference the destination country's tax rates.
+   */
+  taxSubType?: string;
+  /**
+   * When taxType is set to a vat-free tax type then a note regarding the conditions can be set. When omitted Lexware sets the organization's default.
+   */
+  taxTypeNote?: string;
+};
+
+export type QuotationCreateTotalPrice = {
+  /**
+   * The currency of the total price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The total net price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalNetAmount?: number;
+  /**
+   * The total gross price over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalGrossAmount?: number;
+  /**
+   * The total tax amount over all line items. The value can contain up to 2 decimals.
+   *
+   * Output only.
+   */
+  totalTaxAmount?: number;
+  /**
+   * (Optional) A total discount as absolute value. The value can contain up to 2 decimals.
+   */
+  totalDiscountAbsolute?: number;
+  /**
+   * (Optional) A total discount relative to the gross amount or net amount dependent on the given tax conditions. A contact-specific default will be set if available and no total discount was send. The value can contain up to 2 decimals.
+   */
+  totalDiscountPercentage?: number;
+};
+
+export type QuotationCreateUnitPrice = {
+  /**
+   * The currency of the price. Currently only EUR is supported.
+   */
+  currency: string;
+  /**
+   * The net price of the unit price. The value can contain up to 4 decimals.
+   */
+  netAmount?: number;
+  /**
+   * The gross price of the unit price. The value can contain up to 4 decimals.
+   */
+  grossAmount?: number;
+  /**
+   * The tax rate of the unit price. See the "Supported tax rates" FAQ for more information and a list of possible values.. For vat-free sales vouchers the tax rate percentage must be 0.
+   */
+  taxRatePercentage: number;
+};
+
 export type QuotationFiles = {
   /**
    * The id of the quotation PDF. The PDF will be created when the quotation turns from draft into status open. To download the quotation PDF file please use the files endpoint.
@@ -3207,13 +5206,13 @@ export type RecurringTemplateSettings = {
    *
    * Output only.
    */
-  nextExecutionDate?: string;
+  nextExecutionDate?: string | null;
   /**
    * The date of the last execution in short iso date `yyyy-MM-dd`. This is the date when the last recurring invoice was created. It is null if the recurring template was never executed before.
    *
    * Output only.
    */
-  lastExecutionDate?: string;
+  lastExecutionDate?: string | null;
   /**
    * Whether the last execution of the recurring template was successful or not.
    *
@@ -3405,6 +5404,113 @@ export type Voucher = {
   version?: number;
 };
 
+export type VoucherCreate = {
+  /**
+   * Unique id of the voucher generated on creation by Lexware.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the voucher was generated on.
+   */
+  organizationId?: string;
+  /**
+   * Type of the voucher. Possible values are salesinvoice (e.g. for sales orders), salescreditnote (e.g. for refunds or returned sales orders), purchaseinvoice and purchasecreditnote. Note that the same categoryId can be used for salescreditnotes and for salesinvoices.
+   */
+  type: string;
+  /**
+   * Billing state of the voucher. Possible values are blank, open, paid, paidoff, voided, transferred, sepadebit, or unchecked.
+   * Only open and unchecked are writeable leveraging the Lexware API. Vouchers with status blank are read-only and to be ignored until unchecked or open.
+   */
+  voucherStatus?: string;
+  /**
+   * Number of the voucher. Should be the order's identification/reference number.
+   */
+  voucherNumber?: string;
+  /**
+   * Date when the voucher was issued. Format must be `yyyy-MM-dd` (e.g. 2023-06-28).
+   */
+  voucherDate?: string;
+  /**
+   * Date when the purchased item/service has to be shipped/supplied. If it is a period of time, the end date must be given. Format must be `yyyy-MM-dd` (e.g. 2023-07-02). Please note: ShippingDate can only be specified for voucher types salesinvoice and salescreditnote.
+   */
+  shippingDate?: string;
+  /**
+   * Date when the voucher's payment has to be settled. Format must be `yyyy-MM-dd` (e.g. 2023-06-28).
+   */
+  dueDate?: string;
+  /**
+   * Total gross amount of the voucher. Must match the sum of all positions with added/calculated tax amounts. Format must be ##.00 (119.00).
+   */
+  totalGrossAmount?: number;
+  /**
+   * Total tax amount of the voucher. Must match the sum of all positions' tax amounts. Format must be ##.00 (19.00).
+   */
+  totalTaxAmount?: number;
+  /**
+   * Tax type of the order. Possible values are net (position amounts will be provided net, taxes have to be added), gross (position amounts will be provided gross, tax is already included). See below for information about limitations of net vouchers.
+   */
+  taxType: string;
+  /**
+   * Set to true if the Collective Contact (customer/vendor) within Lexware should be used. If used, the optional contactId will be ignored.
+   */
+  useCollectiveContact?: boolean;
+  /**
+   * Name of the recipient or invoicing party if the collective contact is used. Please note that if you change the contact name, the voucher will have an individual contact name but is still assigned to the collective contact. Also, changing the contact name does not result in the name of the collective contact being changed.
+   */
+  contactName?: string;
+  /**
+   * If not using the collective contact option, an existing contact id must be provided. This must exist within Lexware before and can be created via the Contacts endpoint. If a contact is assigned to a voucher, its role must either be Customer, or both Customer and Vendor.
+   */
+  contactId?: string;
+  /**
+   * Any comments or remarks to the order. This field is part of the full text search of Lexware, any information for finding the voucher can be placed here as convenience of the Lexware user.
+   */
+  remark?: string;
+  /**
+   * Positions of the voucher grouped by tax rate. The specification of voucherItems objects can be found below.
+   */
+  voucherItems?: VoucherCreateItem[];
+  /**
+   * A list of voucher image file uuids assigned to the voucher. Voucher images can be uploaded using the sub-resource endpoint Upload a File to a Voucher. Please note: Each file (voucher image) can only be assigned once, and omitting existing file ids during updates will delete the files permanently.
+   */
+  files?: string[];
+  /**
+   * The instant of time when the voucher was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the voucher was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking. Set to 0 for initial POST, for PUT get latest version from Lexware (via GET) and merge with your changes. Please note: If the version did not match the version stored in your system, the user must be informed about losing changes from Lexware.
+   */
+  version?: number;
+};
+
+export type VoucherCreateItem = {
+  /**
+   * Amount of the position. Net or gross amount, according to the voucher's taxType. Format must be ##.00 (119.00).
+   */
+  amount: number;
+  /**
+   * Tax amount of the voucher's item. Format must be ##.00 (19.00).
+   */
+  taxAmount: number;
+  /**
+   * Tax rate as percentage value. See the "Supported tax rates" FAQ for more information and a list of possible values. (e.g. 19).
+   */
+  taxRatePercent: number;
+  /**
+   * Booking category for this voucher's revenue or expenditure. Supported and appropriate categoryId's can be found here.
+   */
+  categoryId: string;
+};
+
 export type VoucherItem = {
   /**
    * Amount of the position. Net or gross amount, according to the voucher's taxType. Format must be ##.00 (119.00).
@@ -3460,7 +5566,7 @@ export type VoucherlistItem = {
   /**
    * The id of an existing contact in Lexware which is the recipient or invoicing party. Will be null for the Collective Contact.
    */
-  contactId?: string;
+  contactId?: string | null;
   /**
    * Name of the recipient or invoicing party.
    */
@@ -3561,6 +5667,94 @@ export type VoucherPage = {
   sort?: JsonValue[];
 };
 
+export type VoucherUpdate = {
+  /**
+   * Unique id of the voucher generated on creation by Lexware.
+   */
+  id?: string;
+  /**
+   * Unique id of the organization the voucher was generated on.
+   */
+  organizationId?: string;
+  /**
+   * Type of the voucher. Possible values are salesinvoice (e.g. for sales orders), salescreditnote (e.g. for refunds or returned sales orders), purchaseinvoice and purchasecreditnote. Note that the same categoryId can be used for salescreditnotes and for salesinvoices.
+   */
+  type?: string;
+  /**
+   * Billing state of the voucher. Possible values are blank, open, paid, paidoff, voided, transferred, sepadebit, or unchecked.
+   * Only open and unchecked are writeable leveraging the Lexware API. Vouchers with status blank are read-only and to be ignored until unchecked or open.
+   */
+  voucherStatus?: string;
+  /**
+   * Number of the voucher. Should be the order's identification/reference number.
+   */
+  voucherNumber?: string;
+  /**
+   * Date when the voucher was issued. Format must be `yyyy-MM-dd` (e.g. 2023-06-28).
+   */
+  voucherDate?: string;
+  /**
+   * Date when the purchased item/service has to be shipped/supplied. If it is a period of time, the end date must be given. Format must be `yyyy-MM-dd` (e.g. 2023-07-02). Please note: ShippingDate can only be specified for voucher types salesinvoice and salescreditnote.
+   */
+  shippingDate?: string;
+  /**
+   * Date when the voucher's payment has to be settled. Format must be `yyyy-MM-dd` (e.g. 2023-06-28).
+   */
+  dueDate?: string;
+  /**
+   * Total gross amount of the voucher. Must match the sum of all positions with added/calculated tax amounts. Format must be ##.00 (119.00).
+   */
+  totalGrossAmount?: number;
+  /**
+   * Total tax amount of the voucher. Must match the sum of all positions' tax amounts. Format must be ##.00 (19.00).
+   */
+  totalTaxAmount?: number;
+  /**
+   * Tax type of the order. Possible values are net (position amounts will be provided net, taxes have to be added), gross (position amounts will be provided gross, tax is already included). See below for information about limitations of net vouchers.
+   */
+  taxType?: string;
+  /**
+   * Set to true if the Collective Contact (customer/vendor) within Lexware should be used. If used, the optional contactId will be ignored.
+   */
+  useCollectiveContact?: boolean;
+  /**
+   * Name of the recipient or invoicing party if the collective contact is used. Please note that if you change the contact name, the voucher will have an individual contact name but is still assigned to the collective contact. Also, changing the contact name does not result in the name of the collective contact being changed.
+   */
+  contactName?: string;
+  /**
+   * If not using the collective contact option, an existing contact id must be provided. This must exist within Lexware before and can be created via the Contacts endpoint. If a contact is assigned to a voucher, its role must either be Customer, or both Customer and Vendor.
+   */
+  contactId?: string;
+  /**
+   * Any comments or remarks to the order. This field is part of the full text search of Lexware, any information for finding the voucher can be placed here as convenience of the Lexware user.
+   */
+  remark?: string;
+  /**
+   * Positions of the voucher grouped by tax rate. The specification of voucherItems objects can be found below.
+   */
+  voucherItems?: VoucherItem[];
+  /**
+   * A list of voucher image file uuids assigned to the voucher. Voucher images can be uploaded using the sub-resource endpoint Upload a File to a Voucher. Please note: Each file (voucher image) can only be assigned once, and omitting existing file ids during updates will delete the files permanently.
+   */
+  files?: string[];
+  /**
+   * The instant of time when the voucher was created by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  createdDate?: string;
+  /**
+   * The instant of time when the voucher was updated by Lexware in format `yyyy-MM-ddTHH:mm:ss.SSSXXX` as described in RFC 3339/ISO 8601 (e.g. 2023-02-21T00:00:00.000+01:00).
+   *
+   * Output only.
+   */
+  updatedDate?: string;
+  /**
+   * Version (revision) number which will be increased on each change to handle optimistic locking. Set to 0 for initial POST, for PUT get latest version from Lexware (via GET) and merge with your changes. Please note: If the version did not match the version stored in your system, the user must be informed about losing changes from Lexware.
+   */
+  version: number;
+};
+
 /**
  * The operations of the Lexware API this template offers, as methods.
  * Methods that change data may ask the user first.
@@ -3593,7 +5787,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Article;
+    body: ArticleCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createArticle", input);
   }
@@ -3621,7 +5815,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Article;
+    body: ArticleUpdate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "updateArticle", input);
   }
@@ -3723,7 +5917,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Contact;
+    body: ContactCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createContact", input);
   }
@@ -3767,7 +5961,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Contact;
+    body: ContactUpdate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "updateContact", input);
   }
@@ -3967,7 +6161,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: CreditNote;
+    body: CreditNoteCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createCreditNote", input);
   }
@@ -4118,7 +6312,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: DeliveryNote;
+    body: DeliveryNoteCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createDeliveryNote", input);
   }
@@ -4258,7 +6452,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Dunning;
+    body: DunningCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createDunning", input);
   }
@@ -4372,7 +6566,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: EventSubscription;
+    body: EventSubscriptionCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createEventSubscription", input);
   }
@@ -4625,7 +6819,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Invoice;
+    body: InvoiceCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createInvoice", input);
   }
@@ -4786,7 +6980,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: OrderConfirmation;
+    body: OrderConfirmationCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createOrderConfirmation", input);
   }
@@ -4922,7 +7116,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Quotation;
+    body: QuotationCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createQuotation", input);
   }
@@ -5191,7 +7385,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Voucher;
+    body: VoucherCreate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "createVoucher", input);
   }
@@ -5223,7 +7417,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
     /**
      * The request body.
      */
-    body: Voucher;
+    body: VoucherUpdate;
   }): Promise<LexwareResult<ActionResult>> {
     return run(this.env, this.ctx.props, "updateVoucher", input);
   }
@@ -5273,7 +7467,7 @@ export class LexwareApi extends WorkerEntrypoint<TemplateEnvironment, LexwarePro
    *
    * To remove files from a voucher, simply update the voucher and omit the file ids you want to remove. Removed files will be finally deleted in Lexware.
    *
-   * Asks the user first when their approval level is `all_changes`.
+   * Asks the user first unless their approval level is `none`.
    */
   async uploadVoucherFile(input: {
     id: string;

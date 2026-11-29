@@ -211,6 +211,16 @@ describe("Lexware app", () => {
       'Run the Lexware change "createInvoice"? It creates data.',
     );
     expect(question.inputRequests.approve.message).toContain('"finalize": true');
+
+    // Lexware reads a finalize parameter of any value, so any value but false asks.
+    expect(await alice.json("/rpc/invoice?finalize=text")).toMatchObject({
+      resultType: "input_required",
+    });
+
+    // A receipt attached to an existing voucher changes it.
+    expect(await alice.json("/rpc/upload-voucher")).toMatchObject({
+      resultType: "input_required",
+    });
     expect(await alice.json("/rpc/delete-article")).toEqual({
       resultType: "input_required",
       inputRequests: {

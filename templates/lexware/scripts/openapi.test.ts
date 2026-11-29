@@ -4,7 +4,8 @@ import { describe, type Rules } from "./openapi.ts";
 // A frozen excerpt in the form of Lexware's API reference: a resource whose
 // properties link their details or name them in a label, a list of a linked
 // object, a list of text and an item that holds itself; a create and a pursue
-// section of one operation, a filter table and the paging section.
+// section of one operation with its required properties and a request
+// sample, a filter table with an answer's sample and the paging section.
 const page = `<html><body><ul class="toc"><li>Navigation</li></ul>
 <h1 id='quotes-endpoint'>Quotes Endpoint</h1>
 <h2 id='quotes-endpoint-quote-properties'>Quote Properties</h2>
@@ -12,7 +13,7 @@ const page = `<html><body><ul class="toc"><li>Navigation</li></ul>
 <div class="highlight"><pre class="highlight json tab-json"><code>{}</code></pre></div>
 <table><thead><tr><th>&nbsp; Property</th><th>Description</th></tr></thead><tbody>
 <tr><td>id <br><code>uuid</code></td><td>Unique id.<br><em>Read-only.</em></td></tr>
-<tr><td>title<br><code>string</code></td><td>Title with <code>**bold**</code> &amp; more ✓.</td></tr>
+<tr class="even"><td>title<br><code>string</code></td><td>Title with <code>**bold**</code> &amp; more ✓.</td></tr>
 <tr><td><a href="#quotes-address-details">address</a> <br><code>object</code></td><td>The address. For details see below.</td></tr>
 <tr><td>price<br><code>object</code></td><td>The price.</td></tr>
 <tr><td>lineItems <br><code>list</code></td><td>Each entry is an object of <a href="#quotes-line-item-details">line item</a>.</td></tr>
@@ -40,11 +41,26 @@ const page = `<html><body><ul class="toc"><li>Navigation</li></ul>
 <tr><td>BASIC</td><td>A value, not a property.</td></tr>
 </tbody></table>
 <h2 id='quotes-endpoint-create-a-quote'>Create a Quote</h2>
-<div class="highlight"><pre class="highlight shell tab-shell"><code>curl https://api.lexware.io/v1/quotes</code></pre></div>
+<div class="highlight"><pre class="highlight shell tab-shell"><code>curl https://api.lexware.io/v1/quotes
+-X POST
+-d '
+{
+  "title": "Angebot für Grünflächen ✓",
+  "address": { "city": "Köln" },
+  "lineItems": [{ "name": "Beratung", "discountPercentage": 0 }]
+}
+'
+</code></pre></div>
 <p><code>POST {resourceurl}/v1/quotes[?finalize=true]</code></p>
 <p>Quotes are drafts unless <code>finalize</code> is set.</p>
 <table><thead><tr><th>Property</th><th>Required</th><th>Notes</th></tr></thead><tbody>
 <tr><td>title</td><td>Yes</td><td></td></tr>
+<tr><td>address</td><td>Yes</td><td></td></tr>
+<tr><td>version</td><td>Yes</td><td>Set to 0</td></tr>
+</tbody></table>
+<p><strong>Address Required Properties</strong></p>
+<table><thead><tr><th>Property</th><th>Required</th><th>Notes</th></tr></thead><tbody>
+<tr><td>city</td><td>Yes</td><td></td></tr>
 </tbody></table>
 <h2 id='quotes-endpoint-pursue-to-a-quote'>Pursue to a Quote</h2>
 <p><code>POST {resourceurl}/v1/quotes?precedingSalesVoucherId={id}[&amp;finalize=true]</code></p>
@@ -55,6 +71,7 @@ const page = `<html><body><ul class="toc"><li>Navigation</li></ul>
 <table><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
 <tr><td>title<br><code>string</code></td><td>Finds quotes by title.</td></tr>
 </tbody></table>
+<div class="highlight"><pre class="highlight json tab-json"><code>{ "content": [{ "title": "Angebot", "status": null }], "totalPages": 1 }</code></pre></div>
 <h2 id='quotes-endpoint-download-a-quote-file'>Download a Quote File</h2>
 <p><code>GET {resourceurl}/v1/quotes/{id}/file</code></p>
 <table><thead><tr><th>document profile</th><th>*/*</th></tr></thead><tbody>
@@ -104,7 +121,12 @@ suite("Lexware's API reference as OpenAPI", () => {
           description: "Each entry is of type string.",
         },
         // Enums stay open: the description names the current values.
-        status: { type: "string", description: "Possible values are draft and open." },
+        // An answer's sample shows the status may be null.
+        status: {
+          type: "string",
+          nullable: true,
+          description: "Possible values are draft and open.",
+        },
         version: { type: "integer", description: "Version." },
       },
     });
@@ -113,6 +135,8 @@ suite("Lexware's API reference as OpenAPI", () => {
       properties: {
         name: { type: "string", description: "The name." },
         subItems: { type: "array", items: ref("QuoteLineItem"), description: "Alternative items." },
+        // A request's sample sends a field the tables leave out.
+        discountPercentage: { type: "number" },
       },
     });
     expect(api.components.schemas["QuotePrice"]).toMatchObject({
@@ -141,12 +165,12 @@ suite("Lexware's API reference as OpenAPI", () => {
         { name: "Accept", in: "header", required: true },
         { name: "precedingSalesVoucherId", in: "query", required: false },
       ],
-      requestBody: { content: { "application/json": { schema: ref("Quote") } } },
+      requestBody: { content: { "application/json": { schema: ref("QuoteCreate") } } },
       responses: { "200": { content: { "application/json": { schema: ref("ActionResult") } } } },
     });
     expect(create).toMatchObject({
       description:
-        "Quotes are drafts unless `finalize` is set.\n\nProperty | Required | Notes\ntitle | Yes | \n\nPursue to a Quote\n\nPursues a preceding voucher.",
+        "Quotes are drafts unless `finalize` is set.\n\nProperty | Required | Notes\ntitle | Yes | \naddress | Yes | \nversion | Yes | Set to 0\n\nAddress Required Properties\n\nProperty | Required | Notes\ncity | Yes | \n\nPursue to a Quote\n\nPursues a preceding voucher.",
     });
 
     expect(api.paths["/v1/quotes"]?.["get"]).toMatchObject({
@@ -169,6 +193,18 @@ suite("Lexware's API reference as OpenAPI", () => {
     expect(download).toMatchObject({ description: "document profile | */*\nXRechnung | .xml" });
   });
 
+  it("requires the fields a create's tables and every request sample name", () => {
+    // The sample leaves out the version, which stays optional.
+    expect(api.components.schemas["QuoteCreate"]).toMatchObject({
+      required: ["title", "address"],
+      properties: { address: { $ref: "#/components/schemas/QuoteCreateAddress" } },
+    });
+    expect(api.components.schemas["QuoteCreateAddress"]).toMatchObject({ required: ["city"] });
+    // The resource itself requires nothing, as answers may leave out any field.
+    expect(api.components.schemas["Quote"]).not.toHaveProperty("required");
+    expect(api.components.schemas["QuoteAddress"]).not.toHaveProperty("required");
+  });
+
   it("stops when the page and the results no longer match", () => {
     const { "GET /v1/quotes": _, ...partial } = rules.results;
 
@@ -184,6 +220,18 @@ suite("Lexware's API reference as OpenAPI", () => {
     expect(() =>
       describe(page.replace("<h1 id='paging-of-resources'>", "<h1 id='paging'>"), rules),
     ).toThrow("Lexware's API reference no longer describes paging");
+    expect(() =>
+      describe(
+        page.replace("<td>version <br><code>integer</code></td>", "<td>version</td>"),
+        rules,
+      ),
+    ).toThrow("A property of Quote no longer reads as one");
+    expect(() =>
+      describe(
+        page.replace("<strong>Address Required Properties</strong>", "<strong>Addr</strong>"),
+        rules,
+      ),
+    ).toThrow('"Addr" names no property of Quote');
     expect(() => describe("<html></html>", rules)).toThrow(
       "Lexware's API reference no longer has its sections",
     );

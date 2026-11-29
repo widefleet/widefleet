@@ -7,6 +7,13 @@
 // each operation answers with, which the page shows only as samples. A request
 // line the results do not list, or a listed operation the page no longer
 // shows, stops the generator, so the template follows every change of the API.
+//
+// The samples complete the tables: a request's field the tables leave out,
+// such as a dunning's `totalPrice`, and an answer's null. Each create and
+// update takes its own body, which requires the fields the page's required
+// properties tables and every request sample name.
+
+import { z } from "zod";
 
 /** Lexware's API reference, which the description is read from. */
 export const docsPage = "https://developers.lexware.io/docs/";
@@ -24,6 +31,7 @@ interface Schema {
   items?: Schema;
   additionalProperties?: true;
   enum?: string[];
+  nullable?: true;
   $ref?: string;
 }
 
@@ -239,7 +247,30 @@ type Block =
   | { kind: "heading"; level: number; id: string; title: string }
   | { kind: "anchor"; id: string }
   | { kind: "table"; table: Table; anchor: string | null; label: string | null }
+  | { kind: "sample"; request: boolean; value: Json }
   | { kind: "text"; html: string };
+
+const json = z.json();
+
+type Json = z.infer<typeof json>;
+
+const jsonObject = z.record(z.string(), json);
+
+// A sample: a request's body, which curl sends with `-d`, or an answer. A
+// sample that is no JSON, such as a download, shows no fields.
+const sample = (html: string): Block | null => {
+  const code = decode(html.replace(/<[^>]+>/g, "")).trim();
+  const body = /\s-d\s+'([\s\S]*)'$/.exec(code)?.[1];
+  const source = body ?? (/^[[{]/.test(code) ? code : null);
+
+  if (source === null) return null;
+
+  try {
+    return { kind: "sample", request: body !== undefined, value: json.parse(JSON.parse(source)) };
+  } catch {
+    return null;
+  }
+};
 
 const cells = (row: string, tag: "td" | "th") =>
   [...row.matchAll(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "g"))].map(
@@ -251,16 +282,19 @@ const table = (html: string): Table => {
 
   return {
     headers: cells(head, "th").map((cell) => text(cell)),
-    rows: [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((row) => cells(row[1] ?? "", "td")),
+    rows: [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) =>
+      cells(row[1] ?? "", "td"),
+    ),
   };
 };
 
+// Tags may carry attributes, such as a class the page's styles add.
 const blockPattern =
-  /<h([1-3]) id='([^']+)'>([\s\S]*?)<\/h\1>|<div id="([^"]+)"><\/div>|<table>([\s\S]*?)<\/table>|<blockquote>[\s\S]*?<\/blockquote>|<div class="highlight">[\s\S]*?<\/div>|<aside[^>]*>([\s\S]*?)<\/aside>|<ul>([\s\S]*?)<\/ul>|<p>([\s\S]*?)<\/p>/g;
+  /<h([1-3])\s+id=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/h\1>|<div\s+id=['"]([^'"]+)['"][^>]*><\/div>|<table\b[^>]*>([\s\S]*?)<\/table>|<blockquote\b[^>]*>[\s\S]*?<\/blockquote>|<div\s+class=['"]highlight['"][^>]*>([\s\S]*?)<\/div>|<aside\b[^>]*>([\s\S]*?)<\/aside>|<ul\b[^>]*>([\s\S]*?)<\/ul>|<p\b[^>]*>([\s\S]*?)<\/p>/g;
 
 /** The page's content in order: headings, anchors, tables with their anchor and label, and text. */
 const blocks = (html: string) => {
-  const start = html.indexOf("<h1 id='");
+  const start = html.search(/<h1\s+id=/);
 
   if (start < 0) throw new Error("Lexware's API reference no longer has its sections");
 
@@ -269,7 +303,7 @@ const blocks = (html: string) => {
   let label: string | null = null;
 
   for (const match of html.slice(start).matchAll(blockPattern)) {
-    const [, level, id, title, div, tableHtml, aside, list, paragraph] = match;
+    const [, level, id, title, div, tableHtml, code, aside, list, paragraph] = match;
 
     if (level && id && title !== undefined) {
       found.push({ kind: "heading", level: Number(level), id, title: text(title) });
@@ -282,6 +316,10 @@ const blocks = (html: string) => {
       found.push({ kind: "table", table: table(tableHtml), anchor, label });
       anchor = null;
       label = null;
+    } else if (code !== undefined) {
+      const shown = sample(code);
+
+      if (shown) found.push(shown);
     } else if (aside !== undefined || list !== undefined) {
       found.push({ kind: "text", html: aside ?? `<ul>${list}</ul>` });
     } else if (paragraph !== undefined) {
@@ -340,11 +378,13 @@ const row = (cells: string[]): Row | null => {
   // The name links to its details, or the description does, such as "Each
   // entry is an object of address".
   const links = [nameHtml, description].flatMap((html) =>
-    [...html.matchAll(/<a href="#([^"]+)">/g)].map((match) => match[1] ?? ""),
+    [...html.matchAll(/<a\b[^>]*\bhref="#([^"]+)"/g)].map((match) => match[1] ?? ""),
   );
 
   const name = text(nameHtml);
-  const type = [...typeHtml.matchAll(/<code>([^<]*)<\/code>/g)].at(-1)?.[1]?.toLowerCase() ?? null;
+
+  const type =
+    [...typeHtml.matchAll(/<code\b[^>]*>([^<]*)<\/code>/g)].at(-1)?.[1]?.toLowerCase() ?? null;
 
   if (!/^[A-Za-z][\w.]*$/.test(name)) return null;
 
@@ -466,7 +506,10 @@ const resourceSchemas = (
     for (const cells of table.rows) {
       const property = row(cells);
 
-      if (!property || (property.type === null && !property.list)) continue;
+      // A row the page writes differently than all others would drop its
+      // property silently, so it stops the generator.
+      if (!property || (property.type === null && !property.list))
+        throw new Error(`A property of ${schemaName} no longer reads as one: ${cells.join(" | ")}`);
 
       const many = property.type === "list" || property.list;
       const found = many || property.type === "object" ? detailsOf(property) : null;
@@ -622,14 +665,14 @@ const prose = (section: Block[]) =>
     .filter(Boolean)
     .join("\n\n");
 
-const json = (schema: Schema): OperationObject["responses"] => ({
+const jsonAnswer = (schema: Schema): OperationObject["responses"] => ({
   "200": { description: "OK", content: { "application/json": { schema } } },
 });
 
 const fixedAnswers = {
-  action: json(ref("ActionResult")),
-  document: json(ref("DocumentFile")),
-  upload: json(ref("FileUpload")),
+  action: jsonAnswer(ref("ActionResult")),
+  document: jsonAnswer(ref("DocumentFile")),
+  upload: jsonAnswer(ref("FileUpload")),
   file: {
     "200": {
       description: "The file",
@@ -639,20 +682,37 @@ const fixedAnswers = {
   none: { "204": { description: "No content" } },
 } satisfies Record<string, OperationObject["responses"]>;
 
+// The schema of an answer that lists a resource, which its samples complete.
+const resultSchema = (result: Result): Schema | null => {
+  if ("answer" in result) return null;
+
+  if ("schema" in result) return ref(result.schema);
+
+  if ("list" in result) return { type: "array", items: ref(result.list) };
+
+  if ("content" in result)
+    return {
+      type: "object",
+      properties: { content: { type: "array", items: ref(result.content) } },
+    };
+
+  return ref(`${result.page}Page`);
+};
+
 const responseOf = (result: Result) => {
   if ("answer" in result) return fixedAnswers[result.answer];
 
-  if ("schema" in result) return json(ref(result.schema));
+  if ("schema" in result) return jsonAnswer(ref(result.schema));
 
-  if ("list" in result) return json({ type: "array", items: ref(result.list) });
+  if ("list" in result) return jsonAnswer({ type: "array", items: ref(result.list) });
 
   if ("content" in result)
-    return json({
+    return jsonAnswer({
       type: "object",
       properties: { content: { type: "array", items: ref(result.content) } },
     });
 
-  return json(ref(`${result.page}Page`));
+  return jsonAnswer(ref(`${result.page}Page`));
 };
 
 // The body an upload sends: the file, and for the files endpoint its upload type.
@@ -678,6 +738,281 @@ const uploadBody = (path: string) => {
       },
     },
   } as const;
+};
+
+// --- Samples and required properties ---
+
+const schemaPrefix = "#/components/schemas/";
+
+/** The schema a value refers to, or the value itself. */
+const resolved = (schemas: Map<string, Schema>, value: Schema) =>
+  value.$ref ? schemas.get(value.$ref.slice(schemaPrefix.length)) : value;
+
+/** The schema of a sample's value, for a field the tables leave out. */
+const inferred = (value: Json): Schema => {
+  if (value === null) return {};
+
+  if (Array.isArray(value)) {
+    const [first] = value;
+
+    return { type: "array", items: first === undefined ? {} : inferred(first) };
+  }
+
+  const object = jsonObject.safeParse(value);
+
+  if (object.success)
+    return {
+      type: "object",
+      properties: Object.fromEntries(
+        Object.entries(object.data).map(([name, field]) => [name, inferred(field)] as const),
+      ),
+    };
+
+  if (z.string().safeParse(value).success) return { type: "string" };
+
+  if (z.number().safeParse(value).success) return { type: "number" };
+
+  return { type: "boolean" };
+};
+
+/**
+ * Completes a schema with a sample: a request's fields that the tables leave
+ * out, and the nulls an answer shows, such as a paused template's
+ * `nextExecutionDate`.
+ */
+const complete = (
+  schemas: Map<string, Schema>,
+  value: Schema,
+  shown: Json,
+  request: boolean,
+): void => {
+  const target = resolved(schemas, value);
+
+  if (!target) return;
+
+  if (target.items && Array.isArray(shown)) {
+    for (const item of shown) complete(schemas, target.items, item, request);
+
+    return;
+  }
+
+  const object = jsonObject.safeParse(shown);
+
+  if (!object.success || !target.properties) return;
+
+  for (const [name, field] of Object.entries(object.data)) {
+    const property = target.properties[name];
+
+    if (!property) {
+      if (request && field !== null) target.properties[name] = inferred(field);
+
+      continue;
+    }
+
+    if (field === null) {
+      if (!request) property.nullable = true;
+
+      continue;
+    }
+
+    complete(schemas, property, field, request);
+  }
+};
+
+// A required properties table: `Property | Required | Notes`.
+const isRequired = (table: Table) =>
+  /property/i.test(table.headers[0] ?? "") && /^required$/i.test(table.headers[1] ?? "");
+
+/** What one create or update shows of its body: required properties tables and samples. */
+interface Write {
+  method: string;
+  resource: string;
+  tables: { label: string | null; table: Table }[];
+  samples: Json[];
+}
+
+/** The objects a sample holds at a path of properties, through lists. */
+const objectsAt = (shown: Json, path: string[]): { [name: string]: Json }[] => {
+  if (Array.isArray(shown)) return shown.flatMap((item) => objectsAt(item, path));
+
+  const object = jsonObject.safeParse(shown);
+
+  if (!object.success) return [];
+
+  const [first, ...rest] = path;
+
+  if (first === undefined) return [object.data];
+  const field = object.data[first];
+
+  return field === undefined ? [] : objectsAt(field, rest);
+};
+
+/**
+ * The body schema of a create or update: a copy of the resource's schemas
+ * that requires the fields its required properties tables name, such as
+ * `InvoiceCreate` with `InvoiceCreateAddress`. A field that a request sample
+ * leaves out stays optional, as the page shows it can be. An update requires
+ * the version that optimistic locking checks.
+ */
+const writeSchema = (schemas: Map<string, Schema>, write: Write) => {
+  const { resource, tables, samples } = write;
+  const root = `${resource}${write.method === "PUT" ? "Update" : "Create"}`;
+  // The copy of each schema the body requires fields of, by the original's name.
+  const copies = new Map<string, string>();
+
+  const copy = (original: string) => {
+    const made = copies.get(original);
+
+    if (made) return made;
+
+    if ([...copies.values()].includes(original)) return original;
+    const name = `${root}${original.startsWith(resource) ? original.slice(resource.length) : original}`;
+    const source = schemas.get(original);
+
+    if (!source) throw new Error(`${root} refers to the unknown ${original}`);
+
+    if (schemas.has(name)) throw new Error(`${name} is already a schema`);
+    schemas.set(name, structuredClone(source));
+    copies.set(original, name);
+
+    return name;
+  };
+
+  // Whether a label names a property, such as "Tax Condition Required
+  // Properties" naming `taxConditions`.
+  const names = (label: string, name: string) => {
+    const key = labelWords(label)
+      .filter((word) => !/^required$/i.test(word))
+      .join("")
+      .toLowerCase();
+
+    const value = name.toLowerCase();
+
+    return [key, `${key}s`, `${key}es`].includes(value) || `${value}s` === key;
+  };
+
+  // The properties a label names, such as "Tax Condition Required
+  // Properties" naming `taxConditions`, as paths of property names. A label
+  // may name the property, the properties on the way, such as "Company Contact
+  // Person Details" for `company.contactPersons`, or the schema the property
+  // holds, such as "Address Details" for the billing and shipping addresses.
+  // A named property holds every field the table lists.
+  const pathsOf = (label: string, fields: string[]) => {
+    const start = schemas.get(resource);
+    const queue: { schema: Schema; path: string[] }[] = start ? [{ schema: start, path: [] }] : [];
+    const visited = new Set<Schema>();
+    const found: string[][] = [];
+
+    for (const { schema, path } of queue) {
+      if (visited.has(schema)) continue;
+      visited.add(schema);
+
+      for (const [name, property] of Object.entries(schema.properties ?? {})) {
+        const held = property.items ?? property;
+        const inner = resolved(schemas, held);
+        const schemaName = held.$ref?.slice(schemaPrefix.length).replace(resource, "") ?? "";
+
+        const candidates = [name, [...path, name].join(""), schemaName];
+
+        if (
+          candidates.some((value) => names(label, value)) &&
+          fields.every((field) => Object.hasOwn(inner?.properties ?? {}, field))
+        )
+          found.push([...path, name]);
+
+        if (inner) queue.push({ schema: inner, path: [...path, name] });
+      }
+    }
+
+    return found;
+  };
+
+  // The copied schema at a path, copying each schema on the way.
+  const copied = (path: string[]) => {
+    let current = schemas.get(copy(resource));
+
+    for (const name of path) {
+      const property = current?.properties?.[name];
+
+      if (!property) throw new Error(`${root} has no ${path.join(".")}`);
+      const inner = property.items ?? property;
+
+      if (inner.$ref) inner.$ref = `${schemaPrefix}${copy(inner.$ref.slice(schemaPrefix.length))}`;
+
+      current = resolved(schemas, inner);
+    }
+
+    if (!current) throw new Error(`${root} has no ${path.join(".")}`);
+
+    return current;
+  };
+
+  const requireField = (schema: Schema, field: string) => {
+    const property = schema.properties?.[field];
+
+    if (!schema.properties || !property)
+      throw new Error(`${root} requires ${field}, which it does not have`);
+
+    // Lexware marks the version read-only, but a create and an update send it.
+    const { readOnly: _, ...sent } = property;
+    schema.properties[field] = sent;
+    schema.required = [...new Set([...(schema.required ?? []), field])];
+  };
+
+  // The fields the body's own required properties table lists.
+  const rootFields = tables.flatMap(({ label, table }) =>
+    label === null ? table.rows.map((cells) => text(cells[0] ?? "")) : [],
+  );
+
+  for (const { label, table } of tables) {
+    const rows = table.rows.map((cells) => ({
+      field: text(cells[0] ?? ""),
+      required: /^yes$/i.test(text(cells[1] ?? "")),
+    }));
+
+    let paths =
+      label === null
+        ? [[]]
+        : pathsOf(
+            label,
+            rows.map(({ field }) => field),
+          );
+
+    // A required object the properties tables leave out, such as a delivery
+    // note's shipping conditions, is sent with the fields its table lists.
+    const listed = label === null ? undefined : rootFields.find((field) => names(label, field));
+    const body = schemas.get(copy(resource));
+
+    if (!paths.length && listed && body?.properties && !body.properties[listed]) {
+      body.properties[listed] = {
+        type: "object",
+        additionalProperties: true,
+        properties: Object.fromEntries(rows.map(({ field }) => [field, {}] as const)),
+      };
+
+      paths = [[listed]];
+    }
+
+    if (!paths.length) throw new Error(`"${label}" names no property of ${resource}`);
+
+    const objects = paths.flatMap((path) => samples.flatMap((shown) => objectsAt(shown, path)));
+
+    for (const path of paths) {
+      const schema = copied(path);
+
+      for (const { field, required } of rows)
+        if (required && objects.every((object) => Object.hasOwn(object, field)))
+          requireField(schema, field);
+    }
+  }
+
+  if (write.method === "PUT") {
+    const schema = copied([]);
+
+    if (schema.properties?.["version"]) requireField(schema, "version");
+  }
+
+  return schemas.has(root) ? root : resource;
 };
 
 /** The OpenAPI description of the API the page describes. */
@@ -756,6 +1091,7 @@ export const describe = (html: string, rules: Rules = { resources, results }) =>
 
   const paths = new Map<string, Map<string, OperationObject>>();
   const seen = new Set<string>();
+  const writes = new Map<string, Write>();
 
   for (const section of all) {
     // One section may show an operation twice, such as the next recurring
@@ -778,6 +1114,34 @@ export const describe = (html: string, rules: Rules = { resources, results }) =>
 
       seen.add(key);
       const [method = "", path = ""] = key.split(" ");
+
+      // A section's samples and required properties belong to its operation
+      // when it shows only one.
+      const own = byOperation.size === 1 ? section.blocks : [];
+
+      for (const block of own) {
+        if (block.kind !== "sample") continue;
+
+        if (block.request && rule.body && rule.body !== "upload")
+          complete(schemas, ref(rule.body), block.value, true);
+
+        const answer = resultSchema(rule.result);
+
+        if (!block.request && answer) complete(schemas, answer, block.value, false);
+      }
+
+      if (rule.body && rule.body !== "upload") {
+        const write = writes.get(key) ?? { method, resource: rule.body, tables: [], samples: [] };
+        writes.set(key, write);
+
+        for (const block of own) {
+          if (block.kind === "sample" && block.request) write.samples.push(block.value);
+
+          if (block.kind === "table" && isRequired(block.table))
+            write.tables.push({ label: block.label, table: block.table });
+        }
+      }
+
       const item = paths.get(path) ?? new Map<string, OperationObject>();
       paths.set(path, item);
 
@@ -882,6 +1246,18 @@ export const describe = (html: string, rules: Rules = { resources, results }) =>
 
       item.set(method.toLowerCase(), operation);
     }
+  }
+
+  // Each create and update sends its own body.
+  for (const [key, write] of writes) {
+    const [method = "", path = ""] = key.split(" ");
+    const operation = paths.get(path)?.get(method.toLowerCase());
+
+    if (operation)
+      operation.requestBody = {
+        required: true,
+        content: { "application/json": { schema: ref(writeSchema(schemas, write)) } },
+      };
   }
 
   const missing = Object.keys(rules.results).filter((key) => !seen.has(key));

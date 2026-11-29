@@ -122,5 +122,6 @@ export const operations = {
   "GET /v1/vouchers/{id}": { name: "getVoucher" },
   "PUT /v1/vouchers/{id}": { name: "updateVoucher", change: "update" },
   "GET /v1/vouchers": { name: "filterVouchers" },
-  "POST /v1/vouchers/{id}/files": { name: "uploadVoucherFile", change: "create" },
+  // A receipt attached to a voucher changes the voucher.
+  "POST /v1/vouchers/{id}/files": { name: "uploadVoucherFile", change: "update" },
 };

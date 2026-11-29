@@ -36,8 +36,10 @@ export const run = async <T>(
     const id = await callerId(caller.parse(properties.caller));
 
     // A finalized sales voucher enters the books and cannot be deleted, so it
-    // asks as changes do, although it is new.
-    const asked = input["finalize"] === true ? "update" : operation.change;
+    // asks as changes do, although it is new. Any value but false is sent as a
+    // parameter Lexware may read as true, so it asks too.
+    const finalize = input["finalize"];
+    const asked = finalize === undefined || finalize === false ? operation.change : "update";
 
     if (asks(await approvals(environment.DB, id).level(), asked)) {
       const approval = approvalAnswer.parse(properties.input)?.inputResponses.approve;

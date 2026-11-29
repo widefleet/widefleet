@@ -793,7 +793,7 @@ export const operations = {
     bodyRequired: true,
     response: "json",
     pageable: false,
-    change: "create",
+    change: "update",
     fixedHeaders: { Accept: "application/json" },
   },
 } satisfies Record<string, Operation>;

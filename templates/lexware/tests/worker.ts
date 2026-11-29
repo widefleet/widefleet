@@ -79,9 +79,15 @@ type Binding = Pick<
   | "deleteArticle"
   | "downloadInvoiceFile"
   | "uploadFile"
+  | "uploadVoucherFile"
   | "getVoucherlist"
   | "fetch"
 >;
+
+// The invoice method as a caller sees it that sends finalize as text.
+interface Untyped {
+  createInvoice(input: { body: object; finalize: string }): Promise<object>;
+}
 
 const invoice = (name: string) => ({
   voucherDate: "2026-11-28T00:00:00.000+01:00",
@@ -128,6 +134,10 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
     // SAFETY: TestApp implements every Binding method; the loopback stub calls
     // them over RPC with the same arguments and results.
     const app = stub as Binding;
+
+    // SAFETY: the same stub, as a caller without the generated types sees it;
+    // RPC passes any JSON to the method.
+    const untyped = stub as Untyped;
     const connection = this.ctx.exports.TestUserConnection({ props: { caller } });
     const url = new URL(request.url);
     const path = url.pathname;
@@ -164,6 +174,10 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
 
       if (url.searchParams.has("finalize")) input.finalize = true;
 
+      // A caller without the generated types may send finalize as text.
+      if (url.searchParams.get("finalize") === "text")
+        return Response.json(await untyped.createInvoice({ ...input, finalize: "true" }));
+
       return Response.json(await app.createInvoice(input));
     }
 
@@ -192,6 +206,14 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
             },
             type: "voucher",
           },
+        }),
+      );
+
+    if (path === "/rpc/upload-voucher")
+      return Response.json(
+        await app.uploadVoucherFile({
+          id: "1deeb1c1-47d6-43f9-9512-c18dd37826fe",
+          body: { file: { mimeType: "application/pdf", base64: btoa("%PDF") } },
         }),
       );
 
