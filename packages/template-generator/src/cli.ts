@@ -64,6 +64,7 @@ const configuration = z.discriminatedUnion("kind", [
     scopes: z.array(z.string()).optional(),
     required: z.record(z.string(), z.array(z.string())).optional(),
     nullableValues: z.array(z.string()).optional(),
+    enumValues: z.record(z.string(), z.record(z.string(), z.string().nullable())).optional(),
   }),
   z.object({
     kind: z.literal("openapi"),

@@ -272,6 +272,45 @@ describe("Discovery template generator", () => {
     expect(schema).toContain('"upload":"/upload/files/v1/files","change":"create"');
   });
 
+  it("uses the enum values the rules give in place of the description's", () => {
+    const kind = '"kind":{"type":"string","enum":["a","b"],"enumDescriptions":["First","Second"]}';
+
+    const withTags = document.replace(
+      kind,
+      `${kind},"tags":{"type":"array","items":{"type":"string","enum":["RED","DARK_BLUE"]}}`,
+    );
+
+    const operations = {
+      "example.users.items.send": "send",
+      "example.users.items.delete": "delete",
+    } as const;
+
+    const generate = (enumValues: Record<string, Record<string, string | null>>) =>
+      generateDiscovery(withTags, { operations, enumValues }, service, "").files["src/api.ts"];
+
+    const api = generate({
+      "Item.kind": { a: "alpha", b: null },
+      "Item.tags": { RED: "red", DARK_BLUE: "dark_blue" },
+    });
+
+    expect(api).toContain('kind?: "alpha";');
+    expect(api).toContain("- `alpha`: First");
+    expect(api).not.toContain("Second");
+    expect(api).toContain('tags?: ("red" | "dark_blue")[];');
+    expect(() => generate({ "Item.size": { a: "alpha" } })).toThrow(
+      "The rules name enum field Item.size, which the API does not have",
+    );
+    expect(() => generate({ "Item.kind": { a: "alpha" } })).toThrow(
+      "Item.kind has the new values b; add them to the rules",
+    );
+    expect(() => generate({ "Item.kind": { a: "alpha", b: "beta", c: "gamma" } })).toThrow(
+      "The rules map Item.kind's values c, which it no longer has",
+    );
+    expect(() => generate({ "Item.kind": { a: null, b: null } })).toThrow(
+      "The rules leave Item.kind without values",
+    );
+  });
+
   it("lets map entries be null where the rules say so and keeps names free for the imports", () => {
     const children = '"children":{"type":"array","items":{"$ref":"Item"}}';
 
