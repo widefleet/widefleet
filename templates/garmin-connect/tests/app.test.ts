@@ -351,6 +351,9 @@ describe("Garmin Connect personal API app", () => {
     // A refused key asks again, still on the way back.
     const refused = await alice.post("/connect", { key: "synthetic-unknown-key", ticket });
     expect(refused.headers.get("location")).toBe(`/?error=rejected&ticket=${ticket}`);
+    expect(await (await alice.request(`/?error=rejected&ticket=${ticket}`)).text()).toContain(
+      `<a href="/connect/complete?ticket=${ticket}&amp;error=cancelled">Cancel and go back</a>`,
+    );
 
     // A Garmin outage while checking the key asks again too.
     upstream.state.offline = true;
@@ -371,6 +374,18 @@ describe("Garmin Connect personal API app", () => {
     expect(completed.headers.get("location")).toBe(completionUrl);
     expect((await alice.request(`/connect/complete?ticket=${ticket}`)).status).toBe(410);
     expect(await alice.json("/rpc/personal/status")).toMatchObject({ connection: "connected" });
+
+    // Leaving without a key returns with the reason.
+    const again = await alice.request((await alice.prepare(completionUrl)).url);
+
+    const returning = z
+      .string()
+      .parse(
+        new URL(z.string().parse(again.headers.get("location")), origin).searchParams.get("ticket"),
+      );
+
+    const cancelled = await alice.request(`/connect/complete?ticket=${returning}&error=cancelled`);
+    expect(cancelled.headers.get("location")).toBe(`${completionUrl}&connectionError=failed`);
   });
 
   it("disconnects only the current user", async () => {

@@ -325,7 +325,7 @@ export const keyConnection = (environment: Environment, properties: Properties) 
 
         if (!completion)
           return gone(
-            "This connection link expired or was already used. Return to Widefleet and try again.",
+            "This connection link expired or was already used. Go back and open it again.",
           );
 
         const returning = new URL(completion).searchParams.get("ticket") ?? "";
@@ -338,10 +338,15 @@ export const keyConnection = (environment: Environment, properties: Properties) 
 
         if (!completionUrl)
           return gone(
-            "This connection has already completed or expired. Return to Widefleet to check your connection.",
+            "This connection has already completed or expired. Go back to check your connection.",
           );
+        const destination = new URL(completionUrl);
 
-        return redirect(completionUrl);
+        // The person left without saving a key.
+        if (url.searchParams.has("error"))
+          destination.searchParams.set("connectionError", "failed");
+
+        return redirect(destination.href);
       }
 
       if (request.method === "GET" && url.pathname === "/") {
@@ -370,7 +375,7 @@ export const keyConnection = (environment: Environment, properties: Properties) 
         const returning = ticket.safeParse(form.get("ticket"));
         const error = key.success ? await save(id, key.data) : "rejected";
 
-        // The page asks again, still on the way back to Widefleet.
+        // The page asks again, still on the way back to the calling page.
         if (error) {
           const query = new URLSearchParams({ error });
 
@@ -383,7 +388,7 @@ export const keyConnection = (environment: Environment, properties: Properties) 
 
         // The app allows forms to send only to itself, and Chromium applies that
         // to the redirects after a form too. The form ends on this app's page,
-        // which then navigates back to Widefleet.
+        // which then navigates back to the calling page.
         return returnPage(`/connect/complete?ticket=${returning.data}`);
       }
 

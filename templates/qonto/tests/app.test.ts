@@ -570,7 +570,7 @@ describe("Qonto personal account app", () => {
     const relay = z.string().parse((await alice.request(denied.href)).headers.get("location"));
     expect(new URL(relay).pathname).toBe("/connect/complete");
     expect((await alice.request(relay)).headers.get("location")).toBe(
-      `${completionUrl}&connectionError=1`,
+      `${completionUrl}&connectionError=failed`,
     );
     expect(await (await alice.request("/rpc/personal/status")).json()).toMatchObject({
       connection: "disconnected",

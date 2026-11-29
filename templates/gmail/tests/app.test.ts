@@ -117,6 +117,19 @@ describe("Gmail personal account app", () => {
     const page = await (await alice.request("/")).text();
     expect(page).toContain("/auth/callback/google");
     expect((await alice.request("/connect", "POST")).headers.get("location")).toBe("/");
+
+    // A link from an app leads to this page, which tells an administrator what to set up.
+    const launch = z.object({ url: z.url() }).parse(
+      await (
+        await runtime.dispatchFetch(`${origin}/rpc/personal/prepare`, {
+          method: "POST",
+          body: JSON.stringify({ completionUrl: "https://orders.example.test/inbox" }),
+          headers: { "test-subject": "alice" },
+        })
+      ).json(),
+    ).url;
+
+    expect((await alice.request(launch)).headers.get("location")).toBe("/");
   });
   it("links, sends typed requests with field selections and isolates users and issuers", async () => {
     const alice = browser("alice");
