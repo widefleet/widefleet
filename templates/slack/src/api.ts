@@ -10,44 +10,6 @@ import { type SlackProperties, run } from "./run.ts";
 import type { JsonObject, JsonValue } from "./selection.ts";
 
 /**
- * An app activity log entry.
- */
-export type Activity = {
-  /**
-   * Log level: trace, debug, info, warn, error or fatal.
-   */
-  level?: string;
-  /**
-   * Event type, for example `function_execution_started`, `function_execution_result`, `function_deployment`, `workflow_execution_started`.
-   */
-  event_type?: string;
-  /**
-   * Source of the log event: `slack` or `developer`.
-   */
-  source?: string;
-  /**
-   * Component type: `events_api`, `workflows`, `functions` or `tables`.
-   */
-  component_type?: string;
-  /**
-   * Component ID: 'FnXXXXXX' for functions, 'WfXXXXXX' for workflows.
-   */
-  component_id?: string;
-  /**
-   * Event details; the content depends on `event_type`.
-   */
-  payload?: {
-    [key: string]: JsonValue;
-  };
-  /**
-   * Timestamp in epoch microseconds.
-   */
-  created?: number;
-  trace_id?: string;
-  [key: string]: JsonValue;
-};
-
-/**
  * An app ID. App IDs typically begin with `A`.
  */
 export type AppId = string;
@@ -744,11 +706,6 @@ export type Criteria = {
   contains_text?: string;
   [key: string]: JsonValue;
 };
-
-/**
- * A direct message (IM) conversation ID. DM IDs begin with `D`.
- */
-export type DmId = string;
 
 /**
  * Undocumented by Slack (dnd.info, dnd.endSnooze, dnd.teamInfo); no example shows it. Free-form.
@@ -2630,6 +2587,32 @@ export type Subteam = {
 export type SubteamId = string;
 
 /**
+ * A workspace (team).
+ */
+export type Team = {
+  id?: TeamId;
+  name?: string;
+  domain?: string;
+  email_domain?: string;
+  /**
+   * Team icon URLs.
+   */
+  icon?: {
+    image_34?: string;
+    image_44?: string;
+    image_68?: string;
+    image_88?: string;
+    image_102?: string;
+    image_132?: string;
+    image_default?: boolean;
+    [key: string]: JsonValue;
+  };
+  enterprise_id?: EnterpriseId;
+  enterprise_name?: string;
+  [key: string]: JsonValue;
+};
+
+/**
  * A workspace (team) ID. Workspace IDs begin with `T`.
  */
 export type TeamId = string;
@@ -3332,7 +3315,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      teams?: {
+      teams?: (Team & {
         /**
          * ID of the workspace
          */
@@ -3354,7 +3337,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
           image_230?: string;
           image_default?: boolean;
         };
-      }[];
+      })[];
       /**
        * The cursor of the next page and any warnings.
        */
@@ -4747,11 +4730,17 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?: string | boolean | null;
+      attachments?:
+        | string
+        | boolean
+        | {
+            [key: string]: JsonValue;
+          }[]
+        | null;
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
-      blocks?: string | null;
+      blocks?: string | Blocks | null;
       /**
        * An encoded ID or channel name that represents a channel, private group, or IM channel to send the message to. See [below](#channels) for more details.
        */
@@ -4779,7 +4768,12 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with event_type and event_payload fields, presented as a URL-encoded string. You can also provide Work Object entity metadata using this parameter. Metadata you post to Slack is accessible to any app or user who is a member of that workspace.
        */
-      metadata?: string | null;
+      metadata?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }
+        | null;
       /**
        * Disable Slack markup parsing by setting to `false`. Enabled by default.
        */
@@ -4873,11 +4867,16 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?: string | null;
+      attachments?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }[]
+        | null;
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
-      blocks?: string | null;
+      blocks?: string | Blocks | null;
       /**
        * Channel, private group, or IM channel to send message to. Can be an encoded ID, or a name.
        */
@@ -4901,7 +4900,12 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with an `entities` array of work object entity metadata, presented as a URL-encoded string. Only entity metadata is supported: ephemeral messages are not persisted and never dispatch `message_metadata_*` events, so `event_type`/`event_payload` message metadata is ignored here. Each entity requires `entity_type`, `entity_payload`, `external_ref`, and `url`.
        */
-      metadata?: string | null;
+      metadata?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }
+        | null;
       /**
        * Change how messages are treated. Defaults to `none`. See [below](#formatting).
        */
@@ -5026,11 +5030,15 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?: string;
+      attachments?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }[];
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
-      blocks?: string;
+      blocks?: string | Blocks;
       /**
        * Channel, private group, or DM channel to send message to. Can be an encoded ID, or a name. See [below](#channels) for more details.
        */
@@ -5074,7 +5082,12 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with event_type and event_payload fields, presented as a URL-encoded string. Metadata you post to Slack is accessible to any app or user who is a member of that workspace.
        */
-      metadata?: string | null;
+      metadata?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }
+        | null;
     };
   }): Promise<
     SlackResult<{
@@ -5129,15 +5142,25 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?: string | null;
+      attachments?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }[]
+        | null;
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      unfurled_attachments?: string | null;
+      unfurled_attachments?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }[]
+        | null;
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
-      blocks?: string | null;
+      blocks?: string | Blocks | null;
       /**
        * Accepts message text formatted in markdown. This argument should not be used in conjunction with `blocks` or `text`. Limit this field to 12,000 characters.
        */
@@ -5145,7 +5168,12 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with event_type and event_payload fields, presented as a URL-encoded string. If you don't include this field, the message's previous `metadata` will be retained. To remove previous `metadata`, include an empty object for this field. Metadata you post to Slack is accessible to any app or user who is a member of that workspace.
        */
-      metadata?: string | null;
+      metadata?:
+        | string
+        | {
+            [key: string]: JsonValue;
+          }
+        | null;
       /**
        * Channel containing the message to be updated. For direct messages, ensure that this value is a DM ID (starts with `D`) instead of a User ID (starts with either `U` or `W`).
        */
@@ -5188,7 +5216,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       channel: string;
       ts: string;
       text: string;
-      message: {
+      message: Message & {
         text: string;
         blocks?: Blocks;
         attachments?: JsonObject[];
@@ -5440,15 +5468,23 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
         /**
          * A JSON-encoded array of [structured blocks](/reference/block-kit/blocks). Provide exactly one of `blocks`, `view`, or `message`.
          */
-        blocks?: string;
+        blocks?: string | Blocks;
         /**
          * A JSON-encoded [message payload](/messaging/creating-interactive-messages) to validate. Provide exactly one of `blocks`, `view`, or `message`.
          */
-        message?: string;
+        message?:
+          | string
+          | {
+              [key: string]: JsonValue;
+            };
         /**
          * A JSON-encoded [view payload](/reference/views) to validate. Provide exactly one of `blocks`, `view`, or `message`.
          */
-        view?: string;
+        view?:
+          | string
+          | {
+              [key: string]: JsonValue;
+            };
       };
     } = {},
   ): Promise<
@@ -6157,12 +6193,12 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      files: {
+      files: (File & {
         id: string;
         created?: number;
         user?: string;
-      }[];
-      paging?: {
+      })[];
+      paging?: Paging & {
         count?: number;
         total: number;
         page: number;
@@ -6209,7 +6245,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      file: {
+      file: File & {
         id: string;
       };
       comments?: {
@@ -6352,7 +6388,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured rich text blocks, presented as a URL-encoded string. If the `initial_comment` field is provided, the `blocks` field is ignored
        */
-      blocks?: string;
+      blocks?: string | Blocks;
       /**
        * Set your bot's user name for the file share message. Requires the [`chat:write.customize`](/reference/scopes/chat.write.customize) scope.
        */
@@ -6379,7 +6415,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * Array of files uploaded.
        */
-      files: {
+      files: (File & {
         /**
          * File ID returned from files.getUploadURLExternal.
          */
@@ -6396,7 +6432,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
          * file owner
          */
         user?: string;
-      }[];
+      })[];
       /**
        * The cursor of the next page and any warnings.
        */
@@ -6542,7 +6578,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      file?: {
+      file?: File & {
         id?: string;
         created?: number;
         user?: string;
@@ -6596,7 +6632,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      file?: {
+      file?: File & {
         id?: string;
         created?: number;
         user?: string;
@@ -6644,9 +6680,9 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      files?: {
+      files?: (File & {
         id?: string;
-      }[];
+      })[];
       /**
        * The cursor of the next page and any warnings.
        */
@@ -6684,7 +6720,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      file: {
+      file: File & {
         id: string;
         created?: number;
         user?: string;
@@ -6726,7 +6762,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
        * Warnings about the call, such as a deprecated argument, separated by commas.
        */
       warning?: string;
-      file?: {
+      file?: File & {
         id?: string;
       };
       /**
@@ -8477,203 +8513,6 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
   }
 
   /**
-   * Listed a user's saved items, formerly known as stars.
-   *
-   * Needs the user scope `stars:read`.
-   *
-   * Rate limit: Tier 3.
-   */
-  async starsList(
-    input: {
-      count?: number;
-      cursor?: string;
-      limit?: number;
-      page?: number;
-      team_id?: string;
-    } = {},
-  ): Promise<
-    SlackResult<{
-      /**
-       * Whether the call succeeded; always `true` in results.
-       */
-      ok: boolean;
-      /**
-       * Warnings about the call, such as a deprecated argument, separated by commas.
-       */
-      warning?: string;
-      items: (
-        | {
-            type: "message";
-            channel: Channel;
-            message: Message;
-            date_create: number;
-          }
-        | {
-            type: "file";
-            file: File;
-            date_create: number;
-          }
-        | {
-            type: "file_comment";
-            file: File;
-            comment: Comment;
-            date_create: number;
-          }
-        | {
-            type: "channel";
-            channel: Channel;
-            date_create: number;
-          }
-        | {
-            type: "im";
-            channel: DmId;
-            date_create: number;
-          }
-        | {
-            type: "group";
-            channel: GroupId;
-            date_create: number;
-          }
-      )[];
-      paging?: Paging;
-      /**
-       * The cursor of the next page and any warnings.
-       */
-      response_metadata?: {
-        next_cursor: string;
-        warnings?: string[];
-        messages?: string[];
-        [key: string]: JsonValue;
-      };
-      [key: string]: JsonValue;
-    }>
-  > {
-    return run(this.env, this.ctx.props, "starsList", input);
-  }
-
-  /**
-   * Save an item for later. Formerly known as adding a star.
-   *
-   * Needs the user scope `stars:write`.
-   *
-   * Rate limit: Tier 2.
-   *
-   * Asks the user first when their approval level is `all_changes`.
-   */
-  async starsAdd(
-    input: {
-      /**
-       * The request body.
-       */
-      body?: {
-        /**
-         * Channel to add star to, or channel where the message to add star to was posted (used with `timestamp`).
-         */
-        channel?: string;
-        /**
-         * File to add star to.
-         */
-        file?: string;
-        /**
-         * File comment to add star to.
-         */
-        file_comment?: string;
-        /**
-         * Timestamp of the message to add star to.
-         */
-        timestamp?: string;
-      };
-    } = {},
-  ): Promise<
-    SlackResult<{
-      /**
-       * Whether the call succeeded; always `true` in results.
-       */
-      ok: boolean;
-      /**
-       * Warnings about the call, such as a deprecated argument, separated by commas.
-       */
-      warning?: string;
-      /**
-       * The cursor of the next page and any warnings.
-       */
-      response_metadata?: {
-        /**
-         * The cursor of the next page; empty or missing on the last page.
-         */
-        next_cursor?: string;
-        warnings?: string[];
-        messages?: string[];
-        [key: string]: JsonValue;
-      };
-      [key: string]: JsonValue;
-    }>
-  > {
-    return run(this.env, this.ctx.props, "starsAdd", input);
-  }
-
-  /**
-   * Removes a saved item (star) from an item.
-   *
-   * Needs the user scope `stars:write`.
-   *
-   * Rate limit: Tier 2.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async starsRemove(
-    input: {
-      /**
-       * The request body.
-       */
-      body?: {
-        /**
-         * Channel to remove star from, or channel where the message to remove star from was posted (used with `timestamp`).
-         */
-        channel?: string;
-        /**
-         * File to remove star from.
-         */
-        file?: string;
-        /**
-         * File comment to remove star from.
-         */
-        file_comment?: string;
-        /**
-         * Timestamp of the message to remove star from.
-         */
-        timestamp?: string;
-      };
-    } = {},
-  ): Promise<
-    SlackResult<{
-      /**
-       * Whether the call succeeded; always `true` in results.
-       */
-      ok: boolean;
-      /**
-       * Warnings about the call, such as a deprecated argument, separated by commas.
-       */
-      warning?: string;
-      /**
-       * The cursor of the next page and any warnings.
-       */
-      response_metadata?: {
-        /**
-         * The cursor of the next page; empty or missing on the last page.
-         */
-        next_cursor?: string;
-        warnings?: string[];
-        messages?: string[];
-        [key: string]: JsonValue;
-      };
-      [key: string]: JsonValue;
-    }>
-  > {
-    return run(this.env, this.ctx.props, "starsRemove", input);
-  }
-
-  /**
    * Lists all reminders created by or for a given user.
    *
    * Needs the user scope `reminders:read`.
@@ -9871,7 +9710,11 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
         /**
          * Collection of key:value pairs presented as a URL-encoded JSON hash. At most 50 fields may be set. Each field name is limited to 255 characters.
          */
-        profile?: string;
+        profile?:
+          | string
+          | {
+              [key: string]: JsonValue;
+            };
         /**
          * ID of user to change. This argument may only be specified by admins on paid teams.
          */
@@ -10057,50 +9900,6 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
     }>
   > {
     return run(this.env, this.ctx.props, "usersDeletePhoto", input);
-  }
-
-  /**
-   * Marked a user as active. Deprecated and non-functional.
-   *
-   * Needs the user scope `users:write`.
-   *
-   * Rate limit: Tier 2.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async usersSetActive(
-    input: {
-      /**
-       * The request body.
-       */
-      body?: JsonObject;
-    } = {},
-  ): Promise<
-    SlackResult<{
-      /**
-       * Whether the call succeeded; always `true` in results.
-       */
-      ok: boolean;
-      /**
-       * Warnings about the call, such as a deprecated argument, separated by commas.
-       */
-      warning?: string;
-      /**
-       * The cursor of the next page and any warnings.
-       */
-      response_metadata?: {
-        /**
-         * The cursor of the next page; empty or missing on the last page.
-         */
-        next_cursor?: string;
-        warnings?: string[];
-        messages?: string[];
-        [key: string]: JsonValue;
-      };
-      [key: string]: JsonValue;
-    }>
-  > {
-    return run(this.env, this.ctx.props, "usersSetActive", input);
   }
 
   /**
@@ -11604,96 +11403,5 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
     }>
   > {
     return run(this.env, this.ctx.props, "appsUserConnectionUpdate", input);
-  }
-
-  /**
-   * Get logs for a specified app
-   *
-   * Needs the user scope `hosting:read`.
-   *
-   * Rate limit: Tier 3.
-   */
-  async appsActivitiesList(input: {
-    /**
-     * The request body.
-     */
-    body: {
-      /**
-       * The id of the app to get activities from.
-       */
-      app_id: AppId;
-      /**
-       * The team who owns this log.
-       */
-      team_id?: string;
-      /**
-       * Paginate through collections of data by setting the `cursor` parameter to a `next_cursor` attribute returned by a previous request's `response_metadata`. See [pagination](/apis/web-api/pagination) for more detail.
-       */
-      cursor?: string;
-      /**
-       * The maximum number of items to return.
-       */
-      limit?: number;
-      /**
-       * The minimum log level of the log events to be returned. Defaults to 'info'. Acceptable values (in order of relative importance from smallest to largest) are ('trace', 'debug', 'info', 'warn', 'error', 'fatal').
-       */
-      min_log_level?: string;
-      /**
-       * The event type of log events to be returned.
-       */
-      log_event_type?: string;
-      /**
-       * The source of log events to be returned. Acceptable values are ('slack', 'developer').
-       */
-      source?: string;
-      /**
-       * The component type of log events to be returned. Acceptable values are ('events_api', 'workflows', 'functions', 'tables').
-       */
-      component_type?: string;
-      /**
-       * The component id of log events to be returned. Will be 'FnXXXXXX' for functions, and 'WfXXXXXX' for workflows
-       */
-      component_id?: string;
-      /**
-       * The trace id of log events to be returned.
-       */
-      trace_id?: string;
-      /**
-       * The earliest timestamp of the log to retrieve (epoch microseconds).
-       */
-      min_date_created?: number;
-      /**
-       * The latest timestamp of the log to retrieve (epoch microseconds).
-       */
-      max_date_created?: number;
-      /**
-       * The direction you want the data sorted by (always by timestamp)
-       */
-      sort_direction?: "asc" | "desc";
-    };
-  }): Promise<
-    SlackResult<{
-      /**
-       * Whether the call succeeded; always `true` in results.
-       */
-      ok: boolean;
-      /**
-       * Warnings about the call, such as a deprecated argument, separated by commas.
-       */
-      warning?: string;
-      activities: Activity[];
-      /**
-       * The cursor of the next page and any warnings.
-       */
-      response_metadata?: {
-        next_cursor: string;
-        warnings?: string[];
-        messages?: string[];
-        [key: string]: JsonValue;
-      };
-      [key: string]: JsonValue;
-    }>
-  > {
-    return run(this.env, this.ctx.props, "appsActivitiesList", input);
   }
 }

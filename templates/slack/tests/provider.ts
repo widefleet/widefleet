@@ -38,7 +38,14 @@ export const provider = () => {
 
       if (url.searchParams.get("client_id") !== "1111.2222") throw new Error("Unknown client");
 
-      state.scope ||= z.string().min(1).parse(url.searchParams.get("scope"));
+      // Slack takes user scopes separated by commas, and PKCE only from apps
+      // that opted into it.
+      state.scope ||= z
+        .string()
+        .regex(/^[\w.:]+(?:,[\w.:]+)*$/)
+        .parse(url.searchParams.get("scope"));
+
+      if (url.searchParams.has("code_challenge")) throw new Error("PKCE is not enabled");
       const oauthState = z.string().min(1).parse(url.searchParams.get("state"));
       const redirect = z.url().parse(url.searchParams.get("redirect_uri"));
       const code = crypto.randomUUID();
@@ -58,6 +65,9 @@ export const provider = () => {
 
         if (form.get("client_id") !== "1111.2222" || form.get("client_secret") !== "test-secret")
           return Response.json({ ok: false, error: "invalid_client_id" });
+
+        if (form.has("code_verifier"))
+          return Response.json({ ok: false, error: "pkce_not_allowed" });
         const code = form.get("code") ?? "";
         const saved = codes.get(code);
         codes.delete(code);
@@ -67,13 +77,12 @@ export const provider = () => {
         const token = `xoxp-synthetic-${crypto.randomUUID()}`;
         access.set(token, saved.user);
 
-        // The user flow answers as standard OAuth 2.0, with Slack's fields added.
+        // As Slack's example answer: the grant's scopes only under `authed_user`.
         return Response.json({
           ok: true,
           access_token: token,
           token_type: "user",
-          scope: state.scope.replaceAll(" ", ","),
-          authed_user: { id: saved.user, scope: state.scope.replaceAll(" ", ",") },
+          authed_user: { id: saved.user, scope: state.scope },
           team: { id: "T0SYNTH01" },
         });
       }

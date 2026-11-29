@@ -1,6 +1,6 @@
 // How the template generator offers Slack's Web API for the person who
 // connects their account: conversations and messages, search, files, canvases,
-// Lists, bookmarks, pins, reactions, saved items, reminders, Do Not Disturb,
+// Lists, bookmarks, pins, reactions, reminders, Do Not Disturb,
 // user groups, users and profiles, Calls, Slackbot skills, featured workflows
 // and the workspace's information. This file lists the methods the template
 // offers, by Slack's method name; each becomes the method of the same name in
@@ -26,8 +26,11 @@
 // - the OAuth and token methods, `auth.revoke`, `apps.uninstall` and
 //   `rtm.*`, which the template uses itself, take the client's credentials or
 //   serve classic apps;
-// - `apps.icon.set`, which takes a configuration scope, and `files.upload`,
-//   which Slack retired on November 12, 2025.
+// - `apps.icon.set`, which takes a configuration scope, and
+//   `apps.activities.list`, which takes a workflow app's service token;
+// - methods Slack retired: `files.upload` on November 12, 2025, `stars.*`,
+//   whose saved items people no longer see since Later replaced them, and
+//   `users.setActive`, which does nothing.
 import { download, index } from "./openapi.ts";
 
 /** Where the generator reads the API, and the names of the generated code. */
@@ -139,7 +142,7 @@ const offered = {
   "slackLists.items.delete": "delete",
   "slackLists.items.deleteMultiple": "delete",
 
-  // Bookmarks, pins, reactions and saved items
+  // Bookmarks, pins and reactions
   "bookmarks.list": "read",
   "bookmarks.add": "create",
   "bookmarks.edit": "update",
@@ -151,9 +154,6 @@ const offered = {
   "reactions.list": null,
   "reactions.add": "create",
   "reactions.remove": "delete",
-  "stars.list": null,
-  "stars.add": "create",
-  "stars.remove": "delete",
 
   // Reminders and Do Not Disturb
   "reminders.list": null,
@@ -187,7 +187,6 @@ const offered = {
   "users.setPhoto": "update",
   // Slack serves it as GET, but it removes the photo.
   "users.deletePhoto": "delete",
-  "users.setActive": "update",
 
   // Calls registered from another calling service
   "calls.add": "create",
@@ -206,13 +205,12 @@ const offered = {
   "slackbot.skills.library.add": "update",
   "slackbot.skills.library.remove": "update",
 
-  // Featured workflows of channels, and the person's connections and app logs
+  // Featured workflows of channels, and the person's connections to apps
   "workflows.featured.list": "read",
   "workflows.featured.add": "create",
   "workflows.featured.set": "update",
   "workflows.featured.remove": "delete",
   "apps.user.connection.update": "update",
-  "apps.activities.list": "read",
 } satisfies Record<string, Change | "read" | null>;
 
 /** A method's name in camel case, such as `chatPostMessage` for `chat.postMessage`. */

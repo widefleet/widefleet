@@ -48,7 +48,6 @@ Slack account, and apps act as that person.
          - groups:write
          - groups:write.invites
          - groups:write.topic
-         - hosting:read
          - im:history
          - im:read
          - im:write
@@ -76,8 +75,6 @@ Slack account, and apps act as that person.
          - search:read.users
          - skills:read
          - skills:write
-         - stars:read
-         - stars:write
          - team.billing:read
          - team.preferences:read
          - team:read

@@ -4,7 +4,8 @@ import type { ApprovalLevel } from "./approval.ts";
 import { changeApprovalLevel, readApprovalLevel, saveApprovalLevel } from "./approval-methods.ts";
 import { accountConnection } from "./connection.ts";
 import { binaryContent, type BinaryContent, type UploadContent } from "./content.ts";
-import type { Environment, Properties } from "./context.ts";
+import { caller, callerId, type Environment, type Properties } from "./context.ts";
+import { initialize } from "./database.ts";
 import { InvalidRequest, maximumResponseBytes } from "./input.ts";
 import type { SlackResult } from "./results.ts";
 import { approve } from "./run.ts";
@@ -73,29 +74,66 @@ const fileAddress = (address: string) => {
   return url.href;
 };
 
+// The upload addresses Slack issued to each user. Content sent to an address
+// issued to someone else goes into their upload, like a message they receive.
+const issuedUploads = async (environment: Environment, properties: Properties) => {
+  const id = await callerId(caller.parse(properties.caller));
+  await initialize(environment.DB);
+
+  return {
+    add: (url: string) =>
+      environment.DB.prepare("INSERT OR IGNORE INTO file_upload (url, userId) VALUES (?, ?)")
+        .bind(url, id)
+        .run(),
+    has: async (url: string) =>
+      (await environment.DB.prepare("SELECT userId FROM file_upload WHERE url = ? AND userId = ?")
+        .bind(url, id)
+        .first()) !== null,
+    remove: (url: string) =>
+      environment.DB.prepare("DELETE FROM file_upload WHERE url = ?").bind(url).run(),
+  };
+};
+
 export default class Slack extends SlackApi {
   /** Check account setup and linking. Connect the Slack account on this app's page. */
   async connectionStatus() {
     return accountConnection(this.env, this.ctx.props).status();
   }
 
+  override async filesGetUploadURLExternal(
+    input: Parameters<SlackApi["filesGetUploadURLExternal"]>[0],
+  ) {
+    const result = await super.filesGetUploadURLExternal(input);
+
+    if (result.status === "connected")
+      await (
+        await issuedUploads(this.env, this.ctx.props)
+      ).add(new URL(result.data.upload_url).href);
+
+    return result;
+  }
+
   /**
    * Send a file's content to the `upload_url` that `filesGetUploadURLExternal`
    * returned. The file appears once `filesCompleteUploadExternal` completes it.
    *
-   * Asks the user first when their approval level is `all_changes`.
+   * Asks the user first when their approval level is `all_changes`, and like
+   * sending a message for an address `filesGetUploadURLExternal` did not
+   * return to them.
    */
   async sendFileUpload(input: {
     upload_url: string;
     content: UploadContent;
   }): Promise<SlackResult<{ uploaded: true }>> {
     const url = uploadAddress(input.upload_url);
-    const asked = await approve(this.env, this.ctx.props, "sendFileUpload", "create", input);
-
-    if (asked) return asked;
     const status = await accountConnection(this.env, this.ctx.props).status();
 
     if (status.status !== "connected") return status;
+    const issued = await issuedUploads(this.env, this.ctx.props);
+    const change = (await issued.has(url)) ? "create" : "send";
+    const asked = await approve(this.env, this.ctx.props, "sendFileUpload", change, input);
+
+    if (asked) return asked;
     const { content } = input;
 
     const bytes =
@@ -117,6 +155,7 @@ export default class Slack extends SlackApi {
       return { status: "rate_limited", retryAfter: response.headers.get("retry-after") };
 
     if (!response.ok) throw new Error(`Slack upload failed (HTTP ${response.status})`);
+    await issued.remove(url);
 
     return { status: "connected", data: { uploaded: true } };
   }
@@ -147,7 +186,7 @@ export default class Slack extends SlackApi {
       if (response.status < 300 || response.status >= 400)
         return {
           status: "slack_error",
-          error: { error: "file_not_found", needed: null, provided: null, details: {} },
+          error: { error: "file_not_found", details: {} },
         };
     }
 

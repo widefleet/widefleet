@@ -13,12 +13,12 @@ const linkedAccount = z.object({
   providerEmail: z.string().nullable(),
 });
 
-// An account connected for fewer scopes than the methods need reconnects to
-// grant the others.
-const granted = (linked: z.infer<typeof linkedAccount>) => {
+// The scopes the methods need that an account's grant lacks. Reconnecting
+// grants them once the organization's Slack app lists them.
+const missing = (linked: z.infer<typeof linkedAccount>) => {
   const scope = new Set(linked.scope?.split(/[,\s]+/));
 
-  return scopes.every((name) => scope.has(name));
+  return scopes.filter((name) => !scope.has(name));
 };
 
 const redirect = (location: string, cookies: string[] = []) => {
@@ -96,8 +96,14 @@ export const accountConnection = (environment: Environment, properties: Properti
     if (!linked)
       return { status: "connection_required", connectUrl: environment.WIDEFLEET_ORIGIN } as const;
 
-    if (!granted(linked))
-      return { status: "permission_required", connectUrl: environment.WIDEFLEET_ORIGIN } as const;
+    const lacking = missing(linked);
+
+    if (lacking.length)
+      return {
+        status: "permission_required",
+        missing: lacking,
+        connectUrl: environment.WIDEFLEET_ORIGIN,
+      } as const;
     const auth = authentication(environment, identity, id, config.credentials);
 
     const response = await auth.api.getAccessToken({
@@ -249,8 +255,14 @@ export const accountConnection = (environment: Environment, properties: Properti
       if (!linked)
         return { status: "connection_required", connectUrl: environment.WIDEFLEET_ORIGIN } as const;
 
-      if (!granted(linked))
-        return { status: "permission_required", connectUrl: environment.WIDEFLEET_ORIGIN } as const;
+      const lacking = missing(linked);
+
+      if (lacking.length)
+        return {
+          status: "permission_required",
+          missing: lacking,
+          connectUrl: environment.WIDEFLEET_ORIGIN,
+        } as const;
 
       return {
         status: "connected",

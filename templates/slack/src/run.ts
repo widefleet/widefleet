@@ -15,7 +15,6 @@ const slackAnswer = z.looseObject({
   ok: z.boolean(),
   error: z.string().optional(),
   needed: z.string().optional(),
-  provided: z.string().optional(),
 });
 
 // Errors that mean the saved token no longer works: the person revoked it, it
@@ -74,7 +73,7 @@ export const answer = async <T>(
   // Slack answers its errors with HTTP 200 and `ok: false`; an answer without
   // `ok` is an outage, not an answer about the call.
   if (!parsed.success) throw new Error(`Slack request failed (HTTP ${response.status})`);
-  const { ok, error = "unknown_error", needed, provided, ...details } = parsed.data;
+  const { ok, error = "unknown_error", ...details } = parsed.data;
 
   if (ok)
     // SAFETY: Slack answered with the result this method describes, which its
@@ -85,14 +84,17 @@ export const answer = async <T>(
 
   // The token lacks a scope the method needs; reconnecting grants it once the
   // organization's Slack app lists it.
-  if (error === "missing_scope") return { status: "permission_required", connectUrl };
+  if (error === "missing_scope")
+    return {
+      status: "permission_required",
+      missing: details.needed?.split(",").filter(Boolean) ?? [],
+      connectUrl,
+    };
 
   return {
     status: "slack_error",
     error: {
       error,
-      needed: needed ?? null,
-      provided: provided ?? null,
       details: z.record(z.string(), definedJson).parse(details),
     },
   };

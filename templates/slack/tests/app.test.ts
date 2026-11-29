@@ -121,8 +121,9 @@ describe("Slack personal account app", () => {
       status: "connection_required",
     });
     const destination = new URL(await start(alice));
-    // Slack's user flow, with every user scope the methods need.
-    expect(destination.searchParams.get("scope")?.split(" ")).toEqual(
+    // Slack's user flow, with every user scope the methods need, without PKCE.
+    expect(destination.searchParams.has("code_challenge")).toBe(false);
+    expect(destination.searchParams.get("scope")?.split(",")).toEqual(
       expect.arrayContaining(["chat:write", "channels:history", "search:read", "users:read.email"]),
     );
     await connect(alice, "U0ALICE01");
@@ -217,7 +218,7 @@ describe("Slack personal account app", () => {
     // Slack answers its errors with HTTP 200 and `ok: false`.
     expect(await (await alice.request("/rpc/post?channel=C0MISSING")).json()).toEqual({
       status: "slack_error",
-      error: { error: "channel_not_found", needed: null, provided: null, details: {} },
+      error: { error: "channel_not_found", details: {} },
     });
   });
 
@@ -236,7 +237,7 @@ describe("Slack personal account app", () => {
           body: { ok: false, error: "missing_scope", needed: "pins:read", provided: "chat:write" },
           headers: {},
         },
-        { status: "permission_required" },
+        { status: "permission_required", missing: ["pins:read"] },
       ],
       [
         {
@@ -260,8 +261,6 @@ describe("Slack personal account app", () => {
           status: "slack_error",
           error: {
             error: "invalid_arguments",
-            needed: null,
-            provided: null,
             details: {
               response_metadata: { messages: ["[ERROR] missing required field: channel"] },
             },
@@ -312,6 +311,16 @@ describe("Slack personal account app", () => {
       "https://files.slack.com/files-pri/T0/x",
     ])
       expect((await alice.request(`/rpc/upload?url=${encodeURIComponent(url)}`)).status).toBe(500);
+
+    // Content for an upload Slack issued to someone else asks like a message.
+    expect(
+      await (
+        await alice.request(
+          `/rpc/upload?url=${encodeURIComponent("https://files.slack.com/upload/v1/foreign")}`,
+        )
+      ).json(),
+    ).toMatchObject({ resultType: "input_required" });
+    expect(upstream.uploads.has("/upload/v1/foreign")).toBe(false);
 
     // Completing shares the file into a channel, which asks first.
     expect(await (await alice.request("/rpc/complete")).json()).toMatchObject({
@@ -369,15 +378,21 @@ describe("Slack personal account app", () => {
   });
 
   it("asks people who granted fewer scopes to reconnect", async () => {
-    upstream.state.scope = "chat:write channels:history";
+    upstream.state.scope = "chat:write,channels:history";
     const alice = browser("alice");
     await connect(alice, "U0ALICE01");
     upstream.calls.length = 0;
 
-    for (const path of ["/rpc/history", "/rpc/status", "/rpc/post"])
-      expect(await (await alice.request(path)).json()).toMatchObject({
-        status: "permission_required",
-      });
+    // The answer names the scopes the grant lacks.
+    for (const path of ["/rpc/history", "/rpc/status", "/rpc/post"]) {
+      const { missing } = z
+        .object({ status: z.literal("permission_required"), missing: z.array(z.string()) })
+        .parse(await (await alice.request(path)).json());
+
+      expect(missing).toEqual(expect.arrayContaining(["pins:read", "search:read"]));
+      expect(missing).not.toContain("chat:write");
+    }
+
     expect(upstream.calls).toEqual([]);
     upstream.state.scope = "";
     await connect(alice, "U0ALICE01");

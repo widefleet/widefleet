@@ -7,7 +7,8 @@ export type ConnectionProblem =
   | { status: "setup_required"; missing: string[]; connectUrl: string }
   | { status: "connection_required"; connectUrl: string }
   | { status: "reconnect_required"; connectUrl: string }
-  | { status: "permission_required"; connectUrl: string }
+  /** `missing` names the scopes to add to the organization's Slack app if reconnecting does not grant them. */
+  | { status: "permission_required"; missing: string[]; connectUrl: string }
   | { status: "refresh_failed" }
   | { status: "rate_limited"; retryAfter: string | null };
 
@@ -18,9 +19,6 @@ export type ConnectionProblem =
 export interface SlackError {
   /** Slack's error code, such as `channel_not_found`, `not_in_channel` or `invalid_arguments`. */
   error: string;
-  /** For `missing_scope`, the scope the method needs and the scopes the token has. */
-  needed: string | null;
-  provided: string | null;
   /** Slack's other fields of the answer, such as `response_metadata.messages` explaining invalid arguments. */
   details: Record<string, JsonValue>;
 }

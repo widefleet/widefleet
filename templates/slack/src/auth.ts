@@ -2,6 +2,7 @@ import { z } from "zod";
 import { betterAuth } from "better-auth";
 import { createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { validateAuthorizationCode } from "better-auth/oauth2";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import type { Caller, Environment } from "./context.ts";
 import { ensureUser } from "./database.ts";
@@ -33,7 +34,6 @@ export const scopes = [
   "groups:write",
   "groups:write.invites",
   "groups:write.topic",
-  "hosting:read",
   "im:history",
   "im:read",
   "im:write",
@@ -61,8 +61,6 @@ export const scopes = [
   "search:read.users",
   "skills:read",
   "skills:write",
-  "stars:read",
-  "stars:write",
   "team.billing:read",
   "team.preferences:read",
   "team:read",
@@ -96,6 +94,11 @@ const profile = z.object({
     profile: z.object({ email: z.string().optional() }).optional(),
   }),
 });
+
+const tokenEndpoint = "https://slack.com/api/oauth.v2.user.access";
+
+// The user token's grant, as Slack's token answer names it.
+const grant = z.object({ authed_user: z.object({ scope: z.string().min(1) }) });
 
 const slack = async (method: string, token: string, query = "") => {
   const response = await fetch(`https://slack.com/api/${method}${query}`, {
@@ -174,10 +177,30 @@ export const authentication = (
             clientId: credentials.clientId,
             clientSecret: credentials.clientSecret,
             authorizationUrl: "https://slack.com/oauth/v2_user/authorize",
-            tokenUrl: "https://slack.com/api/oauth.v2.user.access",
-            scopes: [...scopes],
+            tokenUrl: tokenEndpoint,
+            // Slack takes the scopes separated by commas.
+            scopes: [scopes.join(",")],
             // Slack's user token endpoint takes the client's credentials in the form.
             authentication: "post",
+            // The app is a confidential client; Slack answers `pkce_not_allowed`
+            // to apps that did not opt into PKCE, which makes them public clients.
+            pkce: false,
+            // Slack may name the granted scopes only in `authed_user.scope`.
+            getToken: async ({ code, redirectURI }) => {
+              const tokens = await validateAuthorizationCode({
+                code,
+                redirectURI,
+                options: credentials,
+                tokenEndpoint,
+                authentication: "post",
+              });
+
+              const nested = grant.safeParse(tokens.raw);
+
+              return tokens.scopes?.length || !nested.success
+                ? tokens
+                : { ...tokens, scopes: nested.data.authed_user.scope.split(",") };
+            },
             disableSignUp: true,
             getUserInfo: async (tokens) => {
               const token = tokens.accessToken ?? "";

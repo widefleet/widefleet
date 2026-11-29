@@ -26,6 +26,20 @@ export const examples = async () => {
 
   if (sent.resultType === "input_required") void sent.inputRequests.approve.message;
 
+  // A JSON body takes Block Kit blocks as JSON.
+  await slack.chatPostMessage({
+    body: {
+      channel: "C0123456789",
+      blocks: [{ type: "section", text: { type: "mrkdwn", text: "*Hi*" } }],
+    },
+  });
+
+  // A file's details give the address its content downloads from.
+  const info = await slack.filesInfo({ file: "F0123456789" });
+
+  if (info.status === "connected" && info.data.file.url_private_download)
+    await slack.downloadFile({ url: info.data.file.url_private_download });
+
   // @ts-expect-error A message needs its channel.
   await slack.chatPostMessage({ body: { text: "Hi" } });
   // @ts-expect-error Limits are numbers.

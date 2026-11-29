@@ -149,18 +149,54 @@ const isNull = (value: SlackSchema) => value.type === "null";
 
 const isEmptyString = (value: SlackSchema) => value.type === "string" && value.maxLength === 0;
 
+const known = new Map<string, unknown>(Object.entries(objects));
+
+const namedObject = z.object({
+  type: z.literal("object"),
+  properties: z.record(z.string(), z.unknown()),
+  required: z.array(z.string()).optional(),
+});
+
+// Some outputs give an object only some of its fields, such as a file with
+// just its `id` in `files.info`. A field named after one of ./objects.ts, whose
+// fields that object has, is that object with the fields the output gives.
+const sketched = (value: SlackSchema, key: string | undefined) => {
+  if (!key || value.schema !== undefined || value.type !== "object" || !value.properties)
+    return false;
+  const named = namedObject.safeParse(known.get(key));
+
+  if (!named.success) return false;
+  const given = Object.keys(value.properties);
+  const required = named.data.required ?? [];
+
+  return (
+    given.every((name) => Object.hasOwn(named.data.properties, name)) &&
+    required.every((name) => given.includes(name))
+  );
+};
+
 /**
  * An OpenAPI schema for one of Slack's: types, lists, objects and unions as
  * Slack writes them, and named objects as references to ./objects.ts. A schema
  * without a type, or naming an object Slack does not describe, takes any JSON.
+ * `key` is the field's name, or the singular of a list's name for its items.
  */
-export const schemaOf = (value: SlackSchema | null | undefined): Schema => {
+export const schemaOf = (value: SlackSchema | null | undefined, key?: string): Schema => {
   const result: Schema = {};
 
   if (!value) return result;
   const description = value.desc ?? value.description;
 
   if (description) result.description = description;
+
+  if (key && sketched(value, key)) {
+    const given = schemaOf({ ...value, desc: null, description: null });
+    const object: Schema = { allOf: [{ $ref: reference(key) }, given] };
+
+    if (description) object.description = description;
+
+    return object;
+  }
 
   for (const key of [
     "enum",
@@ -186,8 +222,8 @@ export const schemaOf = (value: SlackSchema | null | undefined): Schema => {
     return { allOf: [{ $ref: reference(named.data) }], description };
   }
 
-  for (const key of ["anyOf", "oneOf", "allOf"] as const) {
-    const variants = value[key];
+  for (const variant of ["anyOf", "oneOf", "allOf"] as const) {
+    const variants = value[variant];
 
     if (!variants) continue;
 
@@ -199,8 +235,9 @@ export const schemaOf = (value: SlackSchema | null | undefined): Schema => {
 
     if (others.length < variants.length) result.nullable = true;
 
-    if (others.length === 1 && key !== "allOf") return { ...schemaOf(others[0]), ...result };
-    result[key] = others.map(schemaOf);
+    if (others.length === 1 && variant !== "allOf")
+      return { ...schemaOf(others[0], key), ...result };
+    result[variant] = others.map((other) => schemaOf(other, key));
 
     return result;
   }
@@ -212,12 +249,15 @@ export const schemaOf = (value: SlackSchema | null | undefined): Schema => {
   if (!type.success) return result;
   result.type = type.data;
 
-  if (type.data === "array") result.items = schemaOf(value.items);
+  if (type.data === "array") result.items = schemaOf(value.items, key?.replace(/s$/, ""));
 
   if (type.data === "object") {
     if (value.properties)
       result.properties = Object.fromEntries(
-        Object.entries(value.properties).map(([name, property]) => [name, schemaOf(property)]),
+        Object.entries(value.properties).map(([name, property]) => [
+          name,
+          schemaOf(property, name),
+        ]),
       );
 
     const required = z.array(z.string()).safeParse(value.required);
@@ -273,12 +313,12 @@ const outputOf = (method: SlackMethod): Schema => {
   );
 
   // Slack's own paging metadata keeps the envelope's warnings and messages.
-  const own = properties["response_metadata"];
+  const own = schemaOf(method.output?.properties?.["response_metadata"]);
 
   const responseMetadata: Schema = {
     ...metadata,
     ...own,
-    properties: { ...metadata.properties, ...own?.properties },
+    properties: { ...metadata.properties, ...own.properties },
     additionalProperties: true,
   };
 
@@ -288,6 +328,29 @@ const outputOf = (method: SlackMethod): Schema => {
     required: ["ok", ...required],
     additionalProperties: true,
   };
+};
+
+// Slack describes some arguments as JSON text, which a form sends. A JSON body
+// takes them as JSON too, such as `blocks` as Block Kit blocks.
+const encoded = /JSON-based|JSON-encoded|URL-encoded JSON|^JSON object/;
+
+const decodedOf = (key: string, description: string): Schema => {
+  if (key === "blocks") return { $ref: reference("blocks") };
+
+  // "JSON object with an `entities` array" is an object.
+  if (!/^JSON object|hash|payload/i.test(description) && /array/i.test(description))
+    return { type: "array", items: { type: "object", additionalProperties: true } };
+
+  return { type: "object", additionalProperties: true };
+};
+
+const jsonArgument = (key: string, value: SlackSchema): Schema => {
+  const description = value.desc ?? value.description ?? "";
+
+  if (!encoded.test(description)) return schemaOf(value, key);
+  const text = schemaOf({ ...value, desc: null, description: null }, key);
+
+  return { description, anyOf: [text, decodedOf(key, description)] };
 };
 
 // Whether an argument is a file, which only a multipart form sends.
@@ -330,15 +393,19 @@ const operationOf = (name: string, method: SlackMethod) => {
           // Slack takes lists in the query as one value, separated by commas.
           style: "form",
           explode: false,
-          schema: schemaOf(value),
+          schema: schemaOf(value, key),
         })),
         responses,
       },
     };
 
+  const json = method.json_input_supported === true;
+
   const schema: Schema = {
     type: "object",
-    properties: Object.fromEntries(inputs.map(([key, value]) => [key, schemaOf(value)])),
+    properties: Object.fromEntries(
+      inputs.map(([key, value]) => [key, json ? jsonArgument(key, value) : schemaOf(value, key)]),
+    ),
   };
 
   const requiredInputs = inputs.flatMap(([key]) => (required.has(key) ? [key] : []));
@@ -347,7 +414,7 @@ const operationOf = (name: string, method: SlackMethod) => {
 
   // JSON where Slack accepts it; files go in a multipart form, other arguments
   // in a form, whose lists Slack takes as one value separated by commas.
-  if (method.json_input_supported === true)
+  if (json)
     return {
       post: {
         operationId: name,
