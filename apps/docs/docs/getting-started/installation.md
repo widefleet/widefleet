@@ -37,7 +37,7 @@ widefleet --version
 
 If pnpm reports that its global bin directory is missing from PATH, run `pnpm setup`, open a new terminal, and retry the installation. This configures pnpm's global command directory for your shell.
 
-pnpm 11 and newer hold back releases published within the last day by default and install the previous version instead. `--config.minimum-release-age=0` lifts that delay for this command only, so you get the current release.
+pnpm 11 and newer prefer releases that are at least 24 hours old by default. `--config.minimum-release-age=0` lifts that delay for this command only, so you get the current release.
 
 To update, rerun the install command. To uninstall, run `pnpm remove --global widefleet`. pnpm owns the complete installation directory; keep its package contents together.
 
