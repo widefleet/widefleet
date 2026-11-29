@@ -24,8 +24,8 @@ import { inputFormHtml } from "#mcp-input-form";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import { mcpAnalytics } from "./mcp-analytics.ts";
-import { verifyMcpToken } from "./mcp-authorization.ts";
-import { readMcpConfiguration } from "./mcp-oauth.ts";
+import { mcpCredential } from "./mcp-authorization.ts";
+import { readMcpConfiguration } from "./mcp-organization.ts";
 import {
   callMcpService,
   describeMcpMethods,
@@ -91,11 +91,11 @@ export const mcpRequest = async (
     );
   }
 
-  const token = request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "";
+  const credential = mcpCredential(environment, request);
   let claims;
 
   try {
-    claims = await verifyMcpToken(environment, token);
+    claims = await credential.verify();
   } catch {
     return new Response("Authentication required", {
       status: 401,
@@ -214,7 +214,7 @@ export const mcpRequest = async (
                   requestState: state,
                 });
 
-          const value = await callMcpService(environment, context, token, service, answer);
+          const value = await callMcpService(environment, context, credential, service, answer);
           const question = sealedInputRequired.safeParse(value);
 
           if (!question.success) return result(value ?? null);
@@ -282,7 +282,7 @@ export const mcpRequest = async (
           _meta: { ui: { resourceUri: inputFormUri } },
         },
         async ({ requestState, ...service }) => {
-          const question = await formMcpInput(environment, token, service, requestState);
+          const question = await formMcpInput(environment, credential, service, requestState);
 
           return {
             content: [
@@ -311,7 +311,7 @@ export const mcpRequest = async (
           const value = await callMcpService(
             environment,
             context,
-            token,
+            credential,
             service,
             { requestState, inputResponses },
             "form",
@@ -341,7 +341,7 @@ export const mcpRequest = async (
           inputSchema: { code: z.string().min(1).max(32768) },
         },
         async ({ code }) =>
-          result(await executeMcpCode(environment, context, token, code, request.signal)),
+          result(await executeMcpCode(environment, context, credential, code, request.signal)),
       );
       server.registerTool(
         "cli_login",
@@ -356,7 +356,7 @@ export const mcpRequest = async (
             openWorldHint: false,
           },
         },
-        async () => result(await createMcpCliLogin(environment, token)),
+        async () => result(await createMcpCliLogin(environment, credential.token)),
       );
 
       instrumentAnalytics?.(server);

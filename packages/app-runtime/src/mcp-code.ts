@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { mcpServiceCall } from "@platform/contracts";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
+import type { McpCredential } from "./mcp-authorization.ts";
 import { callMcpService } from "./mcp-services.ts";
 import { mcpPayloadLimit, mcpResultLimits } from "./mcp-media.ts";
 
@@ -23,7 +24,7 @@ const serviceResult = within(mcpPayloadLimit, "Service result exceeds 6 MiB; req
 export const executeMcpCode = async (
   environment: ParentEnvironment,
   context: ExecutionContext,
-  token: string,
+  credential: McpCredential,
   code: string,
   signal: AbortSignal,
 ) => {
@@ -39,7 +40,7 @@ export const executeMcpCode = async (
               (await callMcpService(
                 environment,
                 context,
-                token,
+                credential,
                 mcpServiceCall.parse(serviceInput.parse(input)),
               )) ?? null,
             ),

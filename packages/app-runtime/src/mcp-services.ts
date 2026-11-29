@@ -8,7 +8,7 @@ import {
 } from "@platform/contracts";
 import type { z } from "zod";
 import { readServiceDocumentation } from "./catalog.ts";
-import { serviceRoute, verifyMcpToken } from "./mcp-authorization.ts";
+import { serviceRoute, type McpCredential } from "./mcp-authorization.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp } from "./app-rpc.ts";
 import { openInput, rebindInput, requestedInput, sealInput } from "./service-input.ts";
@@ -142,11 +142,11 @@ export type McpInputChannel = "client" | "form";
 
 const authorizeCall = async (
   environment: ParentEnvironment,
-  token: string,
+  credential: McpCredential,
   input: z.infer<typeof mcpServiceCall>,
 ) => {
   // Recheck the published policy on every subcall, including calls from code mode.
-  const claims = await verifyMcpToken(environment, token);
+  const claims = await credential.verify();
   const app = await target(environment, claims, input.hostname, input.entrypoint);
 
   const caller = {
@@ -180,12 +180,16 @@ const authorizeCall = async (
 export const callMcpService = async (
   environment: ParentEnvironment,
   context: ExecutionContext,
-  token: string,
+  credential: McpCredential,
   input: z.infer<typeof mcpServiceCall>,
   answer?: InputAnswer,
   channel: McpInputChannel = "client",
 ) => {
-  const { claims, app, caller, binding, call } = await authorizeCall(environment, token, input);
+  const { claims, app, caller, binding, call } = await authorizeCall(
+    environment,
+    credential,
+    input,
+  );
 
   const proof = await signAppCaller(
     environment.WIDEFLEET_CONTROL_TOKEN,
@@ -225,11 +229,11 @@ export const callMcpService = async (
 // Move a question from a call result to the form, which only the person answers.
 export const formMcpInput = async (
   environment: ParentEnvironment,
-  token: string,
+  credential: McpCredential,
   input: z.infer<typeof mcpServiceCall>,
   requestState: string,
 ) => {
-  const { binding, call } = await authorizeCall(environment, token, input);
+  const { binding, call } = await authorizeCall(environment, credential, input);
 
   return rebindInput(
     environment.WIDEFLEET_CONTROL_TOKEN,

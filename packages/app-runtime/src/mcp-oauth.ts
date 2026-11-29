@@ -2,12 +2,11 @@ import { OAuthAuthorizationServer, OAuthError } from "@cloudflare/workers-oauth-
 import { companyCredential, companyOAuth } from "@platform/auth-proxy/company-oauth";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { issuer } from "@platform/auth-proxy/identity";
-import { readAuthConfiguration } from "@platform/auth-proxy/worker";
 import { decodeMcpLogin, mcpLoginKey } from "@platform/auth-proxy/mcp-login";
 import { mcpClaims, mcpScopes, organizationIdentifier } from "@platform/contracts";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
-import { readOrganizationAvailability } from "./availability.ts";
+import { findMcpOrganization, readMcpConfiguration } from "./mcp-organization.ts";
 import { mcpOAuthStorage } from "./mcp-grants.ts";
 import { appUserAnalytics } from "./app-user-analytics.ts";
 
@@ -23,20 +22,6 @@ export const mcpAccess = mcpClaims.shape.mcp.extend({
   provider: mcpGrant.shape.provider,
 });
 
-export const readMcpConfiguration = (environment: ParentEnvironment) => {
-  if (!environment.WIDEFLEET_MCP_ORIGIN) return null;
-  const url = new URL(environment.WIDEFLEET_MCP_ORIGIN);
-
-  if (
-    url.protocol !== "https:" ||
-    url.href !== `${url.origin}/` ||
-    !url.hostname.startsWith("mcp.")
-  )
-    throw new Error("MCP requires its configured HTTPS origin");
-
-  return { issuer: url.origin, resource: `${url.origin}/mcp` };
-};
-
 export const readMcpLogin = async (environment: ParentEnvironment) => {
   const value = await environment.AUTH_CONFIG.get(mcpLoginKey);
   const location = readMcpConfiguration(environment);
@@ -48,25 +33,6 @@ export const readMcpLogin = async (environment: ParentEnvironment) => {
     throw new Error("MCP sign-in belongs to another installation");
 
   return configuration;
-};
-
-export const findMcpOrganization = async (
-  environment: ParentEnvironment,
-  organizationId: string,
-) => {
-  const installed = await readAuthConfiguration(environment, organizationId);
-  const location = readMcpConfiguration(environment);
-
-  if (!installed || !location) return null;
-  const origin = new URL(installed.configuration.redirectUrl);
-  origin.hostname = `mcp.${installed.configuration.domain}`;
-
-  if (origin.origin !== location.issuer) return null;
-  const availability = await readOrganizationAvailability(environment, organizationId);
-
-  if (availability === null) throw new Error("Organization availability could not be read");
-
-  return availability.blocked ? null : installed.configuration;
 };
 
 export const readMcpOrganization = async (
