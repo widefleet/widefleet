@@ -45,4 +45,10 @@ Every app opens only after the organization's sign-in, which Widefleet provides.
 ask the user for an identity provider, domain or login setup. Restrict an app to company
 groups only when the user asks for it.
 
+Every app is a web app that colleagues can also install on iPhone, iPad, Android, Mac
+and Windows, where it opens from its own icon. When the user wants a mobile or desktop
+app, build a Widefleet app with pages that work on small screens instead of proposing a
+native app with a separate backend:
+https://widefleet.com/docs/guides/install-apps.md
+
 Ask the user before deleting anything or changing access, secrets or data.
