@@ -39,9 +39,13 @@ const commands: Command[] = [];
 const counts = new Map<string, number>();
 
 let session: AppEvent | undefined;
+
 let started = false;
+
 const staged = new Map<number, Reply[]>();
+
 let issued = 0;
+
 let applied = 0;
 
 const waiters = new Set<() => void>();
@@ -148,17 +152,20 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
   prepare(event: AppEvent) {
     if (session || started) throw new Error("Workflow session already prepared");
     session = event;
+
     return true;
   }
   // RPC preserves structured-clone values. Each byte read by the live fetch
   // applies the next staged turn in the context that runs the application.
   stage(results: Reply[]) {
     staged.set(++issued, results);
+
     return issued;
   }
   override async fetch(request: Request) {
     const event = session;
     session = undefined;
+
     if (!event || !request.body) throw new Error("Workflow session was not prepared");
     this.ready();
 
@@ -181,22 +188,33 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
       );
 
     const reader = request.body.getReader();
+
     try {
       for (;;) {
         const item = await reader.read();
+
         if (item.done) return new Response(null, { status: 204 });
+
+        if (!(item.value instanceof Uint8Array))
+          throw new TypeError("Expected workflow command bytes");
+
         for (let index = 0; index < item.value.byteLength; index++) {
           const results = staged.get(applied + 1);
+
           if (!results) throw new Error("Missing staged Workflow turn");
           staged.delete(++applied);
+
           for (const result of results) {
             const entry = pending.get(result.id);
+
             if (!entry) throw new Error("Unknown step result");
             pending.delete(result.id);
             callbacks.delete(result.id);
+
             if (result.error) entry.reject(restore(result.error));
             else entry.resolve(result.value);
           }
+
           notify();
         }
       }

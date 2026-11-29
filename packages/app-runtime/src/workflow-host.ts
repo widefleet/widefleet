@@ -48,6 +48,7 @@ class Session extends RpcTarget {
       });
     // Closing the stream on startup or transport failure wakes a pending write.
     void this.#request.catch((cause: unknown) => this.#writer.abort(cause)).catch(() => {});
+
     return true;
   }
   async advance(results: Reply[], replay?: ReplayCommand[]) {
