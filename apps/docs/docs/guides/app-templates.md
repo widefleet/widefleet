@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-11-27
+lastModified: 2026-11-29
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -111,6 +111,21 @@ Every method returns a `status`:
 
 Inputs and selections are checked against the service's schema before anything
 is sent.
+
+### Connect accounts from your app
+
+When a result your app receives has a `connectUrl`, render it as a link, such as
+`<a href={page.connectUrl}>Connect Gmail</a>`. The link is on your app's host: the
+person connects their account and comes back to the page they clicked the link
+on, or to your app's start page. If the template is not set up yet, the link shows
+what an administrator has to set. In a Teams tab, open the link in a new browser
+window.
+
+If the person comes back without having connected, the page has a `connectionError`
+query parameter:
+
+- `access`: the person is not in one of the template's groups.
+- `failed`: anything else, such as a cancelled sign-in. The person can try again.
 
 ## Approve changes
 
