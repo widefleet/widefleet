@@ -1,10 +1,12 @@
 ---
 title: App development
 description: Develop an independent app with identity, storage and platform integrations.
-lastModified: 2026-11-16
+lastModified: 2026-11-29
 ---
 
 Start with an [installed CLI and a generated app](/getting-started/installation). SvelteKit is the default; the [CLI template option](/reference/cli#create-a-project) also supports TanStack Start for React. Both starters are independent projects with no workspace dependencies and include D1 notes, private R2 photos and platform error reporting.
+
+Every deployed app runs in the browser and installs on iPhone, iPad, Android, Mac and Windows from the same deployment. See [Install apps on phones and computers](/guides/install-apps).
 
 Run `pnpm dev` for local development with a synthetic identity. Deployed requests receive the verified company identity:
 
