@@ -65,9 +65,19 @@ async fn latest() -> Option<String> {
     let cached = path()
         .and_then(|path| std::fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok());
-    if let Some(cache) = cached.filter(|cache| fresh(cache, now())) {
-        return Some(cache.latest);
+    let known = cached.as_ref().map_or_else(
+        || env!("CARGO_PKG_VERSION").to_owned(),
+        |cache| cache.latest.clone(),
+    );
+    if cached.is_some_and(|cache| fresh(&cache, now())) {
+        return Some(known);
     }
+    // Record the attempt first: a slow registry or an unwritable state
+    // directory must not make every command wait for the registry again.
+    save(&Cache {
+        checked_at: now(),
+        latest: known.clone(),
+    })?;
     let client = reqwest::Client::builder()
         .timeout(REGISTRY_TIMEOUT)
         .user_agent(concat!("widefleet/", env!("CARGO_PKG_VERSION")))
@@ -93,6 +103,10 @@ async fn latest() -> Option<String> {
 
 /// Starts the check alongside the command; a failed check never affects the command.
 pub fn check() -> Option<tokio::task::JoinHandle<Option<String>>> {
+    // CI installs a chosen version, and source builds do not come from npm.
+    if std::env::var_os("CI").is_some() || cfg!(debug_assertions) {
+        return None;
+    }
     release(env!("CARGO_PKG_VERSION"))?;
     Some(tokio::spawn(async {
         newer(env!("CARGO_PKG_VERSION"), &latest().await?)
@@ -104,7 +118,9 @@ pub async fn report(check: Option<tokio::task::JoinHandle<Option<String>>>) {
         return;
     };
     if let Ok(Ok(Some(version))) = tokio::time::timeout(REGISTRY_TIMEOUT, check).await {
-        eprintln!(
+        // A closed or full stderr must not turn a finished command into a panic.
+        let _ = writeln!(
+            std::io::stderr().lock(),
             "Widefleet {version} is available (installed {}). Update with: pnpm add --global widefleet@latest --config.minimum-release-age=0",
             env!("CARGO_PKG_VERSION")
         );
