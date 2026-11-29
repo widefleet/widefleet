@@ -267,12 +267,7 @@ async fn save_session(
 
 async fn lock(origin: String) -> Result<File> {
     tokio::task::spawn_blocking(move || {
-        let base = std::env::var_os("XDG_STATE_HOME")
-            .or_else(|| std::env::var_os("LOCALAPPDATA"))
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
-            })
+        let base = crate::state_directory()
             .ok_or_else(|| Error::invalid("No user state directory is configured".into()))?;
         let directory = base.join("app-platform");
         std::fs::create_dir_all(&directory)?;

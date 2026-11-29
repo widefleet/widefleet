@@ -21,6 +21,7 @@ mod service_docs;
 mod services;
 mod settings;
 mod source;
+mod update;
 mod upload;
 mod user_connections;
 mod worker;
@@ -171,6 +172,16 @@ enum Command {
         app: Uuid,
         user: String,
     },
+}
+
+/// The per-user state directory: XDG state, Windows local app data, or `~/.local/state`.
+fn state_directory() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .or_else(|| std::env::var_os("LOCALAPPDATA"))
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/state"))
+        })
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -490,6 +501,7 @@ async fn main() {
     let capture = telemetry
         .as_ref()
         .map(|_| platform_core::reporting::PanicCapture::install());
+    let update = update::check();
     let started = std::time::Instant::now();
     let joined = tokio::spawn(run(args)).await;
     let panicked = joined.as_ref().is_err_and(tokio::task::JoinError::is_panic);
@@ -521,6 +533,7 @@ async fn main() {
             error => eprintln!("{error}"),
         }
     }
+    update::report(update).await;
     let _ = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         reporting::finish(telemetry, command, elapsed, succeeded, report),
