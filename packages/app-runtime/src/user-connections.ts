@@ -1,7 +1,9 @@
 import {
+  userConnectionEntrypoint,
   userConnectionInvocation,
   userConnectionStatus,
   userConnectionLaunch,
+  type appCaller,
 } from "@platform/contracts";
 import { issuer as providerIssuer } from "@platform/auth-proxy/identity";
 import { readAuthConfiguration } from "@platform/auth-proxy/worker";
@@ -10,9 +12,61 @@ import { requireOrganizationAvailability } from "./availability.ts";
 import { appTarget } from "./service-target.ts";
 import { signAppCaller } from "./app-caller.ts";
 import { appWorker } from "./worker.ts";
-import { invokeApp } from "./app-rpc.ts";
+import { invokeApp, type AppValue } from "./app-rpc.ts";
 import { executionOptions } from "./execution-limits.ts";
-import type { ParentEnvironment } from "./types.ts";
+import type { ParentEnvironment, PublishedApp } from "./types.ts";
+
+/**
+ * A connector's personal connection, as the caller manages it. A launch must open the
+ * connector's own origin and expire within five minutes.
+ */
+export const userConnection = (
+  environment: ParentEnvironment,
+  context: ExecutionContext,
+  app: PublishedApp,
+  organizationId: string,
+  caller: z.infer<typeof appCaller>,
+) => {
+  const invoke = async (method: "status" | "prepare" | "disconnect", args: AppValue[] = []) => {
+    const proof = await signAppCaller(
+      environment.WIDEFLEET_CONTROL_TOKEN,
+      app.appId,
+      organizationId,
+      caller,
+    );
+
+    const worker = await appWorker(app, environment, context);
+
+    const stub = worker.getEntrypoint(userConnectionEntrypoint, {
+      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
+      props: { caller, appCaller: proof },
+    });
+
+    return invokeApp(stub, method, args);
+  };
+
+  return {
+    status: async () => userConnectionStatus.parse(await invoke("status")),
+    disconnect: async () =>
+      z.strictObject({ disconnected: z.literal(true) }).parse(await invoke("disconnect")),
+    prepare: async (completionUrl: string) => {
+      const launch = userConnectionLaunch.parse(await invoke("prepare", [{ completionUrl }]));
+      const destination = new URL(launch.url);
+
+      if (
+        destination.origin !== new URL(app.origin ?? `https://${app.hostname}`).origin ||
+        destination.username ||
+        destination.password ||
+        destination.hash ||
+        Date.parse(launch.expiresAt) <= Date.now() ||
+        Date.parse(launch.expiresAt) > Date.now() + 300_000
+      )
+        throw new Error("The connector returned an invalid launch URL");
+
+      return launch;
+    },
+  };
+};
 
 export const manageUserConnection = async (
   request: Request,
@@ -42,53 +96,26 @@ export const manageUserConnection = async (
       environment,
       input.organizationId,
       input.hostname,
-      "UserConnection",
+      userConnectionEntrypoint,
     );
 
     if (!target || target.app.appId !== input.appId) return new Response(null, { status: 404 });
-    const app = target.app;
-    const caller = input.identity;
 
-    const proof = await signAppCaller(
-      environment.WIDEFLEET_CONTROL_TOKEN,
-      app.appId,
+    const connection = userConnection(
+      environment,
+      context,
+      target.app,
       input.organizationId,
-      caller,
+      input.identity,
     );
-
-    const worker = await appWorker(app, environment, context);
-
-    const stub = worker.getEntrypoint("UserConnection", {
-      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
-      props: { caller, appCaller: proof },
-    });
 
     const operation = input.operation;
 
-    const result = await invokeApp(
-      stub,
-      operation.action,
-      operation.action === "prepare" ? [{ completionUrl: operation.completionUrl }] : [],
+    return Response.json(
+      operation.action === "prepare"
+        ? await connection.prepare(operation.completionUrl)
+        : await connection[operation.action](),
     );
-
-    if (operation.action === "status") return Response.json(userConnectionStatus.parse(result));
-
-    if (operation.action === "disconnect")
-      return Response.json(z.strictObject({ disconnected: z.literal(true) }).parse(result));
-    const launch = userConnectionLaunch.parse(result);
-    const destination = new URL(launch.url);
-
-    if (
-      destination.origin !== new URL(app.origin ?? `https://${app.hostname}`).origin ||
-      destination.username ||
-      destination.password ||
-      destination.hash ||
-      Date.parse(launch.expiresAt) <= Date.now() ||
-      Date.parse(launch.expiresAt) > Date.now() + 300_000
-    )
-      throw new Error("The connector returned an invalid launch URL");
-
-    return Response.json(launch);
   } catch {
     // Connector errors can contain provider data or credentials. Do not relay them.
     return Response.json({ error: "The connection is temporarily unavailable" }, { status: 503 });

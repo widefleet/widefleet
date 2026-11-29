@@ -1,8 +1,12 @@
 import { requireOrganizationAvailability } from "./availability.ts";
 import { executionOptions } from "./execution-limits.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { InputAnswer, publishedCapability } from "@platform/contracts";
-import type { z } from "zod";
+import {
+  userConnectionEntrypoint,
+  type InputAnswer,
+  type publishedCapability,
+} from "@platform/contracts";
+import { z } from "zod";
 import { readApp } from "./catalog.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
@@ -10,10 +14,28 @@ import type { ParentEnvironment } from "./types.ts";
 import { signAppCaller, verifyAppCaller } from "./app-caller.ts";
 import { openInput, requestedInput, sealInput } from "./service-input.ts";
 
+// A result that links to a page, keeping its other fields.
+const linked = z.looseObject({ connectUrl: z.url() });
+
+/**
+ * Where a connector links to its own host, the calling app gets its own link instead: the person
+ * opens it on the app's host, and the connector decides what they see, then they return to the app.
+ */
+const connectInApp = (value: AppValue, connector: string | undefined, app: string | undefined) => {
+  const result = linked.safeParse(value);
+
+  return connector &&
+    app &&
+    result.success &&
+    new URL(result.data.connectUrl).origin === new URL(connector).origin
+    ? { ...result.data, connectUrl: app }
+    : value;
+};
+
 // Props are supplied only by the trusted loader, never by calling app code.
 export class AppService extends WorkerEntrypoint<
   ParentEnvironment,
-  z.infer<typeof publishedCapability> & { sourceAppId: string }
+  z.infer<typeof publishedCapability> & { sourceAppId: string; connectUrl?: string }
 > {
   async #assertion(proof?: string) {
     const { organizationId, sourceAppId } = this.ctx.props;
@@ -35,7 +57,8 @@ export class AppService extends WorkerEntrypoint<
     if (!app || app.appId !== appId || app.organizationId !== organizationId)
       throw new Error("App service is not available");
 
-    if (!app.metadata.entrypoints?.includes(entrypoint))
+    // Only Widefleet manages a person's connection, which decides where they return to.
+    if (entrypoint === userConnectionEntrypoint || !app.metadata.entrypoints?.includes(entrypoint))
       throw new Error("App service entrypoint is not available");
 
     const worker = await appWorker(app, this.env, this.ctx);
@@ -54,10 +77,17 @@ export class AppService extends WorkerEntrypoint<
         : undefined,
     };
 
-    return worker.getEntrypoint(entrypoint === "default" ? undefined : entrypoint, {
+    const target = worker.getEntrypoint(entrypoint === "default" ? undefined : entrypoint, {
       ...executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "service"),
       props: input ? { ...props, input } : props,
     });
+
+    // Only a connector can serve the app's link that connects the person's account.
+    const connector = app.metadata.entrypoints?.includes(userConnectionEntrypoint)
+      ? (app.origin ?? `https://${app.hostname}`)
+      : undefined;
+
+    return { target, connector };
   }
 
   // `answer` carries the calling app's responses when it retries with `withInput`.
@@ -78,10 +108,13 @@ export class AppService extends WorkerEntrypoint<
 
     const input = answer === undefined ? undefined : await openInput(secret, binding, call, answer);
 
-    const value = await invokeApp(await this.#target(assertion, input), method, args);
+    const { target, connector } = await this.#target(assertion, input);
+    const value = await invokeApp(target, method, args);
     const question = requestedInput(value);
 
-    return question ? sealInput(secret, binding, call, question) : value;
+    if (question) return sealInput(secret, binding, call, question);
+
+    return connectInApp(value, connector, this.ctx.props.connectUrl);
   }
 
   override async fetch(request: Request) {
@@ -97,7 +130,7 @@ export class AppService extends WorkerEntrypoint<
       if (name.startsWith("x-auth-request-") || name === "origin" || name.startsWith("sec-fetch-"))
         headers.delete(name);
 
-    return (await this.#target(await this.#assertion(proof))).fetch(
+    return (await this.#target(await this.#assertion(proof))).target.fetch(
       new Request(request, { headers }),
       {
         signal: request.signal,

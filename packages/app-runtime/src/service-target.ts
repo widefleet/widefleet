@@ -1,4 +1,4 @@
-import { hasAppAccess } from "@platform/contracts";
+import { hasAppAccess, userConnectionEntrypoint } from "@platform/contracts";
 import { readApp } from "./catalog.ts";
 import { serviceRoute } from "./mcp-authorization.ts";
 import type { ParentEnvironment } from "./types.ts";
@@ -30,7 +30,8 @@ export const appTarget = async (
   return { app, route };
 };
 
-// As appTarget, for a caller the app's access groups admit.
+// As appTarget, for a caller the app's access groups admit. Only Widefleet calls the
+// entrypoint that manages a person's connection.
 export const serviceTarget = async (
   environment: ParentEnvironment,
   organizationId: string,
@@ -38,6 +39,7 @@ export const serviceTarget = async (
   hostname: string,
   entrypoint: string,
 ) => {
+  if (entrypoint === userConnectionEntrypoint) return null;
   const target = await appTarget(environment, organizationId, hostname, entrypoint);
 
   return target && hasAppAccess(target.route.access.groups, identity.groups) ? target.app : null;

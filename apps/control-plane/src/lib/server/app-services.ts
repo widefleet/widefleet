@@ -128,10 +128,11 @@ export const catalogEntrypoints = async (
 
   return deployed.entrypoints.filter(
     (name) =>
-      name !== "default" ||
-      !deployed.documentation?.entrypoints.some(
-        (entry) => entry.name === name && !entry.documented,
-      ),
+      name !== contract.userConnectionEntrypoint &&
+      (name !== "default" ||
+        !deployed.documentation?.entrypoints.some(
+          (entry) => entry.name === name && !entry.documented,
+        )),
   );
 };
 
@@ -141,6 +142,12 @@ export const resolveAppService = async (
   grant: z.infer<typeof contract.capabilityGrant>,
 ) => {
   if (!grant.app) throw conflict("Target app is required");
+
+  // Widefleet alone decides where a person returns after connecting their account.
+  if (grant.entrypoint === contract.userConnectionEntrypoint)
+    throw conflict(
+      `Apps cannot call ${contract.userConnectionEntrypoint}; send the person to the connectUrl of the connector's result instead`,
+    );
 
   const [target] = await transaction
     .select()

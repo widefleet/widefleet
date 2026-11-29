@@ -1,5 +1,6 @@
 import { manageUserConnection } from "./user-connections.ts";
-import { userConnectionControlPath } from "@platform/contracts";
+import { accountConnectionPath, userConnectionControlPath } from "@platform/contracts";
+import { connectAccount } from "./account-connection.ts";
 import { workloadDiscovery } from "./workload-identity.ts";
 import { mcpRequest } from "./mcp.ts";
 import { mcpLoginRequest } from "./mcp-login.ts";
@@ -232,6 +233,12 @@ const dispatchApp = async (
     });
 
   if (app.metadata.web === false) return new Response(null, { status: 404 });
+
+  // Widefleet owns this path on every app host, before the app's assets and redirects.
+  if (url.pathname.startsWith(accountConnectionPath))
+    return authenticated
+      ? connectAccount(request, environment, context, app, authenticated.caller)
+      : new Response(null, { status: 404 });
 
   if (request.method === "GET" || request.method === "HEAD") {
     const asset = await serveAsset(request, environment, app);
