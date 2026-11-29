@@ -1,4 +1,6 @@
 import { execFile, type ExecFileOptionsWithStringEncoding } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { onTestFinished } from "vitest";
 
@@ -19,4 +21,14 @@ export function executeCli(
   });
 
   return operation;
+}
+
+// Release builds outside CI check npm for a newer CLI once a day. Record a
+// fresh check without an answer so tests stay offline and print no hint.
+export async function skipCliUpdateCheck(stateDirectory: string) {
+  await mkdir(join(stateDirectory, "widefleet"), { recursive: true });
+  await writeFile(
+    join(stateDirectory, "widefleet", "update.json"),
+    JSON.stringify({ checked_at: Math.floor(Date.now() / 1000), latest: null }),
+  );
 }

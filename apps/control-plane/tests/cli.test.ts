@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { executeCli } from "./cli-process.ts";
+import { executeCli, skipCliUpdateCheck } from "./cli-process.ts";
 
 const execute = promisify(execFile);
 
@@ -587,6 +587,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
 
     beforeAll(async () => {
       state = await mkdtemp(join(tmpdir(), "widefleet-cli-test-"));
+      await skipCliUpdateCheck(state);
       const installation = join(state, "installation");
       const project = join(state, "project with spaces");
       await mkdir(installation);

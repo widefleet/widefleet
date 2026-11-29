@@ -17,7 +17,8 @@ const REGISTRY_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Serialize, Deserialize)]
 struct Cache {
     checked_at: u64,
-    latest: String,
+    /// The registry's answer; absent while the first check has not succeeded.
+    latest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -65,18 +66,14 @@ async fn latest() -> Option<String> {
     let cached = path()
         .and_then(|path| std::fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok());
-    let known = cached.as_ref().map_or_else(
-        || env!("CARGO_PKG_VERSION").to_owned(),
-        |cache| cache.latest.clone(),
-    );
-    if cached.is_some_and(|cache| fresh(&cache, now())) {
-        return Some(known);
+    if let Some(cache) = cached.as_ref().filter(|cache| fresh(cache, now())) {
+        return cache.latest.clone();
     }
     // Record the attempt first: a slow registry or an unwritable state
     // directory must not make every command wait for the registry again.
     save(&Cache {
         checked_at: now(),
-        latest: known.clone(),
+        latest: cached.and_then(|cache| cache.latest),
     })?;
     let client = reqwest::Client::builder()
         .timeout(REGISTRY_TIMEOUT)
@@ -96,7 +93,7 @@ async fn latest() -> Option<String> {
         .ok()?;
     save(&Cache {
         checked_at: now(),
-        latest: manifest.version.clone(),
+        latest: Some(manifest.version.clone()),
     });
     Some(manifest.version)
 }

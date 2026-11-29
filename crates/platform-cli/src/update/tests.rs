@@ -16,7 +16,7 @@ fn hints_only_from_an_older_stable_release() {
 fn checks_the_registry_again_after_a_day() {
     let cache = Cache {
         checked_at: 1_000_000,
-        latest: "0.7.23".into(),
+        latest: Some("0.7.23".into()),
     };
     assert!(fresh(&cache, 1_000_000));
     assert!(fresh(&cache, 1_000_000 + CHECK_INTERVAL.as_secs() - 1));
