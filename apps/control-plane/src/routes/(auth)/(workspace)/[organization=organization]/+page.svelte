@@ -70,11 +70,14 @@
   {#if apps.length === 0}
     <EmptyState
       title="No apps to discover yet"
-      description="Apps appear here once their owners show them on Home."
-      >{#snippet icon()}<LayoutGrid />{/snippet}<Button
-        href={workspace.path("/apps")}
-        variant="outline">Go to Manage</Button
-      ></EmptyState
+      description="Apps appear here once their owners show them on Home. Build the first one with your agent."
+      >{#snippet icon()}<LayoutGrid />{/snippet}
+      <div class="flex flex-wrap justify-center gap-2">
+        <Button href={workspace.path("/agent")}>Connect your agent</Button><Button
+          href={workspace.path("/apps")}
+          variant="outline">Go to Manage</Button
+        >
+      </div></EmptyState
     >
   {:else if matches.length === 0}
     <EmptyState title="No matching apps" description="Try another search or show all apps again."

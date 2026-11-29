@@ -3,6 +3,7 @@ import { z } from "zod";
 import { organizationMember, pageOrganizations, requireLogin } from "#server/page-auth";
 import { organizationPlaceholder } from "#lib/workspace-path";
 import { getRuntime } from "#server/runtime";
+import { platformServiceOrigin } from "#server/app-sign-in";
 import type { RequestHandler } from "./$types";
 
 // This only supplies organization context. The data plane subsequently obtains
@@ -34,8 +35,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
   const { principal } = await organizationMember(chosen.slug);
   const { configuration } = await getRuntime();
-  const port = configuration.APP_HTTPS_PORT === 443 ? "" : `:${configuration.APP_HTTPS_PORT}`;
-  const target = new URL(`https://mcp.${configuration.APP_DOMAIN}${port}/oauth/organization`);
+  const target = new URL(`${platformServiceOrigin(configuration, "mcp")}/oauth/organization`);
   target.searchParams.set("state", state.data);
   target.searchParams.set("organization", principal.application.organizationId);
   redirect(303, target.href, { external: [target.origin] });

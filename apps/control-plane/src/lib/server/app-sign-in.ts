@@ -25,8 +25,11 @@ export interface AppSignIn {
   verifyCliLogin(code: string): Promise<z.infer<typeof mcpCliLogin> | null>;
 }
 
+// The data plane serves sign-in and MCP on reserved hostnames of the app domain.
+export const platformServiceOrigin = (configuration: Configuration, service: "auth" | "mcp") =>
+  `https://${service}.${configuration.APP_DOMAIN}${configuration.APP_HTTPS_PORT === 443 ? "" : `:${configuration.APP_HTTPS_PORT}`}`;
+
 export const appCallbackUrl = (
   configuration: Configuration,
   organizationId = installationOrganizationId,
-) =>
-  `https://auth.${configuration.APP_DOMAIN}${configuration.APP_HTTPS_PORT === 443 ? "" : `:${configuration.APP_HTTPS_PORT}`}/oauth2/${organizationId}/callback`;
+) => `${platformServiceOrigin(configuration, "auth")}/oauth2/${organizationId}/callback`;
