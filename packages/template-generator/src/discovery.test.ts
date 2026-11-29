@@ -300,6 +300,9 @@ describe("Discovery template generator", () => {
     expect(() => generate({ "Item.size": { a: "alpha" } })).toThrow(
       "The rules name enum field Item.size, which the API does not have",
     );
+    expect(() => generate({ "Item.kind.label": { a: "alpha", b: "beta" } })).toThrow(
+      "The rules name enum field Item.kind.label, which the API does not have",
+    );
     expect(() => generate({ "Item.kind": { a: "alpha" } })).toThrow(
       "Item.kind has the new values b; add them to the rules",
     );

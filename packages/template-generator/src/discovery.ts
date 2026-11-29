@@ -293,8 +293,9 @@ export const generateDiscovery = (
   }
 
   for (const [path, values] of Object.entries(enumValues)) {
-    const [schemaName = "", field = ""] = path.split(".");
-    const found = api.schemas[schemaName]?.properties?.[field];
+    const parts = path.split(".");
+    const [schemaName = "", field = ""] = parts;
+    const found = parts.length === 2 ? api.schemas[schemaName]?.properties?.[field] : undefined;
     const target = found?.enum ? found : found?.items?.enum ? found.items : undefined;
     const listed = target?.enum;
 
