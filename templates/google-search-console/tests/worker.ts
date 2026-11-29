@@ -193,9 +193,9 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
             body: {
               startDate: "2026-11-01",
               endDate: "2026-11-27",
-              dimensions: ["QUERY"],
+              dimensions: ["query"],
               dimensionFilterGroups: [
-                { filters: [{ dimension: "QUERY", operator: "CONTAINS", expression: "müsli" }] },
+                { filters: [{ dimension: "query", operator: "contains", expression: "müsli" }] },
               ],
             },
           },

@@ -13,6 +13,18 @@ export const selections = async () => {
     void site;
   }
 
+  // The values the API sends, not the capitals of Google's description.
+  const levels = await searchConsole.sitesList({}, { siteEntry: { permissionLevel: true } });
+
+  if (levels.status === "connected") {
+    const level = levels.data.siteEntry?.[0]?.permissionLevel;
+    const owner: boolean = level === "siteOwner";
+    // @ts-expect-error Google's description lists SITE_OWNER, which the API never sends.
+    const capitals: boolean = level === "SITE_OWNER";
+    void owner;
+    void capitals;
+  }
+
   // @ts-expect-error A site has no such field.
   await searchConsole.sitesGet({ siteUrl: "sc-domain:example.com" }, { notAField: true });
   // @ts-expect-error A related object needs a nested selection.
@@ -24,6 +36,14 @@ export const selections = async () => {
       siteUrl: "sc-domain:example.com",
       // @ts-expect-error Dimensions have fixed choices.
       body: { startDate: "2026-11-01", endDate: "2026-11-27", dimensions: ["KEYWORD"] },
+    },
+    { rows: { clicks: true } },
+  );
+  await searchConsole.searchanalyticsQuery(
+    {
+      siteUrl: "sc-domain:example.com",
+      // @ts-expect-error The API takes `query`, not the description's QUERY.
+      body: { startDate: "2026-11-01", endDate: "2026-11-27", dimensions: ["QUERY"] },
     },
     { rows: { clicks: true } },
   );

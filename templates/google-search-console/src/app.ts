@@ -23,7 +23,7 @@ import type { Environment, Properties } from "./context.ts";
  * const report = await env.SEARCH_CONSOLE.searchanalyticsQuery(
  *   {
  *     siteUrl: "sc-domain:example.com",
- *     body: { startDate: "2026-11-01", endDate: "2026-11-27", dimensions: ["QUERY"], rowLimit: 10 },
+ *     body: { startDate: "2026-11-01", endDate: "2026-11-27", dimensions: ["query"], rowLimit: 10 },
  *   },
  *   { rows: { keys: true, clicks: true, impressions: true, position: true } },
  * );
