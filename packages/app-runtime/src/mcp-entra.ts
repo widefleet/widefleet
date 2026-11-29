@@ -28,6 +28,7 @@ export const isEntraToken = (token: string) => {
 // same company identity an app sign-in would, so apps see one caller either way.
 export const entraClaims = async (configuration: AuthConfiguration, token: string) => {
   const organizationId = configuration.organizationId;
+
   // The signature is checked below; a token from another client is rejected before the exchange.
   if (!z.object({ azp: z.literal(copilotTokenStore) }).safeParse(decodeJwt(token)).success)
     throw new Error("Only Microsoft 365 Copilot connector tokens are accepted");
