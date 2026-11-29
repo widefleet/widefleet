@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { cloudPlatformUrl } from "../src/lib/cli-command.ts";
 import {
-  cloudPlatformUrl,
   companyDomain,
   companySignInUrl,
   discoveredPlatformUrl,

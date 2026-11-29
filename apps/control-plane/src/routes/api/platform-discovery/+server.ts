@@ -1,6 +1,7 @@
 import { error, json } from "@sveltejs/kit";
 import { getRuntime } from "#server/runtime";
-import { cloudPlatformUrl, companyDomain } from "#server/platform-discovery";
+import { companyDomain } from "#server/platform-discovery";
+import { cloudPlatformUrl } from "#lib/cli-command";
 import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ url, setHeaders }) => {

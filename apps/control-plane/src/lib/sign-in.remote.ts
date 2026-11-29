@@ -4,7 +4,8 @@ import { getRuntime } from "#server/runtime";
 import { remoteOperation } from "#server/remote-support";
 import { error } from "@sveltejs/kit";
 import { localDestination } from "#server/navigation";
-import { cloudPlatformUrl, companySignInUrl } from "#server/platform-discovery";
+import { companySignInUrl } from "#server/platform-discovery";
+import { cloudPlatformUrl } from "#lib/cli-command";
 import { selectCliPlatformByEmail } from "#server/cli-login";
 
 export const findSignInDestination = command(

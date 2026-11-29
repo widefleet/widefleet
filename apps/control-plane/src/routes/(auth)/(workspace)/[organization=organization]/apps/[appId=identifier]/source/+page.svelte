@@ -3,6 +3,7 @@
   import { getAppSource } from "#lib/apps.remote";
   import { getAppContext } from "#lib/app-context";
   import CopyValue from "#shadcn/components/CopyValue.svelte";
+  import { widefleetCli } from "#lib/cli-command";
   import { getWorkspaceContext } from "#lib/workspace-context";
 
   const workspace = getWorkspaceContext();
@@ -19,11 +20,7 @@
 
   const deployed = $derived(source.deployed);
 
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-
-  const cli = $derived(
-    `widefleet --url ${quote(page.url.origin)} --organization ${quote(app.organizationId)}`,
-  );
+  const cli = $derived(widefleetCli(page.url.origin, app.organizationId));
 </script>
 
 <div class="max-w-2xl space-y-8">
