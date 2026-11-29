@@ -241,6 +241,23 @@ describe("Dataverse personal account app", () => {
     const alice = browser("alice");
     await ready(alice, "101");
 
+    // Until a user chooses to be asked, changes run at once.
+    expect(await (await alice.request("/rpc/level")).json()).toEqual({
+      status: "signed_in",
+      level: "none",
+    });
+    expect(await (await alice.request("/rpc/create")).json()).toMatchObject({
+      status: "connected",
+      data: { accountid: "account-new" },
+    });
+    expect(upstream.calls).toMatchObject([{ method: "POST", url: `${sales}/accounts` }]);
+    upstream.calls.length = 0;
+
+    // Asking more takes effect without a question.
+    expect(
+      await (await alice.request("/rpc/set-level?level=updates_and_deletions")).json(),
+    ).toEqual({ status: "updated", level: "updates_and_deletions" });
+
     // OData addresses a table and an unbound action alike, so createRow asks
     // like an action, as deleting does, and nothing reaches Dataverse first.
     for (const path of ["/rpc/create", "/rpc/create?set=BulkDelete", "/rpc/delete"])
@@ -294,6 +311,7 @@ describe("Dataverse personal account app", () => {
   it("runs batches as one change, uploads files and returns Dataverse's answer headers", async () => {
     const alice = browser("alice");
     await ready(alice, "101");
+    await alice.request("/rpc/set-level?level=updates_and_deletions");
 
     const batch = (input: { environment: string; requests: unknown[] }) =>
       alice.request(`/rpc/batch?input=${encodeURIComponent(JSON.stringify(input))}`);

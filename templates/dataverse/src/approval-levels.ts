@@ -8,7 +8,10 @@ export const approvalLevels = [
   "none",
 ] as const satisfies readonly Level[];
 
-export const defaultApprovalLevel: (typeof approvalLevels)[number] = "updates_and_deletions";
+// A question can only show the request: entity sets, logical column names and
+// row IDs, which a person cannot check. Changes run at once until a person
+// chooses to be asked.
+export const defaultApprovalLevel: (typeof approvalLevels)[number] = "none";
 
 /** What the page says above the levels. */
 export const approvalIntro =
