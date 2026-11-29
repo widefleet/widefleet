@@ -1,7 +1,7 @@
 ---
 title: Single-host installation
 description: Install, configure and recover a company installation.
-lastModified: 2026-11-18
+lastModified: 2026-11-29
 ---
 
 This guide installs Widefleet **0.7.6** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
@@ -206,7 +206,7 @@ The reference installation is designed for trusted company app creators. Its ins
 
 ## Versions and updates
 
-Use matching 0.7.6 control-plane, agent, CLI and app runtime releases. The native runtime is celld 0.6.3-widefleet.1. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
+Use matching 0.7.6 control-plane, agent, CLI and app runtime releases. The native runtime is celld 0.6.3-widefleet.2. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
 
 Check the selected and active versions with `widefleet runtime status`. Use the [runtime commands](/reference/runtime#versions-and-updates) to update or roll back with an administrator login. Updating container images and activating a runtime remain separate actions.
 
