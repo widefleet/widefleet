@@ -495,6 +495,42 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect((await fetchApp("/env", undefined, "missing.example.test")).status).toBe(404);
   });
 
+  it("loads a version again after reading its code failed", async () => {
+    const host = "flaky.example.test";
+    const source = `${appSource}\n// A version published before its code is readable.\n`;
+    const hash = createHash("sha256").update(source).digest("hex");
+
+    const record = publishedApp.parse({
+      ...app,
+      id: crypto.randomUUID(),
+      version: crypto.randomUUID(),
+      deploymentId: crypto.randomUUID(),
+      hostname: host,
+      modules: [{ name: "app.js", type: "esm", sha256: hash, size: Buffer.byteLength(source) }],
+    });
+
+    const publishRecord = async (modules: { hash: string; source: string }[]) =>
+      expect(
+        (
+          await fetchApp("/fixture/publish", {
+            method: "POST",
+            body: JSON.stringify({ app: record, modules, assets: [] }),
+          })
+        ).status,
+      ).toBe(204);
+
+    await publishRecord([]);
+    const failed = await fetchApp("/env", undefined, host);
+
+    expect(failed.status).not.toBe(200);
+    await failed.body?.cancel();
+
+    await publishRecord([{ hash, source }]);
+    const recovered = await fetchApp("/env", undefined, host);
+
+    expect(recovered.status, await recovered.text()).toBe(200);
+  });
+
   it("links pages to the web app manifest named after the app", async () => {
     expect(await (await fetchApp("/page")).text()).toBe(
       '<html><head><title>Page</title><link rel="manifest" href="/manifest.webmanifest"></head></html>',

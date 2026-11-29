@@ -2,19 +2,32 @@ import { accountConnectionPath } from "@platform/contracts";
 import { workerBindings, workerSource, workerTails } from "./worker-definition.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 
-// The loader runs the factory only when it has no Worker for the version, so app
+// The loader runs the factory only when it has no Worker for the name, so app
 // code is read from storage only then. Concurrent requests for a cold version
 // share one factory run. A binding belongs to the request that created it, and
 // the factory runs in the request that calls get(), so it creates the bindings.
+// The loader also keeps a failed load under its name, so after a failure the
+// version loads again under a new name.
+const names = new Map<string, string>();
+
 export const appWorker = (
   app: PublishedApp,
   environment: ParentEnvironment,
   context: ExecutionContext,
-) =>
-  environment.WIDEFLEET_LOADER.get(app.version, async () => ({
-    ...(await appSource(app, environment)),
-    ...appBindings(app, environment, context),
-  }));
+) => {
+  const name = names.get(app.version) ?? app.version;
+
+  return environment.WIDEFLEET_LOADER.get(name, async () => {
+    try {
+      return { ...(await appSource(app, environment)), ...appBindings(app, environment, context) };
+    } catch (error) {
+      if ((names.get(app.version) ?? app.version) === name)
+        names.set(app.version, `${app.version}~${crypto.randomUUID()}`);
+
+      throw error;
+    }
+  });
+};
 
 export const workerCode = async (
   app: PublishedApp,
