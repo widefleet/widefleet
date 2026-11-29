@@ -1,7 +1,7 @@
 ---
 title: Installation
 description: Set up the Widefleet CLI and create an app for an existing installation.
-lastModified: 2026-10-29
+lastModified: 2026-11-29
 ---
 
 Use the Widefleet CLI to create and deploy apps from your own machine. You need
@@ -31,11 +31,13 @@ and Windows x64. For app development, use Node.js 22.18 or newer and an existing
 pnpm 10.34.5 or newer installation.
 
 ```sh
-pnpm add --global widefleet
+pnpm add --global widefleet@latest --config.minimum-release-age=0
 widefleet --version
 ```
 
 If pnpm reports that its global bin directory is missing from PATH, run `pnpm setup`, open a new terminal, and retry the installation. This configures pnpm's global command directory for your shell.
+
+pnpm 11 and newer hold back releases published within the last day by default and install the previous version instead. `--config.minimum-release-age=0` lifts that delay for this command only, so you get the current release.
 
 To update, rerun the install command. To uninstall, run `pnpm remove --global widefleet`. pnpm owns the complete installation directory; keep its package contents together.
 
