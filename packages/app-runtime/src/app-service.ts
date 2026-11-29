@@ -61,7 +61,7 @@ export class AppService extends WorkerEntrypoint<
     if (entrypoint === userConnectionEntrypoint || !app.metadata.entrypoints?.includes(entrypoint))
       throw new Error("App service entrypoint is not available");
 
-    const worker = await appWorker(app, this.env, this.ctx);
+    const worker = appWorker(app, this.env, this.ctx);
 
     const props = {
       caller: assertion?.caller ?? null,

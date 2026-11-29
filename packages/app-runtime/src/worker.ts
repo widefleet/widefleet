@@ -2,41 +2,19 @@ import { accountConnectionPath } from "@platform/contracts";
 import { workerBindings, workerSource, workerTails } from "./worker-definition.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 
-// celld 0.6.2 cannot keep a call alive while it awaits another request's async
-// loader factory. Prepare code in each invoking request, then pass a synchronous
-// factory. Cache completed code only; weak references and a bounded index avoid
-// retaining inactive app code. No caller data belongs in this cache, and no
-// bindings either: a binding belongs to the request that created it. The loader
-// runs the factory in the request that calls get(), whenever it has no Worker
-// for the name, so the factory creates the bindings.
-const sources = new Map<string, WeakRef<Awaited<ReturnType<typeof appSource>>>>();
-
-export const appWorker = async (
+// The loader runs the factory only when it has no Worker for the version, so app
+// code is read from storage only then. Concurrent requests for a cold version
+// share one factory run. A binding belongs to the request that created it, and
+// the factory runs in the request that calls get(), so it creates the bindings.
+export const appWorker = (
   app: PublishedApp,
   environment: ParentEnvironment,
   context: ExecutionContext,
-) => {
-  let source = sources.get(app.version)?.deref();
-
-  if (!source) {
-    source = await appSource(app, environment);
-
-    if (sources.size >= 64) {
-      const oldest = sources.keys().next();
-
-      if (!oldest.done) sources.delete(oldest.value);
-    }
-
-    sources.set(app.version, new WeakRef(source));
-  }
-
-  const code = source;
-
-  return environment.WIDEFLEET_LOADER.get(app.version, () => ({
-    ...code,
+) =>
+  environment.WIDEFLEET_LOADER.get(app.version, async () => ({
+    ...(await appSource(app, environment)),
     ...appBindings(app, environment, context),
   }));
-};
 
 export const workerCode = async (
   app: PublishedApp,

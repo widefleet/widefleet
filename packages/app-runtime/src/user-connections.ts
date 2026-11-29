@@ -35,7 +35,7 @@ export const userConnection = (
       caller,
     );
 
-    const worker = await appWorker(app, environment, context);
+    const worker = appWorker(app, environment, context);
 
     const stub = worker.getEntrypoint(userConnectionEntrypoint, {
       ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
