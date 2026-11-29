@@ -32,7 +32,9 @@ struct Manifest {
 }
 
 fn path() -> Option<PathBuf> {
-    Some(crate::state_directory()?.join("widefleet/update.json"))
+    // A relative state directory would put the cache into the current project.
+    let directory = crate::state_directory().filter(|directory| directory.is_absolute())?;
+    Some(directory.join("widefleet/update.json"))
 }
 
 fn now() -> u64 {
