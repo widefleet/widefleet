@@ -206,7 +206,7 @@ export const callMcpService = async (
           input: await openInput(secret, binding(channel), call, answer),
         };
 
-  const worker = await appWorker(app, environment, context);
+  const worker = appWorker(app, environment, context);
 
   const value = await invokeApp(
     worker.getEntrypoint(input.entrypoint === "default" ? undefined : input.entrypoint, {

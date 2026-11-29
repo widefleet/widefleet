@@ -384,6 +384,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         }
         const app = ${JSON.stringify(app)};
         const rulesApp = { ...app, version: crypto.randomUUID(), hostname: 'rules.apps.example.test', manifest: { '/asset.txt': app.manifest['/asset.txt'], '/_headers': { hash: '${"c".repeat(32)}', size: 30 } } };
+        const loaderApp = { ...app, version: crypto.randomUUID(), hostname: 'loader.apps.example.test' };
         const packageReads = [];
         const observed = (env) => ({ ...env, WIDEFLEET_PACKAGES: new Proxy(env.WIDEFLEET_PACKAGES, { get: (target, name) => name === 'get' ? (key, options) => { packageReads.push(key); return target.get(key, options); } : typeof target[name] === 'function' ? target[name].bind(target) : target[name] }) });
         let initialized;
@@ -402,7 +403,9 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
             await env.WIDEFLEET_PACKAGES.put('apps/${appId}/assets/${"c".repeat(32)}', '/asset.txt\\n  X-Rules: applied\\n');
             await env.WIDEFLEET_PACKAGES.put('versions/${appId}/' + rulesApp.version + '.json', JSON.stringify(rulesApp));
             await env.WIDEFLEET_PACKAGES.put('hosts/rules.apps.example.test.json', JSON.stringify(rulesApp));
-            for (const hostname of ['fixture.apps.example.test', 'spa.apps.example.test', 'rules.apps.example.test']) await env.AUTH_CONFIG.put('apps/' + hostname, JSON.stringify({organizationId:"widefleet",appId:app.appId,access:{revision:0,groups:[]}}));
+            await env.WIDEFLEET_PACKAGES.put('versions/${appId}/' + loaderApp.version + '.json', JSON.stringify(loaderApp));
+            await env.WIDEFLEET_PACKAGES.put('hosts/loader.apps.example.test.json', JSON.stringify(loaderApp));
+            for (const hostname of ['fixture.apps.example.test', 'spa.apps.example.test', 'rules.apps.example.test', 'loader.apps.example.test']) await env.AUTH_CONFIG.put('apps/' + hostname, JSON.stringify({organizationId:"widefleet",appId:app.appId,access:{revision:0,groups:[]}}));
             const spaRules = '/* /index.html 200\\n';
             const spaHash = '${"6".repeat(32)}';
             await env.WIDEFLEET_PACKAGES.put('apps/${appId}/assets/' + spaHash, spaRules);
@@ -414,10 +417,11 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           await initialized;
           if (new URL(request.url).pathname === '/fixture/package-reads')
             return Response.json(packageReads.splice(0));
-          if (new URL(request.url).pathname.startsWith('/fixture/rules/')) {
+          for (const name of ['rules', 'loader']) {
+            if (!new URL(request.url).pathname.startsWith('/fixture/' + name + '/')) continue;
             const url = new URL(request.url);
-            url.hostname = 'rules.apps.example.test';
-            url.pathname = url.pathname.slice('/fixture/rules'.length);
+            url.hostname = name + '.apps.example.test';
+            url.pathname = url.pathname.slice(('/fixture/' + name).length);
             return runtime.fetch(new Request(url, request), observed(env), ctx);
           }
           if (new URL(request.url).pathname.startsWith('/fixture/spa/')) {
@@ -886,6 +890,28 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       expect(asset.headers.get("x-rules")).toBe("applied");
       expect(await asset.text()).toBe("fixture asset");
       expect((await reads()).filter(rules)).toHaveLength(1);
+    });
+
+    it("reads app code only when the loader has no Worker for the version", async () => {
+      const code = (key: string) => key.includes("/modules/");
+
+      const reads = async () =>
+        z.array(z.string()).parse(await (await fetch(`${origin}/fixture/package-reads`)).json());
+
+      const answer = async () => {
+        const response = await fetch(`${origin}/fixture/loader/?operation=cron-result`);
+
+        expect(response.status).toBe(200);
+        await response.body?.cancel();
+      };
+
+      await reads();
+      // Both requests wait for the same load of the cold version.
+      await Promise.all([answer(), answer()]);
+      expect((await reads()).filter(code)).toHaveLength(1);
+
+      await answer();
+      expect((await reads()).filter(code)).toHaveLength(0);
     });
 
     it("links pages to a web app manifest unless they link their own", async () => {

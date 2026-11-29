@@ -93,7 +93,7 @@ const run = async <T>(
   context: ExecutionContext,
   operation: (worker: WorkerStub) => Promise<T>,
 ) => {
-  const worker = await appWorker(app, environment, context);
+  const worker = appWorker(app, environment, context);
 
   try {
     return await operation(worker);
