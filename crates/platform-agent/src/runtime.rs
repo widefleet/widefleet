@@ -68,8 +68,9 @@ pub async fn secrets_keys(store: &dyn ObjectStore, organization_id: &str) -> Res
 }
 
 pub fn supports_celld(version: &str) -> bool {
-    // The fork adds Web Crypto operations without changing the runtime protocol.
-    matches!(version, "0.6.2" | "0.6.3-widefleet.1")
+    // Fork releases keep the runtime protocol, so packages built for earlier
+    // engines still run on the pinned one.
+    matches!(version, "0.6.2" | "0.6.3-widefleet.1" | "0.6.3-widefleet.2")
 }
 
 pub fn configuration(
@@ -125,7 +126,7 @@ mod tests {
             auth: 1,
             protocol: 3,
             version: "1.0.0".into(),
-            celld: "0.6.3-widefleet.1".into(),
+            celld: "0.6.3-widefleet.2".into(),
             workflows: None,
             cloudflare: None,
             search: None,
@@ -150,6 +151,8 @@ mod tests {
         release.celld = "0.5.0".into();
         assert!(super::configuration(&release, "control", "secrets", None, 443).is_err());
         release.celld = "0.6.3-widefleet.1".into();
+        assert!(super::configuration(&release, "control", "secrets", None, 443).is_ok());
+        release.celld = "0.6.3-widefleet.2".into();
         let unconfigured = super::configuration(&release, "control", "secrets", None, 443)?;
         assert!(
             unconfigured["vars"]

@@ -21,9 +21,9 @@ RUN pnpm install --offline --frozen-lockfile \
 
 FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gzip && rm -rf /var/lib/apt/lists/*
-RUN curl --fail --location --proto '=https' https://github.com/widefleet/celld/releases/download/v0.6.3-widefleet.1/celld-x86_64-unknown-linux-gnu.gz \
+RUN curl --fail --location --proto '=https' https://github.com/widefleet/celld/releases/download/v0.6.3-widefleet.2/celld-x86_64-unknown-linux-gnu.gz \
     | gzip -dc > /usr/local/bin/celld \
-    && echo '3078dfead83d2f13bd79ca23c43968a8753fe4e222698b6a50dc6e416eb85073  /usr/local/bin/celld' | sha256sum --check
+    && echo '1342bd242bf57cb3f1ae892b6d877c8b67f58be16098dbe26a3592193d905652  /usr/local/bin/celld' | sha256sum --check
 COPY LICENSE /usr/share/licenses/widefleet/LICENSE
 COPY infra/runtime/licenses/celld /usr/share/licenses/celld
 COPY crates/platform-cli/licenses/tsrs-LICENSE.txt /usr/share/licenses/tsrs/LICENSE
