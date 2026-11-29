@@ -47,6 +47,25 @@ export const selections = async () => {
     },
     { rows: { clicks: true } },
   );
+  await searchConsole.searchanalyticsQuery(
+    {
+      siteUrl: "sc-domain:example.com",
+      body: {
+        startDate: "2026-11-01",
+        endDate: "2026-11-27",
+        dimensionFilterGroups: [
+          {
+            filterLists: [
+              { dimension: "country", expressions: ["deu", "aut"] },
+              // @ts-expect-error Filter lists match only countries and devices.
+              { dimension: "query", expressions: ["müsli"] },
+            ],
+          },
+        ],
+      },
+    },
+    { rows: { clicks: true } },
+  );
 
   // Adding, submitting and removing return no data.
   const submitted = await searchConsole.sitemapsSubmit({

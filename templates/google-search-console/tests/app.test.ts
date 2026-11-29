@@ -289,6 +289,16 @@ describe("Google Search Console personal account app", () => {
     upstream.state.answer = {
       status: 403,
       body: {
+        error: { code: 403, message: "Daily quota", errors: [{ reason: "dailyLimitExceeded" }] },
+      },
+      headers: {},
+    };
+    expect(await (await alice.request("/rpc/inspect")).json()).toMatchObject({
+      status: "rate_limited",
+    });
+    upstream.state.answer = {
+      status: 403,
+      body: {
         error: { code: 403, message: "Scopes", errors: [{ reason: "insufficientPermissions" }] },
       },
       headers: {},

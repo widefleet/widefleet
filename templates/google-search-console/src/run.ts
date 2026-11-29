@@ -18,7 +18,14 @@ import { base, type Operation, operations } from "./schema.ts";
 export type GoogleSearchConsoleProperties = Properties & { input?: z.input<typeof approvalAnswer> };
 
 // Google reports exhausted quotas as 403 with these reasons, and sometimes as 429.
-const rateLimits = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"]);
+// Search Console's daily quotas, such as URL inspections per property, report
+// `dailyLimitExceeded`.
+const rateLimits = new Set([
+  "rateLimitExceeded",
+  "userRateLimitExceeded",
+  "quotaExceeded",
+  "dailyLimitExceeded",
+]);
 
 /**
  * Runs one method of the Google Search Console API for the current user. The request is checked

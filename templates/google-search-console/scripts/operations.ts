@@ -100,7 +100,14 @@ export const enumValues = {
   "SearchAnalyticsQueryResponse.responseAggregationType": aggregationTypes,
   "ApiDimensionFilterGroup.groupType": { AND: "and" },
   "ApiDimensionFilter.dimension": filterDimensions,
-  "ApiDimensionFilterList.dimension": filterDimensions,
+  // Filter lists match several values of only a country or device.
+  "ApiDimensionFilterList.dimension": {
+    ...filterDimensions,
+    QUERY: null,
+    PAGE: null,
+    SEARCH_APPEARANCE: null,
+    BRANDED_CLASSIFICATION: null,
+  },
   "ApiDimensionFilter.operator": {
     EQUALS: "equals",
     NOT_EQUALS: "notEquals",

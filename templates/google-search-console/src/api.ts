@@ -13,32 +13,6 @@ import type { Exact, Selection, ValueResult } from "./selection.ts";
  */
 export type AmpInspectionResult = {
   /**
-   * Index status of the AMP URL.
-   *
-   * - `VERDICT_UNSPECIFIED`: Unknown verdict.
-   * - `PASS`: Equivalent to "Valid" for the page or item in Search Console.
-   * - `PARTIAL`: Reserved, no longer in use.
-   * - `FAIL`: Equivalent to "Error" or "Invalid" for the page or item in Search Console.
-   * - `NEUTRAL`: Equivalent to "Excluded" for the page or item in Search Console.
-   */
-  ampIndexStatusVerdict?: "VERDICT_UNSPECIFIED" | "PASS" | "PARTIAL" | "FAIL" | "NEUTRAL";
-  /**
-   * Whether or not the page is blocked to Google by a robots.txt rule.
-   *
-   * - `ROBOTS_TXT_STATE_UNSPECIFIED`: Unknown robots.txt state, typically because the page wasn't fetched or found, or because robots.txt itself couldn't be reached.
-   * - `ALLOWED`: Crawl allowed by robots.txt.
-   * - `DISALLOWED`: Crawl blocked by robots.txt.
-   */
-  robotsTxtState?: "ROBOTS_TXT_STATE_UNSPECIFIED" | "ALLOWED" | "DISALLOWED";
-  /**
-   * A list of zero or more AMP issues found for the inspected URL.
-   */
-  issues?: AmpIssue[];
-  /**
-   * Last time this AMP version was crawled by Google. Absent if the URL was never crawled successfully.
-   */
-  lastCrawlTime?: string;
-  /**
    * Whether or not the page blocks indexing through a noindex rule.
    *
    * - `AMP_INDEXING_STATE_UNSPECIFIED`: Unknown indexing status.
@@ -52,7 +26,7 @@ export type AmpInspectionResult = {
     | "BLOCKED_DUE_TO_NOINDEX"
     | "BLOCKED_DUE_TO_EXPIRED_UNAVAILABLE_AFTER";
   /**
-   * The status of the most severe error on the page. If a page has both warnings and errors, the page status is error. Error status means the page cannot be shown in Search results.
+   * Index status of the AMP URL.
    *
    * - `VERDICT_UNSPECIFIED`: Unknown verdict.
    * - `PASS`: Equivalent to "Valid" for the page or item in Search Console.
@@ -60,7 +34,23 @@ export type AmpInspectionResult = {
    * - `FAIL`: Equivalent to "Error" or "Invalid" for the page or item in Search Console.
    * - `NEUTRAL`: Equivalent to "Excluded" for the page or item in Search Console.
    */
-  verdict?: "VERDICT_UNSPECIFIED" | "PASS" | "PARTIAL" | "FAIL" | "NEUTRAL";
+  ampIndexStatusVerdict?: "VERDICT_UNSPECIFIED" | "PASS" | "PARTIAL" | "FAIL" | "NEUTRAL";
+  /**
+   * Last time this AMP version was crawled by Google. Absent if the URL was never crawled successfully.
+   */
+  lastCrawlTime?: string;
+  /**
+   * A list of zero or more AMP issues found for the inspected URL.
+   */
+  issues?: AmpIssue[];
+  /**
+   * Whether or not the page is blocked to Google by a robots.txt rule.
+   *
+   * - `ROBOTS_TXT_STATE_UNSPECIFIED`: Unknown robots.txt state, typically because the page wasn't fetched or found, or because robots.txt itself couldn't be reached.
+   * - `ALLOWED`: Crawl allowed by robots.txt.
+   * - `DISALLOWED`: Crawl blocked by robots.txt.
+   */
+  robotsTxtState?: "ROBOTS_TXT_STATE_UNSPECIFIED" | "ALLOWED" | "DISALLOWED";
   /**
    * Whether or not Google could fetch the AMP.
    *
@@ -94,16 +84,22 @@ export type AmpInspectionResult = {
    * URL of the AMP that was inspected. If the submitted URL is a desktop page that refers to an AMP version, the AMP version will be inspected.
    */
   ampUrl?: string;
+  /**
+   * The status of the most severe error on the page. If a page has both warnings and errors, the page status is error. Error status means the page cannot be shown in Search results.
+   *
+   * - `VERDICT_UNSPECIFIED`: Unknown verdict.
+   * - `PASS`: Equivalent to "Valid" for the page or item in Search Console.
+   * - `PARTIAL`: Reserved, no longer in use.
+   * - `FAIL`: Equivalent to "Error" or "Invalid" for the page or item in Search Console.
+   * - `NEUTRAL`: Equivalent to "Excluded" for the page or item in Search Console.
+   */
+  verdict?: "VERDICT_UNSPECIFIED" | "PASS" | "PARTIAL" | "FAIL" | "NEUTRAL";
 };
 
 /**
  * AMP issue.
  */
 export type AmpIssue = {
-  /**
-   * Brief description of this issue.
-   */
-  issueMessage?: string;
   /**
    * Severity of this issue: WARNING or ERROR.
    *
@@ -112,27 +108,24 @@ export type AmpIssue = {
    * - `ERROR`: Error.
    */
   severity?: "SEVERITY_UNSPECIFIED" | "WARNING" | "ERROR";
+  /**
+   * Brief description of this issue.
+   */
+  issueMessage?: string;
 };
 
 export type ApiDataRow = {
-  impressions?: number;
-  position?: number;
-  ctr?: number;
-  clicks?: number;
   keys?: string[];
+  position?: number;
+  clicks?: number;
+  ctr?: number;
+  impressions?: number;
 };
 
 /**
  * A filter test to be applied to each row in the data set, where a match can return the row. Filters are string comparisons, and values and dimension names are not case-sensitive. Individual filters are either AND'ed or OR'ed within their parent filter group, according to the group's group type. You do not need to group by a specified dimension to filter against it.
  */
 export type ApiDimensionFilter = {
-  operator?:
-    | "equals"
-    | "notEquals"
-    | "contains"
-    | "notContains"
-    | "includingRegex"
-    | "excludingRegex";
   expression?: string;
   /**
    * - `query`:
@@ -149,6 +142,13 @@ export type ApiDimensionFilter = {
     | "device"
     | "searchAppearance"
     | "brandedClassification";
+  operator?:
+    | "equals"
+    | "notEquals"
+    | "contains"
+    | "notContains"
+    | "includingRegex"
+    | "excludingRegex";
 };
 
 /**
@@ -156,17 +156,17 @@ export type ApiDimensionFilter = {
  */
 export type ApiDimensionFilterGroup = {
   /**
-   * Optional. A list of single-value filters in this group. A list of multi-value dimension filters. A row matches if its value for the specified dimension matches any of the values in the filter list (implicit OR logic, e.g., `COUNTRY` is `'usa'` OR `'can'`).
+   * Optional. The logic operator between filters of the same group.
    */
-  filters?: ApiDimensionFilter[];
+  groupType?: "and";
   /**
    * Optional. Unlike the `filters` field which only supports a single value per entry, `filter_lists` allows matching against a list of values for a single dimension in one filter. `filter_lists` supports `COUNTRY` and `DEVICE` dimensions only. The maximum number of `expressions` allowed in a single filter list is 1000.
    */
   filterLists?: ApiDimensionFilterList[];
   /**
-   * Optional. The logic operator between filters of the same group.
+   * Optional. A list of single-value filters in this group. A list of multi-value dimension filters. A row matches if its value for the specified dimension matches any of the values in the filter list (implicit OR logic, e.g., `COUNTRY` is `'usa'` OR `'can'`).
    */
-  groupType?: "and";
+  filters?: ApiDimensionFilter[];
 };
 
 /**
@@ -175,21 +175,8 @@ export type ApiDimensionFilterGroup = {
 export type ApiDimensionFilterList = {
   /**
    * Required. The dimension to filter by. Only supported for `COUNTRY` and `DEVICE`.
-   *
-   * - `query`:
-   * - `page`:
-   * - `country`:
-   * - `device`:
-   * - `searchAppearance`:
-   * - `brandedClassification`: Filters by branded query classification (`BRANDED` or `NON_BRANDED`).
    */
-  dimension?:
-    | "query"
-    | "page"
-    | "country"
-    | "device"
-    | "searchAppearance"
-    | "brandedClassification";
+  dimension?: "country" | "device";
   /**
    * Required. The values to filter against. A row matches if its value for the specified `dimension` equals any of these `expressions` (implicit OR logic between the `expressions`). The maximum number of `expressions` allowed is 1000.
    */
@@ -225,13 +212,13 @@ export type DetectedItems = {
  */
 export type Image = {
   /**
-   * The mime-type of the image data.
-   */
-  mimeType?: string;
-  /**
    * Image data in format determined by the mime type. Currently, the format will always be "image/png", but this might change in the future.
    */
   data?: string;
+  /**
+   * The mime-type of the image data.
+   */
+  mimeType?: string;
 };
 
 /**
@@ -239,13 +226,54 @@ export type Image = {
  */
 export type IndexStatusInspectionResult = {
   /**
-   * The URL of the page that Google selected as canonical. If the page was not indexed, this field is absent.
+   * High level verdict about whether the URL *is* indexed (indexed status), or *can be* indexed (live inspection).
+   *
+   * - `VERDICT_UNSPECIFIED`: Unknown verdict.
+   * - `PASS`: Equivalent to "Valid" for the page or item in Search Console.
+   * - `PARTIAL`: Reserved, no longer in use.
+   * - `FAIL`: Equivalent to "Error" or "Invalid" for the page or item in Search Console.
+   * - `NEUTRAL`: Equivalent to "Excluded" for the page or item in Search Console.
    */
-  googleCanonical?: string;
+  verdict?: "VERDICT_UNSPECIFIED" | "PASS" | "PARTIAL" | "FAIL" | "NEUTRAL";
+  /**
+   * Could Google find and index the page. More details about page indexing appear in 'indexing_state'.
+   */
+  coverageState?: string;
   /**
    * Last time this URL was crawled by Google using the [primary crawler](https://support.google.com/webmasters/answer/7440203#primary_crawler). Absent if the URL was never crawled successfully.
    */
   lastCrawlTime?: string;
+  /**
+   * Any sitemaps that this URL was listed in, as known by Google. Not guaranteed to be an exhaustive list, especially if Google did not discover this URL through a sitemap. Absent if no sitemaps were found.
+   */
+  sitemap?: string[];
+  /**
+   * The URL of the page that Google selected as canonical. If the page was not indexed, this field is absent.
+   */
+  googleCanonical?: string;
+  /**
+   * Whether or not the page blocks indexing through a noindex rule.
+   *
+   * - `INDEXING_STATE_UNSPECIFIED`: Unknown indexing status.
+   * - `INDEXING_ALLOWED`: Indexing allowed.
+   * - `BLOCKED_BY_META_TAG`: Indexing not allowed, 'noindex' detected in 'robots' meta tag.
+   * - `BLOCKED_BY_HTTP_HEADER`: Indexing not allowed, 'noindex' detected in 'X-Robots-Tag' http header.
+   * - `BLOCKED_BY_ROBOTS_TXT`: Reserved, no longer in use.
+   */
+  indexingState?:
+    | "INDEXING_STATE_UNSPECIFIED"
+    | "INDEXING_ALLOWED"
+    | "BLOCKED_BY_META_TAG"
+    | "BLOCKED_BY_HTTP_HEADER"
+    | "BLOCKED_BY_ROBOTS_TXT";
+  /**
+   * Whether or not the page is blocked to Google by a robots.txt rule.
+   *
+   * - `ROBOTS_TXT_STATE_UNSPECIFIED`: Unknown robots.txt state, typically because the page wasn't fetched or found, or because robots.txt itself couldn't be reached.
+   * - `ALLOWED`: Crawl allowed by robots.txt.
+   * - `DISALLOWED`: Crawl blocked by robots.txt.
+   */
+  robotsTxtState?: "ROBOTS_TXT_STATE_UNSPECIFIED" | "ALLOWED" | "DISALLOWED";
   /**
    * Whether or not Google could retrieve the page from your server. Equivalent to ["page fetch"](https://support.google.com/webmasters/answer/9012289#index_coverage) in the URL inspection report.
    *
@@ -276,24 +304,13 @@ export type IndexStatusInspectionResult = {
     | "INTERNAL_CRAWL_ERROR"
     | "INVALID_URL";
   /**
-   * Whether or not the page blocks indexing through a noindex rule.
-   *
-   * - `INDEXING_STATE_UNSPECIFIED`: Unknown indexing status.
-   * - `INDEXING_ALLOWED`: Indexing allowed.
-   * - `BLOCKED_BY_META_TAG`: Indexing not allowed, 'noindex' detected in 'robots' meta tag.
-   * - `BLOCKED_BY_HTTP_HEADER`: Indexing not allowed, 'noindex' detected in 'X-Robots-Tag' http header.
-   * - `BLOCKED_BY_ROBOTS_TXT`: Reserved, no longer in use.
+   * The URL that your page or site [declares as canonical](https://developers.google.com/search/docs/advanced/crawling/consolidate-duplicate-urls?#define-canonical). If you did not declare a canonical URL, this field is absent.
    */
-  indexingState?:
-    | "INDEXING_STATE_UNSPECIFIED"
-    | "INDEXING_ALLOWED"
-    | "BLOCKED_BY_META_TAG"
-    | "BLOCKED_BY_HTTP_HEADER"
-    | "BLOCKED_BY_ROBOTS_TXT";
+  userCanonical?: string;
   /**
-   * Any sitemaps that this URL was listed in, as known by Google. Not guaranteed to be an exhaustive list, especially if Google did not discover this URL through a sitemap. Absent if no sitemaps were found.
+   * URLs that link to the inspected URL, directly and indirectly.
    */
-  sitemap?: string[];
+  referringUrls?: string[];
   /**
    * Primary crawler that was used by Google to crawl your site.
    *
@@ -302,36 +319,6 @@ export type IndexStatusInspectionResult = {
    * - `MOBILE`: Mobile user agent.
    */
   crawledAs?: "CRAWLING_USER_AGENT_UNSPECIFIED" | "DESKTOP" | "MOBILE";
-  /**
-   * Whether or not the page is blocked to Google by a robots.txt rule.
-   *
-   * - `ROBOTS_TXT_STATE_UNSPECIFIED`: Unknown robots.txt state, typically because the page wasn't fetched or found, or because robots.txt itself couldn't be reached.
-   * - `ALLOWED`: Crawl allowed by robots.txt.
-   * - `DISALLOWED`: Crawl blocked by robots.txt.
-   */
-  robotsTxtState?: "ROBOTS_TXT_STATE_UNSPECIFIED" | "ALLOWED" | "DISALLOWED";
-  /**
-   * High level verdict about whether the URL *is* indexed (indexed status), or *can be* indexed (live inspection).
-   *
-   * - `VERDICT_UNSPECIFIED`: Unknown verdict.
-   * - `PASS`: Equivalent to "Valid" for the page or item in Search Console.
-   * - `PARTIAL`: Reserved, no longer in use.
-   * - `FAIL`: Equivalent to "Error" or "Invalid" for the page or item in Search Console.
-   * - `NEUTRAL`: Equivalent to "Excluded" for the page or item in Search Console.
-   */
-  verdict?: "VERDICT_UNSPECIFIED" | "PASS" | "PARTIAL" | "FAIL" | "NEUTRAL";
-  /**
-   * Could Google find and index the page. More details about page indexing appear in 'indexing_state'.
-   */
-  coverageState?: string;
-  /**
-   * The URL that your page or site [declares as canonical](https://developers.google.com/search/docs/advanced/crawling/consolidate-duplicate-urls?#define-canonical). If you did not declare a canonical URL, this field is absent.
-   */
-  userCanonical?: string;
-  /**
-   * URLs that link to the inspected URL, directly and indirectly.
-   */
-  referringUrls?: string[];
 };
 
 /**
@@ -444,14 +431,6 @@ export type MobileUsabilityIssue = {
    */
   message?: string;
   /**
-   * Not returned; reserved for future use.
-   *
-   * - `SEVERITY_UNSPECIFIED`: Unknown severity.
-   * - `WARNING`: Warning.
-   * - `ERROR`: Error.
-   */
-  severity?: "SEVERITY_UNSPECIFIED" | "WARNING" | "ERROR";
-  /**
    * Mobile-usability issue type.
    *
    * - `MOBILE_USABILITY_ISSUE_TYPE_UNSPECIFIED`: Unknown issue. Sorry, we don't have any description for the rule that was broken.
@@ -470,6 +449,14 @@ export type MobileUsabilityIssue = {
     | "SIZE_CONTENT_TO_VIEWPORT"
     | "USE_LEGIBLE_FONT_SIZES"
     | "TAP_TARGETS_TOO_CLOSE";
+  /**
+   * Not returned; reserved for future use.
+   *
+   * - `SEVERITY_UNSPECIFIED`: Unknown severity.
+   * - `WARNING`: Warning.
+   * - `ERROR`: Error.
+   */
+  severity?: "SEVERITY_UNSPECIFIED" | "WARNING" | "ERROR";
 };
 
 /**
@@ -525,19 +512,23 @@ export type RichResultsIssue = {
  */
 export type RunMobileFriendlyTestRequest = {
   /**
-   * URL for inspection.
-   */
-  url?: string;
-  /**
    * Whether or not screenshot is requested. Default is false.
    */
   requestScreenshot?: boolean;
+  /**
+   * URL for inspection.
+   */
+  url?: string;
 };
 
 /**
  * Mobile-friendly test response, including mobile-friendly issues and resource issues.
  */
 export type RunMobileFriendlyTestResponse = {
+  /**
+   * Final state of the test, can be either complete or an error.
+   */
+  testStatus?: TestStatus;
   /**
    * List of mobile-usability issues.
    */
@@ -554,20 +545,52 @@ export type RunMobileFriendlyTestResponse = {
     | "MOBILE_FRIENDLY"
     | "NOT_MOBILE_FRIENDLY";
   /**
-   * Information about embedded resources issues.
-   */
-  resourceIssues?: ResourceIssue[];
-  /**
    * Screenshot of the requested URL.
    */
   screenshot?: Image;
   /**
-   * Final state of the test, can be either complete or an error.
+   * Information about embedded resources issues.
    */
-  testStatus?: TestStatus;
+  resourceIssues?: ResourceIssue[];
 };
 
 export type SearchAnalyticsQueryRequest = {
+  /**
+   * [Optional; Default is \"web\"] The search type to filter for.
+   *
+   * - `web`:
+   * - `image`:
+   * - `video`:
+   * - `news`: News tab in search.
+   * - `discover`: Discover.
+   * - `googleNews`: Google News (news.google.com or mobile app).
+   * - `webMultimodal`: Web multimodal search.
+   */
+  searchType?: "web" | "image" | "video" | "news" | "discover" | "googleNews" | "webMultimodal";
+  /**
+   * The data state to be fetched, can be full or all, the latter including full and partial data.
+   *
+   * - `final`: Include full final data only, without partial.
+   * - `all`: Include all data, full and partial.
+   * - `hourly_all`: Include hourly data, full and partial. Required when grouping by HOUR.
+   */
+  dataState?: "final" | "all" | "hourly_all";
+  /**
+   * [Optional] Zero or more filters to apply to the dimension grouping values; for example, 'query contains \"buy\"' to see only data where the query string contains the substring \"buy\" (not case-sensitive). You can filter by a dimension without grouping by it.
+   */
+  dimensionFilterGroups?: ApiDimensionFilterGroup[];
+  /**
+   * Optional. [Optional; Default is \"web\"] Type of report: search type, or either Discover or Gnews.
+   *
+   * - `web`:
+   * - `image`:
+   * - `video`:
+   * - `news`: News tab in search.
+   * - `discover`: Discover.
+   * - `googleNews`: Google News (news.google.com or mobile app).
+   * - `webMultimodal`: Web multimodal search.
+   */
+  type?: "web" | "image" | "video" | "news" | "discover" | "googleNews" | "webMultimodal";
   /**
    * [Optional] Zero or more dimensions to group results by. Dimensions are the group-by values in the Search Analytics page. Dimensions are combined to create a unique row key for each row. Results are grouped in the order that you supply these dimensions.
    */
@@ -582,61 +605,25 @@ export type SearchAnalyticsQueryRequest = {
     | "brandedClassification"
   )[];
   /**
-   * [Optional] Zero or more filters to apply to the dimension grouping values; for example, 'query contains \"buy\"' to see only data where the query string contains the substring \"buy\" (not case-sensitive). You can filter by a dimension without grouping by it.
+   * [Optional; Default is 0] Zero-based index of the first row in the response. Must be a non-negative number.
    */
-  dimensionFilterGroups?: ApiDimensionFilterGroup[];
+  startRow?: number;
   /**
-   * [Optional; Default is 1000] The maximum number of rows to return. Must be a number from 1 to 25,000 (inclusive).
+   * [Optional; Default is \"auto\"] How data is aggregated. If aggregated by property, all data for the same property is aggregated; if aggregated by page, all data is aggregated by canonical URI. If you filter or group by page, choose AUTO; otherwise you can aggregate either by property or by page, depending on how you want your data calculated; see the help documentation to learn how data is calculated differently by site versus by page. **Note:** If you group or filter by page, you cannot aggregate by property. If you specify any value other than AUTO, the aggregation type in the result will match the requested type, or if you request an invalid type, you will get an error. The API will never change your aggregation type if the requested type is invalid.
    */
-  rowLimit?: number;
+  aggregationType?: "auto" | "byProperty" | "byPage" | "byNewsShowcasePanel";
   /**
    *  [Required] Start date of the requested date range, in YYYY-MM-DD format, in PST time (UTC - 8:00). Must be less than or equal to the end date. This value is included in the range.
    */
   startDate?: string;
   /**
-   * The data state to be fetched, can be full or all, the latter including full and partial data.
-   *
-   * - `final`: Include full final data only, without partial.
-   * - `all`: Include all data, full and partial.
-   * - `hourly_all`: Include hourly data, full and partial. Required when grouping by HOUR.
+   * [Optional; Default is 1000] The maximum number of rows to return. Must be a number from 1 to 25,000 (inclusive).
    */
-  dataState?: "final" | "all" | "hourly_all";
-  /**
-   * [Optional; Default is 0] Zero-based index of the first row in the response. Must be a non-negative number.
-   */
-  startRow?: number;
-  /**
-   * Optional. [Optional; Default is \"web\"] Type of report: search type, or either Discover or Gnews.
-   *
-   * - `web`:
-   * - `image`:
-   * - `video`:
-   * - `news`: News tab in search.
-   * - `discover`: Discover.
-   * - `googleNews`: Google News (news.google.com or mobile app).
-   * - `webMultimodal`: Web multimodal search.
-   */
-  type?: "web" | "image" | "video" | "news" | "discover" | "googleNews" | "webMultimodal";
+  rowLimit?: number;
   /**
    * [Required] End date of the requested date range, in YYYY-MM-DD format, in PST (UTC - 8:00). Must be greater than or equal to the start date. This value is included in the range.
    */
   endDate?: string;
-  /**
-   * [Optional; Default is \"web\"] The search type to filter for.
-   *
-   * - `web`:
-   * - `image`:
-   * - `video`:
-   * - `news`: News tab in search.
-   * - `discover`: Discover.
-   * - `googleNews`: Google News (news.google.com or mobile app).
-   * - `webMultimodal`: Web multimodal search.
-   */
-  searchType?: "web" | "image" | "video" | "news" | "discover" | "googleNews" | "webMultimodal";
-  /**
-   * [Optional; Default is \"auto\"] How data is aggregated. If aggregated by property, all data for the same property is aggregated; if aggregated by page, all data is aggregated by canonical URI. If you filter or group by page, choose AUTO; otherwise you can aggregate either by property or by page, depending on how you want your data calculated; see the help documentation to learn how data is calculated differently by site versus by page. **Note:** If you group or filter by page, you cannot aggregate by property. If you specify any value other than AUTO, the aggregation type in the result will match the requested type, or if you request an invalid type, you will get an error. The API will never change your aggregation type if the requested type is invalid.
-   */
-  aggregationType?: "auto" | "byProperty" | "byPage" | "byNewsShowcasePanel";
 };
 
 /**
@@ -644,13 +631,13 @@ export type SearchAnalyticsQueryRequest = {
  */
 export type SearchAnalyticsQueryResponse = {
   /**
-   * How the results were aggregated.
-   */
-  responseAggregationType?: "auto" | "byProperty" | "byPage" | "byNewsShowcasePanel";
-  /**
    * An object that may be returned with your query results, providing context about the state of the data. See details in Metadata object documentation.
    */
   metadata?: Metadata;
+  /**
+   * How the results were aggregated.
+   */
+  responseAggregationType?: "auto" | "byProperty" | "byPage" | "byNewsShowcasePanel";
   /**
    * A list of rows grouped by the key values in the order given in the query.
    */
@@ -682,6 +669,10 @@ export type SitesListResponse = {
  */
 export type TestStatus = {
   /**
+   * Error details if applicable.
+   */
+  details?: string;
+  /**
    * Status of the test.
    *
    * - `TEST_STATUS_UNSPECIFIED`: Internal error when running this test. Please try running the test again.
@@ -690,24 +681,12 @@ export type TestStatus = {
    * - `PAGE_UNREACHABLE`: Google can not access the URL because of a user error such as a robots.txt blockage, a 403 or 500 code etc. Please make sure that the URL provided is accessible by Googlebot and is not password protected.
    */
   status?: "TEST_STATUS_UNSPECIFIED" | "COMPLETE" | "INTERNAL_ERROR" | "PAGE_UNREACHABLE";
-  /**
-   * Error details if applicable.
-   */
-  details?: string;
 };
 
 /**
  * URL inspection result, including all inspection results.
  */
 export type UrlInspectionResult = {
-  /**
-   * Result of the AMP analysis. Absent if the page is not an AMP page.
-   */
-  ampResult?: AmpInspectionResult;
-  /**
-   * Result of the index status analysis.
-   */
-  indexStatusResult?: IndexStatusInspectionResult;
   /**
    * Link to Search Console URL inspection.
    */
@@ -716,12 +695,24 @@ export type UrlInspectionResult = {
    * Result of the Rich Results analysis. Absent if there are no rich results found.
    */
   richResultsResult?: RichResultsInspectionResult;
+  /**
+   * Result of the index status analysis.
+   */
+  indexStatusResult?: IndexStatusInspectionResult;
+  /**
+   * Result of the AMP analysis. Absent if the page is not an AMP page.
+   */
+  ampResult?: AmpInspectionResult;
 };
 
 /**
  * Contains permission level information about a Search Console site. For more information, see [Permissions in Search Console](https://support.google.com/webmasters/answer/2451999).
  */
 export type WmxSite = {
+  /**
+   * The URL of the site.
+   */
+  siteUrl?: string;
   /**
    * The user's permission level for the site.
    *
@@ -731,16 +722,20 @@ export type WmxSite = {
    * - `siteUnverifiedUser`: Unverified user has no access to site's data.
    */
   permissionLevel?: "siteOwner" | "siteFullUser" | "siteRestrictedUser" | "siteUnverifiedUser";
-  /**
-   * The URL of the site.
-   */
-  siteUrl?: string;
 };
 
 /**
  * Contains detailed information about a specific URL submitted as a [sitemap](https://support.google.com/webmasters/answer/156184).
  */
 export type WmxSitemap = {
+  /**
+   * If true, the sitemap is a collection of sitemaps.
+   */
+  isSitemapsIndex?: boolean;
+  /**
+   * If true, the sitemap has not been processed.
+   */
+  isPending?: boolean;
   /**
    * The type of the sitemap. For example: `rssFeed`.
    *
@@ -761,6 +756,18 @@ export type WmxSitemap = {
     | "patternSitemap"
     | "oceanfront";
   /**
+   * The various content types in the sitemap.
+   */
+  contents?: WmxSitemapContent[];
+  /**
+   * Date & time in which this sitemap was submitted. Date format is in RFC 3339 format (yyyy-mm-dd).
+   */
+  lastSubmitted?: string;
+  /**
+   * Number of errors in the sitemap. These are issues with the sitemap itself that need to be fixed before it can be processed correctly.
+   */
+  errors?: string;
+  /**
    * Date & time in which this sitemap was last downloaded. Date format is in RFC 3339 format (yyyy-mm-dd).
    */
   lastDownloaded?: string;
@@ -772,26 +779,6 @@ export type WmxSitemap = {
    * Number of warnings for the sitemap. These are generally non-critical issues with URLs in the sitemaps.
    */
   warnings?: string;
-  /**
-   * Date & time in which this sitemap was submitted. Date format is in RFC 3339 format (yyyy-mm-dd).
-   */
-  lastSubmitted?: string;
-  /**
-   * Number of errors in the sitemap. These are issues with the sitemap itself that need to be fixed before it can be processed correctly.
-   */
-  errors?: string;
-  /**
-   * The various content types in the sitemap.
-   */
-  contents?: WmxSitemapContent[];
-  /**
-   * If true, the sitemap has not been processed.
-   */
-  isPending?: boolean;
-  /**
-   * If true, the sitemap is a collection of sitemaps.
-   */
-  isSitemapsIndex?: boolean;
 };
 
 /**
@@ -837,95 +824,42 @@ export class GoogleSearchConsoleApi extends WorkerEntrypoint<
   GoogleSearchConsoleProperties
 > {
   /**
-   * Retrieves information about a specific sitemap.
+   * Index inspection.
+   *
+   * @param input - The arguments:
+   * - `body`: The request body, a `InspectUrlIndexRequest`.
+   * @param select - The fields of `InspectUrlIndexResponse` to return.
+   */
+  async urlInspectionIndexInspect<S extends Selection<InspectUrlIndexResponse>>(
+    input: {
+      /** The request body. */
+      body: InspectUrlIndexRequest;
+    },
+    select: S & Exact<S, Selection<InspectUrlIndexResponse>>,
+  ): Promise<GoogleSearchConsoleResult<ValueResult<InspectUrlIndexResponse, S>>> {
+    return run(this.env, this.ctx.props, "urlInspectionIndexInspect", input, select);
+  }
+
+  /**
+   * Query your data with filters and parameters that you define. Returns zero or more rows grouped by the row keys that you define. You must define a date range of one or more days. When date is one of the group by values, any days without data are omitted from the result list. If you need to know which days have data, issue a broad date range query grouped by date for any metric, and see which day rows are returned.
    *
    * @param input - The arguments:
    * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
-   * - `feedpath`: The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
-   * @param select - The fields of `WmxSitemap` to return.
+   * - `body`: The request body, a `SearchAnalyticsQueryRequest`.
+   * @param select - The fields of `SearchAnalyticsQueryResponse` to return.
    */
-  async sitemapsGet<S extends Selection<WmxSitemap>>(
+  async searchanalyticsQuery<S extends Selection<SearchAnalyticsQueryResponse>>(
     input: {
       /**
        * The site's URL, including protocol. For example: `http://www.example.com/`.
        */
       siteUrl: string;
-      /**
-       * The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
-       */
-      feedpath: string;
+      /** The request body. */
+      body: SearchAnalyticsQueryRequest;
     },
-    select: S & Exact<S, Selection<WmxSitemap>>,
-  ): Promise<GoogleSearchConsoleResult<ValueResult<WmxSitemap, S>>> {
-    return run(this.env, this.ctx.props, "sitemapsGet", input, select);
-  }
-
-  /**
-   * Submits a sitemap for a site.
-   *
-   * Asks the user first unless their approval level is `none`.
-   *
-   * @param input - The arguments:
-   * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
-   * - `feedpath`: The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
-   */
-  async sitemapsSubmit(input: {
-    /**
-     * The site's URL, including protocol. For example: `http://www.example.com/`.
-     */
-    siteUrl: string;
-    /**
-     * The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
-     */
-    feedpath: string;
-  }): Promise<GoogleSearchConsoleResult<null>> {
-    return run(this.env, this.ctx.props, "sitemapsSubmit", input);
-  }
-
-  /**
-   *  Lists the [sitemaps-entries](/webmaster-tools/v3/sitemaps) submitted for this site, or included in the sitemap index file (if `sitemapIndex` is specified in the request).
-   *
-   * @param input - The arguments:
-   * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
-   * - `sitemapIndex`:  A URL of a site's sitemap index. For example: `http://www.example.com/sitemapindex.xml`.
-   * @param select - The fields of `SitemapsListResponse` to return.
-   */
-  async sitemapsList<S extends Selection<SitemapsListResponse>>(
-    input: {
-      /**
-       * The site's URL, including protocol. For example: `http://www.example.com/`.
-       */
-      siteUrl: string;
-      /**
-       *  A URL of a site's sitemap index. For example: `http://www.example.com/sitemapindex.xml`.
-       */
-      sitemapIndex?: string;
-    },
-    select: S & Exact<S, Selection<SitemapsListResponse>>,
-  ): Promise<GoogleSearchConsoleResult<ValueResult<SitemapsListResponse, S>>> {
-    return run(this.env, this.ctx.props, "sitemapsList", input, select);
-  }
-
-  /**
-   * Deletes a sitemap from the Sitemaps report. Does not stop Google from crawling this sitemap or the URLs that were previously crawled in the deleted sitemap.
-   *
-   * Asks the user first unless their approval level is `none`.
-   *
-   * @param input - The arguments:
-   * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
-   * - `feedpath`: The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
-   */
-  async sitemapsDelete(input: {
-    /**
-     * The site's URL, including protocol. For example: `http://www.example.com/`.
-     */
-    siteUrl: string;
-    /**
-     * The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
-     */
-    feedpath: string;
-  }): Promise<GoogleSearchConsoleResult<null>> {
-    return run(this.env, this.ctx.props, "sitemapsDelete", input);
+    select: S & Exact<S, Selection<SearchAnalyticsQueryResponse>>,
+  ): Promise<GoogleSearchConsoleResult<ValueResult<SearchAnalyticsQueryResponse, S>>> {
+    return run(this.env, this.ctx.props, "searchanalyticsQuery", input, select);
   }
 
   /**
@@ -963,6 +897,19 @@ export class GoogleSearchConsoleApi extends WorkerEntrypoint<
   }
 
   /**
+   *  Lists the user's Search Console sites.
+   *
+   * @param input - No arguments: pass `{}`.
+   * @param select - The fields of `SitesListResponse` to return.
+   */
+  async sitesList<S extends Selection<SitesListResponse>>(
+    input: Record<string, never> = {},
+    select: S & Exact<S, Selection<SitesListResponse>>,
+  ): Promise<GoogleSearchConsoleResult<ValueResult<SitesListResponse, S>>> {
+    return run(this.env, this.ctx.props, "sitesList", input, select);
+  }
+
+  /**
    *  Retrieves information about specific site.
    *
    * @param input - The arguments:
@@ -982,54 +929,94 @@ export class GoogleSearchConsoleApi extends WorkerEntrypoint<
   }
 
   /**
-   *  Lists the user's Search Console sites.
-   *
-   * @param input - No arguments: pass `{}`.
-   * @param select - The fields of `SitesListResponse` to return.
-   */
-  async sitesList<S extends Selection<SitesListResponse>>(
-    input: Record<string, never> = {},
-    select: S & Exact<S, Selection<SitesListResponse>>,
-  ): Promise<GoogleSearchConsoleResult<ValueResult<SitesListResponse, S>>> {
-    return run(this.env, this.ctx.props, "sitesList", input, select);
-  }
-
-  /**
-   * Query your data with filters and parameters that you define. Returns zero or more rows grouped by the row keys that you define. You must define a date range of one or more days. When date is one of the group by values, any days without data are omitted from the result list. If you need to know which days have data, issue a broad date range query grouped by date for any metric, and see which day rows are returned.
+   * Retrieves information about a specific sitemap.
    *
    * @param input - The arguments:
+   * - `feedpath`: The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
    * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
-   * - `body`: The request body, a `SearchAnalyticsQueryRequest`.
-   * @param select - The fields of `SearchAnalyticsQueryResponse` to return.
+   * @param select - The fields of `WmxSitemap` to return.
    */
-  async searchanalyticsQuery<S extends Selection<SearchAnalyticsQueryResponse>>(
+  async sitemapsGet<S extends Selection<WmxSitemap>>(
     input: {
+      /**
+       * The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
+       */
+      feedpath: string;
       /**
        * The site's URL, including protocol. For example: `http://www.example.com/`.
        */
       siteUrl: string;
-      /** The request body. */
-      body: SearchAnalyticsQueryRequest;
     },
-    select: S & Exact<S, Selection<SearchAnalyticsQueryResponse>>,
-  ): Promise<GoogleSearchConsoleResult<ValueResult<SearchAnalyticsQueryResponse, S>>> {
-    return run(this.env, this.ctx.props, "searchanalyticsQuery", input, select);
+    select: S & Exact<S, Selection<WmxSitemap>>,
+  ): Promise<GoogleSearchConsoleResult<ValueResult<WmxSitemap, S>>> {
+    return run(this.env, this.ctx.props, "sitemapsGet", input, select);
   }
 
   /**
-   * Index inspection.
+   * Deletes a sitemap from the Sitemaps report. Does not stop Google from crawling this sitemap or the URLs that were previously crawled in the deleted sitemap.
+   *
+   * Asks the user first unless their approval level is `none`.
    *
    * @param input - The arguments:
-   * - `body`: The request body, a `InspectUrlIndexRequest`.
-   * @param select - The fields of `InspectUrlIndexResponse` to return.
+   * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
+   * - `feedpath`: The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
    */
-  async urlInspectionIndexInspect<S extends Selection<InspectUrlIndexResponse>>(
+  async sitemapsDelete(input: {
+    /**
+     * The site's URL, including protocol. For example: `http://www.example.com/`.
+     */
+    siteUrl: string;
+    /**
+     * The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
+     */
+    feedpath: string;
+  }): Promise<GoogleSearchConsoleResult<null>> {
+    return run(this.env, this.ctx.props, "sitemapsDelete", input);
+  }
+
+  /**
+   *  Lists the [sitemaps-entries](/webmaster-tools/v3/sitemaps) submitted for this site, or included in the sitemap index file (if `sitemapIndex` is specified in the request).
+   *
+   * @param input - The arguments:
+   * - `sitemapIndex`:  A URL of a site's sitemap index. For example: `http://www.example.com/sitemapindex.xml`.
+   * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
+   * @param select - The fields of `SitemapsListResponse` to return.
+   */
+  async sitemapsList<S extends Selection<SitemapsListResponse>>(
     input: {
-      /** The request body. */
-      body: InspectUrlIndexRequest;
+      /**
+       *  A URL of a site's sitemap index. For example: `http://www.example.com/sitemapindex.xml`.
+       */
+      sitemapIndex?: string;
+      /**
+       * The site's URL, including protocol. For example: `http://www.example.com/`.
+       */
+      siteUrl: string;
     },
-    select: S & Exact<S, Selection<InspectUrlIndexResponse>>,
-  ): Promise<GoogleSearchConsoleResult<ValueResult<InspectUrlIndexResponse, S>>> {
-    return run(this.env, this.ctx.props, "urlInspectionIndexInspect", input, select);
+    select: S & Exact<S, Selection<SitemapsListResponse>>,
+  ): Promise<GoogleSearchConsoleResult<ValueResult<SitemapsListResponse, S>>> {
+    return run(this.env, this.ctx.props, "sitemapsList", input, select);
+  }
+
+  /**
+   * Submits a sitemap for a site.
+   *
+   * Asks the user first unless their approval level is `none`.
+   *
+   * @param input - The arguments:
+   * - `siteUrl`: The site's URL, including protocol. For example: `http://www.example.com/`.
+   * - `feedpath`: The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
+   */
+  async sitemapsSubmit(input: {
+    /**
+     * The site's URL, including protocol. For example: `http://www.example.com/`.
+     */
+    siteUrl: string;
+    /**
+     * The URL of the actual sitemap. For example: `http://www.example.com/sitemap.xml`.
+     */
+    feedpath: string;
+  }): Promise<GoogleSearchConsoleResult<null>> {
+    return run(this.env, this.ctx.props, "sitemapsSubmit", input);
   }
 }
