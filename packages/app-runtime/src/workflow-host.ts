@@ -25,16 +25,35 @@ import {
 class Session extends RpcTarget {
   #worker;
   #runner;
+  #control = new TransformStream<Uint8Array, Uint8Array>();
+  #writer = this.#control.writable.getWriter();
+  #request?: Promise<void>;
+  #closing?: Promise<void>;
   constructor(worker: WorkerStub, options: ReturnType<typeof executionOptions>) {
     super();
     this.#worker = worker;
     this.#runner = worker.getEntrypoint<WorkflowRunner>("WorkflowRunner", options);
   }
-  begin(event: AppEvent) {
-    return this.#runner.begin(event);
+  async begin(event: AppEvent) {
+    await this.#runner.prepare(event);
+    this.#request = this.#runner
+      .fetch(
+        new Request("https://workflow.invalid/session", {
+          method: "POST",
+          body: this.#control.readable,
+        }),
+      )
+      .then((response) => {
+        if (!response.ok) throw new Error(`Workflow session returned HTTP ${response.status}`);
+      });
+    // Closing the stream on startup or transport failure wakes a pending write.
+    void this.#request.catch((cause: unknown) => this.#writer.abort(cause)).catch(() => {});
+    return true;
   }
   async advance(results: Reply[], replay?: ReplayCommand[]) {
-    const turn = await this.#runner.advance(results, replay);
+    const ticket = await this.#runner.stage(results);
+    await this.#writer.write(new Uint8Array([1]));
+    const turn = await this.#runner.advance(ticket, replay);
 
     return { commands: [...turn.commands], active: turn.active };
   }
@@ -47,10 +66,17 @@ class Session extends RpcTarget {
     return result.error ? { error: result.error } : { value: result.value };
   }
   close() {
-    this.#worker.dispose?.();
+    return (this.#closing ??= (async () => {
+      try {
+        await this.#writer.close();
+        await this.#request;
+      } finally {
+        this.#worker.dispose?.();
+      }
+    })());
   }
   [Symbol.dispose]() {
-    this.close();
+    void this.close().catch(() => {});
   }
 }
 
