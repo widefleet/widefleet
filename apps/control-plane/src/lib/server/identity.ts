@@ -2,6 +2,8 @@ import { companySignInLimit, companySsoAvailableSql, type SignIn } from "./sso-p
 import { buildSignIn, isBuildToken } from "./build-tokens.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { verifyAccessToken } from "./access-token.ts";
+import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
+import type { CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import { member, user, organization, ssoProvider } from "./auth-schema.ts";
@@ -48,6 +50,8 @@ export const createIdentityService = (
   allowUser?: (userId: string) => Promise<boolean>,
   /** Opens build tokens; without it, builds cannot authenticate. */
   encryption?: SecretEncryption,
+  /** Resolves company SSO; without it, Copilot connector tokens cannot authenticate. */
+  companySettings?: Pick<CliLoginSettings, "resolve">,
 ) => {
   const memberships = (signIn: SignIn) =>
     Result.tryPromise({
@@ -220,6 +224,43 @@ export const createIdentityService = (
             });
 
           return Result.ok(verifiedSignIn(build.signIn, build.appId));
+        }
+
+        // A Copilot connector forwards the user's Entra token for the organization's
+        // company SSO registration; the token itself names no Widefleet organization.
+        if (companySettings && isEntraToken(bearer)) {
+          if (scope === "network:manage")
+            return yield* new AuthenticationFailed({
+              code: "FORBIDDEN",
+              message: "Microsoft tokens cannot manage network access",
+            });
+
+          const organizationId = request.headers.get("x-widefleet-organization");
+
+          if (!organizationId)
+            return yield* new AuthenticationFailed({
+              code: "ORGANIZATION_REQUIRED",
+              message: "Name the organization with X-Widefleet-Organization",
+            });
+
+          const userId = yield* Result.await(
+            Result.tryPromise({
+              try: () => copilotTokenUser(database, companySettings, organizationId, bearer),
+              catch: (cause) =>
+                new DatabaseUnavailable({ message: "Could not verify the Microsoft token", cause }),
+            }),
+          );
+
+          if (!userId || (allowUser && !(await allowUser(userId))))
+            return yield* new AuthenticationFailed({
+              code: "UNAUTHORIZED",
+              message: "Invalid or expired access token",
+            });
+
+          // The organization's company SSO authenticated this sign-in.
+          return Result.ok(
+            verifiedSignIn({ userId, identityOrganizationId: organizationId, recovery: false }),
+          );
         }
 
         const verified = yield* Result.await(
