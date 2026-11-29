@@ -251,7 +251,20 @@ export const createIdentityService = (
             }),
           );
 
-          if (!userId || (allowUser && !(await allowUser(userId))))
+          // Like interactive company sign-in, only an admitted organization authenticates.
+          const admitted = yield* Result.await(
+            Result.tryPromise({
+              try: () => access.filterOrganizations([{ id: organizationId }]),
+              catch: (cause) =>
+                new DatabaseUnavailable({ message: "Could not read organization access", cause }),
+            }),
+          );
+
+          if (
+            !userId ||
+            !admitted.includes(organizationId) ||
+            (allowUser && !(await allowUser(userId)))
+          )
             return yield* new AuthenticationFailed({
               code: "UNAUTHORIZED",
               message: "Invalid or expired access token",

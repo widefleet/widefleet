@@ -81,9 +81,12 @@ export const copilotTokenUser = async (
 
     claims = copilotClaims.parse(payload);
   } catch (cause) {
-    // An unreachable key set is an outage; any other failure rejects the token.
+    // An unreachable or unreadable key set is an outage; jose reports a failed key set
+    // response with its generic error code. Any other failure rejects the token.
     if (
       cause instanceof errors.JWKSTimeout ||
+      cause instanceof errors.JWKSInvalid ||
+      (cause instanceof errors.JOSEError && cause.code === "ERR_JOSE_GENERIC") ||
       (!(cause instanceof errors.JOSEError) && !(cause instanceof z.ZodError))
     )
       throw new CopilotTokenUnavailable("Microsoft's signing keys are unavailable", { cause });

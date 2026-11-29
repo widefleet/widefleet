@@ -15,6 +15,7 @@ describe("Copilot connector tokens", () => {
   let clientId: string;
   const objectId = crypto.randomUUID();
   let userId: string;
+  let keysAvailable = false;
 
   beforeAll(async () => {
     // Operator trust makes the fixture's Entra company SSO the organization's identity provider.
@@ -31,7 +32,11 @@ describe("Copilot connector tokens", () => {
 
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
       String(input instanceof Request ? input.url : input) === keySet
-        ? Promise.resolve(Response.json({ keys: [publicKey] }))
+        ? Promise.resolve(
+            keysAvailable
+              ? Response.json({ keys: [publicKey] })
+              : new Response("Service Unavailable", { status: 503 }),
+          )
         : original(input, init),
     );
 
@@ -88,6 +93,14 @@ describe("Copilot connector tokens", () => {
 
     return new Request(`${origin}/api/v1/apps`, { headers });
   };
+
+  // Runs first: jose fetches the key set on first use.
+  it("reports an unavailable key set as an outage, not an invalid token", async () => {
+    const result = await identity.authenticate(request(await token()), "platform:read");
+
+    expect(result.isErr() && result.error).toMatchObject({ _tag: "DatabaseUnavailable" });
+    keysAvailable = true;
+  });
 
   it("signs in the company account linked to the token's object ID", async () => {
     const result = await identity.authenticate(request(await token()), "platform:write");
@@ -146,6 +159,22 @@ describe("Copilot connector tokens", () => {
       .sign(other.privateKey);
 
     const result = await identity.authenticate(request(forged), "platform:read");
+
+    expect(result.isErr() && result.error).toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
+  it("rejects organizations the installation does not admit", async () => {
+    const closed = createIdentityService(
+      environment.auth,
+      environment.database.db,
+      environment.configuration,
+      { filterOrganizations: async () => [] },
+      undefined,
+      environment.encryption,
+      environment.settings,
+    );
+
+    const result = await closed.authenticateUser(request(await token()), "platform:read");
 
     expect(result.isErr() && result.error).toMatchObject({ code: "UNAUTHORIZED" });
   });
