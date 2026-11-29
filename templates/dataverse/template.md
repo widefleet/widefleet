@@ -42,6 +42,9 @@ columns, with `listRelatedRows`, `createRelatedRow` and `replaceRelatedRow`. `ba
 runs many requests at once, change sets as one transaction. Each action and function
 of the Web API is a method, such as `whoAmI`, `addPrivilegesRole` and `publishXml`;
 `callAction` and `callFunction` call those a solution adds. Methods take the Web API's
-query options and headers, such as `$filter`, `prefer` or `solutionUniqueName`. See [using a template
+query options and headers, such as `$filter`, `prefer` or `solutionUniqueName`.
+
+Changes run at once until a person chooses to be asked first on this app's page. A
+question could only show entity sets, logical column names and row IDs. See [using a template
 app](https://widefleet.com/docs/guides/app-templates#use-from-agents-and-apps) for
 calls, approvals and results.
