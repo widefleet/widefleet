@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-11-27
+lastModified: 2026-11-30
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -20,9 +20,9 @@ create apps in it.
 The template page lists the external services the app connects to. Installing
 allows them and deploys the app. Choose **Open** to go to the installed app.
 
-To let your agent do the setup, copy the prompt under **Set up with your agent**
-and paste it into your agent. It installs the template with the CLI, reuses a
-suitable existing app and guides you through the remaining steps.
+To let your AI assistant do the setup, copy the prompt under **Set up with your AI
+assistant** and paste it into your assistant. It installs the template with the
+CLI, reuses a suitable existing app and guides you through the remaining steps.
 
 ## Install from the CLI
 
@@ -170,8 +170,8 @@ files. When the service adds an operation that changes data, add it to
 
 ## Create an app for another use case
 
-Open **App not here? Create one with your agent** below the templates. Copy the
-prompt and describe what you need. Your agent can also read this prompt from
+Copy the prompt under **Build it with your AI assistant** above the templates and
+describe what you need. Your assistant can also read this prompt from
 `widefleet catalog templates list` as `createPrompt`.
 
 The [app development guide](/guides/app-development) covers building and

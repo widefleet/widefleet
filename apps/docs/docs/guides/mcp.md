@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services from Claude and other MCP clients.
-lastModified: 2026-11-18
+lastModified: 2026-11-30
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
@@ -14,7 +14,12 @@ Self-hosted installations need Widefleet **0.7.6 or newer** with
 
 ## Connect your client
 
-Add a remote MCP server with your installation's address:
+In Widefleet, open **Connect your AI assistant**. It shows the steps for Claude,
+ChatGPT, Claude Code, Codex, Cursor and VS Code with your installation's address,
+and a prompt that walks you through Widefleet and publishes your first app with you.
+
+Any other client works the same way. Add a remote MCP server with your
+installation's address:
 
 | Installation    | Server address                                                        |
 | --------------- | --------------------------------------------------------------------- |
