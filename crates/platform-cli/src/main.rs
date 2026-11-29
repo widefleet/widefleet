@@ -21,6 +21,7 @@ mod service_docs;
 mod services;
 mod settings;
 mod source;
+mod update;
 mod upload;
 mod user_connections;
 mod worker;
@@ -171,6 +172,19 @@ enum Command {
         app: Uuid,
         user: String,
     },
+    /// Refresh the cached latest release; started detached by other commands.
+    #[command(name = update::REFRESH_COMMAND, hide = true)]
+    UpdateCheck,
+}
+
+/// The per-user state directory: XDG state, Windows local app data, or `~/.local/state`.
+fn state_directory() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .or_else(|| std::env::var_os("LOCALAPPDATA"))
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/state"))
+        })
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -431,7 +445,8 @@ async fn run(args: Arguments) -> Result<()> {
         | Command::Telemetry(_)
         | Command::Init { .. }
         | Command::Login(_)
-        | Command::Logout => {
+        | Command::Logout
+        | Command::UpdateCheck => {
             unreachable!("Local and authentication commands return before API dispatch")
         }
     }
@@ -440,6 +455,9 @@ async fn run(args: Arguments) -> Result<()> {
 #[tokio::main]
 async fn main() {
     let args = Arguments::parse();
+    if matches!(args.command, Command::UpdateCheck) {
+        return update::refresh().await;
+    }
     let command = match &args.command {
         Command::Config(_) => "config",
         Command::Telemetry(_) => "telemetry",
@@ -481,6 +499,7 @@ async fn main() {
         Command::DisableAgent { .. } => "disable_agent",
         Command::Grant { .. } => "grant",
         Command::Revoke { .. } => "revoke",
+        Command::UpdateCheck => unreachable!("The update check returns before reporting"),
     };
     let telemetry = if matches!(command, "telemetry" | "config") {
         None
@@ -490,6 +509,7 @@ async fn main() {
     let capture = telemetry
         .as_ref()
         .map(|_| platform_core::reporting::PanicCapture::install());
+    let update = update::check();
     let started = std::time::Instant::now();
     let joined = tokio::spawn(run(args)).await;
     let panicked = joined.as_ref().is_err_and(tokio::task::JoinError::is_panic);
@@ -521,6 +541,7 @@ async fn main() {
             error => eprintln!("{error}"),
         }
     }
+    update::report(update);
     let _ = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         reporting::finish(telemetry, command, elapsed, succeeded, report),

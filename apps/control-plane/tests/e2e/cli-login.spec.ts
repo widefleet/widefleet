@@ -290,6 +290,7 @@ for (const mode of [
           PLATFORM_SESSION_FILE: join(directory, mode, "session.json"),
           PLATFORM_ACCESS_TOKEN: "synthetic-environment-token-must-not-be-used",
           WIDEFLEET_TELEMETRY_DISABLED: "1",
+          NO_UPDATE_NOTIFIER: "1",
           SSL_CERT_FILE: join(directory, "ca.pem"),
           HTTPS_PROXY: proxyUrl,
           https_proxy: proxyUrl,

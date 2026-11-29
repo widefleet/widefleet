@@ -46,10 +46,7 @@ pub struct Configuration {
 }
 
 fn path() -> Result<PathBuf> {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .or_else(|| std::env::var_os("LOCALAPPDATA"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+    let base = crate::state_directory()
         .ok_or_else(|| Error::invalid("No local state directory is available".into()))?;
     Ok(base.join("widefleet/telemetry.json"))
 }
