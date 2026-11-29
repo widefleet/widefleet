@@ -3,6 +3,7 @@
   import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
   import CopyValue from "#shadcn/components/CopyValue.svelte";
+  import { widefleetCli } from "#lib/cli-command";
   import AuthLayout from "@platform/ui/auth-layout";
   import Feedback from "#shadcn/components/Feedback.svelte";
   import { Button } from "@platform/ui/button";
@@ -202,10 +203,7 @@
         Start sign-in using the installed Widefleet CLI in your terminal. It will display the code
         for this page.
       </p>
-      <CopyValue
-        value={`widefleet --url '${page.url.origin}' login`}
-        label="Copy sign-in command"
-      />
+      <CopyValue value={`${widefleetCli(page.url.origin)} login`} label="Copy sign-in command" />
     </details>
     <a href="/" class="text-muted-foreground hover:text-foreground mt-6 inline-block text-xs"
       >Back to overview</a

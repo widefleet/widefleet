@@ -5,8 +5,7 @@ import { isPublicRoutableHost } from "@better-auth/core/utils/host";
 import { z } from "zod";
 import { InvalidOperation } from "./errors.ts";
 import { localDestination } from "./navigation.ts";
-
-export const cloudPlatformUrl = "https://app.widefleet.com";
+import { cloudPlatformUrl } from "../cli-command.ts";
 
 const documentLimit = 8192;
 

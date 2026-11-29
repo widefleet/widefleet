@@ -15,6 +15,7 @@ import { InvalidOperation, StorageUnavailable } from "./errors.ts";
 import { iconPaths, maxIconBytes } from "./app-icons.ts";
 import { declaredAssets, declaredSecrets } from "./template-project.ts";
 import { readBody } from "./upload-body.ts";
+import { widefleetCli } from "../cli-command.ts";
 
 const maxWranglerBytes = 1024 * 1024;
 
@@ -24,10 +25,8 @@ const directory = "https://api.github.com/repos/widefleet/widefleet/contents/tem
 
 const files = "https://raw.githubusercontent.com/widefleet/widefleet/main/templates";
 
-const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-
 const cli = (principal: Principal, configuration: Pick<Configuration, "PLATFORM_URL">) =>
-  `widefleet --url ${shellQuote(configuration.PLATFORM_URL)} --organization ${shellQuote(principal.application.organizationId)}`;
+  widefleetCli(configuration.PLATFORM_URL, principal.application.organizationId);
 
 /** The prompt that lets a person's agent build an app of their own for this organization. */
 export const createAppPrompt = (

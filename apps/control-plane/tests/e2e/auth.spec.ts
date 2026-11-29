@@ -2998,6 +2998,12 @@ test.describe("workspace experience", () => {
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toBe(`widefleet --url '${environment.configuration.PLATFORM_URL}' deploy ${record.id}`);
     await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Copy prompt", exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain(
+        `widefleet --url '${environment.configuration.PLATFORM_URL}' --organization '${record.organizationId}' deploy ${record.id}`,
+      );
   });
 
   test("reconciles deployment completion and reports refresh failures without losing the last result", async ({

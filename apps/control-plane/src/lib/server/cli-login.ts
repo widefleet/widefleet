@@ -5,7 +5,8 @@ import { z } from "zod";
 import { verification } from "./auth-schema.ts";
 import type { Configuration } from "./config.ts";
 import type { DatabaseExecutor } from "./database.ts";
-import { cloudPlatformUrl, discoveredPlatformUrl } from "./platform-discovery.ts";
+import { discoveredPlatformUrl } from "./platform-discovery.ts";
+import { cloudPlatformUrl } from "../cli-command.ts";
 
 const prefix = "cli-routing:";
 
