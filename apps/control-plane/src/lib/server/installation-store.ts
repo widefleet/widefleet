@@ -109,7 +109,12 @@ export const createInstallationOwner = async (
     return { id: userId, name: owner.name, email: owner.email.toLowerCase() };
   });
 
-  observe(observation, { event: "user_created", id: created.id, userId: created.id });
+  observe(observation, {
+    event: "user_created",
+    id: created.id,
+    userId: created.id,
+    person: { name: created.name, email: created.email },
+  });
 
   return created;
 };

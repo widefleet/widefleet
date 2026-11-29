@@ -37,6 +37,7 @@ export const createProductAnalytics = (
           scope: config?.scope,
           event_id: event.id,
           ...event.properties,
+          ...(event.person && { $set: event.person }),
           $process_person_profile:
             !event.userId && !event.organizationId
               ? false

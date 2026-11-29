@@ -65,6 +65,24 @@ it("sends immediately with the browser user ID and organization group", async ()
   await observer.close();
 });
 
+it("sets the person profile with the event that creates the user", async () => {
+  const { events, observer } = fixture();
+  observer.capture({
+    event: "user_created",
+    id: "a",
+    userId: "a",
+    person: { name: "Ada Example", email: "ada@example.test" },
+  });
+  await observer.close();
+  expect(events).toMatchObject([
+    {
+      event: "user_created",
+      distinct_id: "user:a",
+      properties: { $set: { name: "Ada Example", email: "ada@example.test" } },
+    },
+  ]);
+});
+
 it("links other distinct IDs to the user's person", async () => {
   const { events, observer } = fixture();
   await observer.alias("a", async () => ["app-user:hash"]);

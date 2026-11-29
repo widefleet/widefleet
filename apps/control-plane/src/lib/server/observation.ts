@@ -13,6 +13,8 @@ export interface ObservationEvent {
   userId?: string;
   anonymousId?: string;
   organizationId?: string;
+  // Person properties set with this event, so consumers of the event see the person.
+  person?: { name: string; email: string };
   properties?: Record<string, string | number | boolean>;
 }
 
