@@ -404,7 +404,7 @@ for (const [template, kind, prefix] of [
         response = await alice.request(location);
       }
 
-      expect(response.headers.get("location")).toBe(`${completionUrl}&connectionError=1`);
+      expect(response.headers.get("location")).toBe(`${completionUrl}&connectionError=failed`);
       expect(await (await alice.request("/rpc/personal/status")).json()).toMatchObject({
         connection: "disconnected",
       });
