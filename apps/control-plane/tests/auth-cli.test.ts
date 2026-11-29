@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { skipCliUpdateCheck } from "./cli-process.ts";
 
 const execute = promisify(execFile);
 
@@ -20,7 +19,6 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("CLI authentication diagnos
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), "widefleet-auth-cli-"));
-    await skipCliUpdateCheck(directory);
     const server = createServer();
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -158,7 +156,6 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
 
     beforeAll(async () => {
       directory = await mkdtemp(join(tmpdir(), "widefleet-connection-"));
-      await skipCliUpdateCheck(join(directory, "state"));
       server.listen(0, "127.0.0.1");
       await once(server, "listening");
       origin = `http://127.0.0.1:${z.object({ port: z.number() }).parse(server.address()).port}`;

@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { skipCliUpdateCheck } from "./cli-process.ts";
 
 const execute = promisify(execFile);
 
@@ -27,7 +26,6 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
 
     beforeAll(async () => {
       directory = await mkdtemp(join(tmpdir(), "widefleet-reporting-cli-"));
-      await skipCliUpdateCheck(directory);
     });
 
     afterAll(async () => {

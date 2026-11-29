@@ -533,7 +533,7 @@ async fn main() {
             error => eprintln!("{error}"),
         }
     }
-    update::report(update).await;
+    update::report(update);
     let _ = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         reporting::finish(telemetry, command, elapsed, succeeded, report),

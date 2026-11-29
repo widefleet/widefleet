@@ -13,10 +13,10 @@ fn hints_only_from_an_older_stable_release() {
 }
 
 #[test]
-fn checks_the_registry_again_after_a_day() {
+fn checks_the_registry_again_after_an_hour() {
     let cache = Cache {
         checked_at: 1_000_000,
-        latest: Some("0.7.23".into()),
+        latest: "0.7.23".into(),
     };
     assert!(fresh(&cache, 1_000_000));
     assert!(fresh(&cache, 1_000_000 + CHECK_INTERVAL.as_secs() - 1));
