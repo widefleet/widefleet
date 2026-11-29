@@ -178,6 +178,7 @@ export const createRuntime = ({
       organizationAccess,
       authentication?.allowUser,
       encryption,
+      settings,
     ),
     directory: createDirectory(
       async (organizationId) => (await settings.resolve(organizationId)).identity,
