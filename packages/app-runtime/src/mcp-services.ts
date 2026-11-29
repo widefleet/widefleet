@@ -14,7 +14,17 @@ import { invokeApp } from "./app-rpc.ts";
 import { openInput, rebindInput, requestedInput, sealInput } from "./service-input.ts";
 import { signAppCaller } from "./app-caller.ts";
 import { executionOptions } from "./execution-limits.ts";
-import { rankMethods, type SearchRequest } from "./mcp-search.ts";
+import {
+  methodTerms,
+  rankMethods,
+  type SearchableMethod,
+  type SearchRequest,
+} from "./mcp-search.ts";
+import {
+  callManagement,
+  managementService,
+  readManagementDocumentation,
+} from "./mcp-management.ts";
 import { readServiceIndex } from "./service-index.ts";
 import type { ParentEnvironment } from "./types.ts";
 
@@ -37,14 +47,43 @@ const target = async (
   return app;
 };
 
+// People without a Widefleet account, and searches while the control plane is
+// unreachable, still find app services.
+const managementMethods = async (
+  environment: ParentEnvironment,
+  claims: z.infer<typeof mcpClaims>,
+  hostname: string,
+): Promise<SearchableMethod[]> => {
+  const documentation = await readManagementDocumentation(environment, claims).catch(() => null);
+
+  return (
+    documentation?.entrypoints.flatMap((entrypoint) =>
+      entrypoint.methods.map((method) => ({
+        hostname,
+        entrypoint: entrypoint.name,
+        method: method.name,
+        summary: method.summary,
+        ...methodTerms(hostname, entrypoint, method),
+      })),
+    ) ?? []
+  );
+};
+
 export const searchMcpMethods = async (
   environment: ParentEnvironment,
   claims: z.infer<typeof mcpClaims>,
   request: SearchRequest,
 ) => {
-  const { services, complete } = await readServiceIndex(environment, claims.mcp.organizationId);
+  const management = await managementService(environment);
 
-  const permitted = Object.entries(services).flatMap(([hostname, service]) =>
+  const [{ services, complete }, managed] = await Promise.all([
+    readServiceIndex(environment, claims.mcp.organizationId),
+    request.hostname === undefined || request.hostname === management.hostname
+      ? managementMethods(environment, claims, management.hostname)
+      : [],
+  ]);
+
+  const permitted: SearchableMethod[] = Object.entries(services).flatMap(([hostname, service]) =>
     hasAppAccess(service.access.groups, claims.mcp.identity.groups)
       ? service.entrypoints.flatMap((entrypoint) =>
           entrypoint.methods.map((method) => ({
@@ -60,11 +99,15 @@ export const searchMcpMethods = async (
       : [],
   );
 
-  const page = rankMethods(permitted, request);
+  const page = rankMethods([...permitted, ...managed], request);
 
   // The index can trail a failed refresh. Authorize each returned service against
   // its current route; describe and call check it again.
-  const hostnames = [...new Set(page.methods.map((method) => method.hostname))];
+  const hostnames = [
+    ...new Set(
+      page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
+    ),
+  ];
 
   const allowed = new Set(
     (
@@ -87,7 +130,11 @@ export const searchMcpMethods = async (
     ...page,
     complete,
     methods: page.methods.flatMap(({ appId, hostname, entrypoint, method, summary }) =>
-      allowed.has(hostname) ? [{ appId, hostname, entrypoint, method, summary }] : [],
+      appId === undefined
+        ? [{ hostname, entrypoint, method, summary }]
+        : allowed.has(hostname)
+          ? [{ appId, hostname, entrypoint, method, summary }]
+          : [],
     ),
   };
 };
@@ -99,8 +146,16 @@ export const describeMcpMethods = async (
   entrypoint: string,
   request: { methods: string[]; types: string[] },
 ) => {
-  const app = await target(environment, claims, hostname, entrypoint);
-  const documentation = await readServiceDocumentation(environment, app);
+  const management = await managementService(environment);
+
+  const app =
+    hostname === management.hostname
+      ? null
+      : await target(environment, claims, hostname, entrypoint);
+
+  const documentation = app
+    ? await readServiceDocumentation(environment, app)
+    : await readManagementDocumentation(environment, claims);
 
   if (!documentation)
     throw new Error(`${hostname} has no API documentation; deploy it with the current CLI`);
@@ -125,7 +180,7 @@ export const describeMcpMethods = async (
     );
 
   return {
-    appId: app.appId,
+    ...(app && { appId: app.appId }),
     hostname,
     entrypoint,
     documentation: selection.entrypoint,
@@ -185,6 +240,13 @@ export const callMcpService = async (
   answer?: InputAnswer,
   channel: McpInputChannel = "client",
 ) => {
+  if (input.hostname === (await managementService(environment)).hostname) {
+    // Recheck the company authorization on every call, as for app services.
+    const claims = await credential.verify();
+
+    return callManagement(environment, claims, input.method, input.arguments);
+  }
+
   const { claims, app, caller, binding, call } = await authorizeCall(
     environment,
     credential,

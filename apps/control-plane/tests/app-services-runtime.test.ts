@@ -22,6 +22,7 @@ import {
 } from "@platform/contracts";
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { verifyMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
+import { verifyMcpManagement } from "@platform/auth-proxy/mcp-management";
 import { runtimeIdentity } from "./runtime-identity.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import { z } from "zod";
@@ -287,10 +288,20 @@ import * as workers from 'cloudflare:workers';
 import {mcpFixture} from './mcp-fixture.js';
 import runtime, {AppService as Service, WorkloadIdentity as Identity} from './runtime.js'; export * from './runtime.js';
 const originalFetch = globalThis.fetch;
+// The control plane's management service, which records what the MCP server sends it.
+const managementRequests = [];
+const managementDocumentation = {format:3,entrypoints:[{name:'default',summary:'Manage this Widefleet organization',remarks:'',examples:[],http:false,methods:[{name:'apps',summary:'List the apps you can see',remarks:'',examples:[],throws:[],signatures:[{parameters:[],returns:{type:'{ id: string }[]',description:''},uses:[]}]}]}],types:[]};
+const management = async (request, url) => {
+  managementRequests.push({method:request.method,path:url.pathname,authorization:request.headers.get('authorization'),body:request.method === 'POST' ? await request.json() : null});
+  if (url.pathname === '/api/v1/mcp') return Response.json(managementDocumentation);
+  if (url.pathname === '/api/v1/mcp/apps') return Response.json([{id:'managed-app'}]);
+  return Response.json({code:'FORBIDDEN',message:'Only organization owners and admins can manage members.'},{status:403});
+};
 globalThis.fetch = (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
   if (url.origin === 'https://platform.example.test' && url.pathname === '/healthz') return Promise.resolve(new Response(null, {status: 200}));
+  if (url.origin === 'https://platform.example.test' && url.pathname.startsWith('/api/v1/mcp')) return management(request, url);
   if (url.origin === 'https://login.microsoftonline.com') return Promise.resolve(Response.json({error: 'invalid_tenant'}, {status: 400}));
   return originalFetch(url.origin === 'https://eu.i.posthog.com' ? new Request('http://127.0.0.1:${analyticsPort}'+url.pathname, request) : request);
 };
@@ -318,6 +329,7 @@ export default { async fetch(request, env, ctx) {
       return runtime.fetch(new Request('https://mcp.apps.example.test'+url.pathname,request),{...env,WIDEFLEET_LOADER:loader,AUTH_CONFIG:routes},ctx);
     }
     if(url.pathname === '/publish-during-next-scan') { publishDuringScan=await request.json(); return Response.json(true); }
+    if(url.pathname === '/management-requests') return Response.json(managementRequests.splice(0));
     if(url.pathname === '/drop-workers') { droppedApp=(await request.json()).app; return Response.json(true); }
     if(url.pathname === '/drop-index') { await env.WIDEFLEET_PACKAGES.delete('service-index/widefleet.json'); return Response.json(true); }
     if(url.pathname === '/expire-index') { const object=await env.WIDEFLEET_PACKAGES.get('service-index/widefleet.json'); await env.WIDEFLEET_PACKAGES.put('service-index/widefleet.json',JSON.stringify({...await object.json(),builtAt:1})); return Response.json(true); }
@@ -703,6 +715,72 @@ export default { async fetch(request, env, ctx) {
         issuer: identityIssuer,
         subject: "alice",
       });
+
+      // Management is one more service, at the control plane's hostname, called as the person.
+      const managementService = { hostname: "platform.example.test", entrypoint: "default" };
+      const managementSearch = await rpc("search", { query: "apps you can see" });
+
+      expect(
+        z
+          .object({ methods: z.array(z.json()) })
+          .parse(JSON.parse(managementSearch.content[0]?.text ?? "null")).methods,
+      ).toContainEqual({
+        ...managementService,
+        method: "apps",
+        summary: "List the apps you can see",
+      });
+
+      const managementDescription = await rpc("describe", {
+        ...managementService,
+        methods: ["apps"],
+      });
+
+      expect(JSON.parse(managementDescription.content[0]?.text ?? "null")).toMatchObject({
+        ...managementService,
+        documentation: { name: "default", methods: [{ name: "apps" }] },
+      });
+
+      const managedApps = await rpc("call", {
+        ...managementService,
+        method: "apps",
+        arguments: [{ limit: 1 }],
+      });
+
+      expect(JSON.parse(managedApps.content[0]?.text ?? "null")).toEqual([{ id: "managed-app" }]);
+
+      const refused = await rpc("call", { ...managementService, method: "setRole", arguments: [] });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain("Only organization owners and admins");
+
+      const managedCode = await rpc("execute", {
+        code: "return await tools.call({hostname:'platform.example.test',entrypoint:'default',method:'apps',arguments:[]})",
+      });
+
+      expect(JSON.parse(managedCode.content[0]?.text ?? "null")).toEqual([{ id: "managed-app" }]);
+
+      const managementRequests = z
+        .array(
+          z.object({
+            method: z.string(),
+            path: z.string(),
+            authorization: z.string(),
+            body: z.json(),
+          }),
+        )
+        .parse(await (await request("/management-requests")).json());
+
+      expect(managementRequests).toContainEqual(
+        expect.objectContaining({
+          method: "POST",
+          path: "/api/v1/mcp/apps",
+          body: { input: { limit: 1 } },
+        }),
+      );
+
+      for (const { authorization } of managementRequests)
+        expect(
+          await verifyMcpManagement(token, authorization.replace(/^Bearer /u, "")),
+        ).toMatchObject({ organizationId: "widefleet", issuer: identityIssuer, subject: "alice" });
 
       const service = {
         hostname: `${targetId}.apps.example.test`,

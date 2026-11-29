@@ -1,0 +1,73 @@
+import { signMcpManagement } from "@platform/auth-proxy/mcp-management";
+import { type mcpClaims, serviceDocumentation } from "@platform/contracts";
+import { z } from "zod";
+import { readMcpLogin } from "./mcp-oauth.ts";
+import type { ParentEnvironment } from "./types.ts";
+
+// The control plane serves management as one more service, at its own hostname,
+// with the methods of the CLI that work without a shell.
+const managementError = z.object({ message: z.string() });
+
+/** The control plane's hostname and URL, under which MCP clients find management. */
+export const managementService = async (environment: ParentEnvironment) => {
+  const { platformUrl } = await readMcpLogin(environment);
+
+  return { hostname: new URL(platformUrl).hostname, platformUrl };
+};
+
+const request = async (
+  environment: ParentEnvironment,
+  claims: z.infer<typeof mcpClaims>,
+  path: string,
+  body?: { input: z.infer<ReturnType<typeof z.json>> | undefined },
+) => {
+  const { platformUrl } = await managementService(environment);
+
+  const statement = await signMcpManagement(
+    environment.WIDEFLEET_CONTROL_TOKEN,
+    {
+      organizationId: claims.mcp.organizationId,
+      issuer: claims.mcp.identity.issuer,
+      subject: claims.mcp.identity.subject,
+    },
+    claims.exp * 1000,
+  );
+
+  const headers = new Headers({ authorization: `Bearer ${statement}` });
+
+  if (body !== undefined) headers.set("content-type", "application/json");
+
+  const response = await fetch(`${platformUrl}/api/v1/mcp${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers,
+    body: body === undefined ? null : JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+
+  const value: unknown = await response.json().catch(() => null);
+
+  if (!response.ok)
+    throw new Error(
+      managementError.safeParse(value).data?.message ??
+        `Widefleet management returned HTTP ${response.status}`,
+    );
+
+  return value;
+};
+
+/** The management methods; fails for people without a Widefleet account in the organization. */
+export const readManagementDocumentation = async (
+  environment: ParentEnvironment,
+  claims: z.infer<typeof mcpClaims>,
+) => serviceDocumentation.parse(await request(environment, claims, ""));
+
+export const callManagement = (
+  environment: ParentEnvironment,
+  claims: z.infer<typeof mcpClaims>,
+  method: string,
+  args: z.infer<ReturnType<typeof z.json>>[],
+) => {
+  if (args.length > 1) throw new Error("Management methods take one input object");
+
+  return request(environment, claims, `/${encodeURIComponent(method)}`, { input: args[0] });
+};

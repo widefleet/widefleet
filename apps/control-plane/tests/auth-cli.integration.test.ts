@@ -27,6 +27,7 @@ import { createAgentService } from "../src/lib/server/agents.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
+import { createMcpManagement } from "../src/lib/server/mcp-service.ts";
 import { createJobService } from "../src/lib/server/jobs.ts";
 import { createAppAccessService } from "../src/lib/server/app-access.ts";
 import { createNetworkService } from "../src/lib/server/network.ts";
@@ -160,6 +161,12 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
         ...environment,
         storage,
         identity: createIdentityService(environment.auth, database, configuration),
+        mcpManagement: createMcpManagement(
+          database,
+          configuration,
+          environment.settings,
+          environment.auth,
+        ),
         directory: createDirectory(async (id) => (await environment.settings.resolve(id)).identity),
         apps: createAppService(database, configuration),
         agents: createAgentService(database),

@@ -1,7 +1,7 @@
 import { APIError } from "better-auth/api";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { OpenAPIGenerator } from "@orpc/openapi";
-import { ORPCError, ValidationError, onError, os } from "@orpc/server";
+import { ORPCError, ValidationError, call, onError, os } from "@orpc/server";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import * as contract from "@platform/contracts";
 import type { Result } from "better-result";
@@ -19,6 +19,7 @@ import { findAppScreenshot } from "./app-screenshots.ts";
 
 import { changeMemberRole, listMembers, removeMember } from "./members.ts";
 import { readCompanyAccount } from "./settings-account.ts";
+import { mcpDocumentation, mcpProcedures, type McpMeta } from "./mcp-service.ts";
 
 const apiOperation = async <T>(operation: () => Promise<T>) => {
   try {
@@ -99,19 +100,22 @@ export const createApi = (runtime: Runtime) => {
     });
   };
 
-  const base = os.$context<{ request: Request }>().use(async ({ context, next }) => {
-    try {
-      return await next();
-    } catch (cause) {
-      if (
-        cause instanceof Error &&
-        (!(cause instanceof ORPCError) ||
-          (cause.status >= 500 && cause.code !== "TELEMETRY_NOT_CONFIGURED"))
-      )
-        reportException(cause.cause instanceof Error ? cause.cause : cause, context.request);
-      throw cause;
-    }
-  });
+  const base = os
+    .$context<{ request: Request }>()
+    .$meta<McpMeta>({})
+    .use(async ({ context, next }) => {
+      try {
+        return await next();
+      } catch (cause) {
+        if (
+          cause instanceof Error &&
+          (!(cause instanceof ORPCError) ||
+            (cause.status >= 500 && cause.code !== "TELEMETRY_NOT_CONFIGURED"))
+        )
+          reportException(cause.cause instanceof Error ? cause.cause : cause, context.request);
+        throw cause;
+      }
+    });
 
   // A build acts only on its app. Input fields can name an app as the path does,
   // so the check reads the app of the decoded input.
@@ -255,6 +259,9 @@ export const createApi = (runtime: Runtime) => {
       ),
     members: read
       .route({ method: "GET", path: "/members" })
+      .meta({
+        mcp: { name: "members", summary: "List the organization's members and their roles." },
+      })
       .input(
         contract.memberQuery.extend({
           page: z.coerce.number().pipe(contract.memberQuery.shape.page.removeDefault()).default(1),
@@ -270,6 +277,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     changeMember: write
       .route({ method: "PATCH", path: "/members/{memberId}" })
+      .meta({ mcp: { name: "setRole", summary: "Change a member's role." } })
       .input(contract.memberRoleInput)
       .output(z.object({ changed: z.boolean() }))
       .handler(async ({ context, input }) =>
@@ -294,10 +302,14 @@ export const createApi = (runtime: Runtime) => {
       ),
     invitations: read
       .route({ method: "GET", path: "/invitations" })
+      .meta({
+        mcp: { name: "invitations", summary: "List the organization's pending invitations." },
+      })
       .output(z.array(contract.invitationEntry))
       .handler(({ context }) => apiOperation(() => runtime.invitations.list(context.principal))),
     invite: write
       .route({ method: "POST", path: "/invitations" })
+      .meta({ mcp: { name: "invite", summary: "Invite a person to the organization by email." } })
       .input(contract.invitationInput)
       .output(contract.invitationEntry)
       .handler(({ context, input }) =>
@@ -310,6 +322,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     cancelInvitation: write
       .route({ method: "DELETE", path: "/invitations/{invitationId}" })
+      .meta({ mcp: { name: "cancelInvitation", summary: "Cancel a pending invitation." } })
       .input(contract.invitationPath)
       .output(z.object({ canceled: z.boolean() }))
       .handler(({ context, input }) =>
@@ -388,6 +401,13 @@ export const createApi = (runtime: Runtime) => {
       }),
     appSecrets: read
       .route({ method: "GET", path: "/apps/{appId}/secrets" })
+      .meta({
+        mcp: {
+          name: "secrets",
+          summary:
+            "List the names of an app's secrets and which ones it requires. Values are never returned.",
+        },
+      })
       .input(contract.appPath)
       .output(contract.appSecretStatus)
       .handler(async ({ context, input }) =>
@@ -447,6 +467,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     appConnections: read
       .route({ method: "GET", path: "/apps/{appId}/connections" })
+      .meta({ mcp: { name: "connections", summary: "Read the app services an app connects to." } })
       .input(contract.appPath)
       .output(contract.appConnections)
       .handler(async ({ context, input }) =>
@@ -454,6 +475,9 @@ export const createApi = (runtime: Runtime) => {
       ),
     appBindings: read
       .route({ method: "GET", path: "/apps/{appId}/bindings" })
+      .meta({
+        mcp: { name: "bindings", summary: "Read an app's bindings to other apps' services." },
+      })
       .input(contract.appPath)
       .output(contract.capabilityState)
       .handler(async ({ context, input }) =>
@@ -461,6 +485,9 @@ export const createApi = (runtime: Runtime) => {
       ),
     appBind: write
       .route({ method: "PUT", path: "/apps/{appId}/bindings/{binding}" })
+      .meta({
+        mcp: { name: "bind", summary: "Bind one of an app's bindings to another app's service." },
+      })
       .input(contract.capabilityPath.extend(contract.capabilityGrant.shape))
       .output(contract.capabilityState)
       .handler(async ({ context, input }) =>
@@ -478,6 +505,9 @@ export const createApi = (runtime: Runtime) => {
       ),
     appUnbind: write
       .route({ method: "DELETE", path: "/apps/{appId}/bindings/{binding}" })
+      .meta({
+        mcp: { name: "unbind", summary: "Remove the service from one of an app's bindings." },
+      })
       .input(contract.capabilityPath)
       .output(contract.capabilityState)
       .handler(async ({ context, input }) =>
@@ -485,6 +515,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     workflowDefinitions: read
       .route({ method: "GET", path: "/apps/{appId}/workflows" })
+      .meta({ mcp: { name: "workflows", summary: "List an app's workflows." } })
       .input(contract.appPath)
       .output(z.array(contract.workerBinding))
       .handler(async ({ context, input }) =>
@@ -714,6 +745,12 @@ export const createApi = (runtime: Runtime) => {
       ),
     searchGroups: read
       .route({ method: "GET", path: "/groups" })
+      .meta({
+        mcp: {
+          name: "groups",
+          summary: "Search the company directory's groups, which app access can name.",
+        },
+      })
       .input(contract.groupSearch)
       .output(contract.groupSearchResult)
       .handler(async ({ context, input }) =>
@@ -745,6 +782,9 @@ export const createApi = (runtime: Runtime) => {
       ),
     catalog: read
       .route({ method: "GET", path: "/catalog" })
+      .meta({
+        mcp: { name: "catalog", summary: "List the apps published in the organization's catalog." },
+      })
       .output(z.array(contract.catalogEntry))
       .handler(async ({ context }) => unwrap(await runtime.apps.catalog(context.principal))),
     catalogApp: read
@@ -756,6 +796,9 @@ export const createApi = (runtime: Runtime) => {
       ),
     listTemplates: read
       .route({ method: "GET", path: "/catalog/templates" })
+      .meta({
+        mcp: { name: "templates", summary: "Search the templates that can be installed as apps." },
+      })
       .input(contract.templateSearch)
       .output(contract.appTemplateCatalog)
       .handler(async ({ context, input }) =>
@@ -770,6 +813,9 @@ export const createApi = (runtime: Runtime) => {
       ),
     getTemplate: read
       .route({ method: "GET", path: "/catalog/templates/{templateId}" })
+      .meta({
+        mcp: { name: "template", summary: "Read a template's description and what it requires." },
+      })
       .input(contract.templatePath)
       .output(contract.appTemplate)
       .handler(async ({ context, input }) =>
@@ -785,6 +831,14 @@ export const createApi = (runtime: Runtime) => {
       ),
     installTemplate: write
       .route({ method: "POST", path: "/catalog/templates/{templateId}/install" })
+      .meta({
+        mcp: {
+          name: "installTemplate",
+          summary:
+            "Install a template as a new app. Templates that require secrets are installed in the Widefleet console or CLI.",
+          omit: ["secrets"],
+        },
+      })
       .input(contract.templateInstallInput)
       .output(contract.templateInstall)
       .handler(async ({ context, input }) => {
@@ -869,6 +923,12 @@ export const createApi = (runtime: Runtime) => {
       ),
     listApps: read
       .route({ method: "GET", path: "/apps" })
+      .meta({
+        mcp: {
+          name: "apps",
+          summary: "List the apps you can see, with their IDs and latest deployments.",
+        },
+      })
       .output(z.array(contract.appListEntry))
       .handler(async ({ context }) => unwrap(await runtime.apps.list(context.principal))),
     createApp: write
@@ -906,6 +966,7 @@ export const createApi = (runtime: Runtime) => {
       }),
     runtimeLogs: read
       .route({ method: "GET", path: "/apps/{appId}/logs" })
+      .meta({ mcp: { name: "logs", summary: "Read an app's runtime logs." } })
       .errors({
         TELEMETRY_NOT_CONFIGURED: { status: 503 },
         TELEMETRY_UNAVAILABLE: { status: 503 },
@@ -924,6 +985,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     appAccess: read
       .route({ method: "GET", path: "/apps/{appId}/access" })
+      .meta({ mcp: { name: "access", summary: "Read who may use an app." } })
       .input(contract.appPath)
       .output(contract.appAccessState)
       .handler(async ({ context, input }) =>
@@ -931,6 +993,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     changeAppAccess: write
       .route({ method: "PATCH", path: "/apps/{appId}/access" })
+      .meta({ mcp: { name: "setAccess", summary: "Change who may use an app." } })
       .input(contract.appPath.extend(contract.appAccessChange.shape))
       .output(contract.appAccessState)
       .handler(async ({ context, input }) => {
@@ -940,6 +1003,9 @@ export const createApi = (runtime: Runtime) => {
       }),
     grant: write
       .route({ method: "PUT", path: "/apps/{appId}/creators/{userId}" })
+      .meta({
+        mcp: { name: "grant", summary: "Let a member change an app as one of its creators." },
+      })
       .input(contract.appPath.extend({ userId: z.string().min(1).max(128) }))
       .output(z.object({ granted: z.boolean() }))
       .handler(async ({ context, input }) =>
@@ -947,6 +1013,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     history: read
       .route({ method: "GET", path: "/apps/{appId}/deployments" })
+      .meta({ mcp: { name: "history", summary: "List an app's deployments, newest first." } })
       .input(contract.appPath)
       .output(z.array(contract.deployment))
       .handler(async ({ context, input }) =>
@@ -954,6 +1021,7 @@ export const createApi = (runtime: Runtime) => {
       ),
     revoke: write
       .route({ method: "DELETE", path: "/apps/{appId}/creators/{userId}" })
+      .meta({ mcp: { name: "revoke", summary: "Remove a member from an app's creators." } })
       .input(contract.appPath.extend({ userId: z.string().min(1).max(128) }))
       .output(z.object({ revoked: z.boolean() }))
       .handler(async ({ context, input }) =>
@@ -961,6 +1029,12 @@ export const createApi = (runtime: Runtime) => {
       ),
     events: read
       .route({ method: "GET", path: "/apps/{appId}/deployments/{deploymentId}/events" })
+      .meta({
+        mcp: {
+          name: "events",
+          summary: "Read a deployment's events, such as build steps, warnings and errors.",
+        },
+      })
       .input(appAndDeployment)
       .output(z.array(contract.deploymentEvent))
       .handler(async ({ context, input }) =>
@@ -1002,6 +1076,12 @@ export const createApi = (runtime: Runtime) => {
       ),
     rollback: write
       .route({ method: "POST", path: "/apps/{appId}/rollback" })
+      .meta({
+        mcp: {
+          name: "rollback",
+          summary: "Roll an app back to the artifact of an earlier deployment.",
+        },
+      })
       .input(contract.appPath.extend(contract.rollbackInput.shape))
       .output(contract.deployment)
       .handler(async ({ context, input }) =>
@@ -1135,6 +1215,79 @@ export const createApi = (runtime: Runtime) => {
 
   const generator = new OpenAPIGenerator({ schemaConverters: [new ZodToJsonSchemaConverter()] });
 
+  const procedures = mcpProcedures(router);
+  let documentation: ReturnType<typeof mcpDocumentation> | undefined;
+
+  // MCP clients call the marked routes as the person signed in to the MCP server.
+  const mcp = async (request: Request, method: string | undefined) => {
+    const statement = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    const credential = statement ? await runtime.mcpManagement.credential(statement) : "invalid";
+
+    if (credential === "invalid")
+      throw new ORPCError("UNAUTHORIZED", {
+        message: "The MCP authorization is invalid or expired",
+      });
+
+    if (credential === "unknown")
+      throw new ORPCError("FORBIDDEN", {
+        message:
+          "No Widefleet account matches this sign-in. Sign in to Widefleet in the browser once, then try again.",
+      });
+
+    if (method === undefined) {
+      const acting = new Request(request.url, { headers: credential });
+      principals.set(acting, unwrap(await runtime.identity.authenticate(acting, "platform:read")));
+
+      return Response.json((documentation ??= mcpDocumentation(procedures)));
+    }
+
+    const entry = procedures.get(method);
+
+    if (!entry)
+      throw new ORPCError("NOT_FOUND", { message: `Widefleet management has no method ${method}` });
+    const bytes = unwrap(await readBody(request, 1024 * 1024));
+
+    const { input } = z
+      .object({ input: z.json().optional() })
+      .parse(JSON.parse(new TextDecoder().decode(bytes)));
+
+    const fields = z.record(z.string(), z.json()).safeParse(input).data ?? {};
+    const omitted = entry.method.omit?.find((field) => Object.hasOwn(fields, field));
+
+    if (omitted)
+      throw new ORPCError("INVALID_REQUEST", {
+        status: 400,
+        message: `${omitted} cannot be sent through MCP`,
+      });
+
+    // A retried MCP call is a new request, as a repeated CLI command is.
+    credential.set("idempotency-key", crypto.randomUUID());
+    const acting = new Request(request.url, { method: "POST", headers: credential });
+
+    try {
+      return Response.json(
+        (await call(entry.procedure, input, { context: { request: acting } })) ?? null,
+      );
+    } catch (cause) {
+      if (cause instanceof ORPCError && cause.cause instanceof ValidationError)
+        throw new ORPCError("INVALID_REQUEST", {
+          status: 400,
+          message: cause.cause.issues
+            .map(
+              (issue) =>
+                `${
+                  issue.path
+                    ?.map((segment) => String(segment instanceof Object ? segment.key : segment))
+                    .join(".") || "input"
+                }: ${issue.message}`,
+            )
+            .join("; "),
+          cause,
+        });
+      throw cause;
+    }
+  };
+
   const dispatch = async (request: Request) => {
     const url = new URL(request.url);
 
@@ -1146,6 +1299,11 @@ export const createApi = (runtime: Runtime) => {
         { appId: contract.identifier.parse(telemetry[1]) },
         z.enum(["logs", "traces"]).parse(telemetry[2]),
       );
+
+    const management = /^\/api\/v1\/mcp(?:\/([A-Za-z_$][A-Za-z0-9_$]*))?$/.exec(url.pathname);
+
+    if (management && request.method === (management[1] === undefined ? "GET" : "POST"))
+      return mcp(request, management[1]);
 
     if (url.pathname === "/api/v1/openapi.json" && request.method === "GET") {
       principals.set(

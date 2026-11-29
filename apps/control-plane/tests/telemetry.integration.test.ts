@@ -25,6 +25,7 @@ import { createNetworkService } from "../src/lib/server/network.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
 import { createAgentService } from "../src/lib/server/agents.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
+import { createMcpManagement } from "../src/lib/server/mcp-service.ts";
 import { createJobService } from "../src/lib/server/jobs.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { createUploadService } from "../src/lib/server/uploads.ts";
@@ -211,6 +212,12 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
         appSecrets: createAppSecrets(environment.database.db, environment.encryption),
         agents: createAgentService(environment.database.db),
         identity: createIdentityService(environment.auth, environment.database.db, configuration),
+        mcpManagement: createMcpManagement(
+          environment.database.db,
+          configuration,
+          environment.settings,
+          environment.auth,
+        ),
         jobs: createJobService(environment.database.db, storage, environment.encryption),
         releases: createRuntimeReleaseService(environment.database.db, storage),
         uploads: createUploadService(environment.database.db, storage, configuration),

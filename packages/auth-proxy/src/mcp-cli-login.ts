@@ -38,43 +38,60 @@ const read = (value: string) => {
   };
 };
 
-// The MCP server holds the user's company authorization; the CLI exchanges this
-// code at the control plane, which asks the edge to verify it.
-export const signMcpCliLogin = async (
-  secret: string,
-  login: Pick<z.infer<typeof mcpCliLogin>, "organizationId" | "issuer" | "subject">,
-) => {
-  const value = new TextEncoder().encode(
-    JSON.stringify(
-      mcpCliLogin.parse({
-        purpose: "widefleet-mcp-cli-login/v1",
-        id: base64url.encode(crypto.getRandomValues(new Uint8Array(32))),
-        ...login,
-        expiresAt: Date.now() + mcpCliLoginLifetime,
-      }),
-    ),
-  );
+/** What every statement of the MCP server names. */
+export interface McpStatement {
+  purpose: string;
+  organizationId: string;
+  expiresAt: number;
+}
 
+/** Signs a statement of the MCP server with the key it shares with the edge. */
+export const signMcpStatement = async (secret: string, statement: McpStatement) => {
+  const value = new TextEncoder().encode(JSON.stringify(statement));
   const signature = await crypto.subtle.sign("HMAC", await key(secret), value);
 
   return `${base64url.encode(value)}.${base64url.encode(new Uint8Array(signature))}`;
 };
 
-export const verifyMcpCliLogin = async (secret: string, value: string) => {
+/** A statement signed with this key, parsed with its schema, until it expires. */
+export const verifyMcpStatement = async <T extends { expiresAt: number }>(
+  secret: string,
+  value: string,
+  schema: z.ZodType<T>,
+) => {
   try {
     const { payload, signature } = read(value);
 
     if (!(await crypto.subtle.verify("HMAC", await key(secret), signature, payload))) return null;
-    const login = mcpCliLogin.parse(JSON.parse(new TextDecoder().decode(payload)));
+    const statement = schema.parse(JSON.parse(new TextDecoder().decode(payload)));
 
-    return login.expiresAt > Date.now() ? login : null;
+    return statement.expiresAt > Date.now() ? statement : null;
   } catch {
     return null;
   }
 };
 
-// Unverified: only selects which organization's edge channel verifies the code.
-export const mcpCliLoginOrganization = (value: string) => {
+// The MCP server holds the user's company authorization; the CLI exchanges this
+// code at the control plane, which asks the edge to verify it.
+export const signMcpCliLogin = (
+  secret: string,
+  login: Pick<z.infer<typeof mcpCliLogin>, "organizationId" | "issuer" | "subject">,
+) =>
+  signMcpStatement(
+    secret,
+    mcpCliLogin.parse({
+      purpose: "widefleet-mcp-cli-login/v1",
+      id: base64url.encode(crypto.getRandomValues(new Uint8Array(32))),
+      ...login,
+      expiresAt: Date.now() + mcpCliLoginLifetime,
+    }),
+  );
+
+export const verifyMcpCliLogin = (secret: string, value: string) =>
+  verifyMcpStatement(secret, value, mcpCliLogin);
+
+// Unverified: only selects which organization's edge channel verifies a statement.
+export const mcpStatementOrganization = (value: string) => {
   try {
     const parsed = z
       .object({ organizationId: organizationIdentifier })

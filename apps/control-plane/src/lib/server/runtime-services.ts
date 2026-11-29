@@ -13,6 +13,7 @@ import type { Observation } from "./observation.ts";
 import { runExtensionEffect } from "../extension-effects.ts";
 import { createAuthentication } from "./auth.ts";
 import { createIdentityService } from "./identity.ts";
+import { createMcpManagement } from "./mcp-service.ts";
 import { createAppService } from "./apps.ts";
 import { createAgentService } from "./agents.ts";
 import { createRuntimeReleaseService, type BundledRuntime } from "./runtime-releases.ts";
@@ -180,6 +181,7 @@ export const createRuntime = ({
       encryption,
       settings,
     ),
+    mcpManagement: createMcpManagement(database.db, configuration, settings, auth),
     directory: createDirectory(
       async (organizationId) => (await settings.resolve(organizationId)).identity,
     ),
