@@ -106,7 +106,15 @@ it.each(["runtime", "source command"])(
 
       try {
         const { ownerId } = await readInstallation(runtime.database.db);
-        const expected = [{ event: "user_created", id: ownerId, userId: ownerId }];
+
+        const expected = [
+          {
+            event: "user_created",
+            id: ownerId,
+            userId: ownerId,
+            person: { name: "Bootstrap Owner", email: "bootstrap-owner@example.test" },
+          },
+        ];
 
         if (mode === "runtime") expect(events).toEqual(expected);
         else {

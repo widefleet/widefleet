@@ -191,6 +191,7 @@ export const createAuthentication = (
               event: "user_created",
               id: record.id,
               userId: record.id,
+              person: { name: record.name, email: record.email },
             });
           },
         },

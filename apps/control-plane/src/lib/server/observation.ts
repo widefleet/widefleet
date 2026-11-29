@@ -13,6 +13,8 @@ export interface ObservationEvent {
   userId?: string;
   anonymousId?: string;
   organizationId?: string;
+  // Person properties travel with the event, so the profile has them before the browser identifies the user.
+  person?: { name: string; email: string };
   properties?: Record<string, string | number | boolean>;
 }
 

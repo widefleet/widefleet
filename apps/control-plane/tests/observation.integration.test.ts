@@ -137,7 +137,8 @@ describe("Installation observation", () => {
     await internalAdapter.createSession(user.id);
     expect(events.map((event) => event.event)).toEqual(["user_created", "user_signed_in"]);
     expect(events.every((event) => event.userId === user.id)).toBe(true);
-    expect(JSON.stringify(events)).not.toContain(user.email);
+    expect(events[0]?.person).toEqual({ name: "Observation", email: "observation@example.test" });
+    expect(events[1]?.person).toBeUndefined();
   });
 
   it("observes interactive setup only after successful owner creation", async () => {
@@ -174,7 +175,14 @@ describe("Installation observation", () => {
         email: "setup-observer@example.test",
       });
 
-      expect(events).toEqual([{ event: "user_created", id: created.id, userId: created.id }]);
+      expect(events).toEqual([
+        {
+          event: "user_created",
+          id: created.id,
+          userId: created.id,
+          person: { name: "Observed owner", email: "setup-observer@example.test" },
+        },
+      ]);
       await expect(
         settings.createOwner({ name: "Retry", email: "setup-observer@example.test" }),
       ).rejects.toThrow();
