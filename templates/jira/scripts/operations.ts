@@ -5,17 +5,23 @@
 // names, grouped as Jira's reference groups them. Operations that change data
 // name the change they make, which decides when they ask the user first (see
 // src/approval.ts). Only additions that leave existing data as it was count as
-// `create`; `read` marks a POST that only reads, such as a search.
+// `create`: a new scheme or field context assigned to projects changes how
+// their issues behave, and a new user may be invited by email. `read` marks a
+// POST that only reads, such as a search.
 //
 // Not offered, because they cannot work with the person's OAuth token:
 // - operations only Connect or Forge apps may call, as their own app: app
 //   properties, dynamic modules, app migration, the service registry, UI
 //   modifications, the values of an app's custom fields, JQL function
-//   precomputations, deleting an app's workflow transition rules and an app's
-//   failed webhooks;
+//   precomputations, an app's workflow transition rules and an app's failed
+//   webhooks;
 // - operations that take only basic authentication with an API token: setting
 //   the locale, which Jira deprecated, issue redaction, reading users' email
 //   addresses and the internal worklog lookup;
+// - operations Atlassian has removed: the JQL search at `/search`, replaced by
+//   `/search/jql`, evaluating expressions at `/expression/eval`, replaced by
+//   `/expression/evaluate`, and the classic workflow search at
+//   `/workflow/search`, replaced by `/workflows/search`;
 // - Jira Software's development, build, deployment, feature flag, remote link,
 //   security, operations and DevOps component APIs, which take a Connect or
 //   Forge app's token or OAuth client credentials of an on-premises tool.
@@ -236,7 +242,6 @@ export const operations = {
 
   // Jira expressions
   analyseExpression: { name: "analyseExpression", change: "read" },
-  evaluateJiraExpression: { name: "evaluateJiraExpression", change: "read" },
   evaluateJSISJiraExpression: { name: "evaluateJSISJiraExpression", change: "read" },
 
   // Issue fields
@@ -258,7 +263,7 @@ export const operations = {
 
   // Issue custom field contexts
   getContextsForField: { name: "getContextsForField" },
-  createCustomFieldContext: { name: "createCustomFieldContext", change: "create" },
+  createCustomFieldContext: { name: "createCustomFieldContext", change: "update" },
   getDefaultValues: { name: "getDefaultValues" },
   setDefaultValues: { name: "setDefaultValues", change: "update" },
   getContextDefaultValues: { name: "getContextDefaultValues" },
@@ -384,8 +389,6 @@ export const operations = {
   // Issue search
   getIssuePickerResource: { name: "getIssuePickerResource" },
   matchIssues: { name: "matchIssues", change: "read" },
-  searchForIssuesUsingJql: { name: "searchForIssuesUsingJql" },
-  searchForIssuesUsingJqlPost: { name: "searchForIssuesUsingJqlPost", change: "read" },
   countIssues: { name: "countIssues", change: "read" },
   searchAndReconsileIssuesUsingJql: { name: "searchAndReconsileIssuesUsingJql" },
   searchAndReconsileIssuesUsingJqlPost: {
@@ -613,7 +616,7 @@ export const operations = {
 
   // Priority schemes
   getPrioritySchemes: { name: "getPrioritySchemes" },
-  createPriorityScheme: { name: "createPriorityScheme", change: "create" },
+  createPriorityScheme: { name: "createPriorityScheme", change: "update" },
   suggestedPrioritiesForMappings: { name: "suggestedPrioritiesForMappings", change: "read" },
   getAvailablePrioritiesByPriorityScheme: { name: "getAvailablePrioritiesByPriorityScheme" },
   deletePriorityScheme: { name: "deletePriorityScheme", change: "delete" },
@@ -798,7 +801,7 @@ export const operations = {
   // Users
   removeUser: { name: "removeUser", change: "delete" },
   getUser: { name: "getUser" },
-  createUser: { name: "createUser", change: "create" },
+  createUser: { name: "createUser", change: "send" },
   bulkGetUsers: { name: "bulkGetUsers" },
   bulkGetUsersMigration: { name: "bulkGetUsersMigration" },
   resetUserColumns: { name: "resetUserColumns", change: "delete" },
@@ -833,7 +836,6 @@ export const operations = {
   // Workflows
   readWorkflowFromHistory: { name: "readWorkflowFromHistory", change: "read" },
   listWorkflowHistory: { name: "listWorkflowHistory", change: "read" },
-  getWorkflowsPaginated: { name: "getWorkflowsPaginated" },
   deleteInactiveWorkflow: { name: "deleteInactiveWorkflow", change: "delete" },
   getWorkflowProjectIssueTypeUsages: { name: "getWorkflowProjectIssueTypeUsages" },
   getProjectUsagesForWorkflow: { name: "getProjectUsagesForWorkflow" },
@@ -848,13 +850,6 @@ export const operations = {
   searchWorkflows: { name: "searchWorkflows" },
   updateWorkflows: { name: "updateWorkflows", change: "update" },
   validateUpdateWorkflows: { name: "validateUpdateWorkflows", change: "read" },
-
-  // Workflow transition rules
-  getWorkflowTransitionRuleConfigurations: { name: "getWorkflowTransitionRuleConfigurations" },
-  updateWorkflowTransitionRuleConfigurations: {
-    name: "updateWorkflowTransitionRuleConfigurations",
-    change: "update",
-  },
 
   // Workflow schemes
   getAllWorkflowSchemes: { name: "getAllWorkflowSchemes" },

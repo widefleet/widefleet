@@ -26,7 +26,10 @@ export const examples = async () => {
     if (next) await jira.searchAndReconsileIssuesUsingJql({ cloudId, nextPageToken: next });
   }
 
-  if (found.status === "jira_error") void found.error.errorMessages;
+  if (found.status === "jira_error") void found.error.body;
+
+  // Jira Software's field lists take field names.
+  await jira.getAgileIssue({ cloudId, issueIdOrKey: "WF-1", fields: ["summary"] });
 
   // @ts-expect-error Every method needs the site's cloud ID.
   await jira.getIssue({ issueIdOrKey: "WF-1" });

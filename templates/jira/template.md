@@ -16,7 +16,8 @@ If the app asks for `JIRA_CLIENT_ID` and `JIRA_CLIENT_SECRET`, your installation
 uses your own Atlassian OAuth 2.0 app:
 
 1. In Atlassian's [developer console](https://developer.atlassian.com/console/myapps/),
-   create an **OAuth 2.0 integration**.
+   create an **OAuth 2.0 integration** with the **account-level grant**, so a
+   person who adds another site keeps the sites they connected before.
 2. Under **Permissions**, add the **Jira API** with every classic scope, the
    **User identity API**, and the Jira Software granular scopes for boards
    (`read`, `write` and their `.admin` variants, `delete:board-scope.admin`),

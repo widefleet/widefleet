@@ -71,10 +71,17 @@ const cloudId = {
 };
 
 // Content the descriptions leave out: attachment downloads answer the file
-// itself with `redirect=false`, and avatars upload an image's bytes.
+// itself with `redirect=false`, avatar images answer the image, and avatars
+// upload an image's bytes.
 const fileContent = { "*/*": { schema: { type: "string", format: "binary" } } };
 
-const downloads = new Set(["getAttachmentContent", "getAttachmentThumbnail"]);
+const downloads = new Set([
+  "getAttachmentContent",
+  "getAttachmentThumbnail",
+  "getAvatarImageByType",
+  "getAvatarImageByID",
+  "getAvatarImageByOwner",
+]);
 
 const imageUploads = new Set(["createIssueTypeAvatar", "createProjectAvatar", "storeAvatar"]);
 
@@ -84,27 +91,43 @@ const lists = new Map([
   ["getAllSprints", new Map([["state", ["future", "active", "closed"]]])],
 ]);
 
-const parameter = z.looseObject({ name: z.string(), in: z.string() });
+const parameter = z.looseObject({ name: z.string(), in: z.string(), schema: z.json().optional() });
+
+// Jira Software, and the platform for project properties, describe lists of
+// field or property names as lists of objects; Jira reads them as names joined
+// with commas.
+const objectItems = z.object({
+  type: z.literal("array"),
+  items: z.union([
+    z.object({ type: z.literal("object") }),
+    z.object({ $ref: z.literal("#/components/schemas/StringList") }),
+  ]),
+});
 
 const completed = (entry: z.infer<typeof operation>) => {
   const listed = lists.get(entry.operationId);
 
-  if (listed)
-    entry.parameters = entry.parameters?.map((value) => {
-      const query = parameter.parse(value);
-      const values = query.in === "query" ? listed.get(query.name) : undefined;
+  entry.parameters = entry.parameters?.map((value) => {
+    const query = parameter.parse(value);
 
-      return values
-        ? {
-            name: query.name,
-            in: query.in,
-            description: z.string().optional().parse(query["description"]) ?? "",
-            style: "form",
-            explode: false,
-            schema: { type: "array", items: { type: "string", enum: values } },
-          }
-        : value;
-    });
+    if (query.in !== "query") return value;
+    const values = listed?.get(query.name);
+    const names = objectItems.safeParse(query.schema).success;
+
+    return values || names
+      ? {
+          name: query.name,
+          in: query.in,
+          description: z.string().optional().parse(query["description"]) ?? "",
+          style: "form",
+          explode: false,
+          schema: {
+            type: "array",
+            items: values ? { type: "string", enum: values } : { type: "string" },
+          },
+        }
+      : value;
+  });
 
   const responses = entry.responses ?? {};
 

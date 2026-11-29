@@ -335,27 +335,6 @@ export type ApprovalConfigurationPreview = {
 };
 
 /**
- * A workflow transition rule.
- */
-export type AppWorkflowTransitionRule = {
-  configuration: RuleConfiguration;
-  /**
-   * The ID of the transition rule.
-   */
-  id: string;
-  /**
-   * The key of the rule, as defined in the Connect or the Forge app descriptor.
-   *
-   * Output only.
-   */
-  key: string;
-  /**
-   * Output only.
-   */
-  transition?: WorkflowTransition;
-};
-
-/**
  * Details of a filter for exporting archived issues.
  */
 export type ArchivedIssuesFilterRequest = {
@@ -7075,39 +7054,6 @@ export type IssueSecuritySchemeToProjectMapping = {
   [key: string]: JsonValue;
 };
 
-/**
- * The description of the page of issues loaded by the provided JQL query.
- */
-export type IssuesJqlMetaDataBean = {
-  /**
-   * The number of issues that were loaded in this evaluation.
-   */
-  count: number;
-  /**
-   * The maximum number of issues that could be loaded in this evaluation.
-   */
-  maxResults: number;
-  /**
-   * The index of the first issue.
-   */
-  startAt: number;
-  /**
-   * The total number of issues the JQL returned.
-   */
-  totalCount: number;
-  /**
-   * Any warnings related to the JQL query. Present only if the validation mode was set to `warn`.
-   */
-  validationWarnings?: string[];
-};
-
-/**
- * Meta data describing the `issues` context variable.
- */
-export type IssuesMetaBean = {
-  jql?: IssuesJqlMetaDataBean;
-};
-
 export type IssuesUpdateBean = {
   issueUpdates?: IssueUpdateDetails[];
   [key: string]: JsonValue;
@@ -8035,38 +7981,6 @@ export type JExpEvaluateMetaDataBean = {
   issues?: JExpEvaluateIssuesMetaBean;
 };
 
-/**
- * The JQL specifying the issues available in the evaluated Jira expression under the `issues` context variable.
- */
-export type JexpIssues = {
-  /**
-   * The JQL query that specifies the set of issues available in the Jira expression.
-   */
-  jql?: JexpJqlIssues;
-};
-
-/**
- * The JQL specifying the issues available in the evaluated Jira expression under the `issues` context variable. Not all issues returned by the JQL query are loaded, only those described by the `startAt` and `maxResults` properties. To determine whether it is necessary to iterate to ensure all the issues returned by the JQL query are evaluated, inspect `meta.issues.jql.count` in the response.
- */
-export type JexpJqlIssues = {
-  /**
-   * The maximum number of issues to return from the JQL query. Inspect `meta.issues.jql.maxResults` in the response to ensure the maximum value has not been exceeded.
-   */
-  maxResults?: number;
-  /**
-   * The JQL query.
-   */
-  query?: string;
-  /**
-   * The index of the first issue to return from the JQL query.
-   */
-  startAt?: number;
-  /**
-   * Determines how to validate the JQL query and treat the validation results.
-   */
-  validation?: "strict" | "warn" | "none";
-};
-
 export type JiraCascadingSelectField = {
   childOptionValue?: JiraSelectedOptionField;
   fieldId: string;
@@ -8150,57 +8064,6 @@ export type JiraExpressionComplexity = {
   };
 };
 
-export type JiraExpressionEvalContextBean = {
-  /**
-   * The ID of the board that is available under the `board` variable when evaluating the expression.
-   */
-  board?: number;
-  /**
-   * Custom context variables and their types. These variable types are available for use in a custom context:
-   *
-   *  *  `user`: A [user](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#user) specified as an Atlassian account ID.
-   *  *  `issue`: An [issue](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#issue) specified by ID or key. All the fields of the issue object are available in the Jira expression.
-   *  *  `json`: A JSON object containing custom content.
-   *  *  `list`: A JSON list of `user`, `issue`, or `json` variable types.
-   */
-  custom?: CustomContextVariable[];
-  /**
-   * The ID of the customer request that is available under the `customerRequest` variable when evaluating the expression. This is the same as the ID of the underlying Jira issue, but the customer request context variable will have a different type.
-   */
-  customerRequest?: number;
-  /**
-   * The issue that is available under the `issue` variable when evaluating the expression.
-   */
-  issue?: IdOrKeyBean;
-  /**
-   * The collection of issues that is available under the `issues` variable when evaluating the expression.
-   */
-  issues?: JexpIssues;
-  /**
-   * The project that is available under the `project` variable when evaluating the expression.
-   */
-  project?: IdOrKeyBean;
-  /**
-   * The ID of the service desk that is available under the `serviceDesk` variable when evaluating the expression.
-   */
-  serviceDesk?: number;
-  /**
-   * The ID of the sprint that is available under the `sprint` variable when evaluating the expression.
-   */
-  sprint?: number;
-};
-
-export type JiraExpressionEvalRequestBean = {
-  /**
-   * The context in which the Jira expression is evaluated.
-   */
-  context?: JiraExpressionEvalContextBean;
-  /**
-   * The Jira expression to evaluate.
-   */
-  expression: string;
-};
-
 export type JiraExpressionEvaluateContextBean = {
   /**
    * The ID of the board that is available under the `board` variable when evaluating the expression.
@@ -8255,17 +8118,6 @@ export type JiraExpressionEvaluateRequestBean = {
   expression: string;
 };
 
-export type JiraExpressionEvaluationMetaDataBean = {
-  /**
-   * Contains information about the expression complexity. For example, the number of steps it took to evaluate the expression.
-   */
-  complexity?: JiraExpressionsComplexityBean;
-  /**
-   * Contains information about the `issues` variable in the context. For example, is the issues were loaded with JQL, information about the page will be included here.
-   */
-  issues?: IssuesMetaBean;
-};
-
 /**
  * Details of Jira expressions for analysis.
  */
@@ -8280,20 +8132,6 @@ export type JiraExpressionForAnalysis = {
    * The list of Jira expressions to analyse.
    */
   expressions: string[];
-};
-
-/**
- * The result of evaluating a Jira expression.
- */
-export type JiraExpressionResult = {
-  /**
-   * Contains various characteristics of the performed expression evaluation.
-   */
-  meta?: JiraExpressionEvaluationMetaDataBean;
-  /**
-   * The value of the evaluated expression. It may be a primitive JSON value or a Jira REST API object. (Some expressions do not produce any meaningful results—for example, an expression that returns a lambda function—if that's the case a simple string representation is returned. These string representations should not be relied upon and may change without notice.)
-   */
-  value: JsonValue;
 };
 
 /**
@@ -12493,54 +12331,6 @@ export type PageBeanWebhook = {
 /**
  * A page of items.
  */
-export type PageBeanWorkflow = {
-  /**
-   * Whether this is the last page.
-   *
-   * Output only.
-   */
-  isLast?: boolean;
-  /**
-   * The maximum number of items that could be returned.
-   *
-   * Output only.
-   */
-  maxResults?: number;
-  /**
-   * If there is another page of results, the URL of the next page.
-   *
-   * Output only.
-   */
-  nextPage?: string;
-  /**
-   * The URL of the page.
-   *
-   * Output only.
-   */
-  self?: string;
-  /**
-   * The index of the first item returned.
-   *
-   * Output only.
-   */
-  startAt?: number;
-  /**
-   * The number of items returned.
-   *
-   * Output only.
-   */
-  total?: number;
-  /**
-   * The list of items.
-   *
-   * Output only.
-   */
-  values?: Workflow[];
-};
-
-/**
- * A page of items.
- */
 export type PageBeanWorkflowScheme = {
   /**
    * Whether this is the last page.
@@ -12584,54 +12374,6 @@ export type PageBeanWorkflowScheme = {
    * Output only.
    */
   values?: WorkflowScheme[];
-};
-
-/**
- * A page of items.
- */
-export type PageBeanWorkflowTransitionRules = {
-  /**
-   * Whether this is the last page.
-   *
-   * Output only.
-   */
-  isLast?: boolean;
-  /**
-   * The maximum number of items that could be returned.
-   *
-   * Output only.
-   */
-  maxResults?: number;
-  /**
-   * If there is another page of results, the URL of the next page.
-   *
-   * Output only.
-   */
-  nextPage?: string;
-  /**
-   * The URL of the page.
-   *
-   * Output only.
-   */
-  self?: string;
-  /**
-   * The index of the first item returned.
-   *
-   * Output only.
-   */
-  startAt?: number;
-  /**
-   * The number of items returned.
-   *
-   * Output only.
-   */
-  total?: number;
-  /**
-   * The list of items.
-   *
-   * Output only.
-   */
-  values?: WorkflowTransitionRules[];
 };
 
 /**
@@ -14608,20 +14350,6 @@ export type PublishDraftWorkflowScheme = {
 };
 
 /**
- * Properties that identify a published workflow.
- */
-export type PublishedWorkflowId = {
-  /**
-   * The entity ID of the workflow.
-   */
-  entityId?: string;
-  /**
-   * The name of the workflow.
-   */
-  name: string;
-};
-
-/**
  * The payload for defining quick filters
  */
 export type QuickFilterPayload = {
@@ -15005,24 +14733,6 @@ export type RolesCapabilityPayload = {
    */
   roles?: RolePayload[];
 } | null;
-
-/**
- * A rule configuration.
- */
-export type RuleConfiguration = {
-  /**
-   * Whether the rule is disabled.
-   */
-  disabled?: boolean;
-  /**
-   * A tag used to filter rules in [Get workflow transition rule configurations](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-workflow-transition-rules/#api-rest-api-3-workflow-rule-config-get).
-   */
-  tag?: string;
-  /**
-   * Configuration of the rule, as it is stored by the Connect or the Forge app on the rule configuration page.
-   */
-  value: string;
-};
 
 /**
  * The payload for creating rules in a workflow
@@ -15491,138 +15201,10 @@ export type SearchAutoCompleteFilter = {
   projectIds?: number[];
 };
 
-export type SearchRequestBean = {
-  /**
-   * Use [expand](#expansion) to include additional information about issues in the response. Note that, unlike the majority of instances where `expand` is specified, `expand` is defined as a list of values. The expand options are:
-   *
-   *  *  `renderedFields` Returns field values rendered in HTML format.
-   *  *  `names` Returns the display name of each field.
-   *  *  `schema` Returns the schema describing a field type.
-   *  *  `transitions` Returns all possible transitions for the issue.
-   *  *  `operations` Returns all possible operations for the issue.
-   *  *  `editmeta` Returns information about how each field can be edited.
-   *  *  `changelog` Returns a list of recent updates to an issue, sorted by date, starting from the most recent.
-   *  *  `versionedRepresentations` Instead of `fields`, returns `versionedRepresentations` a JSON array containing each version of a field's value, with the highest numbered item representing the most recent version.
-   */
-  expand?: string[];
-  /**
-   * A list of fields to return for each issue, use it to retrieve a subset of fields. This parameter accepts a comma-separated list. Expand options include:
-   *
-   *  *  `*all` Returns all fields.
-   *  *  `*navigable` Returns navigable fields.
-   *  *  Any issue field, prefixed with a minus to exclude.
-   *
-   * The default is `*navigable`.
-   *
-   * Examples:
-   *
-   *  *  `summary,comment` Returns the summary and comments fields only.
-   *  *  `-description` Returns all navigable (default) fields except description.
-   *  *  `*all,-comment` Returns all fields except comments.
-   *
-   * Multiple `fields` parameters can be included in a request.
-   *
-   * Note: All navigable fields are returned by default. This differs from [GET issue](#api-rest-api-3-issue-issueIdOrKey-get) where the default is all fields.
-   */
-  fields?: string[];
-  /**
-   * Reference fields by their key (rather than ID). The default is `false`.
-   */
-  fieldsByKeys?: boolean;
-  /**
-   * A [JQL](https://confluence.atlassian.com/x/egORLQ) expression.
-   */
-  jql?: string;
-  /**
-   * The maximum number of items to return per page.
-   */
-  maxResults?: number;
-  /**
-   * A list of up to 5 issue properties to include in the results. This parameter accepts a comma-separated list.
-   */
-  properties?: string[];
-  /**
-   * The index of the first item to return in the page of results (page offset). The base index is `0`.
-   */
-  startAt?: number;
-  /**
-   * Determines how to validate the JQL query and treat the validation results. Supported values:
-   *
-   *  *  `strict` Returns a 400 response code if any errors are found, along with a list of all errors (and warnings).
-   *  *  `warn` Returns all errors as warnings.
-   *  *  `none` No validation is performed.
-   *  *  `true` *Deprecated* A legacy synonym for `strict`.
-   *  *  `false` *Deprecated* A legacy synonym for `warn`.
-   *
-   * The default is `strict`.
-   *
-   * Note: If the JQL is not correctly formed a 400 response code is returned, regardless of the `validateQuery` value.
-   */
-  validateQuery?: "strict" | "warn" | "none" | "true" | "false";
-};
-
 export type SearchResultFieldParameters = {
   description?: string;
   isRequired?: boolean;
   rendererType?: string;
-};
-
-/**
- * The result of a JQL search.
- */
-export type SearchResults = {
-  /**
-   * Expand options that include additional search result details in the response.
-   *
-   * Output only.
-   */
-  expand?: string;
-  /**
-   * The list of issues found by the search.
-   *
-   * Output only.
-   */
-  issues?: IssueBean[];
-  /**
-   * The maximum number of results that could be on the page.
-   *
-   * Output only.
-   */
-  maxResults?: number;
-  /**
-   * The ID and name of each field in the search results.
-   *
-   * Output only.
-   */
-  names?: {
-    [key: string]: string;
-  };
-  /**
-   * The schema describing the field types in the search results.
-   *
-   * Output only.
-   */
-  schema?: {
-    [key: string]: JsonTypeBean;
-  };
-  /**
-   * The index of the first item returned on the page.
-   *
-   * Output only.
-   */
-  startAt?: number;
-  /**
-   * The number of results on the page.
-   *
-   * Output only.
-   */
-  total?: number;
-  /**
-   * Any warnings related to the JQL query.
-   *
-   * Output only.
-   */
-  warningMessages?: string[];
 };
 
 export type SearchResultWorkTypeParameters = {
@@ -17827,10 +17409,6 @@ export type StatusWorkflowUsageWorkflow = {
   id?: string;
 };
 
-export type StreamingResponseBody = JsonObject;
-
-export type StringList = JsonObject;
-
 export type SubmittedBulkOperation = {
   taskId?: string;
 };
@@ -18420,44 +17998,6 @@ export type ToLayoutPayload = {
 };
 
 /**
- * Details of a workflow transition.
- */
-export type Transition = {
-  /**
-   * The description of the transition.
-   */
-  description: string;
-  /**
-   * The statuses the transition can start from.
-   */
-  from: string[];
-  /**
-   * The ID of the transition.
-   */
-  id: string;
-  /**
-   * The name of the transition.
-   */
-  name: string;
-  /**
-   * The properties of the transition.
-   */
-  properties?: {
-    [key: string]: JsonValue;
-  };
-  rules?: WorkflowRules;
-  screen?: TransitionScreenDetails;
-  /**
-   * The status the transition goes to.
-   */
-  to: string;
-  /**
-   * The type of the transition.
-   */
-  type: "global" | "initial" | "directed";
-};
-
-/**
  * Link information for workflow transitions.
  */
 export type TransitionLink = {
@@ -18590,20 +18130,6 @@ export type Transitions = {
    * Output only.
    */
   transitions?: IssueTransition[];
-};
-
-/**
- * The details of a transition screen.
- */
-export type TransitionScreenDetails = {
-  /**
-   * The ID of the screen.
-   */
-  id: string;
-  /**
-   * The name of the screen.
-   */
-  name?: string;
 };
 
 /**
@@ -20102,50 +19628,6 @@ export type WebhooksExpirationDate = {
   expirationDate: number;
 };
 
-/**
- * Details about a workflow.
- */
-export type Workflow = {
-  /**
-   * The creation date of the workflow.
-   */
-  created?: string;
-  /**
-   * The description of the workflow.
-   */
-  description: string;
-  /**
-   * Whether the workflow has a draft version.
-   */
-  hasDraftWorkflow?: boolean;
-  id: PublishedWorkflowId;
-  /**
-   * Whether this is the default workflow.
-   */
-  isDefault?: boolean;
-  operations?: WorkflowOperations;
-  /**
-   * The projects the workflow is assigned to, through workflow schemes.
-   */
-  projects?: ProjectDetails[];
-  /**
-   * The workflow schemes the workflow is assigned to.
-   */
-  schemes?: WorkflowSchemeIdName[];
-  /**
-   * The statuses of the workflow.
-   */
-  statuses?: WorkflowStatus[];
-  /**
-   * The transitions of the workflow.
-   */
-  transitions?: Transition[];
-  /**
-   * The last edited date of the workflow.
-   */
-  updated?: string;
-};
-
 export type WorkflowAssociationStatusMapping = {
   newStatusId?: string;
   oldStatusId?: string;
@@ -20192,26 +19674,6 @@ export type WorkflowCapabilityPayload = {
    */
   workflows?: WorkflowPayload[];
 } | null;
-
-/**
- * A compound workflow transition rule condition. This object returns `nodeType` as `compound`.
- */
-export type WorkflowCompoundCondition = {
-  /**
-   * The list of workflow conditions.
-   */
-  conditions: WorkflowCondition[];
-  nodeType: string;
-  /**
-   * The compound condition operator.
-   */
-  operator: "AND" | "OR";
-};
-
-/**
- * The workflow transition rule conditions tree.
- */
-export type WorkflowCondition = WorkflowSimpleCondition | WorkflowCompoundCondition;
 
 /**
  * The copy workflow payload.
@@ -20406,20 +19868,6 @@ export type WorkflowHistoryReadResponseDTO = {
 };
 
 /**
- * Properties that identify a workflow.
- */
-export type WorkflowId = {
-  /**
-   * **Deprecated:** Whether the workflow is in the draft state. The 'draft' parameter will be removed from this API on [November 2, 2026](https://developer.atlassian.com/cloud/jira/platform/changelog/#CHANGE-3147).
-   */
-  draft?: boolean;
-  /**
-   * The name of the workflow.
-   */
-  name: string;
-};
-
-/**
  * The starting point for the statuses in the workflow.
  */
 export type WorkflowLayout = {
@@ -20461,20 +19909,6 @@ export type WorkflowMetadataRestModel = {
    */
   name: string;
   version: DocumentVersion;
-};
-
-/**
- * Operations allowed on a workflow
- */
-export type WorkflowOperations = {
-  /**
-   * Whether the workflow can be deleted.
-   */
-  canDelete: boolean;
-  /**
-   * Whether the workflow can be updated.
-   */
-  canEdit: boolean;
 };
 
 /**
@@ -20749,21 +20183,6 @@ export type WorkflowRuleConfiguration = {
 } | null;
 
 /**
- * A collection of transition rules.
- */
-export type WorkflowRules = {
-  conditionsTree?: WorkflowCondition;
-  /**
-   * The workflow post functions.
-   */
-  postFunctions?: WorkflowTransitionRule[];
-  /**
-   * The workflow validators.
-   */
-  validators?: WorkflowTransitionRule[];
-};
-
-/**
  * Details about a workflow scheme.
  */
 export type WorkflowScheme = {
@@ -20873,20 +20292,6 @@ export type WorkflowSchemeAssociations = {
    * The workflow scheme.
    */
   workflowScheme: WorkflowScheme;
-};
-
-/**
- * The ID and the name of the workflow scheme.
- */
-export type WorkflowSchemeIdName = {
-  /**
-   * The ID of the workflow scheme.
-   */
-  id: string;
-  /**
-   * The name of the workflow scheme.
-   */
-  name: string;
 };
 
 /**
@@ -21157,41 +20562,6 @@ export type WorkflowSearchResponse = {
 };
 
 /**
- * A workflow transition rule condition. This object returns `nodeType` as `simple`.
- */
-export type WorkflowSimpleCondition = {
-  /**
-   * EXPERIMENTAL. The configuration of the transition rule.
-   */
-  configuration?: JsonObject;
-  nodeType: string;
-  /**
-   * The type of the transition rule.
-   */
-  type: string;
-};
-
-/**
- * Details of a workflow status.
- */
-export type WorkflowStatus = {
-  /**
-   * The ID of the issue status.
-   */
-  id: string;
-  /**
-   * The name of the status in the workflow.
-   */
-  name: string;
-  /**
-   * Additional properties that modify the behavior of issues in this status. Supports the properties `jira.issue.editable` and `issueEditable` (deprecated) that indicate whether issues are editable.
-   */
-  properties?: {
-    [key: string]: JsonValue;
-  };
-};
-
-/**
  * The x and y location of the status in the workflow.
  */
 export type WorkflowStatusLayout = {
@@ -21261,20 +20631,6 @@ export type WorkflowStatusUpdate = {
 };
 
 /**
- * A workflow transition.
- */
-export type WorkflowTransition = {
-  /**
-   * The transition ID.
-   */
-  id: number;
-  /**
-   * The transition name.
-   */
-  name: string;
-};
-
-/**
  * The statuses the transition can start from, and the mapping of ports between the statuses.
  */
 export type WorkflowTransitionLinks = {
@@ -21291,76 +20647,6 @@ export type WorkflowTransitionLinks = {
    */
   toPort?: number | null;
 } | null;
-
-/**
- * A workflow transition rule.
- */
-export type WorkflowTransitionRule = {
-  /**
-   * EXPERIMENTAL. The configuration of the transition rule.
-   */
-  configuration?: JsonValue;
-  /**
-   * The type of the transition rule.
-   */
-  type: string;
-};
-
-/**
- * A workflow with transition rules.
- */
-export type WorkflowTransitionRules = {
-  /**
-   * The list of conditions within the workflow.
-   */
-  conditions?: AppWorkflowTransitionRule[];
-  /**
-   * The list of post functions within the workflow.
-   */
-  postFunctions?: AppWorkflowTransitionRule[];
-  /**
-   * The list of validators within the workflow.
-   */
-  validators?: AppWorkflowTransitionRule[];
-  workflowId: WorkflowId;
-};
-
-/**
- * Details about a workflow configuration update request.
- */
-export type WorkflowTransitionRulesUpdate = {
-  /**
-   * The list of workflows with transition rules to update.
-   */
-  workflows: WorkflowTransitionRules[];
-};
-
-/**
- * Details of any errors encountered while updating workflow transition rules for a workflow.
- */
-export type WorkflowTransitionRulesUpdateErrorDetails = {
-  /**
-   * A list of transition rule update errors, indexed by the transition rule ID. Any transition rule that appears here wasn't updated.
-   */
-  ruleUpdateErrors: {
-    [key: string]: string[];
-  };
-  /**
-   * The list of errors that specify why the workflow update failed. The workflow was not updated if the list contains any entries.
-   */
-  updateErrors: string[];
-  workflowId: WorkflowId;
-};
-
-/**
- * Details of any errors encountered while updating workflow transition rules.
- */
-export type WorkflowTransitionRulesUpdateErrors = {
-  /**
-   * A list of workflows.
-   */
-  updateResults: WorkflowTransitionRulesUpdateErrorDetails[];
-};
 
 /**
  * The transitions of the workflow.
@@ -22695,7 +21981,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
      * The format to return the avatar image in. If not provided the original content format is returned.
      */
     format?: "png" | "svg";
-  }): Promise<JiraResult<StreamingResponseBody>> {
+  }): Promise<JiraResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getAvatarImageByType", input);
   }
 
@@ -22734,7 +22020,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
      * The format to return the avatar image in. If not provided the original content format is returned.
      */
     format?: "png" | "svg";
-  }): Promise<JiraResult<StreamingResponseBody>> {
+  }): Promise<JiraResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getAvatarImageByID", input);
   }
 
@@ -22773,7 +22059,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
      * The format to return the avatar image in. If not provided the original content format is returned.
      */
     format?: "png" | "svg";
-  }): Promise<JiraResult<StreamingResponseBody>> {
+  }): Promise<JiraResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getAvatarImageByOwner", input);
   }
 
@@ -25893,58 +25179,6 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
   }
 
   /**
-   * Currently being removed. Evaluate Jira expression
-   *
-   * Endpoint is currently being removed. [More details](https://developer.atlassian.com/changelog/#CHANGE-2046)
-   *
-   * Evaluates a Jira expression and returns its value.
-   *
-   * This resource can be used to test Jira expressions that you plan to use elsewhere, or to fetch data in a flexible way. Consult the [Jira expressions documentation](https://developer.atlassian.com/cloud/jira/platform/jira-expressions/) for more details.
-   *
-   * #### Context variables ####
-   *
-   * The following context variables are available to Jira expressions evaluated by this resource. Their presence depends on various factors; usually you need to manually request them in the context object sent in the payload, but some of them are added automatically under certain conditions.
-   *
-   *  *  `user` ([User](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#user)): The current user. Always available and equal to `null` if the request is anonymous.
-   *  *  `app` ([App](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#app)): The [Connect app](https://developer.atlassian.com/cloud/jira/platform/index/#connect-apps) that made the request. Available only for authenticated requests made by Connect Apps (read more here: [Authentication for Connect apps](https://developer.atlassian.com/cloud/jira/platform/security-for-connect-apps/)).
-   *  *  `issue` ([Issue](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#issue)): The current issue. Available only when the issue is provided in the request context object.
-   *  *  `issues` ([List](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#list) of [Issues](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#issue)): A collection of issues matching a JQL query. Available only when JQL is provided in the request context object.
-   *  *  `project` ([Project](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#project)): The current project. Available only when the project is provided in the request context object.
-   *  *  `sprint` ([Sprint](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#sprint)): The current sprint. Available only when the sprint is provided in the request context object.
-   *  *  `board` ([Board](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#board)): The current board. Available only when the board is provided in the request context object.
-   *  *  `serviceDesk` ([ServiceDesk](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#servicedesk)): The current service desk. Available only when the service desk is provided in the request context object.
-   *  *  `customerRequest` ([CustomerRequest](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#customerrequest)): The current customer request. Available only when the customer request is provided in the request context object.
-   *
-   * Also, custom context variables can be passed in the request with their types. Those variables can be accessed by key in the Jira expression. These variable types are available for use in a custom context:
-   *
-   *  *  `user`: A [user](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#user) specified as an Atlassian account ID.
-   *  *  `issue`: An [issue](https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference#issue) specified by ID or key. All the fields of the issue object are available in the Jira expression.
-   *  *  `json`: A JSON object containing custom content.
-   *  *  `list`: A JSON list of `user`, `issue`, or `json` variable types.
-   *
-   * This operation can be accessed anonymously.
-   *
-   * **[Permissions](#permissions) required**: None. However, an expression may return different results for different users depending on their permissions. For example, different users may see different comments on the same issue.  
-   * Permission to access Jira Software is required to access Jira Software context variables (`board` and `sprint`) or fields (for example, `issue.sprint`).
-   */
-  async evaluateJiraExpression(input: {
-    /**
-     * The site's cloud ID, as `listSites` returns it.
-     */
-    cloudId: string;
-    /**
-     * Use [expand](#expansion) to include additional information in the response. This parameter accepts `meta.complexity` that returns information about the expression complexity. For example, the number of expensive operations used by the expression and how close the expression is to reaching the [complexity limit](https://developer.atlassian.com/cloud/jira/platform/jira-expressions/#restrictions). Useful when designing and debugging your expressions.
-     */
-    expand?: string;
-    /**
-     * The Jira expression and the evaluation context.
-     */
-    body: JiraExpressionEvalRequestBean;
-  }): Promise<JiraResult<JiraExpressionResult>> {
-    return run(this.env, this.ctx.props, "evaluateJiraExpression", input);
-  }
-
-  /**
    * Evaluate Jira expression using enhanced search API
    *
    * Evaluates a Jira expression and returns its value. The difference between this and `eval` is that this endpoint uses the enhanced search API when evaluating JQL queries. This API is eventually consistent, unlike the strongly consistent `eval` API. This allows for better performance and scalability. In addition, this API's response for JQL evaluation is based on a scrolling view (backed by a `nextPageToken`) instead of a paginated view (backed by `startAt` and `totalCount`).
@@ -26458,7 +25692,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
    *
    * **[Permissions](#permissions) required:** *Administer Jira* [global permission](https://confluence.atlassian.com/x/x4dKLg).
    *
-   * Asks the user first when their approval level is `all_changes`.
+   * Asks the user first unless their approval level is `none`.
    */
   async createCustomFieldContext(input: {
     /**
@@ -29234,96 +28468,6 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     body: IssuesAndJQLQueries;
   }): Promise<JiraResult<IssueMatches>> {
     return run(this.env, this.ctx.props, "matchIssues", input);
-  }
-
-  /**
-   * Currently being removed. Search for issues using JQL (GET)
-   *
-   * Endpoint is currently being removed. [More details](https://developer.atlassian.com/changelog/#CHANGE-2046)
-   *
-   * Searches for issues using [JQL](https://confluence.atlassian.com/x/egORLQ).
-   *
-   * If the JQL query expression is too large to be encoded as a query parameter, use the [POST](#api-rest-api-3-search-post) version of this resource.
-   *
-   * This operation can be accessed anonymously.
-   *
-   * **[Permissions](#permissions) required:** Issues are included in the response where the user has:
-   *
-   *  *  *Browse projects* [project permission](https://confluence.atlassian.com/x/yodKLg) for the project containing the issue.
-   *  *  If [issue-level security](https://confluence.atlassian.com/x/J4lKLg) is configured, issue-level security permission to view the issue.
-   */
-  async searchForIssuesUsingJql(input: {
-    /**
-     * The site's cloud ID, as `listSites` returns it.
-     */
-    cloudId: string;
-    /**
-     * The [JQL](https://confluence.atlassian.com/x/egORLQ) that defines the search. Note: *  If no JQL expression is provided, all issues are returned. *  `username` and `userkey` cannot be used as search terms due to privacy reasons. Use `accountId` instead. *  If a user has hidden their email address in their user profile, partial matches of the email address will not find the user. An exact match is required.
-     */
-    jql?: string;
-    /**
-     * The index of the first item to return in a page of results (page offset).
-     */
-    startAt?: number;
-    /**
-     * The maximum number of items to return per page. To manage page size, Jira may return fewer items per page where a large number of fields or properties are requested. The greatest number of items returned per page is achieved when requesting `id` or `key` only.
-     */
-    maxResults?: number;
-    /**
-     * Determines how to validate the JQL query and treat the validation results. Supported values are: *  `strict` Returns a 400 response code if any errors are found, along with a list of all errors (and warnings). *  `warn` Returns all errors as warnings. *  `none` No validation is performed. *  `true` *Deprecated* A legacy synonym for `strict`. *  `false` *Deprecated* A legacy synonym for `warn`. Note: If the JQL is not correctly formed a 400 response code is returned, regardless of the `validateQuery` value.
-     */
-    validateQuery?: "strict" | "warn" | "none" | "true" | "false";
-    /**
-     * A list of fields to return for each issue, use it to retrieve a subset of fields. This parameter accepts a comma-separated list. Expand options include: *  `*all` Returns all fields. *  `*navigable` Returns navigable fields. *  Any issue field, prefixed with a minus to exclude. Examples: *  `summary,comment` Returns only the summary and comments fields. *  `-description` Returns all navigable (default) fields except description. *  `*all,-comment` Returns all fields except comments. This parameter may be specified multiple times. For example, `fields=field1,field2&fields=field3`. Note: All navigable fields are returned by default. This differs from [GET issue](#api-rest-api-3-issue-issueIdOrKey-get) where the default is all fields.
-     */
-    fields?: string[];
-    /**
-     * Use [expand](#expansion) to include additional information about issues in the response. This parameter accepts a comma-separated list. Expand options include: *  `renderedFields` Returns field values rendered in HTML format. *  `names` Returns the display name of each field. *  `schema` Returns the schema describing a field type. *  `transitions` Returns all possible transitions for the issue. *  `operations` Returns all possible operations for the issue. *  `editmeta` Returns information about how each field can be edited. *  `changelog` Returns a list of recent updates to an issue, sorted by date, starting from the most recent. *  `versionedRepresentations` Instead of `fields`, returns `versionedRepresentations` a JSON array containing each version of a field's value, with the highest numbered item representing the most recent version.
-     */
-    expand?: string;
-    /**
-     * A list of issue property keys for issue properties to include in the results. This parameter accepts a comma-separated list. Multiple properties can also be provided using an ampersand separated list. For example, `properties=prop1,prop2&properties=prop3`. A maximum of 5 issue property keys can be specified.
-     */
-    properties?: string[];
-    /**
-     * Reference fields by their key (rather than ID).
-     */
-    fieldsByKeys?: boolean;
-    /**
-     * Whether to fail the request quickly in case of an error while loading fields for an issue. For `failFast=true`, if one field fails, the entire operation fails. For `failFast=false`, the operation will continue even if a field fails. It will return a valid response, but without values for the failed field(s).
-     */
-    failFast?: boolean;
-  }): Promise<JiraResult<SearchResults>> {
-    return run(this.env, this.ctx.props, "searchForIssuesUsingJql", input);
-  }
-
-  /**
-   * Currently being removed. Search for issues using JQL (POST)
-   *
-   * Endpoint is currently being removed. [More details](https://developer.atlassian.com/changelog/#CHANGE-2046)
-   *
-   * Searches for issues using [JQL](https://confluence.atlassian.com/x/egORLQ).
-   *
-   * There is a [GET](#api-rest-api-3-search-get) version of this resource that can be used for smaller JQL query expressions.
-   *
-   * This operation can be accessed anonymously.
-   *
-   * **[Permissions](#permissions) required:** Issues are included in the response where the user has:
-   *
-   *  *  *Browse projects* [project permission](https://confluence.atlassian.com/x/yodKLg) for the project containing the issue.
-   *  *  If [issue-level security](https://confluence.atlassian.com/x/J4lKLg) is configured, issue-level security permission to view the issue.
-   */
-  async searchForIssuesUsingJqlPost(input: {
-    /**
-     * The site's cloud ID, as `listSites` returns it.
-     */
-    cloudId: string;
-    /**
-     * A JSON object containing the search request.
-     */
-    body: SearchRequestBean;
-  }): Promise<JiraResult<SearchResults>> {
-    return run(this.env, this.ctx.props, "searchForIssuesUsingJqlPost", input);
   }
 
   /**
@@ -34145,7 +33289,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
    *
    * **[Permissions](#permissions) required:** *Administer Jira* [global permission](https://confluence.atlassian.com/x/x4dKLg).
    *
-   * Asks the user first when their approval level is `all_changes`.
+   * Asks the user first unless their approval level is `none`.
    */
   async createPriorityScheme(input: {
     /**
@@ -34422,7 +33566,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * EXPERIMENTAL. A list of project properties to return for the project. This parameter accepts a comma-separated list. Invalid property names are ignored.
      */
-    properties?: StringList[];
+    properties?: string[];
   }): Promise<JiraResult<Project[]>> {
     return run(this.env, this.ctx.props, "getRecent", input);
   }
@@ -34516,7 +33660,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * EXPERIMENTAL. A list of project properties to return for the project. This parameter accepts a comma-separated list.
      */
-    properties?: StringList[];
+    properties?: string[];
     /**
      * EXPERIMENTAL. A query string used to search properties. The query string cannot be specified using a JSON object. For example, to search for the value of `nested` from `{"something":{"nested":1,"other":2}}` use `[thepropertykey].something.nested=1`. Note that the propertyQuery key is enclosed in square brackets to enable searching where the propertyQuery key includes dot (.) or equals (=) characters. Note that `thepropertykey` is only returned when included in `properties`.
      */
@@ -37679,7 +36823,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
    *
    * **[Permissions](#permissions) required:** *Administer Jira* [global permission](https://confluence.atlassian.com/x/x4dKLg). The caller has to be an **organization admin**.
    *
-   * Asks the user first when their approval level is `all_changes`.
+   * Asks the user first unless their approval level is `none`.
    */
   async createUser(input: {
     /**
@@ -38646,63 +37790,6 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
   }
 
   /**
-   * Get workflows paginated
-   *
-   * This will be removed on [June 1, 2026](https://developer.atlassian.com/cloud/jira/platform/changelog/#CHANGE-2569); use [Search workflows](#api-rest-api-3-workflows-search-get) instead.
-   *
-   * Returns a [paginated](#pagination) list of published classic workflows. When workflow names are specified, details of those workflows are returned. Otherwise, all published classic workflows are returned.
-   *
-   * This operation does not return next-gen workflows.
-   *
-   * **[Permissions](#permissions) required:** *Administer Jira* [global permission](https://confluence.atlassian.com/x/x4dKLg).
-   */
-  async getWorkflowsPaginated(input: {
-    /**
-     * The site's cloud ID, as `listSites` returns it.
-     */
-    cloudId: string;
-    /**
-     * The index of the first item to return in a page of results (page offset).
-     */
-    startAt?: number | string;
-    /**
-     * The maximum number of items to return per page.
-     */
-    maxResults?: number;
-    /**
-     * The name of a workflow to return. To include multiple workflows, provide an ampersand-separated list. For example, `workflowName=name1&workflowName=name2`.
-     */
-    workflowName?: string[];
-    /**
-     * Use [expand](#expansion) to include additional information in the response. This parameter accepts a comma-separated list. Expand options include: *  `transitions` For each workflow, returns information about the transitions inside the workflow. *  `transitions.rules` For each workflow transition, returns information about its rules. Transitions are included automatically if this expand is requested. *  `transitions.properties` For each workflow transition, returns information about its properties. Transitions are included automatically if this expand is requested. *  `statuses` For each workflow, returns information about the statuses inside the workflow. *  `statuses.properties` For each workflow status, returns information about its properties. Statuses are included automatically if this expand is requested. *  `default` For each workflow, returns information about whether this is the default workflow. *  `schemes` For each workflow, returns information about the workflow schemes the workflow is assigned to. *  `projects` For each workflow, returns information about the projects the workflow is assigned to, through workflow schemes. *  `hasDraftWorkflow` For each workflow, returns information about whether the workflow has a draft version. *  `operations` For each workflow, returns information about the actions that can be undertaken on the workflow.
-     */
-    expand?: string;
-    /**
-     * String used to perform a case-insensitive partial match with workflow name.
-     */
-    queryString?: string;
-    /**
-     * [Order](#ordering) the results by a field: *  `name` Sorts by workflow name. *  `created` Sorts by create time. *  `updated` Sorts by update time.
-     */
-    orderBy?:
-      | "name"
-      | "-name"
-      | "+name"
-      | "created"
-      | "-created"
-      | "+created"
-      | "updated"
-      | "+updated"
-      | "-updated";
-    /**
-     * Filters active and inactive workflows.
-     */
-    isActive?: boolean;
-  }): Promise<JiraResult<PageBeanWorkflow>> {
-    return run(this.env, this.ctx.props, "getWorkflowsPaginated", input);
-  }
-
-  /**
    * Delete inactive workflow
    *
    * Deletes a workflow.
@@ -39614,98 +38701,6 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     body: WorkflowUpdateValidateRequestBean;
   }): Promise<JiraResult<WorkflowValidationErrorList>> {
     return run(this.env, this.ctx.props, "validateUpdateWorkflows", input);
-  }
-
-  /**
-   * Get workflow transition rule configurations
-   *
-   * Returns a [paginated](#pagination) list of workflows with transition rules. The workflows can be filtered to return only those containing workflow transition rules:
-   *
-   *  *  of one or more transition rule types, such as [workflow post functions](https://developer.atlassian.com/cloud/jira/platform/modules/workflow-post-function/).
-   *  *  matching one or more transition rule keys.
-   *
-   * Only workflows containing transition rules created by the calling [Connect](https://developer.atlassian.com/cloud/jira/platform/index/#connect-apps) or [Forge](https://developer.atlassian.com/cloud/jira/platform/index/#forge-apps) app are returned.
-   *
-   * Due to server-side optimizations, workflows with an empty list of rules may be returned; these workflows can be ignored.
-   *
-   * **[Permissions](#permissions) required:** Only [Connect](https://developer.atlassian.com/cloud/jira/platform/index/#connect-apps) or [Forge](https://developer.atlassian.com/cloud/jira/platform/index/#forge-apps) apps can use this operation.
-   */
-  async getWorkflowTransitionRuleConfigurations(input: {
-    /**
-     * The site's cloud ID, as `listSites` returns it.
-     */
-    cloudId: string;
-    /**
-     * The index of the first item to return in a page of results (page offset).
-     */
-    startAt?: number | string;
-    /**
-     * The maximum number of items to return per page.
-     */
-    maxResults?: number;
-    /**
-     * The types of the transition rules to return.
-     */
-    types: ("postfunction" | "condition" | "validator")[];
-    /**
-     * The transition rule class keys, as defined in the Connect or the Forge app descriptor, of the transition rules to return.
-     */
-    keys?: string[];
-    /**
-     * The list of workflow names to filter by.
-     */
-    workflowNames?: string[];
-    /**
-     * The list of `tags` to filter by.
-     */
-    withTags?: string[];
-    /**
-     * **Deprecated:** Whether draft or published workflows are returned. If not provided, both workflow types are returned. The 'draft' parameter will be removed from this API on [November 2, 2026](https://developer.atlassian.com/cloud/jira/platform/changelog/#CHANGE-3147).
-     */
-    draft?: boolean;
-    /**
-     * Use [expand](#expansion) to include additional information in the response. This parameter accepts `transition`, which, for each rule, returns information about the transition the rule is assigned to.
-     */
-    expand?: string;
-  }): Promise<JiraResult<PageBeanWorkflowTransitionRules>> {
-    return run(this.env, this.ctx.props, "getWorkflowTransitionRuleConfigurations", input);
-  }
-
-  /**
-   * Update workflow transition rule configurations
-   *
-   * Updates configuration of workflow transition rules. The following rule types are supported:
-   *
-   *  *  [post functions](https://developer.atlassian.com/cloud/jira/platform/modules/workflow-post-function/)
-   *  *  [conditions](https://developer.atlassian.com/cloud/jira/platform/modules/workflow-condition/)
-   *  *  [validators](https://developer.atlassian.com/cloud/jira/platform/modules/workflow-validator/)
-   *
-   * Only rules created by the calling [Connect](https://developer.atlassian.com/cloud/jira/platform/index/#connect-apps) or [Forge](https://developer.atlassian.com/cloud/jira/platform/index/#forge-apps) app can be updated.
-   *
-   * To assist with app migration, this operation can be used to:
-   *
-   *  *  Disable a rule.
-   *  *  Add a `tag`. Use this to filter rules in the [Get workflow transition rule configurations](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-workflow-transition-rules/#api-rest-api-3-workflow-rule-config-get).
-   *
-   * Rules are enabled if the `disabled` parameter is not provided.
-   *
-   * **Note:** The `draft` parameter in the request body WorkflowId is deprecated and will be removed from this API on [November 2, 2026](https://developer.atlassian.com/cloud/jira/platform/changelog/#CHANGE-3147).
-   *
-   * **[Permissions](#permissions) required:** Only [Connect](https://developer.atlassian.com/cloud/jira/platform/index/#connect-apps) or [Forge](https://developer.atlassian.com/cloud/jira/platform/index/#forge-apps) apps can use this operation.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async updateWorkflowTransitionRuleConfigurations(input: {
-    /**
-     * The site's cloud ID, as `listSites` returns it.
-     */
-    cloudId: string;
-    /**
-     * The request body.
-     */
-    body: WorkflowTransitionRulesUpdate;
-  }): Promise<JiraResult<WorkflowTransitionRulesUpdateErrors>> {
-    return run(this.env, this.ctx.props, "updateWorkflowTransitionRuleConfigurations", input);
   }
 
   /**
@@ -41216,7 +40211,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * This parameter is currently not used.
      */
@@ -41262,7 +40257,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -41423,7 +40418,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -41469,7 +40464,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -41515,7 +40510,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -41565,7 +40560,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -41725,7 +40720,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * This parameter is currently not used.
      */
@@ -41807,7 +40802,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42139,7 +41134,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42189,7 +41184,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42257,7 +41252,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42321,7 +41316,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42426,7 +41421,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42498,7 +41493,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42585,7 +41580,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42845,7 +41840,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Agile fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */
@@ -42920,7 +41915,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
     /**
      * The list of fields to return for each issue. By default, all navigable and Software project fields are returned.
      */
-    fields?: JsonObject[];
+    fields?: string[];
     /**
      * A comma-separated list of the parameters to expand.
      */

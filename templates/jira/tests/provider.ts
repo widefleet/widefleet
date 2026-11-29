@@ -273,6 +273,9 @@ export const provider = () => {
           values: [{ id: 1, name: "WF board", type: "scrum" }],
         });
 
+      if (route === "GET /rest/agile/1.0/issue/WF-1")
+        return Response.json(issue("WF-1", "Sprint für Jürgen planen"));
+
       if (route === "POST /rest/api/3/project/WF/delete")
         return Response.json(
           {

@@ -15,11 +15,12 @@ export type ConnectionProblem =
 export interface JiraError {
   /** The HTTP status Jira answered with, such as 400, 403 or 404. */
   status: number;
-  /** Jira's messages about the request as a whole. */
-  errorMessages: string[];
-  /** Jira's messages about single fields or parameters, by their name. */
-  errors: Record<string, JsonValue>;
-  warningMessages: string[];
+  /**
+   * Jira's answer, as the operation's reference describes its errors. Most
+   * answer `errorMessages` and `errors` by field, bulk operations a list of
+   * `errors`, and Atlassian's gateway a `code` and `message`.
+   */
+  body: JsonValue;
 }
 
 /** A result other than a question, which has no `resultType`. */

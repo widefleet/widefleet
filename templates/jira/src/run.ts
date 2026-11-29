@@ -11,19 +11,6 @@ import { base, operations } from "./schema.ts";
 /** Props of a call, with the user's answer when Widefleet calls again after a question. */
 export type JiraProperties = Properties & { input?: z.input<typeof approvalAnswer> };
 
-// Jira's errors list messages for the request and for each field, such as a
-// required field left out. Atlassian's gateway answers with a code and a message.
-const jiraError = z.union([
-  z
-    .object({
-      errorMessages: z.array(z.string()).optional(),
-      errors: z.record(z.string(), z.json()).optional(),
-      warningMessages: z.array(z.string()).optional(),
-    })
-    .refine((error) => error.errorMessages !== undefined || error.errors !== undefined),
-  z.object({ message: z.string() }),
-]);
-
 // The headers Jira answers with that carry results: a created or moved
 // resource's address, such as an asynchronous task's.
 const answerHeaders = ["Location"];
@@ -118,30 +105,13 @@ export const run = async <T>(
       ...headersOf(response),
     };
 
-  const error = jiraError.safeParse(body);
+  // Jira and Atlassian's gateway answer errors as JSON, in the shapes each
+  // operation's reference describes.
+  if (body !== null) return { status: "jira_error", error: { status: response.status, body } };
 
-  if (!error.success) {
-    // Widefleet answers a destination the app may not reach with a plain 403.
-    if (response.status === 403)
-      return { status: "network_required", origin: new URL(request.url).origin };
+  // Widefleet answers a destination the app may not reach with a plain 403.
+  if (response.status === 403)
+    return { status: "network_required", origin: new URL(request.url).origin };
 
-    throw new Error(`Jira request failed (HTTP ${response.status})`);
-  }
-
-  const answer = error.data;
-
-  return {
-    status: "jira_error",
-    error: {
-      status: response.status,
-      errorMessages:
-        "errorMessages" in answer
-          ? (answer.errorMessages ?? [])
-          : "message" in answer
-            ? [answer.message]
-            : [],
-      errors: "errors" in answer ? (answer.errors ?? {}) : {},
-      warningMessages: "warningMessages" in answer ? (answer.warningMessages ?? []) : [],
-    },
-  };
+  throw new Error(`Jira request failed (HTTP ${response.status})`);
 };

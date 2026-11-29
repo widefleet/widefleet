@@ -130,6 +130,7 @@ type Binding = Pick<
   | "addAttachment"
   | "getAttachmentContent"
   | "getAllBoards"
+  | "getAgileIssue"
   | "deleteProjectAsynchronously"
   | "approvalLevel"
   | "setApprovalLevel"
@@ -253,6 +254,11 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
 
     if (path === "/rpc/boards")
       return Response.json(await app.getAllBoards({ cloudId, type: ["scrum", "kanban"] }));
+
+    if (path === "/rpc/agile-issue")
+      return Response.json(
+        await app.getAgileIssue({ cloudId, issueIdOrKey: "WF-1", fields: ["summary", "sprint"] }),
+      );
 
     if (path === "/rpc/delete-project")
       return Response.json(

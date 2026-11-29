@@ -171,15 +171,19 @@ describe("Jira personal account app", () => {
       `https://api.atlassian.com/ex/jira/${cloudId}/rest/agile/1.0/board?type=scrum%2Ckanban`,
     );
 
+    // So do the field names Jira Software describes as a list of objects.
+    expect(await (await alice.request("/rpc/agile-issue")).json()).toMatchObject({
+      status: "connected",
+      data: { key: "WF-1", fields: { summary: "Sprint für Jürgen planen" } },
+    });
+    expect(upstream.calls.at(-1)?.url).toBe(
+      `https://api.atlassian.com/ex/jira/${cloudId}/rest/agile/1.0/issue/WF-1?fields=summary%2Csprint`,
+    );
+
     // A site the connection does not reach answers Atlassian's gateway error.
     expect(await (await alice.request("/rpc/list?cloudId=other-site")).json()).toEqual({
       status: "jira_error",
-      error: {
-        status: 404,
-        errorMessages: ["Site not found or app not installed"],
-        errors: {},
-        warningMessages: [],
-      },
+      error: { status: 404, body: { code: 404, message: "Site not found or app not installed" } },
     });
 
     for (const id of ["..", "."])
@@ -430,15 +434,30 @@ describe("Jira personal account app", () => {
       status: "jira_error",
       error: {
         status: 400,
-        errorMessages: ["Fehler in der JQL-Abfrage: ‚status‘ erwartet."],
-        errors: { jql: "ungültig" },
-        warningMessages: [],
+        body: {
+          errorMessages: ["Fehler in der JQL-Abfrage: ‚status‘ erwartet."],
+          errors: { jql: "ungültig" },
+        },
+      },
+    });
+
+    // Bulk operations list their errors.
+    upstream.state.answer = {
+      status: 400,
+      body: { errors: [{ message: "Einige Vorgänge in issueIdsOrKeys sind ungültig" }] },
+      headers: {},
+    };
+    expect(await (await alice.request("/rpc/list")).json()).toEqual({
+      status: "jira_error",
+      error: {
+        status: 400,
+        body: { errors: [{ message: "Einige Vorgänge in issueIdsOrKeys sind ungültig" }] },
       },
     });
     upstream.state.answer = { status: 403, body: { code: 403, message: "Forbidden" }, headers: {} };
-    expect(await (await alice.request("/rpc/list")).json()).toMatchObject({
+    expect(await (await alice.request("/rpc/list")).json()).toEqual({
       status: "jira_error",
-      error: { status: 403, errorMessages: ["Forbidden"] },
+      error: { status: 403, body: { code: 403, message: "Forbidden" } },
     });
     upstream.state.answer = { status: 429, body: null, headers: { "retry-after": "20" } };
     expect(await (await alice.request("/rpc/list")).json()).toEqual({
