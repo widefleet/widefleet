@@ -7,14 +7,22 @@ export type ConnectionProblem =
   | { status: "connection_required"; connectUrl: string }
   | { status: "reconnect_required"; connectUrl: string }
   | { status: "refresh_failed" }
-  | { status: "rate_limited"; retryAfter: string | null };
+  | {
+      status: "rate_limited";
+      retryAfter: string | null;
+      /**
+       * The limit HubSpot reached: `TEN_SECONDLY_ROLLING` passes within seconds,
+       * `DAILY` at midnight in the account's time zone.
+       */
+      policyName: string | null;
+    };
 
 /**
  * An error HubSpot reported for a request, such as an unknown record, invalid
  * input or a missing permission, with HubSpot's own fields.
  */
 export interface HubSpotError {
-  message: string;
+  message?: string | undefined;
   /** Such as `OBJECT_NOT_FOUND`, `VALIDATION_ERROR` or `MISSING_SCOPES`. */
   category?: string | undefined;
   subCategory?: string | undefined;
@@ -23,7 +31,7 @@ export interface HubSpotError {
   /** The individual problems, such as each invalid property of a batch. */
   errors?:
     | {
-        message: string;
+        message?: string | undefined;
         code?: string | undefined;
         /** Where the problem is, such as the property's name. */
         in?: string | undefined;

@@ -3,9 +3,9 @@
 // access, so each call has the person's own HubSpot permissions. It offers the
 // operations HubSpot marks as supporting user-level access
 // (`x-hubspot-user-level-auth`): CRM records and activities, associations,
-// properties, custom object schemas, owners, pipelines, sequences, email
-// templates, workflows and the meetings scheduler. HubSpot names the supported
-// APIs at
+// properties, custom object schemas, owners, pipelines, reporting, sequences,
+// email templates, workflows and the meetings scheduler. HubSpot names the
+// supported APIs at
 // https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/user-level-apps.
 // The pipeline operations HubSpot lists there as supported, which its
 // descriptions do not mark, are offered too.
@@ -13,15 +13,18 @@
 // This file lists the offered operations by method and path, with their method
 // names. Operations that change data name the change they make, which decides
 // when they ask the user first (see src/approval.ts). Merging records removes
-// one of them, so it counts as `delete`. Enrolling a contact in a sequence and
-// booking or creating a meeting send email or calendar invitations, so they
-// count as `send`.
+// one of them, so it counts as `delete`. Setting a labeled association
+// replaces the labels two records already have, so it counts as `update`.
+// Enrolling a contact in a sequence, creating a workflow, which can run and
+// email at once, exporting a dashboard or report, and booking or creating a
+// meeting send email or calendar invitations, so they count as `send`.
 //
-// Not offered, because they cannot work with a user-level token: HubSpot's
-// other APIs, such as CMS, marketing, files, lists, imports and exports,
-// settings and conversations, which take an app with account-level access; and
-// the OAuth endpoints, webhooks and app settings, which take the app's own
-// credentials or developer key.
+// Not offered, because they cannot work with a user-level token: creating and
+// changing custom object schemas, whose scope `crm.schemas.custom.write`
+// user-level apps cannot have; HubSpot's other APIs, such as CMS, marketing,
+// files, lists, CRM imports and exports, settings and conversations, which take an
+// app with account-level access; and the OAuth endpoints, webhooks and app
+// settings, which take the app's own credentials or developer key.
 import { download, index } from "./openapi.ts";
 
 /** Where the generator reads the API, and the names of the generated code. */
@@ -986,7 +989,7 @@ export const operations = {
   },
   "PUT /crm/objects/2026-09/{objectType}/{objectId}/associations/{toObjectType}/{toObjectId}": {
     name: "createAssociation",
-    change: "create",
+    change: "update",
   },
   "PUT /crm/objects/2026-09/{fromObjectType}/{fromObjectId}/associations/default/{toObjectType}/{toObjectId}":
     { name: "createDefaultAssociation", change: "create" },
@@ -1005,17 +1008,8 @@ export const operations = {
     name: "batchReadSchemas",
     change: "read",
   },
-  "POST /crm-object-schemas/2026-09/schemas": { name: "createSchema", change: "create" },
-  "POST /crm-object-schemas/2026-09/schemas/{objectType}/associations": {
-    name: "createSchemaAssociation",
-    change: "create",
-  },
   "GET /crm-object-schemas/2026-09/schemas/{objectType}": { name: "getSchema" },
   "GET /crm-object-schemas/2026-09/schemas": { name: "listSchemas" },
-  "PATCH /crm-object-schemas/2026-09/schemas/{objectType}": {
-    name: "updateSchema",
-    change: "update",
-  },
 
   // Email templates
   "POST /automation/email-templates/2026-09": { name: "createEmailTemplate", change: "create" },
@@ -1077,6 +1071,168 @@ export const operations = {
     change: "update",
   },
 
+  // Reporting: dashboards, reports, their exports, favorites and tags. Exports
+  // email the dashboard or report, so they count as `send`.
+  "GET /analytics/reporting/2027-03-beta/dashboards": { name: "searchDashboards" },
+  "POST /analytics/reporting/2027-03-beta/dashboards": {
+    name: "createDashboard",
+    change: "create",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/batch/archive": {
+    name: "batchArchiveDashboards",
+    change: "delete",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/batch/restore": {
+    name: "batchRestoreDashboards",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/business-units/batch/update": {
+    name: "batchUpdateDashboardBusinessUnits",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/owners/batch/update": {
+    name: "batchUpdateDashboardOwners",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/permissions/batch/update": {
+    name: "batchUpdateDashboardPermissions",
+    change: "update",
+  },
+  "GET /analytics/reporting/2027-03-beta/dashboards/{dashboardId}": { name: "getDashboard" },
+  "PATCH /analytics/reporting/2027-03-beta/dashboards/{dashboardId}": {
+    name: "updateDashboard",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/{dashboardId}/batch/widgets": {
+    name: "batchAddDashboardReports",
+    change: "create",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/{dashboardId}/clone": {
+    name: "cloneDashboard",
+    change: "create",
+  },
+  "POST /analytics/reporting/2027-03-beta/dashboards/{dashboardId}/export": {
+    name: "exportDashboard",
+    change: "send",
+  },
+  "PUT /analytics/reporting/2027-03-beta/dashboards/{dashboardId}/widgets/{reportId}": {
+    name: "addDashboardReport",
+    change: "create",
+  },
+  "DELETE /analytics/reporting/2027-03-beta/dashboards/{dashboardId}/widgets/{reportId}": {
+    name: "removeDashboardReport",
+    change: "delete",
+  },
+  "GET /analytics/reporting/2027-03-beta/favorites": { name: "listFavorites" },
+  "POST /analytics/reporting/2027-03-beta/favorites": { name: "addFavorite", change: "create" },
+  "POST /analytics/reporting/2027-03-beta/favorites/batch/replace": {
+    name: "replaceFavorites",
+    change: "update",
+  },
+  "DELETE /analytics/reporting/2027-03-beta/favorites/{objectType}/{objectId}": {
+    name: "removeFavorite",
+    change: "delete",
+  },
+  "POST /analytics/reporting/2027-03-beta/recurring-dashboard-exports": {
+    name: "createRecurringDashboardExport",
+    change: "send",
+  },
+  "POST /analytics/reporting/2027-03-beta/recurring-dashboard-exports/batch/purge": {
+    name: "batchDeleteRecurringDashboardExports",
+    change: "delete",
+  },
+  "POST /analytics/reporting/2027-03-beta/recurring-dashboard-exports/owners/batch/update": {
+    name: "batchUpdateRecurringDashboardExportOwners",
+    change: "update",
+  },
+  "GET /analytics/reporting/2027-03-beta/recurring-dashboard-exports/search": {
+    name: "searchRecurringDashboardExports",
+  },
+  "GET /analytics/reporting/2027-03-beta/recurring-dashboard-exports/{recurringDashboardExportId}":
+    { name: "getRecurringDashboardExport" },
+  "DELETE /analytics/reporting/2027-03-beta/recurring-dashboard-exports/{recurringDashboardExportId}":
+    { name: "deleteRecurringDashboardExport", change: "delete" },
+  "PATCH /analytics/reporting/2027-03-beta/recurring-dashboard-exports/{recurringDashboardExportId}":
+    { name: "updateRecurringDashboardExport", change: "update" },
+  "POST /analytics/reporting/2027-03-beta/recurring-report-exports": {
+    name: "createRecurringReportExport",
+    change: "send",
+  },
+  "POST /analytics/reporting/2027-03-beta/recurring-report-exports/batch/purge": {
+    name: "batchDeleteRecurringReportExports",
+    change: "delete",
+  },
+  "POST /analytics/reporting/2027-03-beta/recurring-report-exports/owners/batch/update": {
+    name: "batchUpdateRecurringReportExportOwners",
+    change: "update",
+  },
+  "GET /analytics/reporting/2027-03-beta/recurring-report-exports/search": {
+    name: "searchRecurringReportExports",
+  },
+  "GET /analytics/reporting/2027-03-beta/recurring-report-exports/{recurringReportExportId}": {
+    name: "getRecurringReportExport",
+  },
+  "DELETE /analytics/reporting/2027-03-beta/recurring-report-exports/{recurringReportExportId}": {
+    name: "deleteRecurringReportExport",
+    change: "delete",
+  },
+  "PATCH /analytics/reporting/2027-03-beta/recurring-report-exports/{recurringReportExportId}": {
+    name: "updateRecurringReportExport",
+    change: "update",
+  },
+  "GET /analytics/reporting/2027-03-beta/reports": { name: "searchReports" },
+  "POST /analytics/reporting/2027-03-beta/reports/batch/archive": {
+    name: "batchArchiveReports",
+    change: "delete",
+  },
+  "POST /analytics/reporting/2027-03-beta/reports/batch/restore": {
+    name: "batchRestoreReports",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/reports/business-units/batch/update": {
+    name: "batchUpdateReportBusinessUnits",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/reports/owners/batch/update": {
+    name: "batchUpdateReportOwners",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/reports/permissions/batch/update": {
+    name: "batchUpdateReportPermissions",
+    change: "update",
+  },
+  "GET /analytics/reporting/2027-03-beta/reports/{reportId}": { name: "getReport" },
+  "PATCH /analytics/reporting/2027-03-beta/reports/{reportId}": {
+    name: "updateReport",
+    change: "update",
+  },
+  "POST /analytics/reporting/2027-03-beta/reports/{reportId}/clone": {
+    name: "cloneReport",
+    change: "create",
+  },
+  "POST /analytics/reporting/2027-03-beta/reports/{reportId}/export": {
+    name: "exportReport",
+    change: "send",
+  },
+  "GET /analytics/reporting/2027-03-beta/tags": { name: "listReportingTags" },
+  "POST /analytics/reporting/2027-03-beta/tags": { name: "createReportingTag", change: "create" },
+  "POST /analytics/reporting/2027-03-beta/tags/associations/batch/create": {
+    name: "batchCreateReportingTagAssociations",
+    change: "create",
+  },
+  "POST /analytics/reporting/2027-03-beta/tags/associations/batch/purge": {
+    name: "batchDeleteReportingTagAssociations",
+    change: "delete",
+  },
+  "DELETE /analytics/reporting/2027-03-beta/tags/{tagId}": {
+    name: "deleteReportingTag",
+    change: "delete",
+  },
+  "PATCH /analytics/reporting/2027-03-beta/tags/{tagId}": {
+    name: "updateReportingTag",
+    change: "update",
+  },
+
   // Sequences; enrolling a contact starts sending the sequence's emails
   "POST /automation/sequences/2026-09/serviceaccounts/sequences": {
     name: "createSequence",
@@ -1108,7 +1264,7 @@ export const operations = {
     change: "read",
   },
   "POST /automation/v4/flows/batch/read": { name: "batchReadWorkflows", change: "read" },
-  "POST /automation/v4/flows": { name: "createWorkflow", change: "create" },
+  "POST /automation/v4/flows": { name: "createWorkflow", change: "send" },
   "DELETE /automation/v4/flows/{flowId}": { name: "deleteWorkflow", change: "delete" },
   "GET /automation/v4/flows/{flowId}": { name: "getWorkflow" },
   "GET /automation/v4/flows": { name: "listWorkflows" },

@@ -15,6 +15,17 @@ const api = "https://api.hubapi.com";
 /** The scopes the synthetic consent grants: the person's HubSpot permissions allow only these. */
 export const grantedScopes = ["oauth", "crm.objects.contacts.read", "crm.objects.contacts.write"];
 
+// The PKCE S256 challenge of a code verifier.
+const challengeOf = async (verifier: string) =>
+  btoa(
+    String.fromCharCode(
+      ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))),
+    ),
+  )
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+
 const contact = (id: string, firstname: string) => ({
   id,
   properties: { firstname, email: `${firstname.toLowerCase()}@example.com` },
@@ -26,7 +37,7 @@ const contact = (id: string, firstname: string) => ({
 // A synthetic HubSpot: its OAuth endpoints and the API operations the tests call.
 // Each user is a HubSpot user in account 123456.
 export const provider = () => {
-  const codes = new Map<string, { user: string; redirect: string; challenge: string | null }>();
+  const codes = new Map<string, { user: string; redirect: string; challenge: string }>();
   const access = new Map<string, string>();
   const refresh = new Map<string, string>();
   const revoked: string[] = [];
@@ -64,6 +75,12 @@ export const provider = () => {
     state,
     calls,
     revoked,
+    /** Ends a user's grant in HubSpot, as when they uninstall the app there. */
+    endGrant: (user: string) => {
+      for (const [token, owner] of refresh) if (owner === user) refresh.delete(token);
+
+      for (const [token, owner] of access) if (owner === user) access.delete(token);
+    },
     /** HubSpot's consent for a user of account 123456. */
     authorize: (location: string, user: string) => {
       const url = new URL(location);
@@ -81,7 +98,14 @@ export const provider = () => {
       const redirect = z.url().parse(url.searchParams.get("redirect_uri"));
       const oauthState = z.string().min(1).parse(url.searchParams.get("state"));
       const code = crypto.randomUUID();
-      codes.set(code, { user, redirect, challenge: url.searchParams.get("code_challenge") });
+
+      if (url.searchParams.get("code_challenge_method") !== "S256")
+        throw new Error("Expected an S256 code challenge");
+      codes.set(code, {
+        user,
+        redirect,
+        challenge: z.string().min(43).parse(url.searchParams.get("code_challenge")),
+      });
       const callback = new URL(redirect);
       callback.searchParams.set("state", oauthState);
       callback.searchParams.set("code", code);
@@ -108,7 +132,7 @@ export const provider = () => {
             if (
               !saved ||
               saved.redirect !== form.get("redirect_uri") ||
-              (saved.challenge !== null && !form.get("code_verifier"))
+              (await challengeOf(form.get("code_verifier") ?? "")) !== saved.challenge
             )
               return Response.json({ status: "BAD_AUTH_CODE" }, { status: 400 });
 

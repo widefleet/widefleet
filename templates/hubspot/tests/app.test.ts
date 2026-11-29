@@ -510,8 +510,9 @@ describe("HubSpot personal account app", () => {
     });
 
     // A grant HubSpot already ended does not keep anyone from disconnecting.
-    await db.prepare("UPDATE account SET refreshToken = ?").bind("v1.AAAA").run();
+    upstream.endGrant("102");
     expect((await bob.request("/disconnect", "POST")).status).toBe(303);
+    expect(upstream.revoked).toHaveLength(1);
     expect(await (await bob.request("/rpc/status")).json()).toMatchObject({
       status: "connection_required",
     });
@@ -566,6 +567,17 @@ describe("HubSpot personal account app", () => {
     expect(await (await alice.request("/rpc/list")).json()).toEqual({
       status: "rate_limited",
       retryAfter: null,
+      policyName: "TEN_SECONDLY_ROLLING",
+    });
+    // HubSpot's error fields are each optional.
+    upstream.state.answer = {
+      status: 403,
+      body: { status: "error", category: "MISSING_SCOPES", correlationId: "c-4" },
+      headers: {},
+    };
+    expect(await (await alice.request("/rpc/deal")).json()).toEqual({
+      status: "hubspot_error",
+      error: { category: "MISSING_SCOPES", correlationId: "c-4", status: 403 },
     });
     // Larger responses are not read.
     upstream.state.answer = {

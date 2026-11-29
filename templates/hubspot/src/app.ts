@@ -17,7 +17,7 @@ import type { Environment, Properties } from "./context.ts";
  * since HubSpot returns only a few by default. `listProperties` names an
  * object type's properties. Lists take `limit` and `after`, the next page's
  * `paging.next.after`. Searches take `filterGroups`, `sorts`, `properties`,
- * `limit` and `after`.
+ * `limit` and `after`, `"0"` for the first page.
  *
  * Every CRM object has its own methods, such as `searchDeals` and
  * `createNote`. The `Object` methods, such as `getObject`, take any object
@@ -35,7 +35,9 @@ import type { Environment, Properties } from "./context.ts";
  *   body: {
  *     filterGroups: [{ filters: [{ propertyName: "email", operator: "EQ", value: "ada@example.com" }] }],
  *     properties: ["firstname", "lastname", "email"],
+ *     sorts: [],
  *     limit: 10,
+ *     after: "0",
  *   },
  * });
  * if (found.status === "connected") {

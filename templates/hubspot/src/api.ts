@@ -1581,21 +1581,6 @@ export type AssociatedId = {
   type: string;
 };
 
-export type AssociationDefinitionEgg = {
-  /**
-   * ID of the primary object type to link from.
-   */
-  fromObjectTypeId: string;
-  /**
-   * A unique name for this association.
-   */
-  name?: string;
-  /**
-   * ID of the target object type ID to link to.
-   */
-  toObjectTypeId: string;
-};
-
 /**
  * Contains the id and type of an association
  */
@@ -2432,20 +2417,6 @@ export type AssociationsStandardError = {
    * A more specific error category within each main category.
    */
   subCategory?: JsonObject;
-};
-
-/**
- * Specifies the paging information needed to retrieve the next set of results in a paginated API response
- */
-export type AuditLogsNextPage = {
-  /**
-   * A string token used as a cursor to fetch the next set of results in a paged response.
-   */
-  after: string;
-  /**
-   * A URL string that provides a direct link to the next page of results.
-   */
-  link?: string;
 };
 
 /**
@@ -4506,24 +4477,18 @@ export type BatchInputPropertyCreate = {
   inputs: PropertiesPropertyCreate[];
 };
 
-/**
- * Represents a batch input component used to handle multiple simple public objects in a single API request. This component is typically used when performing batch operations to create, update, or delete multiple records simultaneously.
- */
-export type BatchInputSimplePublicObjectBatchInput = {
+export type BatchInputPublicFavoriteRequest = {
   /**
-   * An array of SimplePublicObjectBatchInput objects, each containing the properties and identifiers for a CRM object to be updated.
+   * Array of favorite request objects.
    */
-  inputs: SimplePublicObjectBatchInput[];
+  inputs: PublicFavoriteRequest[];
 };
 
-/**
- * Represents a batch input for creating multiple simple public objects in a single request. This component is used to streamline the process of adding new objects to a HubSpot account by allowing multiple entries to be created at once.
- */
-export type BatchInputSimplePublicObjectBatchInputForCreate = {
+export type BatchInputPublicTagAssociation = {
   /**
-   * An array of SimplePublicObjectBatchInputForCreate objects, each containing the properties and associations needed to create a single CRM object.
+   * Array of tag association objects.
    */
-  inputs: TicketsSimplePublicObjectBatchInputForCreate[];
+  inputs: PublicTagAssociation[];
 };
 
 /**
@@ -4543,7 +4508,45 @@ export type BatchInputSimplePublicObjectId = {
   /**
    * An array of SimplePublicObjectId objects, each containing an ID of a CRM object to be processed. This property is required.
    */
-  inputs: ProjectsSimplePublicObjectId[];
+  inputs: SimplePublicObjectId[];
+};
+
+export type BatchInputWithBusinessUnitId = {
+  /**
+   * The ID of the business unit to update to.
+   */
+  businessUnitId: string;
+  /**
+   * Array of report or dashboard IDs.
+   */
+  inputs: string[];
+};
+
+export type BatchInputWithDashboardPermissions = {
+  /**
+   * Array of dashboard IDs.
+   */
+  inputs: string[];
+  permissions: PublicDashboardPermissions;
+};
+
+export type BatchInputWithOwnerId = {
+  /**
+   * Array of report or dashboard IDs.
+   */
+  inputs: string[];
+  /**
+   * The ID of the user to change the owner to.
+   */
+  ownerId: string;
+};
+
+export type BatchInputWithReportPermissions = {
+  /**
+   * Array of report IDs.
+   */
+  inputs: string[];
+  permissions: PublicReportPermissions;
 };
 
 /**
@@ -4664,6 +4667,402 @@ export type BatchResponseFlowIdWorkflowIdMappingResponseWithErrors = {
   status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
 };
 
+export type BatchResponsePublicDashboard = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of dashboard objects representing the successful results of the batch operation.
+   */
+  results: PublicDashboard[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicDashboardWithErrors = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * An array of error objects detailing any errors that occurred during the batch operation.
+   */
+  errors?: ReportingStandardError[];
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The number of errors encountered during the batch operation.
+   */
+  numErrors?: number;
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of dashboard objects representing the successful results of the batch operation.
+   */
+  results: PublicDashboard[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicFavorite = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs that provide additional information or actions related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of favorite objects representing the successful results of the batch operation.
+   */
+  results: PublicFavorite[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicFavoriteWithErrors = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * An array of error objects detailing any errors that occurred during the batch operation.
+   */
+  errors?: ReportingStandardError[];
+  /**
+   * A map of link names to associated URIs that provide additional information or actions related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The number of errors encountered during the batch operation.
+   */
+  numErrors?: number;
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of favorite objects representing the successful results of the batch operation.
+   */
+  results: PublicFavorite[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicRecurringDashboardExport = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of recurring dashboard export objects representing the successful results of the batch operation.
+   */
+  results: PublicRecurringDashboardExport[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicRecurringDashboardExportWithErrors = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * An array of error objects detailing any errors that occurred during the batch operation.
+   */
+  errors?: ReportingStandardError[];
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The number of errors encountered during the batch operation.
+   */
+  numErrors?: number;
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of recurring dashboard export objects representing the successful results of the batch operation.
+   */
+  results: PublicRecurringDashboardExport[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicRecurringReportExport = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of recurring report export objects representing the successful results of the batch operation.
+   */
+  results: PublicRecurringReportExport[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicRecurringReportExportWithErrors = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * An array of error objects detailing any errors that occurred during the batch operation.
+   */
+  errors?: ReportingStandardError[];
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The number of errors encountered during the batch operation.
+   */
+  numErrors?: number;
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of recurring report export objects representing the successful results of the batch operation.
+   */
+  results: PublicRecurringReportExport[];
+  /**
+   * Response for batch operations on recurring dashboard exports.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicReport = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional resources or documentation related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of report objects representing the successful results of the batch operation.
+   */
+  results: PublicReport[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicReportWithErrors = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * An array of error objects detailing any errors that occurred during the batch operation.
+   */
+  errors?: ReportingStandardError[];
+  /**
+   * A map of link names to associated URIs that provide additional information or actions related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The number of errors encountered during the batch operation.
+   */
+  numErrors?: number;
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of report objects representing the successful results of the batch operation.
+   */
+  results: PublicReport[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicTagAssociation = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of tag association objects representing the successful results of the batch operation.
+   */
+  results: PublicTagAssociation[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+export type BatchResponsePublicTagAssociationWithErrors = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * An array of error objects detailing any errors that occurred during the batch operation.
+   */
+  errors?: ReportingStandardError[];
+  /**
+   * A map of link names to associated URIs, providing additional information related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The number of errors encountered during the batch operation.
+   */
+  numErrors?: number;
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of tag association objects representing the successful results of the batch operation.
+   */
+  results: PublicTagAssociation[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
 /**
  * A public object batch response object
  */
@@ -4685,7 +5084,7 @@ export type BatchResponseSimplePublicObject = {
   /**
    * An array of SimplePublicObject items representing the results of the batch operation.
    */
-  results: SimplePublicObject[];
+  results: CoursesSimplePublicObject[];
   /**
    * The date and time when the batch operation started, in ISO 8601 format.
    */
@@ -4779,7 +5178,7 @@ export type BatchResponseSimplePublicUpsertObjectWithErrors = {
   /**
    * An array of errors encountered during the batch operation, each represented as a StandardError.
    */
-  errors?: UsersStandardError[];
+  errors?: ServicesStandardError[];
   /**
    * A map of link names to associated URIs that provide additional information about the batch operation.
    */
@@ -4797,7 +5196,7 @@ export type BatchResponseSimplePublicUpsertObjectWithErrors = {
   /**
    * An array of results from the batch upsert operation, each represented as a SimplePublicUpsertObject.
    */
-  results: UsersSimplePublicUpsertObject[];
+  results: ServicesSimplePublicUpsertObject[];
   /**
    * The date and time when the batch operation started, in ISO 8601 format.
    */
@@ -5058,7 +5457,7 @@ export type CallsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type CallsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: CallsPaging;
   /**
    * An array of associated IDs, each represented by an object containing the ID and type of the association.
    */
@@ -5069,7 +5468,7 @@ export type CallsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type CallsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CallsForwardPaging;
   /**
    * An array of objects, each containing multiple associations with labels. Each object includes details about the associations and the associated object IDs.
    */
@@ -5080,7 +5479,7 @@ export type CallsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging =
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type CallsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: CallsPaging;
   /**
    * An array of SimplePublicObject items, representing the individual objects in the collection.
    */
@@ -5089,6 +5488,52 @@ export type CallsCollectionResponseWithTotalSimplePublicObject = {
    * The number of available results
    */
   total: number;
+};
+
+/**
+ * Defines a single condition for searching CRM objects, specifying the property to filter on, the operator to use (such as equals, greater than, or contains), and the value(s) to compare against.
+ */
+export type CallsFilter = {
+  /**
+   * The upper bound value for range-based filter operations. It is a string.
+   */
+  highValue?: string;
+  /**
+   * The operator used to compare the property value against the filter value(s). Valid operators include 'EQ', 'NEQ', 'LT', 'LTE', 'GT', 'GTE', 'BETWEEN', 'IN', 'NOT_IN', 'HAS_PROPERTY', 'NOT_HAS_PROPERTY', 'CONTAINS_TOKEN', and 'NOT_CONTAINS_TOKEN'.
+   */
+  operator:
+    | "BETWEEN"
+    | "CONTAINS_TOKEN"
+    | "EQ"
+    | "GT"
+    | "GTE"
+    | "HAS_PROPERTY"
+    | "IN"
+    | "LT"
+    | "LTE"
+    | "NEQ"
+    | "NOT_CONTAINS_TOKEN"
+    | "NOT_HAS_PROPERTY"
+    | "NOT_IN";
+  /**
+   * The name of the property on which the filter is applied. It is a string.
+   */
+  propertyName: string;
+  /**
+   * The specific value to be used in the filter condition. It is a string.
+   */
+  value?: string;
+  /**
+   * An array of string values used for filters that require multiple values, such as 'IN' or 'NOT_IN' operators.
+   */
+  values?: string[];
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CallsForwardPaging = {
+  next?: CallsNextPage;
 };
 
 /**
@@ -5103,6 +5548,42 @@ export type CallsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the associated object. This is a string value.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CallsNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type CallsPaging = {
+  next?: CallsNextPage;
+  prev?: CallsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type CallsPreviousPage = {
+  /**
+   * A string token used to identify the position before the current page in the pagination sequence.
+   */
+  before: string;
+  /**
+   * A URL string that links to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -5519,6 +6000,20 @@ export type CallsValueWithTimestamp = {
 };
 
 /**
+ * Contains the id and type of an association
+ */
+export type CartsAssociatedId = {
+  /**
+   * A string representing the unique identifier for the associated object.
+   */
+  id: string;
+  /**
+   * A string indicating the type of the associated object.
+   */
+  type: string;
+};
+
+/**
  * Defines the type, direction, and details of the relationship between two CRM objects.
  */
 export type CartsAssociationSpec = {
@@ -5742,7 +6237,7 @@ export type CartsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type CartsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CartsForwardPaging;
   /**
    * An array of objects, each representing an associated object with its labels. Each item in the array is a 'MultiAssociatedObjectWithLabel'.
    */
@@ -5753,7 +6248,7 @@ export type CartsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging =
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type CartsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CartsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated data.
    */
@@ -5764,7 +6259,7 @@ export type CartsCollectionResponseSimplePublicObjectWithAssociationsForwardPagi
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type CartsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: CartsPaging;
   /**
    * An array of simple public objects included in the current page of the collection.
    */
@@ -5825,6 +6320,13 @@ export type CartsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CartsForwardPaging = {
+  next?: CartsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type CartsMultiAssociatedObjectWithLabel = {
@@ -5836,6 +6338,42 @@ export type CartsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which the association is made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CartsNextPage = {
+  /**
+   * A string token used as a cursor to retrieve the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type CartsPaging = {
+  next?: CartsNextPage;
+  prev?: CartsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type CartsPreviousPage = {
+  /**
+   * A string token that indicates the position of the last item on the previous page. It is used to retrieve the preceding set of results.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -6270,22 +6808,11 @@ export type CollectionResponseApiFlowListingForwardPaging = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type CollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: CartsPaging;
   /**
    * An array of associated IDs, each represented by an 'AssociatedId' object. This property is required.
    */
-  results: FeedbackSubmissionsAssociatedId[];
-};
-
-/**
- * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
- */
-export type CollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
-  /**
-   * An array of objects, each representing an association with multiple labels. Each object includes details about the associated object and the types of associations.
-   */
-  results: LineItemsMultiAssociatedObjectWithLabel[];
+  results: CartsAssociatedId[];
 };
 
 export type CollectionResponsePipelineNoPaging = {
@@ -6317,7 +6844,7 @@ export type CollectionResponsePublicAuditInfoNoPaging = {
 };
 
 export type CollectionResponsePublicFolderForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: EmailTemplatesForwardPaging;
   /**
    * An array of PublicFolder objects, each representing a folder containing email templates.
    */
@@ -6325,7 +6852,7 @@ export type CollectionResponsePublicFolderForwardPaging = {
 };
 
 export type CollectionResponsePublicOwnerForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CrmOwnersForwardPaging;
   /**
    * An array of PublicOwner objects, each representing an individual owner with their specific details.
    */
@@ -6333,7 +6860,7 @@ export type CollectionResponsePublicOwnerForwardPaging = {
 };
 
 export type CollectionResponsePublicTemplateForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: EmailTemplatesForwardPaging;
   /**
    * An array of public templates. Each item in the array is an object representing a template with properties such as id, name, subject, body, folderId, ownerId, createdAt, and updatedAt.
    */
@@ -6344,15 +6871,15 @@ export type CollectionResponsePublicTemplateForwardPaging = {
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type CollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CallsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
    */
-  results: PartnerClientsSimplePublicObjectWithAssociations[];
+  results: CallsSimplePublicObjectWithAssociations[];
 };
 
 export type CollectionResponseWithTotalExternalLinkMetadata = {
-  paging?: Paging;
+  paging?: MeetingsPaging;
   /**
    * An array of external link metadata objects. Each object contains details about an external meeting link.
    */
@@ -6363,8 +6890,68 @@ export type CollectionResponseWithTotalExternalLinkMetadata = {
   total: number;
 };
 
+export type CollectionResponseWithTotalPublicDashboard = {
+  paging?: ReportingPaging;
+  /**
+   * An array of dashboards objects.
+   */
+  results: PublicDashboard[];
+  /**
+   * The total number of dashboards available.
+   */
+  total: number;
+};
+
+export type CollectionResponseWithTotalPublicFavorite = {
+  paging?: ReportingPaging;
+  /**
+   * An array of favorite objects.
+   */
+  results: PublicFavorite[];
+  /**
+   * The total number of favorites available.
+   */
+  total: number;
+};
+
+export type CollectionResponseWithTotalPublicRecurringDashboardExport = {
+  paging?: ReportingPaging;
+  /**
+   * An array of recurring dashboard export objects.
+   */
+  results: PublicRecurringDashboardExport[];
+  /**
+   * The total number of recurring dashboard exports available.
+   */
+  total: number;
+};
+
+export type CollectionResponseWithTotalPublicRecurringReportExport = {
+  paging?: ReportingPaging;
+  /**
+   * An array of recurring report export objects.
+   */
+  results: PublicRecurringReportExport[];
+  /**
+   * The total number of recurring report exports available.
+   */
+  total: number;
+};
+
+export type CollectionResponseWithTotalPublicReport = {
+  paging?: ReportingPaging;
+  /**
+   * An array of report objects.
+   */
+  results: PublicReport[];
+  /**
+   * The total number of reports available.
+   */
+  total: number;
+};
+
 export type CollectionResponseWithTotalPublicSequenceLiteResponse = {
-  paging?: Paging;
+  paging?: SequencesPaging;
   /**
    * An array of sequence objects, each represented by a PublicSequenceLiteResponse.
    */
@@ -6375,15 +6962,27 @@ export type CollectionResponseWithTotalPublicSequenceLiteResponse = {
   total: number;
 };
 
+export type CollectionResponseWithTotalPublicTag = {
+  paging?: ReportingPaging;
+  /**
+   * An array of tag objects.
+   */
+  results: PublicTag[];
+  /**
+   * The total number of tags available.
+   */
+  total: number;
+};
+
 /**
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type CollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: CommercePaymentsPaging;
   /**
    * An array containing the simple public objects returned in the current response.
    */
-  results: OrdersSimplePublicObject[];
+  results: CommercePaymentsSimplePublicObject[];
   /**
    * The number of available results
    */
@@ -6654,7 +7253,7 @@ export type CommercePaymentsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type CommercePaymentsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: CommercePaymentsPaging;
   /**
    * An array of associated IDs, each represented by an object containing the ID and type of association.
    */
@@ -6665,11 +7264,22 @@ export type CommercePaymentsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type CommercePaymentsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CommercePaymentsForwardPaging;
   /**
    * An array of objects, each representing an association with labels to another object. Each item includes details about the associated object and the types of associations.
    */
   results: CommercePaymentsMultiAssociatedObjectWithLabel[];
+};
+
+/**
+ * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
+ */
+export type CommercePaymentsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
+  paging?: CommercePaymentsForwardPaging;
+  /**
+   * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
+   */
+  results: CommercePaymentsSimplePublicObjectWithAssociations[];
 };
 
 /**
@@ -6722,6 +7332,13 @@ export type CommercePaymentsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CommercePaymentsForwardPaging = {
+  next?: CommercePaymentsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type CommercePaymentsMultiAssociatedObjectWithLabel = {
@@ -6733,6 +7350,42 @@ export type CommercePaymentsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are being made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CommercePaymentsNextPage = {
+  /**
+   * A string token used as a cursor to indicate the starting point for the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type CommercePaymentsPaging = {
+  next?: CommercePaymentsNextPage;
+  prev?: CommercePaymentsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type CommercePaymentsPreviousPage = {
+  /**
+   * A string token that indicates the position of the last item on the previous page. It is used to retrieve the previous set of results in a paginated list.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to access the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -7390,7 +8043,7 @@ export type CommerceSubscriptionsBatchResponseSimplePublicUpsertObjectWithErrors
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type CommerceSubscriptionsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: CommerceSubscriptionsPaging;
   /**
    * An array of associated IDs, where each item represents an association with an ID and type.
    */
@@ -7401,7 +8054,7 @@ export type CommerceSubscriptionsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type CommerceSubscriptionsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CommerceSubscriptionsForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object contains details about the associated object and the labels applied to the association.
    */
@@ -7413,12 +8066,27 @@ export type CommerceSubscriptionsCollectionResponseMultiAssociatedObjectWithLabe
  */
 export type CommerceSubscriptionsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging =
   {
-    paging?: ForwardPaging;
+    paging?: CommerceSubscriptionsForwardPaging;
     /**
      * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its properties and associations.
      */
     results: CommerceSubscriptionsSimplePublicObjectWithAssociations[];
   };
+
+/**
+ * Represents a list of simple objects returned from an API request, along with the total count of objects available.
+ */
+export type CommerceSubscriptionsCollectionResponseWithTotalSimplePublicObject = {
+  paging?: CommerceSubscriptionsPaging;
+  /**
+   * An array containing the simple public objects returned in the current response.
+   */
+  results: CommerceSubscriptionsSimplePublicObject[];
+  /**
+   * The number of available results
+   */
+  total: number;
+};
 
 /**
  * Defines a single condition for searching CRM objects, specifying the property to filter on, the operator to use (such as equals, greater than, or contains), and the value(s) to compare against.
@@ -7470,6 +8138,13 @@ export type CommerceSubscriptionsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CommerceSubscriptionsForwardPaging = {
+  next?: CommerceSubscriptionsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type CommerceSubscriptionsMultiAssociatedObjectWithLabel = {
@@ -7481,6 +8156,42 @@ export type CommerceSubscriptionsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which the association is made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CommerceSubscriptionsNextPage = {
+  /**
+   * A string token indicating the position after the last item on the current page. It is used as a cursor for fetching the next set of results.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type CommerceSubscriptionsPaging = {
+  next?: CommerceSubscriptionsNextPage;
+  prev?: CommerceSubscriptionsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type CommerceSubscriptionsPreviousPage = {
+  /**
+   * A string representing the cursor token used to retrieve the previous set of results in a paginated response.
+   */
+  before: string;
+  /**
+   * A string containing the URL link to access the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -8140,7 +8851,7 @@ export type CommunicationsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type CommunicationsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: CommunicationsPaging;
   /**
    * An array of associated IDs, each represented by an AssociatedId object. This property is required.
    */
@@ -8151,7 +8862,7 @@ export type CommunicationsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type CommunicationsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CommunicationsForwardPaging;
   /**
    * An array of objects, each representing an associated object with labels. Each item includes details about the association types and the ID of the associated object.
    */
@@ -8162,7 +8873,7 @@ export type CommunicationsCollectionResponseMultiAssociatedObjectWithLabelForwar
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type CommunicationsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CommunicationsForwardPaging;
   /**
    * An array of simple public objects with associations. Each object includes its properties and associated data.
    */
@@ -8173,7 +8884,7 @@ export type CommunicationsCollectionResponseSimplePublicObjectWithAssociationsFo
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type CommunicationsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: CommunicationsPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual object in the collection.
    */
@@ -8234,6 +8945,13 @@ export type CommunicationsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CommunicationsForwardPaging = {
+  next?: CommunicationsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type CommunicationsMultiAssociatedObjectWithLabel = {
@@ -8245,6 +8963,42 @@ export type CommunicationsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CommunicationsNextPage = {
+  /**
+   * A string token representing the cursor position after the last item on the current page, used to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type CommunicationsPaging = {
+  next?: CommunicationsNextPage;
+  prev?: CommunicationsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type CommunicationsPreviousPage = {
+  /**
+   * A string representing the cursor token used to access the previous page of results.
+   */
+  before: string;
+  /**
+   * A string containing the URL link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -8591,6 +9345,20 @@ export type CommunicationsValueWithTimestamp = {
 };
 
 /**
+ * Contains the id and type of an association
+ */
+export type CompaniesAssociatedId = {
+  /**
+   * The unique identifier for the association. It is a string.
+   */
+  id: string;
+  /**
+   * The type of the association, represented as a string.
+   */
+  type: string;
+};
+
+/**
  * Defines the type, direction, and details of the relationship between two CRM objects.
  */
 export type CompaniesAssociationSpec = {
@@ -8827,10 +9595,21 @@ export type CompaniesBatchResponseSimplePublicUpsertObjectWithErrors = {
 };
 
 /**
+ * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
+ */
+export type CompaniesCollectionResponseAssociatedId = {
+  paging?: CompaniesPaging;
+  /**
+   * An array of associated IDs, each represented by an 'AssociatedId' object. This property is required.
+   */
+  results: CompaniesAssociatedId[];
+};
+
+/**
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type CompaniesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CompaniesForwardPaging;
   /**
    * An array of objects, each representing an associated object with labels. Each item in the array is a MultiAssociatedObjectWithLabel.
    */
@@ -8841,11 +9620,26 @@ export type CompaniesCollectionResponseMultiAssociatedObjectWithLabelForwardPagi
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type CompaniesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CompaniesForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a public object with its associated data.
    */
   results: CompaniesSimplePublicObjectWithAssociations[];
+};
+
+/**
+ * Represents a list of simple objects returned from an API request, along with the total count of objects available.
+ */
+export type CompaniesCollectionResponseWithTotalSimplePublicObject = {
+  paging?: CompaniesPaging;
+  /**
+   * An array containing the simple public objects returned in the current response.
+   */
+  results: CompaniesSimplePublicObject[];
+  /**
+   * The number of available results
+   */
+  total: number;
 };
 
 /**
@@ -8898,6 +9692,13 @@ export type CompaniesFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CompaniesForwardPaging = {
+  next?: CompaniesNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type CompaniesMultiAssociatedObjectWithLabel = {
@@ -8909,6 +9710,42 @@ export type CompaniesMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which associations are being made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CompaniesNextPage = {
+  /**
+   * A string token used as a cursor to retrieve the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type CompaniesPaging = {
+  next?: CompaniesNextPage;
+  prev?: CompaniesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type CompaniesPreviousPage = {
+  /**
+   * A string token that indicates the position before the current page in the paginated results.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -9147,7 +9984,7 @@ export type CompaniesSimplePublicObjectWithAssociations = {
    * A map of associated object types to their associated IDs, detailing the relationships this object has with others.
    */
   associations?: {
-    [key: string]: CollectionResponseAssociatedId;
+    [key: string]: CompaniesCollectionResponseAssociatedId;
   };
   /**
    * The date and time when this object was created, in ISO 8601 format.
@@ -9577,7 +10414,7 @@ export type ContactsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type ContactsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: ContactsPaging;
   /**
    * An array of associated IDs, where each item represents an associated object. The array contains objects of type 'AssociatedId'.
    */
@@ -9588,7 +10425,7 @@ export type ContactsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type ContactsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ContactsForwardPaging;
   /**
    * An array of multi-associated objects with labels, each containing information about the associated object and the types of associations.
    */
@@ -9599,7 +10436,7 @@ export type ContactsCollectionResponseMultiAssociatedObjectWithLabelForwardPagin
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type ContactsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ContactsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated data.
    */
@@ -9610,7 +10447,7 @@ export type ContactsCollectionResponseSimplePublicObjectWithAssociationsForwardP
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type ContactsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: ContactsPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual public object.
    */
@@ -9671,6 +10508,13 @@ export type ContactsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type ContactsForwardPaging = {
+  next?: ContactsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type ContactsMultiAssociatedObjectWithLabel = {
@@ -9682,6 +10526,42 @@ export type ContactsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type ContactsNextPage = {
+  /**
+   * A string token that indicates the position after the last item on the current page. This token is used to fetch the next set of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type ContactsPaging = {
+  next?: ContactsNextPage;
+  prev?: ContactsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type ContactsPreviousPage = {
+  /**
+   * A string token used to identify the position before the current page in a paginated list.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -10361,7 +11241,7 @@ export type ContractsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type ContractsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: ContractsPaging;
   /**
    * An array of associated IDs, each represented by an AssociatedId object. This property is required.
    */
@@ -10372,7 +11252,7 @@ export type ContractsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type ContractsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ContractsForwardPaging;
   /**
    * An array of multi-associated objects, each containing details about the associations and their labels.
    */
@@ -10383,11 +11263,26 @@ export type ContractsCollectionResponseMultiAssociatedObjectWithLabelForwardPagi
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type ContractsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ContractsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object and its associated data.
    */
   results: ContractsSimplePublicObjectWithAssociations[];
+};
+
+/**
+ * Represents a list of simple objects returned from an API request, along with the total count of objects available.
+ */
+export type ContractsCollectionResponseWithTotalSimplePublicObject = {
+  paging?: ContractsPaging;
+  /**
+   * An array containing the simple public objects returned in the current response.
+   */
+  results: ContractsSimplePublicObject[];
+  /**
+   * The number of available results
+   */
+  total: number;
 };
 
 /**
@@ -10440,6 +11335,13 @@ export type ContractsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type ContractsForwardPaging = {
+  next?: ContractsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type ContractsMultiAssociatedObjectWithLabel = {
@@ -10451,6 +11353,42 @@ export type ContractsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object that is being associated. It is a string that represents the target object in the association.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type ContractsNextPage = {
+  /**
+   * A string token that indicates the position after the last item in the current page of results. This token is used to fetch the next page.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type ContractsPaging = {
+  next?: ContractsNextPage;
+  prev?: ContractsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type ContractsPreviousPage = {
+  /**
+   * A string token used as a cursor to identify the position before the current page of results. This token can be used to fetch the previous page.
+   */
+  before: string;
+  /**
+   * A string representing the URL link to the previous page of results. This provides a direct way to access the previous set of resources.
+   */
+  link?: string;
 };
 
 /**
@@ -11094,7 +12032,7 @@ export type CoursesBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type CoursesCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: CoursesPaging;
   /**
    * An array of associated IDs, each represented by an object that includes the ID and type of the association.
    */
@@ -11105,7 +12043,7 @@ export type CoursesCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type CoursesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CoursesForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object includes details about the associated object and its labels.
    */
@@ -11116,11 +12054,82 @@ export type CoursesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type CoursesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: CoursesForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its properties and associated data.
    */
   results: CoursesSimplePublicObjectWithAssociations[];
+};
+
+/**
+ * Represents a list of simple objects returned from an API request, along with the total count of objects available.
+ */
+export type CoursesCollectionResponseWithTotalSimplePublicObject = {
+  paging?: CoursesPaging;
+  /**
+   * An array containing the simple public objects returned in the current response.
+   */
+  results: CoursesSimplePublicObject[];
+  /**
+   * The number of available results
+   */
+  total: number;
+};
+
+/**
+ * Defines a single condition for searching CRM objects, specifying the property to filter on, the operator to use (such as equals, greater than, or contains), and the value(s) to compare against.
+ */
+export type CoursesFilter = {
+  /**
+   * An optional string value used in range queries to specify the upper bound.
+   */
+  highValue?: string;
+  /**
+   * The operator used to compare the property and value(s). Valid operators include 'EQ', 'NEQ', 'LT', 'LTE', 'GT', 'GTE', 'BETWEEN', 'IN', 'NOT_IN', 'HAS_PROPERTY', 'NOT_HAS_PROPERTY', 'CONTAINS_TOKEN', and 'NOT_CONTAINS_TOKEN'.
+   */
+  operator:
+    | "BETWEEN"
+    | "CONTAINS_TOKEN"
+    | "EQ"
+    | "GT"
+    | "GTE"
+    | "HAS_PROPERTY"
+    | "IN"
+    | "LT"
+    | "LTE"
+    | "NEQ"
+    | "NOT_CONTAINS_TOKEN"
+    | "NOT_HAS_PROPERTY"
+    | "NOT_IN";
+  /**
+   * The name of the property to filter on. This is a string value.
+   */
+  propertyName: string;
+  /**
+   * The value to compare against the property specified. This is a string value.
+   */
+  value?: string;
+  /**
+   * An array of string values used for filters that require multiple values, such as 'IN' or 'NOT_IN' operators.
+   */
+  values?: string[];
+};
+
+/**
+ * Represents a group of filters used to query data within HubSpot. This component is used to define criteria for filtering records in various API endpoints.
+ */
+export type CoursesFilterGroup = {
+  /**
+   * An array of filter objects that define the criteria for the search. Each filter specifies a property, an operator, and a value to filter by.
+   */
+  filters: CoursesFilter[];
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CoursesForwardPaging = {
+  next?: CoursesNextPage;
 };
 
 /**
@@ -11135,6 +12144,42 @@ export type CoursesMultiAssociatedObjectWithLabel = {
    * The ID of the object to which the associations are made.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CoursesNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type CoursesPaging = {
+  next?: CoursesNextPage;
+  prev?: CoursesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type CoursesPreviousPage = {
+  /**
+   * A string token used to retrieve the previous page of results.
+   */
+  before: string;
+  /**
+   * A URL link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -11183,7 +12228,7 @@ export type CoursesPublicObjectSearchRequest = {
   /**
    * An array of filter groups used to define the search criteria. Each filter group contains filters that determine which CRM objects are included in the search results.
    */
-  filterGroups: FilterGroup[];
+  filterGroups: CoursesFilterGroup[];
   /**
    * An integer indicating the maximum number of results to return per page. This property controls the pagination of the search results.
    */
@@ -11545,6 +12590,27 @@ export type CoursesValueWithTimestamp = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type CrmOwnersForwardPaging = {
+  next?: CrmOwnersNextPage;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type CrmOwnersNextPage = {
+  /**
+   * A string token used as a cursor for pagination, indicating the position after the last item on the current page.
+   */
+  after: string;
+  /**
+   * A string containing the URL link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
  * Contains the id and type of an association
  */
 export type DealsAssociatedId = {
@@ -11596,6 +12662,16 @@ export type DealsAssociationSpecWithLabel = {
    * An integer representing the unique identifier for the association type.
    */
   typeId: number;
+};
+
+/**
+ * Represents a batch input component used to handle multiple simple public objects in a single API request. This component is typically used when performing batch operations to create, update, or delete multiple records simultaneously.
+ */
+export type DealsBatchInputSimplePublicObjectBatchInput = {
+  /**
+   * An array of SimplePublicObjectBatchInput objects, each containing the properties and identifiers for a CRM object to be updated.
+   */
+  inputs: DealsSimplePublicObjectBatchInput[];
 };
 
 /**
@@ -12011,6 +13087,30 @@ export type DealsSimplePublicObject = {
 };
 
 /**
+ * Contains an array of CRM object records to be processed in a batch operation, each defined by their ID and properties.
+ */
+export type DealsSimplePublicObjectBatchInput = {
+  /**
+   * The id to be updated. This can be the object id, or the unique property value of the idProperty property
+   */
+  id: string;
+  /**
+   * The name of a property whose values are unique for this object
+   */
+  idProperty?: string;
+  /**
+   * A unique identifier for tracing the request.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * Key-value pairs representing the properties of the object.
+   */
+  properties: {
+    [key: string]: string;
+  };
+};
+
+/**
  * An input object that contains a collection of objects to be created together in a batch.
  */
 export type DealsSimplePublicObjectBatchInputForCreate = {
@@ -12261,6 +13361,20 @@ export type DiscountsAssociatedId = {
 /**
  * Defines the type, direction, and details of the relationship between two CRM objects.
  */
+export type DiscountsAssociationSpec = {
+  /**
+   * The category of the association. Valid values include 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', and 'WORK'.
+   */
+  associationCategory: "HUBSPOT_DEFINED" | "INTEGRATOR_DEFINED" | "USER_DEFINED" | "WORK";
+  /**
+   * An integer representing the unique identifier for the type of association.
+   */
+  associationTypeId: number;
+};
+
+/**
+ * Defines the type, direction, and details of the relationship between two CRM objects.
+ */
 export type DiscountsAssociationSpecWithLabel = {
   /**
    * A string representing the category of the association. Valid values include 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', and 'WORK'.
@@ -12282,6 +13396,26 @@ export type DiscountsAssociationSpecWithLabel = {
    * An integer that uniquely identifies the type of association.
    */
   typeId: number;
+};
+
+/**
+ * Represents a batch input component used to handle multiple simple public objects in a single API request. This component is typically used when performing batch operations to create, update, or delete multiple records simultaneously.
+ */
+export type DiscountsBatchInputSimplePublicObjectBatchInput = {
+  /**
+   * An array of SimplePublicObjectBatchInput objects, each containing the properties and identifiers for a CRM object to be updated.
+   */
+  inputs: DiscountsSimplePublicObjectBatchInput[];
+};
+
+/**
+ * Represents a batch input for creating multiple simple public objects in a single request. This component is used to streamline the process of adding new objects to a HubSpot account by allowing multiple entries to be created at once.
+ */
+export type DiscountsBatchInputSimplePublicObjectBatchInputForCreate = {
+  /**
+   * An array of SimplePublicObjectBatchInputForCreate objects, each containing the properties and associations needed to create a single CRM object.
+   */
+  inputs: DiscountsSimplePublicObjectBatchInputForCreate[];
 };
 
 /**
@@ -12474,7 +13608,7 @@ export type DiscountsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type DiscountsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: DiscountsPaging;
   /**
    * An array of associated IDs, each represented by an AssociatedId object.
    */
@@ -12485,7 +13619,7 @@ export type DiscountsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type DiscountsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: DiscountsForwardPaging;
   /**
    * An array of objects, each representing an association with a label. Each object contains details about the associated object and the types of associations.
    */
@@ -12493,10 +13627,21 @@ export type DiscountsCollectionResponseMultiAssociatedObjectWithLabelForwardPagi
 };
 
 /**
+ * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
+ */
+export type DiscountsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
+  paging?: DiscountsForwardPaging;
+  /**
+   * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
+   */
+  results: DiscountsSimplePublicObjectWithAssociations[];
+};
+
+/**
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type DiscountsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: DiscountsPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual object in the collection.
    */
@@ -12557,6 +13702,13 @@ export type DiscountsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type DiscountsForwardPaging = {
+  next?: DiscountsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type DiscountsMultiAssociatedObjectWithLabel = {
@@ -12571,6 +13723,53 @@ export type DiscountsMultiAssociatedObjectWithLabel = {
 };
 
 /**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type DiscountsNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A string containing the URL link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type DiscountsPaging = {
+  next?: DiscountsNextPage;
+  prev?: DiscountsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type DiscountsPreviousPage = {
+  /**
+   * A string token used to retrieve the previous page of results.
+   */
+  before: string;
+  /**
+   * A URL link to access the previous page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the associations for a specific object in HubSpot, detailing the types of associations and the related objects involved.
+ */
+export type DiscountsPublicAssociationsForObject = {
+  to: DiscountsPublicObjectId;
+  /**
+   * An array of association specifications, each detailing the type of association between the objects.
+   */
+  types: DiscountsAssociationSpec[];
+};
+
+/**
  * Input data for merging two records.
  */
 export type DiscountsPublicMergeInput = {
@@ -12582,6 +13781,16 @@ export type DiscountsPublicMergeInput = {
    * The unique identifier for the primary object that will remain after the merge. This is a string.
    */
   primaryObjectId: string;
+};
+
+/**
+ * Contains the Id of a Public Object
+ */
+export type DiscountsPublicObjectId = {
+  /**
+   * A string representing the unique identifier for the public object.
+   */
+  id: string;
 };
 
 /**
@@ -12685,6 +13894,50 @@ export type DiscountsSimplePublicObject = {
 };
 
 /**
+ * Contains an array of CRM object records to be processed in a batch operation, each defined by their ID and properties.
+ */
+export type DiscountsSimplePublicObjectBatchInput = {
+  /**
+   * The id to be updated. This can be the object id, or the unique property value of the idProperty property
+   */
+  id: string;
+  /**
+   * The name of a property whose values are unique for this object
+   */
+  idProperty?: string;
+  /**
+   * An optional string used to trace the write operations on the objects.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * A map of property names to their values for the objects being processed. Each property is represented as a string.
+   */
+  properties: {
+    [key: string]: string;
+  };
+};
+
+/**
+ * An input object that contains a collection of objects to be created together in a batch.
+ */
+export type DiscountsSimplePublicObjectBatchInputForCreate = {
+  /**
+   * An array of associations for the CRM objects, where each association specifies the related object IDs and types.
+   */
+  associations: DiscountsPublicAssociationsForObject[];
+  /**
+   * A string used to trace the write operation for debugging or tracking purposes.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * An object containing key-value pairs representing the properties of the CRM objects to be created. Each key is a property name, and the value is the property's value.
+   */
+  properties: {
+    [key: string]: string;
+  };
+};
+
+/**
  * Represents an object used in batch upsert operations, containing an object’s unique identifier, its properties, and optionally the unique property name and a write trace ID.
  */
 export type DiscountsSimplePublicObjectBatchInputUpsert = {
@@ -12737,7 +13990,7 @@ export type DiscountsSimplePublicObjectInputForCreate = {
   /**
    * An array of associations that define relationships between this object and other objects. Each association specifies the target object and the type of association.
    */
-  associations: PublicAssociationsForObject[];
+  associations: DiscountsPublicAssociationsForObject[];
   /**
    * An object containing key-value pairs representing the properties of the CRM object to be created. Each key is a property name, and each value is the property's value.
    */
@@ -12926,6 +14179,60 @@ export type DiscountsValueWithTimestamp = {
    * The value associated with the timestamp. This is a string representing the data that was recorded.
    */
   value: string;
+};
+
+/**
+ * Contains the id and type of an association
+ */
+export type EmailsAssociatedId = {
+  /**
+   * A unique identifier for the associated object, represented as a string.
+   */
+  id: string;
+  /**
+   * The type of association, represented as a string.
+   */
+  type: string;
+};
+
+/**
+ * Defines the type, direction, and details of the relationship between two CRM objects.
+ */
+export type EmailsAssociationSpec = {
+  /**
+   * The category of the association, indicating its origin or purpose. Valid values include 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', and 'WORK'.
+   */
+  associationCategory: "HUBSPOT_DEFINED" | "INTEGRATOR_DEFINED" | "USER_DEFINED" | "WORK";
+  /**
+   * An integer representing the unique identifier for the type of association.
+   */
+  associationTypeId: number;
+};
+
+/**
+ * Defines the type, direction, and details of the relationship between two CRM objects.
+ */
+export type EmailsAssociationSpecWithLabel = {
+  /**
+   * The category of the association, which can be one of 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', or 'WORK'.
+   */
+  category: "HUBSPOT_DEFINED" | "INTEGRATOR_DEFINED" | "USER_DEFINED" | "WORK";
+  /**
+   * A string representing the type ID of the object from which the association originates.
+   */
+  fromObjectTypeId?: string;
+  /**
+   * A string label that describes the association.
+   */
+  label?: string;
+  /**
+   * A string representing the type ID of the object to which the association is directed.
+   */
+  toObjectTypeId?: string;
+  /**
+   * An integer representing the unique identifier for the type of association.
+   */
+  typeId: number;
 };
 
 /**
@@ -13125,10 +14432,32 @@ export type EmailsBatchResponseSimplePublicUpsertObjectWithErrors = {
 };
 
 /**
+ * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
+ */
+export type EmailsCollectionResponseAssociatedId = {
+  paging?: EmailsPaging;
+  /**
+   * An array of associated IDs, each represented by an 'AssociatedId' object. This property is required.
+   */
+  results: EmailsAssociatedId[];
+};
+
+/**
+ * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
+ */
+export type EmailsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
+  paging?: EmailsForwardPaging;
+  /**
+   * An array of objects, each representing an association with multiple labels. Each object includes details about the associated object and the types of associations.
+   */
+  results: EmailsMultiAssociatedObjectWithLabel[];
+};
+
+/**
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type EmailsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: EmailsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations items, each representing a CRM object with its associated data.
    */
@@ -13139,7 +14468,7 @@ export type EmailsCollectionResponseSimplePublicObjectWithAssociationsForwardPag
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type EmailsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: EmailsPaging;
   /**
    * An array of SimplePublicObject items, each representing a CRM object.
    */
@@ -13208,6 +14537,74 @@ export type EmailsFilterGroup = {
    * An array of filters that define the criteria for the search. Each filter specifies a condition that must be met, and the array allows for multiple conditions to be combined.
    */
   filters: EmailsFilter[];
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type EmailsForwardPaging = {
+  next?: EmailsNextPage;
+};
+
+/**
+ * Represents an object that is associated with multiple other objects, with optional context.
+ */
+export type EmailsMultiAssociatedObjectWithLabel = {
+  /**
+   * An array of association specifications, each including a label. This defines the types of associations and their labels between the objects.
+   */
+  associationTypes: EmailsAssociationSpecWithLabel[];
+  /**
+   * The unique identifier of the object that is being associated. It is a string value.
+   */
+  toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type EmailsNextPage = {
+  /**
+   * A string token that indicates the position after the last successfully read resource, used for fetching the next page of results.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type EmailsPaging = {
+  next?: EmailsNextPage;
+  prev?: EmailsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type EmailsPreviousPage = {
+  /**
+   * A string token used to identify the position before the current page in the pagination sequence.
+   */
+  before: string;
+  /**
+   * A URL string that provides a direct link to the previous page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the associations for a specific object in HubSpot, detailing the types of associations and the related objects involved.
+ */
+export type EmailsPublicAssociationsForObject = {
+  to: PublicObjectId;
+  /**
+   * An array of association specifications, each detailing the type of association between the objects.
+   */
+  types: EmailsAssociationSpec[];
 };
 
 /**
@@ -13341,7 +14738,7 @@ export type EmailsSimplePublicObjectBatchInputForCreate = {
   /**
    * An array of associations to be created for each object. Each association links the object to another object type and specifies the relationship between them.
    */
-  associations: PublicAssociationsForObject[];
+  associations: EmailsPublicAssociationsForObject[];
   /**
    * A string identifier used for tracing the write operation of the object. This can be useful for debugging and tracking purposes.
    */
@@ -13397,7 +14794,7 @@ export type EmailsSimplePublicObjectInputForCreate = {
   /**
    * An array of associations that link this object to other objects. Each association is defined by a 'PublicAssociationsForObject' schema.
    */
-  associations: PublicAssociationsForObject[];
+  associations: EmailsPublicAssociationsForObject[];
   /**
    * An object containing key-value pairs where keys are property names and values are the corresponding property values. Each property is a string.
    */
@@ -13422,7 +14819,7 @@ export type EmailsSimplePublicObjectWithAssociations = {
    * A map of associated object types to their associated IDs, each represented as a collection of associated IDs.
    */
   associations?: {
-    [key: string]: CollectionResponseAssociatedId;
+    [key: string]: EmailsCollectionResponseAssociatedId;
   };
   /**
    * The date and time when this object was created, in ISO 8601 format.
@@ -13586,6 +14983,27 @@ export type EmailsValueWithTimestamp = {
    * The value of the property at the given timestamp. It is a string.
    */
   value: string;
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type EmailTemplatesForwardPaging = {
+  next?: EmailTemplatesNextPage;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type EmailTemplatesNextPage = {
+  /**
+   * A string that serves as the paging cursor token, indicating the position after the last successfully read resource.
+   */
+  after: string;
+  /**
+   * A string representing the URL link to the next page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -14709,6 +16127,38 @@ export type FeedbackSubmissionsBatchReadInputSimplePublicObjectId = {
 };
 
 /**
+ * A public object batch response object
+ */
+export type FeedbackSubmissionsBatchResponseSimplePublicObject = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional information or actions related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of SimplePublicObject items representing the results of the batch operation.
+   */
+  results: SimplePublicObject[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+/**
  * Represents the result of a batch operation on CRM objects, including the processing status, batch results, timestamps, and a list of any errors encountered during the operation.
  */
 export type FeedbackSubmissionsBatchResponseSimplePublicObjectWithErrors = {
@@ -14821,10 +16271,21 @@ export type FeedbackSubmissionsBatchResponseSimplePublicUpsertObjectWithErrors =
 };
 
 /**
+ * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
+ */
+export type FeedbackSubmissionsCollectionResponseAssociatedId = {
+  paging?: FeedbackSubmissionsPaging;
+  /**
+   * An array of associated IDs, each represented by an 'AssociatedId' object. This property is required.
+   */
+  results: FeedbackSubmissionsAssociatedId[];
+};
+
+/**
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type FeedbackSubmissionsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: FeedbackSubmissionsForwardPaging;
   /**
    * An array of objects, each representing a multi-associated object with labels. Each item includes the associated object ID and the types of associations with labels.
    */
@@ -14835,7 +16296,7 @@ export type FeedbackSubmissionsCollectionResponseMultiAssociatedObjectWithLabelF
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type FeedbackSubmissionsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: FeedbackSubmissionsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object and its associated data.
    */
@@ -14846,7 +16307,7 @@ export type FeedbackSubmissionsCollectionResponseSimplePublicObjectWithAssociati
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type FeedbackSubmissionsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: FeedbackSubmissionsPaging;
   /**
    * An array containing the simple public objects returned in the current page.
    */
@@ -14907,6 +16368,13 @@ export type FeedbackSubmissionsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type FeedbackSubmissionsForwardPaging = {
+  next?: FeedbackSubmissionsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type FeedbackSubmissionsMultiAssociatedObjectWithLabel = {
@@ -14918,6 +16386,42 @@ export type FeedbackSubmissionsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object that is being associated. It is a string value.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type FeedbackSubmissionsNextPage = {
+  /**
+   * A string token that indicates the position after the last item on the current page. This token can be used to retrieve the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type FeedbackSubmissionsPaging = {
+  next?: FeedbackSubmissionsNextPage;
+  prev?: FeedbackSubmissionsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type FeedbackSubmissionsPreviousPage = {
+  /**
+   * A string token used to identify the position of the previous page in the pagination sequence.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -15071,7 +16575,7 @@ export type FeedbackSubmissionsSimplePublicObjectWithAssociations = {
    * A map of associated object types to their respective associated IDs.
    */
   associations?: {
-    [key: string]: CollectionResponseAssociatedId;
+    [key: string]: FeedbackSubmissionsCollectionResponseAssociatedId;
   };
   /**
    * The date and time when the object was created, in ISO 8601 format.
@@ -15252,6 +16756,42 @@ export type FeesAssociatedId = {
 };
 
 /**
+ * Defines the type, direction, and details of the relationship between two CRM objects.
+ */
+export type FeesAssociationSpecWithLabel = {
+  /**
+   * The category of the association, indicating its origin. Valid values include 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', and 'WORK'.
+   */
+  category: "HUBSPOT_DEFINED" | "INTEGRATOR_DEFINED" | "USER_DEFINED" | "WORK";
+  /**
+   * The object type ID of the source object in the association.
+   */
+  fromObjectTypeId?: string;
+  /**
+   * A string label that describes the association.
+   */
+  label?: string;
+  /**
+   * The object type ID of the target object in the association.
+   */
+  toObjectTypeId?: string;
+  /**
+   * An integer representing the unique identifier for the type of association.
+   */
+  typeId: number;
+};
+
+/**
+ * Represents a batch input component used to handle multiple simple public objects in a single API request. This component is typically used when performing batch operations to create, update, or delete multiple records simultaneously.
+ */
+export type FeesBatchInputSimplePublicObjectBatchInput = {
+  /**
+   * An array of SimplePublicObjectBatchInput objects, each containing the properties and identifiers for a CRM object to be updated.
+   */
+  inputs: FeesSimplePublicObjectBatchInput[];
+};
+
+/**
  * Represents a batch input for creating multiple simple public objects in a single request. This component is used to streamline the process of adding new objects to a HubSpot account by allowing multiple entries to be created at once.
  */
 export type FeesBatchInputSimplePublicObjectBatchInputForCreate = {
@@ -15301,6 +16841,38 @@ export type FeesBatchReadInputSimplePublicObjectId = {
    * An array of strings representing the properties to be returned along with their history of previous values. If any of the specified properties are not present on the requested objects, they will be ignored.
    */
   propertiesWithHistory: string[];
+};
+
+/**
+ * A public object batch response object
+ */
+export type FeesBatchResponseSimplePublicObject = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional information or actions related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of SimplePublicObject items representing the results of the batch operation.
+   */
+  results: FeesSimplePublicObject[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
 };
 
 /**
@@ -15419,7 +16991,7 @@ export type FeesBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type FeesCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: FeesPaging;
   /**
    * An array of associated IDs, each represented by an object containing the ID and type of the association.
    */
@@ -15427,10 +16999,21 @@ export type FeesCollectionResponseAssociatedId = {
 };
 
 /**
+ * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
+ */
+export type FeesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
+  paging?: FeesForwardPaging;
+  /**
+   * An array of objects, each representing an association with multiple labels. Each object includes details about the associated object and the types of associations.
+   */
+  results: FeesMultiAssociatedObjectWithLabel[];
+};
+
+/**
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type FeesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: FeesForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated data.
    */
@@ -15441,7 +17024,7 @@ export type FeesCollectionResponseSimplePublicObjectWithAssociationsForwardPagin
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type FeesCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: FeesPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual CRM object.
    */
@@ -15499,6 +17082,63 @@ export type FeesFilterGroup = {
    * An array of filter objects that specify the conditions to apply in the search. Each filter defines a property, an operator, and a value to match against.
    */
   filters: FeesFilter[];
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type FeesForwardPaging = {
+  next?: FeesNextPage;
+};
+
+/**
+ * Represents an object that is associated with multiple other objects, with optional context.
+ */
+export type FeesMultiAssociatedObjectWithLabel = {
+  /**
+   * An array of association specifications with labels, detailing the types of associations and their corresponding labels. Each item in the array is an object of type AssociationSpecWithLabel.
+   */
+  associationTypes: FeesAssociationSpecWithLabel[];
+  /**
+   * The unique identifier of the object to which associations are being made. This is a string value.
+   */
+  toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type FeesNextPage = {
+  /**
+   * A string token that indicates the position after the last item on the current page. This token is used to fetch the next set of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type FeesPaging = {
+  next?: FeesNextPage;
+  prev?: FeesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type FeesPreviousPage = {
+  /**
+   * A string token that indicates the position of the last item on the previous page.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -15614,6 +17254,30 @@ export type FeesSimplePublicObject = {
    * An array of warnings related to this object, where each warning includes a category, message, and context.
    */
   warnings?: PublicObjectWarning[];
+};
+
+/**
+ * Contains an array of CRM object records to be processed in a batch operation, each defined by their ID and properties.
+ */
+export type FeesSimplePublicObjectBatchInput = {
+  /**
+   * The id to be updated. This can be the object id, or the unique property value of the idProperty property
+   */
+  id: string;
+  /**
+   * The name of a property whose values are unique for this object
+   */
+  idProperty?: string;
+  /**
+   * A string used to trace the write operation for debugging or logging purposes.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * A map of property names to their values, representing the data of the CRM object. Each property is a string.
+   */
+  properties: {
+    [key: string]: string;
+  };
 };
 
 /**
@@ -15877,7 +17541,7 @@ export type FilterGroup = {
   /**
    * An array of filter objects that define the criteria for the search. Each filter specifies a property, an operator, and a value to filter by.
    */
-  filters: OrdersFilter[];
+  filters: CallsFilter[];
 };
 
 export type FlowIdWorkflowIdMappingResponse = {
@@ -15895,7 +17559,7 @@ export type FlowIdWorkflowIdMappingResponse = {
  * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
  */
 export type ForwardPaging = {
-  next?: AuditLogsNextPage;
+  next?: NextPage;
 };
 
 /**
@@ -15970,6 +17634,16 @@ export type GoalTargetsBatchInputSimplePublicObjectBatchInputForCreate = {
    * An array of objects, each representing a CRM object to be created. Each object must include the properties and associations necessary for creation.
    */
   inputs: GoalTargetsSimplePublicObjectBatchInputForCreate[];
+};
+
+/**
+ * Represents a batch input operation for upserting simple public objects in HubSpot. This component is used to process multiple upsert operations in a single request, improving efficiency and performance.
+ */
+export type GoalTargetsBatchInputSimplePublicObjectBatchInputUpsert = {
+  /**
+   * An array of SimplePublicObjectBatchInputUpsert objects, each representing a CRM object to be created or updated. This property is required.
+   */
+  inputs: GoalTargetsSimplePublicObjectBatchInputUpsert[];
 };
 
 /**
@@ -16152,7 +17826,7 @@ export type GoalTargetsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type GoalTargetsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: GoalTargetsPaging;
   /**
    * An array of associated IDs, each represented by an 'AssociatedId' object.
    */
@@ -16163,7 +17837,7 @@ export type GoalTargetsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type GoalTargetsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: GoalTargetsForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object includes details about the associated object and its labels.
    */
@@ -16174,7 +17848,7 @@ export type GoalTargetsCollectionResponseMultiAssociatedObjectWithLabelForwardPa
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type GoalTargetsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: GoalTargetsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its properties and associated data.
    */
@@ -16185,7 +17859,7 @@ export type GoalTargetsCollectionResponseSimplePublicObjectWithAssociationsForwa
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type GoalTargetsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: GoalTargetsPaging;
   /**
    * An array containing the simple public objects returned in the response.
    */
@@ -16246,6 +17920,13 @@ export type GoalTargetsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type GoalTargetsForwardPaging = {
+  next?: GoalTargetsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type GoalTargetsMultiAssociatedObjectWithLabel = {
@@ -16257,6 +17938,42 @@ export type GoalTargetsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are made. This is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type GoalTargetsNextPage = {
+  /**
+   * A string token that serves as a cursor for fetching the next page of results.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type GoalTargetsPaging = {
+  next?: GoalTargetsNextPage;
+  prev?: GoalTargetsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type GoalTargetsPreviousPage = {
+  /**
+   * A string token used to retrieve the previous page of results.
+   */
+  before: string;
+  /**
+   * A URL string that links to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -16432,6 +18149,30 @@ export type GoalTargetsSimplePublicObjectBatchInputForCreate = {
   objectWriteTraceId?: string;
   /**
    * An object containing key-value pairs representing the properties of the CRM objects to be created. Each key is a property name, and each value is the corresponding property value.
+   */
+  properties: {
+    [key: string]: string;
+  };
+};
+
+/**
+ * Represents an object used in batch upsert operations, containing an object’s unique identifier, its properties, and optionally the unique property name and a write trace ID.
+ */
+export type GoalTargetsSimplePublicObjectBatchInputUpsert = {
+  /**
+   * A string representing the unique identifier of the object.
+   */
+  id: string;
+  /**
+   * The name of a property whose values are unique for this object
+   */
+  idProperty?: string;
+  /**
+   * A string used to trace the write operations for the object.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * An object containing key-value pairs representing the properties of the CRM object. Each key is a property name and each value is the property's value.
    */
   properties: {
     [key: string]: string;
@@ -16900,7 +18641,7 @@ export type InvoicesBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type InvoicesCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: InvoicesPaging;
   /**
    * An array of associated IDs, where each item is an object containing the ID and type of the association.
    */
@@ -16911,7 +18652,7 @@ export type InvoicesCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type InvoicesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: InvoicesForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object contains details about the association types and the associated object ID.
    */
@@ -16922,11 +18663,26 @@ export type InvoicesCollectionResponseMultiAssociatedObjectWithLabelForwardPagin
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type InvoicesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: InvoicesForwardPaging;
   /**
    * An array of simple public objects with their associations. Each object includes properties and associated object details.
    */
   results: InvoicesSimplePublicObjectWithAssociations[];
+};
+
+/**
+ * Represents a list of simple objects returned from an API request, along with the total count of objects available.
+ */
+export type InvoicesCollectionResponseWithTotalSimplePublicObject = {
+  paging?: InvoicesPaging;
+  /**
+   * An array containing the simple public objects returned in the current response.
+   */
+  results: InvoicesSimplePublicObject[];
+  /**
+   * The number of available results
+   */
+  total: number;
 };
 
 /**
@@ -16979,6 +18735,13 @@ export type InvoicesFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type InvoicesForwardPaging = {
+  next?: InvoicesNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type InvoicesMultiAssociatedObjectWithLabel = {
@@ -16990,6 +18753,42 @@ export type InvoicesMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type InvoicesNextPage = {
+  /**
+   * A string token used as a cursor to indicate the starting point for the next page of results.
+   */
+  after: string;
+  /**
+   * A URL string that provides the direct link to access the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type InvoicesPaging = {
+  next?: InvoicesNextPage;
+  prev?: InvoicesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type InvoicesPreviousPage = {
+  /**
+   * A string that serves as a cursor for fetching the previous page of results.
+   */
+  before: string;
+  /**
+   * A string containing the URL link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -17444,6 +19243,32 @@ export type LeadsAssociationSpec = {
 };
 
 /**
+ * Defines the type, direction, and details of the relationship between two CRM objects.
+ */
+export type LeadsAssociationSpecWithLabel = {
+  /**
+   * The category of the association, indicating its origin or purpose. Valid values include 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', and 'WORK'.
+   */
+  category: "HUBSPOT_DEFINED" | "INTEGRATOR_DEFINED" | "USER_DEFINED" | "WORK";
+  /**
+   * A string representing the type ID of the originating object in the association.
+   */
+  fromObjectTypeId?: string;
+  /**
+   * A string label that describes the association.
+   */
+  label?: string;
+  /**
+   * A string representing the type ID of the target object in the association.
+   */
+  toObjectTypeId?: string;
+  /**
+   * An integer representing the unique identifier for the type of association.
+   */
+  typeId: number;
+};
+
+/**
  * Represents a batch input component used to handle multiple simple public objects in a single API request. This component is typically used when performing batch operations to create, update, or delete multiple records simultaneously.
  */
 export type LeadsBatchInputSimplePublicObjectBatchInput = {
@@ -17461,6 +19286,16 @@ export type LeadsBatchInputSimplePublicObjectBatchInputForCreate = {
    * An array of SimplePublicObjectBatchInputForCreate objects, each containing the properties and associations needed to create a new CRM object.
    */
   inputs: LeadsSimplePublicObjectBatchInputForCreate[];
+};
+
+/**
+ * Represents a batch input operation for upserting simple public objects in HubSpot. This component is used to process multiple upsert operations in a single request, improving efficiency and performance.
+ */
+export type LeadsBatchInputSimplePublicObjectBatchInputUpsert = {
+  /**
+   * An array of SimplePublicObjectBatchInputUpsert objects, each representing a CRM object to be created or updated. This property is required.
+   */
+  inputs: LeadsSimplePublicObjectBatchInputUpsert[];
 };
 
 /**
@@ -17643,7 +19478,7 @@ export type LeadsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type LeadsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: LeadsPaging;
   /**
    * An array of associated IDs, where each item is an object containing an ID and its type. This property is required.
    */
@@ -17654,7 +19489,7 @@ export type LeadsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type LeadsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: LeadsForwardPaging;
   /**
    * An array of objects, each representing a multi-associated object with labels. Each object contains information about the associations and their respective labels.
    */
@@ -17665,7 +19500,7 @@ export type LeadsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging =
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type LeadsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: LeadsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing an object with its associated data.
    */
@@ -17676,7 +19511,7 @@ export type LeadsCollectionResponseSimplePublicObjectWithAssociationsForwardPagi
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type LeadsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: LeadsPaging;
   /**
    * An array of SimplePublicObject items, each representing a CRM object in the response.
    */
@@ -17685,6 +19520,98 @@ export type LeadsCollectionResponseWithTotalSimplePublicObject = {
    * The number of available results
    */
   total: number;
+};
+
+/**
+ * Defines a single condition for searching CRM objects, specifying the property to filter on, the operator to use (such as equals, greater than, or contains), and the value(s) to compare against.
+ */
+export type LeadsFilter = {
+  /**
+   * The upper bound value for range-based filtering. It is a string.
+   */
+  highValue?: string;
+  /**
+   * The operator used to compare the property value against the filter criteria. Valid operators include 'EQ', 'NEQ', 'LT', 'LTE', 'GT', 'GTE', 'BETWEEN', 'IN', 'NOT_IN', 'HAS_PROPERTY', 'NOT_HAS_PROPERTY', 'CONTAINS_TOKEN', and 'NOT_CONTAINS_TOKEN'.
+   */
+  operator:
+    | "BETWEEN"
+    | "CONTAINS_TOKEN"
+    | "EQ"
+    | "GT"
+    | "GTE"
+    | "HAS_PROPERTY"
+    | "IN"
+    | "LT"
+    | "LTE"
+    | "NEQ"
+    | "NOT_CONTAINS_TOKEN"
+    | "NOT_HAS_PROPERTY"
+    | "NOT_IN";
+  /**
+   * The name of the property to filter by. It is a string.
+   */
+  propertyName: string;
+  /**
+   * The specific value to filter for the given propertyName. It is a string.
+   */
+  value?: string;
+  /**
+   * An array of string values used for filtering when multiple values are applicable.
+   */
+  values?: string[];
+};
+
+/**
+ * Represents a group of filters used to query data within HubSpot. This component is used to define criteria for filtering records in various API endpoints.
+ */
+export type LeadsFilterGroup = {
+  /**
+   * An array of filter objects that define the criteria for the search. Each filter specifies a property, an operator, and a value to filter by.
+   */
+  filters: LeadsFilter[];
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type LeadsForwardPaging = {
+  next?: LeadsNextPage;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type LeadsNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type LeadsPaging = {
+  next?: LeadsNextPage;
+  prev?: LeadsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type LeadsPreviousPage = {
+  /**
+   * A string token that indicates the position of the last item on the previous page, used for pagination.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -17719,7 +19646,7 @@ export type LeadsPublicObjectSearchRequest = {
   /**
    * An array of filter groups used to narrow down the search results based on specified criteria.
    */
-  filterGroups: FilterGroup[];
+  filterGroups: LeadsFilterGroup[];
   /**
    * An integer specifying the maximum number of results to return.
    */
@@ -17846,6 +19773,30 @@ export type LeadsSimplePublicObjectBatchInputForCreate = {
   objectWriteTraceId?: string;
   /**
    * An object containing key-value pairs where each key is a property name and each value is the property's value. This defines the attributes of the CRM objects to be created.
+   */
+  properties: {
+    [key: string]: string;
+  };
+};
+
+/**
+ * Represents an object used in batch upsert operations, containing an object’s unique identifier, its properties, and optionally the unique property name and a write trace ID.
+ */
+export type LeadsSimplePublicObjectBatchInputUpsert = {
+  /**
+   * A string representing the unique identifier of the CRM object. This is required for identifying the object to be upserted.
+   */
+  id: string;
+  /**
+   * The name of a property whose values are unique for this object
+   */
+  idProperty?: string;
+  /**
+   * A string used to trace the write operation for debugging or tracking purposes.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * An object containing key-value pairs representing the properties of the CRM object. Each key is a property name and each value is the corresponding property value.
    */
   properties: {
     [key: string]: string;
@@ -18300,7 +20251,7 @@ export type LineItemsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type LineItemsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: LineItemsPaging;
   /**
    * An array of associated IDs, each represented by an 'AssociatedId' object.
    */
@@ -18308,10 +20259,32 @@ export type LineItemsCollectionResponseAssociatedId = {
 };
 
 /**
+ * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
+ */
+export type LineItemsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
+  paging?: LineItemsForwardPaging;
+  /**
+   * An array of objects, each representing an association with multiple labels. Each object includes details about the associated object and the types of associations.
+   */
+  results: LineItemsMultiAssociatedObjectWithLabel[];
+};
+
+/**
+ * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
+ */
+export type LineItemsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
+  paging?: LineItemsForwardPaging;
+  /**
+   * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
+   */
+  results: LineItemsSimplePublicObjectWithAssociations[];
+};
+
+/**
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type LineItemsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: LineItemsPaging;
   /**
    * An array of SimplePublicObject items that are included in the current response.
    */
@@ -18372,6 +20345,13 @@ export type LineItemsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type LineItemsForwardPaging = {
+  next?: LineItemsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type LineItemsMultiAssociatedObjectWithLabel = {
@@ -18383,6 +20363,42 @@ export type LineItemsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which associations are being made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type LineItemsNextPage = {
+  /**
+   * A string token that acts as a cursor to indicate the position after the last successfully read resource, allowing the retrieval of the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results, enabling easy navigation.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type LineItemsPaging = {
+  next?: LineItemsNextPage;
+  prev?: LineItemsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type LineItemsPreviousPage = {
+  /**
+   * A string token that indicates the cursor position before the current page in the paginated results.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to access the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -19014,7 +21030,7 @@ export type ListingsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type ListingsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: ListingsPaging;
   /**
    * An array of associated IDs, each represented as an object with specific details about the association.
    */
@@ -19025,7 +21041,7 @@ export type ListingsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type ListingsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ListingsForwardPaging;
   /**
    * An array of objects, each representing an associated object with labels. Each object contains details about the association types and the ID of the associated object.
    */
@@ -19036,7 +21052,7 @@ export type ListingsCollectionResponseMultiAssociatedObjectWithLabelForwardPagin
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type ListingsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ListingsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated data.
    */
@@ -19047,7 +21063,7 @@ export type ListingsCollectionResponseSimplePublicObjectWithAssociationsForwardP
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type ListingsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: ListingsPaging;
   /**
    * An array of SimplePublicObject items, each representing a public object in the collection.
    */
@@ -19108,6 +21124,13 @@ export type ListingsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type ListingsForwardPaging = {
+  next?: ListingsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type ListingsMultiAssociatedObjectWithLabel = {
@@ -19119,6 +21142,42 @@ export type ListingsMultiAssociatedObjectWithLabel = {
    * The ID of the object that is being associated.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type ListingsNextPage = {
+  /**
+   * A string token that serves as a cursor for fetching the next page of results. It is used to identify the position after the last item of the current page.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to the next page of results. This link can be used to make a subsequent API call to retrieve additional data.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type ListingsPaging = {
+  next?: ListingsNextPage;
+  prev?: ListingsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type ListingsPreviousPage = {
+  /**
+   * A string token that represents the cursor position before the current page.
+   */
+  before: string;
+  /**
+   * A string URL that links to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -19545,591 +21604,6 @@ export type ListingsValueWithTimestamp = {
 };
 
 /**
- * Represents an operation for boolean properties in a HubSpot account. This component is used to define how boolean properties should be evaluated in various operations, such as filtering or searching.
- */
-export type ListsPublicBoolPropertyOperation = {
-  /**
-   * A boolean indicating whether objects with no value set should be included in the operation.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation. The default value is 'BOOLEAN'.
-   */
-  operationType: "BOOL";
-  /**
-   * A string representing the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * A boolean representing the value to be used in the operation.
-   */
-  value: boolean;
-};
-
-/**
- * The PublicCalendarDatePropertyOperation component represents an operation that can be performed on calendar date properties within the HubSpot API. It is used to define operations that involve calendar dates, such as filtering or manipulating date-based data.
- */
-export type ListsPublicCalendarDatePropertyOperation = {
-  /**
-   * A string indicating the start of the fiscal year, used if the operation involves fiscal year calculations.
-   */
-  fiscalYearStart?:
-    | "APRIL"
-    | "AUGUST"
-    | "DECEMBER"
-    | "FEBRUARY"
-    | "JANUARY"
-    | "JULY"
-    | "JUNE"
-    | "MARCH"
-    | "MAY"
-    | "NOVEMBER"
-    | "OCTOBER"
-    | "SEPTEMBER";
-  /**
-   * A boolean indicating whether to include objects that have no value set for the calendar date property.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation. The default value is 'CALENDAR_DATE'.
-   */
-  operationType: "CALENDAR_DATE";
-  /**
-   * A string representing the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * A string representing the unit of time used in the operation, such as 'DAY', 'WEEK', 'MONTH', or 'YEAR'.
-   */
-  timeUnit: string;
-  /**
-   * An integer representing the count of the time units involved in the operation.
-   */
-  timeUnitCount?: number;
-  /**
-   * A boolean indicating whether to use the fiscal year in the operation.
-   */
-  useFiscalYear?: boolean;
-};
-
-/**
- * The PublicComparativeDatePropertyOperation component represents an operation used to compare date properties within a HubSpot account. It is typically used in contexts where date-based comparisons are necessary, such as filtering or querying records based on specific date criteria.
- */
-export type ListsPublicComparativeDatePropertyOperation = {
-  /**
-   * A string specifying the name of the property to be used for comparison.
-   */
-  comparisonPropertyName: string;
-  /**
-   * A string representing the default value to be used in the comparison if no specific value is set.
-   */
-  defaultComparisonValue?: string;
-  /**
-   * A boolean indicating whether to include objects that do not have a value set for the property being compared.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation, with a default value of 'COMPARATIVE_DATE'.
-   */
-  operationType: "COMPARATIVE_DATE";
-  /**
-   * A string representing the operator used in the comparison.
-   */
-  operator: string;
-};
-
-/**
- * Represents an operation for updating comparative properties in a list within the HubSpot ListAppService API. This component is used to define the criteria for comparing and updating properties based on specified conditions.
- */
-export type ListsPublicComparativePropertyUpdatedOperation = {
-  /**
-   * A string specifying the name of the property to be compared.
-   */
-  comparisonPropertyName: string;
-  /**
-   * A string representing the default value to use in the comparison if no other value is set.
-   */
-  defaultComparisonValue?: string;
-  /**
-   * A boolean indicating whether objects with no value set should be included in the operation.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation. Defaults to 'COMPARATIVE_STRING'.
-   */
-  operationType: "COMPARATIVE_PROPERTY_UPDATED";
-  /**
-   * A string representing the operator used in the comparison.
-   */
-  operator: string;
-};
-
-/**
- * The PublicDatePropertyOperation component represents a date-based operation used within the ListAppService API. It is utilized to specify date-related criteria for filtering or processing data, often as part of a request or response object.
- */
-export type ListsPublicDatePropertyOperation = {
-  /**
-   * An integer representing the day component of the date.
-   */
-  day: number;
-  /**
-   * A boolean indicating whether to include objects that do not have a value set for the date property.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * An integer representing the month component of the date.
-   */
-  month: string;
-  /**
-   * A string indicating the type of operation, specifically for date properties.
-   */
-  operationType: "DATE";
-  /**
-   * A string representing the operator used in the date operation.
-   */
-  operator: string;
-  /**
-   * An integer representing the year component of the date.
-   */
-  year: number;
-};
-
-/**
- * Represents a reference to a specific fiscal quarter, including details such as the time and date components. This component is used to specify or interpret a point in time within a fiscal quarter context.
- */
-export type ListsPublicFiscalQuarterReference = {
-  /**
-   * An integer representing the day of the month.
-   */
-  day: number;
-  /**
-   * An integer representing the hour of the day.
-   */
-  hour?: number;
-  /**
-   * An integer representing the millisecond within the second.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute within the hour.
-   */
-  minute?: number;
-  /**
-   * An integer representing the month of the year.
-   */
-  month: number;
-  /**
-   * A string indicating the type of reference, which is 'FISCAL_QUARTER'.
-   */
-  referenceType: "FISCAL_QUARTER";
-  /**
-   * An integer representing the second within the minute.
-   */
-  second?: number;
-};
-
-/**
- * Represents a reference to a fiscal year in the context of the ListAppService API. It is used to specify a particular time point within a fiscal year, including details such as the month, day, and time components.
- */
-export type ListsPublicFiscalYearReference = {
-  /**
-   * An integer representing the day of the month.
-   */
-  day: number;
-  /**
-   * An integer representing the hour of the day.
-   */
-  hour?: number;
-  /**
-   * An integer representing the millisecond within the second.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute within the hour.
-   */
-  minute?: number;
-  /**
-   * An integer representing the month of the fiscal year.
-   */
-  month: number;
-  /**
-   * A string that indicates the type of reference, which is 'FISCAL_YEAR'.
-   */
-  referenceType: "FISCAL_YEAR";
-  /**
-   * An integer representing the second within the minute.
-   */
-  second?: number;
-};
-
-/**
- * Represents a specific point in time indexed by a reference, used within the API to define time-related operations or filters. It is utilized in contexts where a time point needs to be specified relative to a known index, such as 'now' or 'today'.
- */
-export type ListsPublicIndexedTimePoint = {
-  /**
-   * An object that defines the reference point for the indexed time, which can be one of several predefined references like 'now', 'today', or a specific fiscal period.
-   */
-  indexReference:
-    | ListsPublicNowReference
-    | PublicTodayReference
-    | ListsPublicWeekReference
-    | ListsPublicFiscalQuarterReference
-    | ListsPublicFiscalYearReference
-    | ListsPublicYearReference
-    | PublicQuarterReference
-    | ListsPublicMonthReference;
-  offset?: ListsPublicIndexOffset;
-  /**
-   * A string indicating the type of time point, with a default value of 'INDEXED'.
-   */
-  timeType: "INDEXED";
-  /**
-   * A string representing the source of the timezone information.
-   */
-  timezoneSource?: string;
-  /**
-   * A string specifying the ID of the timezone.
-   */
-  zoneId: string;
-};
-
-/**
- * The PublicIndexOffset component represents a set of time offsets used in various time-related operations within the API. It is utilized to specify adjustments in time units such as years, months, days, etc., and can be used in contexts where time manipulation is required.
- */
-export type ListsPublicIndexOffset = {
-  /**
-   * An integer representing the number of days to offset.
-   */
-  days?: number;
-  /**
-   * An integer representing the number of hours to offset.
-   */
-  hours?: number;
-  /**
-   * An integer representing the number of milliseconds to offset.
-   */
-  milliseconds?: number;
-  /**
-   * An integer representing the number of minutes to offset.
-   */
-  minutes?: number;
-  /**
-   * An integer representing the number of months to offset.
-   */
-  months?: number;
-  /**
-   * An integer representing the number of quarters to offset.
-   */
-  quarters?: number;
-  /**
-   * An integer representing the number of seconds to offset.
-   */
-  seconds?: number;
-  /**
-   * An integer representing the number of weeks to offset.
-   */
-  weeks?: number;
-  /**
-   * An integer representing the number of years to offset.
-   */
-  years?: number;
-};
-
-/**
- * Represents a reference to a specific month, including detailed time components. This component is used within the API to specify or manipulate date and time information at the month level.
- */
-export type ListsPublicMonthReference = {
-  /**
-   * An integer representing the day of the month.
-   */
-  day: number;
-  /**
-   * An integer representing the hour of the day.
-   */
-  hour?: number;
-  /**
-   * An integer representing the millisecond within the second.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute within the hour.
-   */
-  minute?: number;
-  /**
-   * A string indicating the type of reference, with a default value of 'MONTH'.
-   */
-  referenceType: "MONTH";
-  /**
-   * An integer representing the second within the minute.
-   */
-  second?: number;
-};
-
-/**
- * The PublicMultiStringPropertyOperation component represents an operation that involves multiple string properties. It is used in the context of filtering or processing data where multiple string values need to be considered. This component is typically used as part of a request or response in APIs that handle complex data operations.
- */
-export type ListsPublicMultiStringPropertyOperation = {
-  /**
-   * A boolean indicating whether objects with no value set should be included in the operation.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation. The default value is 'MULTI_STRING'.
-   */
-  operationType: "MULTISTRING";
-  /**
-   * A string representing the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * An array of strings representing the values involved in the operation.
-   */
-  values: string[];
-};
-
-/**
- * The PublicNowReference component represents a reference to the current time, used within the API to specify or manipulate time-related data. It is utilized in scenarios where the current time is needed as a reference point, such as in time-based operations or calculations.
- */
-export type ListsPublicNowReference = {
-  /**
-   * An integer representing the hour part of the current time.
-   */
-  hour?: number;
-  /**
-   * An integer representing the millisecond part of the current time.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute part of the current time.
-   */
-  minute?: number;
-  /**
-   * A string that indicates the type of reference. The default value is 'NOW', and it is used to specify that the reference is to the current time.
-   */
-  referenceType: "NOW";
-  /**
-   * An integer representing the second part of the current time.
-   */
-  second?: number;
-};
-
-/**
- * Represents an operation for handling number properties in a list within the HubSpot ListAppService API. This component is used to define operations that involve number-based criteria, such as filtering or evaluating list items based on numerical values.
- */
-export type ListsPublicNumberPropertyOperation = {
-  /**
-   * A boolean indicating whether to include objects that do not have a value set for the property.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation. The default value is 'NUMBER'.
-   */
-  operationType: "NUMBER";
-  /**
-   * A string representing the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * A number representing the value involved in the operation.
-   */
-  value: number;
-};
-
-/**
- * The PublicPropertyReferencedTime component represents a specific point in time that is determined by a property value. It is used within the API to specify time-related operations or filters that are based on property values.
- */
-export type ListsPublicPropertyReferencedTime = {
-  /**
-   * A string representing the property that is used to reference the time.
-   */
-  property: string;
-  /**
-   * A string indicating the type of reference, with a default value of 'PROPERTY_REFERENCE'.
-   */
-  referenceType: string;
-  /**
-   * A string indicating the type of time reference. It defaults to 'PROPERTY_REFERENCE'.
-   */
-  timeType: "PROPERTY_REFERENCED";
-  /**
-   * A string representing the source of the timezone information.
-   */
-  timezoneSource?: string;
-  /**
-   * A string specifying the ID of the timezone.
-   */
-  zoneId: string;
-};
-
-/**
- * Represents an operation for filtering objects based on a date range property, used in contexts where date-based filtering is required. This component is typically used in request bodies to specify criteria for ranged date operations.
- */
-export type ListsPublicRangedDatePropertyOperation = {
-  /**
-   * A boolean indicating whether to include objects that do not have a value set for the property.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * An integer representing the lower bound of the date range, formatted as an int64.
-   */
-  lowerBound: number;
-  /**
-   * A string that indicates the type of operation, which is 'RANGED_DATE' by default.
-   */
-  operationType: "RANGED_DATE";
-  /**
-   * A string representing the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * A boolean indicating whether the operation requires time zone conversion.
-   */
-  requiresTimeZoneConversion: boolean;
-  /**
-   * An integer representing the upper bound of the date range, formatted as an int64.
-   */
-  upperBound: number;
-};
-
-/**
- * Represents a ranged number property operation used in the ListAppService API. This component is utilized to define operations that involve numerical properties with specified upper and lower bounds.
- */
-export type ListsPublicRangedNumberPropertyOperation = {
-  /**
-   * A boolean indicating whether to include objects that have no value set for the property.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * An integer specifying the lower bound of the range.
-   */
-  lowerBound: number;
-  /**
-   * A string indicating the type of operation, which is 'RANGED_NUMBER' by default.
-   */
-  operationType: "NUMBER_RANGED";
-  /**
-   * A string representing the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * An integer specifying the upper bound of the range.
-   */
-  upperBound: number;
-};
-
-/**
- * The PublicRollingDateRangePropertyOperation component represents a filter operation for properties that involve a rolling date range. It is used in scenarios where you need to filter data based on a dynamic date range, such as the last 'n' days. This component is typically used in request bodies for filtering operations within the API.
- */
-export type ListsPublicRollingDateRangePropertyOperation = {
-  /**
-   * A boolean indicating whether to include objects that do not have a value set for the property being filtered.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * An integer specifying the number of days for the rolling date range.
-   */
-  numberOfDays: number;
-  /**
-   * A string indicating the type of operation, which is 'ROLLING_DATE_RANGE' by default.
-   */
-  operationType: "ROLLING_DATE_RANGE";
-  /**
-   * A string representing the operator used in the filter operation.
-   */
-  operator: string;
-  /**
-   * A boolean indicating whether the operation requires time zone conversion.
-   */
-  requiresTimeZoneConversion: boolean;
-};
-
-/**
- * Represents an operation for handling string properties in the context of HubSpot's ListAppService API. This component is used to define operations on string properties, including specifying the type of operation, the operator to use, and any values involved.
- */
-export type ListsPublicStringPropertyOperation = {
-  /**
-   * A boolean indicating whether to include objects that have no value set for the property.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation. The default value is 'STRING'.
-   */
-  operationType: "STRING";
-  /**
-   * A string representing the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * A string representing the value involved in the operation.
-   */
-  value: string;
-};
-
-/**
- * Represents a reference to a specific week, including detailed time components. This component is used to specify a particular week and time within that week in various API operations.
- */
-export type ListsPublicWeekReference = {
-  /**
-   * An integer representing the day of the week.
-   */
-  dayOfWeek: "FRIDAY" | "MONDAY" | "SATURDAY" | "SUNDAY" | "THURSDAY" | "TUESDAY" | "WEDNESDAY";
-  /**
-   * An integer representing the hour of the day.
-   */
-  hour?: number;
-  /**
-   * An integer representing the millisecond of the second.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute of the hour.
-   */
-  minute?: number;
-  /**
-   * A string indicating the type of reference, which is 'WEEK' for this component.
-   */
-  referenceType: "WEEK";
-  /**
-   * An integer representing the second of the minute.
-   */
-  second?: number;
-};
-
-/**
- * The PublicYearReference component represents a reference to a specific year within the API. It is used to define a point in time with detailed granularity, including the year, month, day, and optional time components such as hour, minute, second, and millisecond.
- */
-export type ListsPublicYearReference = {
-  /**
-   * An integer representing the day of the month.
-   */
-  day: number;
-  /**
-   * An integer representing the hour of the day.
-   */
-  hour?: number;
-  /**
-   * An integer representing the millisecond within the second.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute within the hour.
-   */
-  minute?: number;
-  /**
-   * An integer representing the month of the year.
-   */
-  month: number;
-  /**
-   * A string that specifies the type of reference, which is 'YEAR' by default.
-   */
-  referenceType: "YEAR";
-  /**
-   * An integer representing the second within the minute.
-   */
-  second?: number;
-};
-
-/**
  * Contains the id and type of an association
  */
 export type MeetingsAssociatedId = {
@@ -20167,6 +21641,26 @@ export type MeetingsAssociationSpecWithLabel = {
    * An integer representing the unique identifier for the type of association.
    */
   typeId: number;
+};
+
+/**
+ * Represents a batch input component used to handle multiple simple public objects in a single API request. This component is typically used when performing batch operations to create, update, or delete multiple records simultaneously.
+ */
+export type MeetingsBatchInputSimplePublicObjectBatchInput = {
+  /**
+   * An array of SimplePublicObjectBatchInput objects, each containing the properties and identifiers for a CRM object to be updated.
+   */
+  inputs: SimplePublicObjectBatchInput[];
+};
+
+/**
+ * Represents a batch input for creating multiple simple public objects in a single request. This component is used to streamline the process of adding new objects to a HubSpot account by allowing multiple entries to be created at once.
+ */
+export type MeetingsBatchInputSimplePublicObjectBatchInputForCreate = {
+  /**
+   * An array of SimplePublicObjectBatchInputForCreate objects, each containing the properties and associations needed to create a single CRM object.
+   */
+  inputs: MeetingsSimplePublicObjectBatchInputForCreate[];
 };
 
 /**
@@ -20359,7 +21853,7 @@ export type MeetingsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type MeetingsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: MeetingsPaging;
   /**
    * An array of associated IDs, each represented by an AssociatedId object. This property is required.
    */
@@ -20370,18 +21864,29 @@ export type MeetingsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type MeetingsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: MeetingsForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object contains details about the associated object and the types of associations.
    */
-  results: MultiAssociatedObjectWithLabel[];
+  results: MeetingsMultiAssociatedObjectWithLabel[];
+};
+
+/**
+ * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
+ */
+export type MeetingsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
+  paging?: MeetingsForwardPaging;
+  /**
+   * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
+   */
+  results: MeetingsSimplePublicObjectWithAssociations[];
 };
 
 /**
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type MeetingsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: MeetingsPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual CRM object.
    */
@@ -20453,6 +21958,63 @@ export type MeetingsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type MeetingsForwardPaging = {
+  next?: MeetingsNextPage;
+};
+
+/**
+ * Represents an object that is associated with multiple other objects, with optional context.
+ */
+export type MeetingsMultiAssociatedObjectWithLabel = {
+  /**
+   * An array of association specifications with labels, detailing the types of associations between the objects.
+   */
+  associationTypes: MeetingsAssociationSpecWithLabel[];
+  /**
+   * The unique identifier of the target object to which associations are made. It is a string.
+   */
+  toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type MeetingsNextPage = {
+  /**
+   * A string representing the paging cursor token for the next set of results.
+   */
+  after: string;
+  /**
+   * A string containing the URL link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type MeetingsPaging = {
+  next?: MeetingsNextPage;
+  prev?: MeetingsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type MeetingsPreviousPage = {
+  /**
+   * A string token used to retrieve the previous page of results.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
+};
+
+/**
  * Represents the associations for a specific object in HubSpot, detailing the types of associations and the related objects involved.
  */
 export type MeetingsPublicAssociationsForObject = {
@@ -20482,7 +22044,7 @@ export type MeetingsPublicMergeInput = {
  */
 export type MeetingsPublicObjectId = {
   /**
-   * A string representing the unique identifier for the CRM object.
+   * The unique identifier for the public object. It is a string that serves as a reference to the object within the API.
    */
   id: string;
 };
@@ -20585,6 +22147,26 @@ export type MeetingsSimplePublicObject = {
    * An array of warnings related to this object, each containing a category, message, and context.
    */
   warnings?: MeetingsPublicObjectWarning[];
+};
+
+/**
+ * An input object that contains a collection of objects to be created together in a batch.
+ */
+export type MeetingsSimplePublicObjectBatchInputForCreate = {
+  /**
+   * An array of associations for the CRM objects, where each association links the object to another object. Each item in the array is a 'PublicAssociationsForObject' object.
+   */
+  associations: MeetingsPublicAssociationsForObject[];
+  /**
+   * A string used to trace the write operations for the objects being created. This is optional and can be used for debugging or tracking purposes.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * An object containing key-value pairs representing the properties of the CRM objects to be created. Each key is a property name, and each value is the property's value.
+   */
+  properties: {
+    [key: string]: string;
+  };
 };
 
 /**
@@ -20828,11 +22410,39 @@ export type MultiAssociatedObjectWithLabel = {
   /**
    * An array of association specifications with labels, detailing the types of associations between the objects.
    */
-  associationTypes: MeetingsAssociationSpecWithLabel[];
+  associationTypes: LeadsAssociationSpecWithLabel[];
   /**
    * The unique identifier of the target object to which associations are made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type NextPage = {
+  /**
+   * A paging cursor token for retrieving subsequent pages.
+   */
+  after: string;
+  /**
+   * A URL that can be used to retrieve the next page results.
+   */
+  link?: string;
+};
+
+/**
+ * Contains the id and type of an association
+ */
+export type NotesAssociatedId = {
+  /**
+   * A string representing the unique identifier for the associated object.
+   */
+  id: string;
+  /**
+   * A string indicating the type of association for the object.
+   */
+  type: string;
 };
 
 /**
@@ -21082,10 +22692,21 @@ export type NotesBatchResponseSimplePublicUpsertObjectWithErrors = {
 };
 
 /**
+ * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
+ */
+export type NotesCollectionResponseAssociatedId = {
+  paging?: NotesPaging;
+  /**
+   * An array of associated IDs, each represented by an 'AssociatedId' object. This property is required.
+   */
+  results: NotesAssociatedId[];
+};
+
+/**
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type NotesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: NotesForwardPaging;
   /**
    * An array of objects, each representing an association with a label. Each object contains details about the association, including the associated object ID and the types of associations.
    */
@@ -21096,7 +22717,7 @@ export type NotesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging =
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type NotesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: NotesForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated objects.
    */
@@ -21107,7 +22728,7 @@ export type NotesCollectionResponseSimplePublicObjectWithAssociationsForwardPagi
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type NotesCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: NotesPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual object in the collection.
    */
@@ -21168,6 +22789,13 @@ export type NotesFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type NotesForwardPaging = {
+  next?: NotesNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type NotesMultiAssociatedObjectWithLabel = {
@@ -21179,6 +22807,42 @@ export type NotesMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which associations are being made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type NotesNextPage = {
+  /**
+   * A string that serves as a cursor token, indicating the position after the last item on the current page. This token is used to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A string containing the URL link to the next page of results, allowing for easy navigation to the subsequent data set.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type NotesPaging = {
+  next?: NotesNextPage;
+  prev?: NotesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type NotesPreviousPage = {
+  /**
+   * A string token that indicates the position of the last item on the previous page, used for pagination.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -21428,7 +23092,7 @@ export type NotesSimplePublicObjectWithAssociations = {
    * A map of associated object types to their respective collection of associated IDs.
    */
   associations?: {
-    [key: string]: CollectionResponseAssociatedId;
+    [key: string]: NotesCollectionResponseAssociatedId;
   };
   /**
    * The date and time when this object was created, in ISO 8601 format.
@@ -21611,139 +23275,6 @@ export type ObjectSchemaBatchReadRequest = {
    * An array of strings representing the identifiers of the object schemas to be read.
    */
   inputs: string[];
-};
-
-export type ObjectSchemaEgg = {
-  /**
-   * Determines if the object type can include properties that are marked as sensitive.
-   */
-  allowsSensitiveProperties: boolean;
-  /**
-   * Associations defined for this object type.
-   */
-  associatedObjects: string[];
-  /**
-   * A brief explanation of the object type.
-   */
-  description?: string;
-  labels: SchemasObjectTypeDefinitionLabels;
-  /**
-   * A unique name for this object. For internal use only.
-   */
-  name: string;
-  /**
-   * The name of the primary property for this object. This will be displayed as primary on the HubSpot record page for this object type.
-   */
-  primaryDisplayProperty?: string;
-  /**
-   * Properties defined for this object type.
-   */
-  properties: ObjectTypePropertyCreate[];
-  /**
-   * The names of properties that should be **required** when creating an object of this type.
-   */
-  requiredProperties: string[];
-  /**
-   * Names of properties that will be indexed for this object type in by HubSpot's product search.
-   */
-  searchableProperties: string[];
-  /**
-   * The names of secondary properties for this object. These will be displayed as secondary on the HubSpot record page for this object type.
-   */
-  secondaryDisplayProperties: string[];
-  /**
-   * A boolean indicating whether associations should be created between objects of the same type.
-   */
-  shouldCreateSameObjectAssociation: boolean;
-};
-
-export type ObjectTypePropertyCreate = {
-  /**
-   * A description of the property that will be shown as help text in HubSpot.
-   */
-  description?: string;
-  /**
-   * The order that this property should be displayed in the HubSpot UI relative to other properties for this object type. Properties are displayed in order starting with the lowest positive integer value. A value of -1 will cause the property to be displayed **after** any positive values.
-   */
-  displayOrder?: number;
-  /**
-   * Specifies the reference type for external options associated with the property.
-   */
-  externalOptionsReferenceType?: string;
-  /**
-   * Controls how the property appears in HubSpot.
-   */
-  fieldType: string;
-  /**
-   * Whether the property can be used in a HubSpot form.
-   */
-  formField?: boolean;
-  /**
-   * The name of the group this property belongs to.
-   */
-  groupName?: string;
-  /**
-   * Whether or not the property's value must be unique. Once set, this can't be changed.
-   */
-  hasUniqueValue?: boolean;
-  /**
-   * Hidden options won't be shown in HubSpot.
-   */
-  hidden?: boolean;
-  /**
-   * A human-readable property label that will be shown in HubSpot.
-   */
-  label: string;
-  /**
-   * The internal property name, which must be used when referencing the property from the API.
-   */
-  name: string;
-  /**
-   * Controls how numeric properties are formatted in the HubSpot UI
-   */
-  numberDisplayHint?:
-    | "currency"
-    | "duration"
-    | "formatted"
-    | "percentage"
-    | "probability"
-    | "unformatted";
-  /**
-   * Controls how the property options will be sorted in the HubSpot UI.
-   */
-  optionSortStrategy?: "ALPHABETICAL" | "DISPLAY_ORDER";
-  /**
-   * A list of available options for the property. This field is only required for enumerated properties.
-   */
-  options?: OptionInput[];
-  /**
-   * Defines the options this property will return, e.g. OWNER would return name of users on the portal.
-   */
-  referencedObjectType?: string;
-  /**
-   * Allow users to search for information entered to this field (limited to 3 properties)
-   */
-  searchableInGlobalSearch?: boolean;
-  /**
-   * Whether the property will display the currency symbol in the HubSpot UI.
-   */
-  showCurrencySymbol?: boolean;
-  /**
-   * Controls how text properties are formatted in the HubSpot UI
-   */
-  textDisplayHint?:
-    | "domain_name"
-    | "email"
-    | "ip_address"
-    | "multi_line"
-    | "phone_number"
-    | "physical_address"
-    | "postal_code"
-    | "unformatted_single_line";
-  /**
-   * The data type of the property.
-   */
-  type: "bool" | "date" | "datetime" | "enumeration" | "number" | "phone_number" | "string";
 };
 
 /**
@@ -22059,7 +23590,7 @@ export type OrdersBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type OrdersCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: OrdersPaging;
   /**
    * An array of associated IDs, each represented by an object containing the ID and type of the association.
    */
@@ -22070,7 +23601,7 @@ export type OrdersCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type OrdersCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: OrdersForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object contains details about the associated object and the labels applied to the association.
    */
@@ -22081,11 +23612,26 @@ export type OrdersCollectionResponseMultiAssociatedObjectWithLabelForwardPaging 
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type OrdersCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: OrdersForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its properties and associations.
    */
   results: OrdersSimplePublicObjectWithAssociations[];
+};
+
+/**
+ * Represents a list of simple objects returned from an API request, along with the total count of objects available.
+ */
+export type OrdersCollectionResponseWithTotalSimplePublicObject = {
+  paging?: OrdersPaging;
+  /**
+   * An array containing the simple public objects returned in the current response.
+   */
+  results: OrdersSimplePublicObject[];
+  /**
+   * The number of available results
+   */
+  total: number;
 };
 
 /**
@@ -22128,6 +23674,23 @@ export type OrdersFilter = {
 };
 
 /**
+ * Represents a group of filters used to query data within HubSpot. This component is used to define criteria for filtering records in various API endpoints.
+ */
+export type OrdersFilterGroup = {
+  /**
+   * An array of filter objects that define the criteria for the search. Each filter specifies a property, an operator, and a value to filter by.
+   */
+  filters: OrdersFilter[];
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type OrdersForwardPaging = {
+  next?: OrdersNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type OrdersMultiAssociatedObjectWithLabel = {
@@ -22139,6 +23702,42 @@ export type OrdersMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which this object is associated. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type OrdersNextPage = {
+  /**
+   * A string token used as a cursor to retrieve the next set of results in a paged response.
+   */
+  after: string;
+  /**
+   * A string URL that points to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type OrdersPaging = {
+  next?: OrdersNextPage;
+  prev?: OrdersPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type OrdersPreviousPage = {
+  /**
+   * A string token that indicates the position of the last item on the previous page, used to navigate to the previous set of results.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -22187,7 +23786,7 @@ export type OrdersPublicObjectSearchRequest = {
   /**
    * An array of filter groups used to specify the search criteria. Each filter group contains multiple filters that define the conditions for the search.
    */
-  filterGroups: FilterGroup[];
+  filterGroups: OrdersFilterGroup[];
   /**
    * An integer specifying the maximum number of results to return. This value controls the page size of the search results.
    */
@@ -22504,8 +24103,8 @@ export type OrdersValueWithTimestamp = {
  * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
  */
 export type Paging = {
-  next?: PartnerClientsNextPage;
-  prev?: PartnerClientsPreviousPage;
+  next?: NextPage;
+  prev?: PreviousPage;
 };
 
 /**
@@ -22758,7 +24357,7 @@ export type PartnerClientsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type PartnerClientsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: PartnerClientsPaging;
   /**
    * An array of associated IDs, each represented by an object that includes the ID and type of the association.
    */
@@ -22769,7 +24368,7 @@ export type PartnerClientsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type PartnerClientsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: PartnerClientsForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object contains details of the associated object and the labels applied to the association.
    */
@@ -22777,10 +24376,21 @@ export type PartnerClientsCollectionResponseMultiAssociatedObjectWithLabelForwar
 };
 
 /**
+ * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
+ */
+export type PartnerClientsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
+  paging?: PartnerClientsForwardPaging;
+  /**
+   * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
+   */
+  results: PartnerClientsSimplePublicObjectWithAssociations[];
+};
+
+/**
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type PartnerClientsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: PartnerClientsPaging;
   /**
    * An array of SimplePublicObject items, each representing a simple public object returned in the response.
    */
@@ -22841,6 +24451,13 @@ export type PartnerClientsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type PartnerClientsForwardPaging = {
+  next?: PartnerClientsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type PartnerClientsMultiAssociatedObjectWithLabel = {
@@ -22866,6 +24483,14 @@ export type PartnerClientsNextPage = {
    * A string representing the URL link to the next page of results.
    */
   link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type PartnerClientsPaging = {
+  next?: PartnerClientsNextPage;
+  prev?: PartnerClientsPreviousPage;
 };
 
 /**
@@ -23497,7 +25122,7 @@ export type PartnerServicesBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type PartnerServicesCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: PartnerServicesPaging;
   /**
    * An array of associated IDs, each represented by the 'AssociatedId' schema. This property is required.
    */
@@ -23508,7 +25133,7 @@ export type PartnerServicesCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type PartnerServicesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: PartnerServicesForwardPaging;
   /**
    * An array of objects, each representing an associated object with its association types and labels.
    */
@@ -23516,10 +25141,21 @@ export type PartnerServicesCollectionResponseMultiAssociatedObjectWithLabelForwa
 };
 
 /**
+ * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
+ */
+export type PartnerServicesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
+  paging?: PartnerServicesForwardPaging;
+  /**
+   * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
+   */
+  results: PartnerServicesSimplePublicObjectWithAssociations[];
+};
+
+/**
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type PartnerServicesCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: PartnerServicesPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual object in the collection.
    */
@@ -23580,6 +25216,13 @@ export type PartnerServicesFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type PartnerServicesForwardPaging = {
+  next?: PartnerServicesNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type PartnerServicesMultiAssociatedObjectWithLabel = {
@@ -23591,6 +25234,42 @@ export type PartnerServicesMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type PartnerServicesNextPage = {
+  /**
+   * A string token used as a cursor to retrieve the next set of results in a paginated response.
+   */
+  after: string;
+  /**
+   * A string containing the URL link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type PartnerServicesPaging = {
+  next?: PartnerServicesNextPage;
+  prev?: PartnerServicesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type PartnerServicesPreviousPage = {
+  /**
+   * A string token that indicates the cursor position before the current page, used to fetch the previous set of results.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -24355,7 +26034,7 @@ export type PostalMailBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type PostalMailCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: PostalMailPaging;
   /**
    * An array of associated IDs, each represented by an AssociatedId object. This property is required.
    */
@@ -24366,7 +26045,7 @@ export type PostalMailCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type PostalMailCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: PostalMailForwardPaging;
   /**
    * An array of objects, each representing an associated object with its labels. Each item in the array is a MultiAssociatedObjectWithLabel.
    */
@@ -24377,7 +26056,7 @@ export type PostalMailCollectionResponseMultiAssociatedObjectWithLabelForwardPag
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type PostalMailCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: PostalMailForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its properties and associated data.
    */
@@ -24388,7 +26067,7 @@ export type PostalMailCollectionResponseSimplePublicObjectWithAssociationsForwar
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type PostalMailCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: PostalMailPaging;
   /**
    * An array of SimplePublicObject items, each representing a CRM object with basic properties.
    */
@@ -24449,6 +26128,13 @@ export type PostalMailFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type PostalMailForwardPaging = {
+  next?: PostalMailNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type PostalMailMultiAssociatedObjectWithLabel = {
@@ -24460,6 +26146,42 @@ export type PostalMailMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which this object is associated. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type PostalMailNextPage = {
+  /**
+   * A string token representing the cursor position for fetching the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type PostalMailPaging = {
+  next?: PostalMailNextPage;
+  prev?: PostalMailPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type PostalMailPreviousPage = {
+  /**
+   * A string token used to identify the position before the current page in the pagination sequence.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -24866,6 +26588,20 @@ export type PostalMailValueWithTimestamp = {
 };
 
 /**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type PreviousPage = {
+  /**
+   * A paging cursor token for retrieving previous pages.
+   */
+  before: string;
+  /**
+   * A URL that can be used to retrieve the previous pages' results.
+   */
+  link?: string;
+};
+
+/**
  * Contains the id and type of an association
  */
 export type ProductsAssociatedId = {
@@ -24927,6 +26663,16 @@ export type ProductsBatchInputSimplePublicObjectBatchInput = {
    * An array of SimplePublicObjectBatchInput items, each containing the properties and identifiers necessary for updating a specific CRM object.
    */
   inputs: ProductsSimplePublicObjectBatchInput[];
+};
+
+/**
+ * Represents a batch input for creating multiple simple public objects in a single request. This component is used to streamline the process of adding new objects to a HubSpot account by allowing multiple entries to be created at once.
+ */
+export type ProductsBatchInputSimplePublicObjectBatchInputForCreate = {
+  /**
+   * An array of SimplePublicObjectBatchInputForCreate objects, each containing the properties and associations needed to create a single CRM object.
+   */
+  inputs: ProductsSimplePublicObjectBatchInputForCreate[];
 };
 
 /**
@@ -25119,7 +26865,7 @@ export type ProductsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type ProductsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: ProductsPaging;
   /**
    * An array of associated IDs, each represented by an object that includes details about the association. This property is required.
    */
@@ -25130,7 +26876,7 @@ export type ProductsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type ProductsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ProductsForwardPaging;
   /**
    * An array of objects, each representing a CRM object with multiple associations and their corresponding labels.
    */
@@ -25141,7 +26887,7 @@ export type ProductsCollectionResponseMultiAssociatedObjectWithLabelForwardPagin
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type ProductsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ProductsForwardPaging;
   /**
    * An array of simple public objects with associations. Each object includes its properties, associations, and metadata.
    */
@@ -25152,7 +26898,7 @@ export type ProductsCollectionResponseSimplePublicObjectWithAssociationsForwardP
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type ProductsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: ProductsPaging;
   /**
    * An array of simple public objects contained in the current page of the collection.
    */
@@ -25161,6 +26907,62 @@ export type ProductsCollectionResponseWithTotalSimplePublicObject = {
    * The number of available results
    */
   total: number;
+};
+
+/**
+ * Defines a single condition for searching CRM objects, specifying the property to filter on, the operator to use (such as equals, greater than, or contains), and the value(s) to compare against.
+ */
+export type ProductsFilter = {
+  /**
+   * An optional string representing the upper bound value for range-based filters.
+   */
+  highValue?: string;
+  /**
+   * The operator used for the filter condition. It is a string and valid values include 'EQ', 'NEQ', 'LT', 'LTE', 'GT', 'GTE', 'BETWEEN', 'IN', 'NOT_IN', 'HAS_PROPERTY', 'NOT_HAS_PROPERTY', 'CONTAINS_TOKEN', and 'NOT_CONTAINS_TOKEN'.
+   */
+  operator:
+    | "BETWEEN"
+    | "CONTAINS_TOKEN"
+    | "EQ"
+    | "GT"
+    | "GTE"
+    | "HAS_PROPERTY"
+    | "IN"
+    | "LT"
+    | "LTE"
+    | "NEQ"
+    | "NOT_CONTAINS_TOKEN"
+    | "NOT_HAS_PROPERTY"
+    | "NOT_IN";
+  /**
+   * The name of the property to filter by. It is a string that identifies which property of the object the filter applies to.
+   */
+  propertyName: string;
+  /**
+   * The specific value to filter for. This is a string that represents the target value for the specified property.
+   */
+  value?: string;
+  /**
+   * An array of strings representing multiple values for the filter. This is used when the filter operator supports multiple values, such as 'IN' or 'NOT_IN'.
+   */
+  values?: string[];
+};
+
+/**
+ * Represents a group of filters used to query data within HubSpot. This component is used to define criteria for filtering records in various API endpoints.
+ */
+export type ProductsFilterGroup = {
+  /**
+   * An array of filter objects that define the criteria for the search. Each filter specifies a property, an operator, and a value to filter by.
+   */
+  filters: ProductsFilter[];
+};
+
+/**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type ProductsForwardPaging = {
+  next?: ProductsNextPage;
 };
 
 /**
@@ -25175,6 +26977,42 @@ export type ProductsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type ProductsNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next page of results in a paginated response.
+   */
+  after: string;
+  /**
+   * A string representing the URL link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type ProductsPaging = {
+  next?: ProductsNextPage;
+  prev?: ProductsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type ProductsPreviousPage = {
+  /**
+   * A string token used to retrieve the previous page of results.
+   */
+  before: string;
+  /**
+   * A URL string that links to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -25209,7 +27047,7 @@ export type ProductsPublicObjectSearchRequest = {
   /**
    * An array of filter groups used to refine the search results. Each filter group contains a set of filters that are applied together.
    */
-  filterGroups: FilterGroup[];
+  filterGroups: ProductsFilterGroup[];
   /**
    * An integer indicating the maximum number of results to return.
    */
@@ -25316,6 +27154,26 @@ export type ProductsSimplePublicObjectBatchInput = {
   objectWriteTraceId?: string;
   /**
    * An object containing key-value pairs where each key is a property name and each value is the property's value. This is used to define the attributes of the CRM objects in the batch.
+   */
+  properties: {
+    [key: string]: string;
+  };
+};
+
+/**
+ * An input object that contains a collection of objects to be created together in a batch.
+ */
+export type ProductsSimplePublicObjectBatchInputForCreate = {
+  /**
+   * An array of associations that define relationships between the CRM objects being created and other objects. Each association is specified using the PublicAssociationsForObject schema.
+   */
+  associations: ProductsPublicAssociationsForObject[];
+  /**
+   * A string used to trace the write operation for debugging or logging purposes.
+   */
+  objectWriteTraceId?: string;
+  /**
+   * An object containing key-value pairs where keys are property names and values are the corresponding property values for the CRM objects being created.
    */
   properties: {
     [key: string]: string;
@@ -25637,6 +27495,16 @@ export type ProjectsBatchInputSimplePublicObjectBatchInputUpsert = {
 };
 
 /**
+ * Represents a batch input payload containing a list of simple public object IDs. This component is used when performing batch operations on multiple objects within HubSpot.
+ */
+export type ProjectsBatchInputSimplePublicObjectId = {
+  /**
+   * An array of SimplePublicObjectId objects, each containing an ID of a CRM object to be processed. This property is required.
+   */
+  inputs: ProjectsSimplePublicObjectId[];
+};
+
+/**
  * A public object batch response object
  */
 export type ProjectsBatchResponseSimplePublicObject = {
@@ -25744,7 +27612,7 @@ export type ProjectsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type ProjectsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: ProjectsPaging;
   /**
    * An array of associated IDs, each represented by an object containing the ID and type. This property is required.
    */
@@ -25755,7 +27623,7 @@ export type ProjectsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type ProjectsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ProjectsForwardPaging;
   /**
    * An array of objects, each containing multiple associations and their respective labels. Each object includes the associated object ID and the types of associations with labels.
    */
@@ -25766,7 +27634,7 @@ export type ProjectsCollectionResponseMultiAssociatedObjectWithLabelForwardPagin
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type ProjectsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ProjectsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, representing the CRM objects retrieved in the current page.
    */
@@ -25777,7 +27645,7 @@ export type ProjectsCollectionResponseSimplePublicObjectWithAssociationsForwardP
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type ProjectsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: ProjectsPaging;
   /**
    * An array of SimplePublicObject items, each representing a public object with its properties.
    */
@@ -25838,6 +27706,13 @@ export type ProjectsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type ProjectsForwardPaging = {
+  next?: ProjectsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type ProjectsMultiAssociatedObjectWithLabel = {
@@ -25849,6 +27724,42 @@ export type ProjectsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which associations are being made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type ProjectsNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A string representing the URL link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type ProjectsPaging = {
+  next?: ProjectsNextPage;
+  prev?: ProjectsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type ProjectsPreviousPage = {
+  /**
+   * A string token used to identify the position before the current page in the pagination sequence.
+   */
+  before: string;
+  /**
+   * A URL string that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -26779,24 +28690,6 @@ export type PropertyUpdate = {
 };
 
 /**
- * The PublicAllPropertyTypesOperation component represents a filter operation that can handle various property types within the HubSpot API. It is used to specify conditions for filtering objects based on their properties, and it is typically utilized in search or filter operations.
- */
-export type PublicAllPropertyTypesOperation = {
-  /**
-   * A boolean indicating whether objects with no value set for the property should be included in the operation. This property is required.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation being performed. This property is required.
-   */
-  operationType: "ALL_PROPERTY";
-  /**
-   * A string representing the operator used in the filter operation. This property is required.
-   */
-  operator: string;
-};
-
-/**
  * Represents the associations for a specific object in HubSpot, detailing the types of associations and the related objects involved.
  */
 export type PublicAssociationsForObject = {
@@ -26910,6 +28803,205 @@ export type PublicCreateSequenceUserViewResponse = {
   lastName?: string;
 };
 
+export type PublicDashboard = {
+  /**
+   * Whether the dashboard is archived.
+   */
+  archived: boolean;
+  /**
+   * If the dashboard is archived, the date and time when the dashboard was archived, in ISO 8601 format. Absent if the dashboard is not archived.
+   */
+  archivedAt?: string;
+  /**
+   * The ID of the business unit that the dashboard is associated with.
+   */
+  businessUnitId: string;
+  /**
+   * The date and time when the dashboard was created, in ISO 8601 format.
+   */
+  createdAt: string;
+  /**
+   * The ID of the user who created the dashboard. May be absent.
+   */
+  createdByUserId?: string;
+  /**
+   * A description of the dashboard. May be absent.
+   */
+  description?: string;
+  /**
+   * The ID of the dashboard.
+   */
+  id: string;
+  /**
+   * The date and time when the dashboard was last viewed, in ISO 8601 format. Absent if it has not been viewed yet.
+   */
+  lastViewedAt?: string;
+  /**
+   * The ID of the user who last viewed the dashboard. Absent if it has not been viewed yet.
+   */
+  lastViewedByUserId?: string;
+  /**
+   * The name of the dashboard.
+   */
+  name: string;
+  /**
+   * The ID of the user who owns the dashboard. Absent if the dashboard is currently unowned.
+   */
+  ownerUserId?: string;
+  permissions?: PublicDashboardPermissions;
+  /**
+   * Array of objects representing the tags that the dashboard is tagged with.
+   *
+   * For GET endpoints, only returned when requested by including the `tags` field in the `properties` query parameter. For other endpoints, returned when applicable.
+   */
+  tags?: PublicTag[];
+  /**
+   * The date and time when the dashboard was last updated, in ISO 8601 format.
+   */
+  updatedAt: string;
+  /**
+   * The ID of the user who last updated the dashboard. May be absent.
+   */
+  updatedByUserId?: string;
+  /**
+   * An array of objects representing the widgets on the dashboard.
+   *
+   * For GET endpoints, only returned when requested by including the `widgets` field in the `properties` query parameter. For other endpoints, returned when applicable.
+   */
+  widgets?: PublicDashboardWidget[];
+};
+
+export type PublicDashboardCloneRequest = {
+  /**
+   * Whether to create clones of the reports from the original dashboard to use on the cloned dashboard (`true`), or reference the same report objects as the original dashboard (`false`). Optional, defaults to `true`.
+   */
+  cloneReports: boolean;
+  /**
+   * The name of the cloned dashboard.
+   */
+  name: string;
+  permissions: PublicDashboardPermissions;
+};
+
+export type PublicDashboardCreateRequest = {
+  /**
+   * The ID of the business unit to associate the new dashboard with. Optional, the account's default is used by default.
+   */
+  businessUnitId?: string;
+  /**
+   * A description of the new dashboard. Optional.
+   */
+  description?: string;
+  /**
+   * The name of the new dashboard.
+   */
+  name: string;
+  permissions: PublicDashboardPermissions;
+  /**
+   * Array of IDs of reports that should be added to the dashboard after creation. Optional.
+   */
+  reportIdsToAdd?: string[];
+};
+
+export type PublicDashboardExportRequest = {
+  /**
+   * The type of export to perform. Valid values are:
+   * - `SCREENSHOT`: Individual report screenshots.
+   * - `PDF`: PDF with individual report screenshots.
+   * - `PPTX`: PPTX with individual report screenshots.
+   * - `ZIP`: ZIP of individual report screenshots.
+   * - `CSV`: ZIP with one or more CSV files per report.
+   * - `XLS`: ZIP with one XLS file per report, each with one or more sheets.
+   * - `XLSX`: ZIP with one XLSX file per report, each with one or more sheets.
+   */
+  exportType: "CSV" | "PDF" | "PPTX" | "SCREENSHOT" | "XLS" | "XLSX" | "ZIP";
+  /**
+   * The message to include with the export. Optional, empty by default.
+   */
+  message?: string;
+  /**
+   * Array of user IDs to send the export to. If absent or empty, the requesting user is used as the sole recipient; otherwise, this exact set of users is used.
+   */
+  recipientUserIds?: string[];
+  /**
+   * Array of IDs of reports to optionally narrow the export to. IDs of reports that are not on the dashboard are ignored. If absent or empty, all reports on the dashboard are included.
+   */
+  reportIds?: string[];
+  /**
+   * The subject line to use for the export. If absent, the name of the requested report will be used. Max length of 100 characters.
+   */
+  subject?: string;
+};
+
+export type PublicDashboardPermissions = {
+  /**
+   * The type of permission to apply to the report. Valid values are:
+   * - PRIVATE: The report is only accessible to its owner and administrators.
+   * - EVERYONE_VIEW: The report is viewable by everyone.
+   * - EVERYONE_EDIT: The report is viewable and editable by everyone.
+   * - SPECIFIC: In addition to the owner, specific users and/or teams are granted VIEW or EDIT permissions. The `specificPermissions` field must also be present.
+   */
+  permissionType: "EVERYONE_EDIT" | "EVERYONE_VIEW" | "PRIVATE" | "SPECIFIC";
+  /**
+   * Array of specific permission grants. Must be present when `permissionType` is set to `SPECIFIC`, ignored otherwise.
+   *
+   * Dashboards can have one or two specific permission configurations: one for VIEW grants and/or one for EDIT grants. Specific users and/or teams receive either VIEW or EDIT permissions based on which configuration they appear in. A given user or team cannot appear in both VIEW and EDIT configurations.
+   */
+  specificPermissions?: PublicSpecificPermissionConfig[];
+};
+
+export type PublicDashboardUpdateRequest = {
+  /**
+   * Whether to archive (`true`) or restore (`false`) the dashboard. Cannot be combined with any other fields.
+   */
+  archived?: boolean;
+  /**
+   * The new business unit ID to use for the dashboard. Set to `null` to reset to the account's default business unit. Omit to leave unchanged.
+   */
+  businessUnitId?: JsonObject;
+  /**
+   * The new description to use for the dashboard. Set to `null` to clear the description. Omit to leave unchanged.
+   */
+  description?: JsonObject;
+  /**
+   * The new name to use for the dashboard. Omit to leave unchanged.
+   */
+  name?: string;
+  /**
+   * The ID of the user to change the dashboard's owner to. Omit to leave unchanged.
+   */
+  ownerUserId?: string;
+  permissions?: PublicDashboardPermissions;
+};
+
+export type PublicDashboardWidget = {
+  report?: PublicReport;
+  /**
+   * The ID of the report the widget contains.
+   */
+  reportId: string;
+  widgetLayout: PublicDashboardWidgetLayout;
+};
+
+export type PublicDashboardWidgetLayout = {
+  /**
+   * The height of the widget in the dashboard grid.
+   */
+  height: number;
+  /**
+   * The width of the widget in the dashboard grid.
+   */
+  width: number;
+  /**
+   * The 0-based absolute horizontal position of the widget in the dashboard grid.
+   */
+  x: number;
+  /**
+   * The 0-based absolute vertical position of the widget in the dashboard grid.
+   */
+  y: number;
+};
+
 /**
  * The PublicDatePoint component represents a specific point in time, defined by various time-related properties. It is used within the API to specify or reference exact dates and times, potentially for operations that require precise time points.
  */
@@ -26957,32 +29049,6 @@ export type PublicDatePoint = {
 };
 
 /**
- * Represents an operation on a date-time property within the HubSpot ListAppService API. This component is used to define operations involving date-time properties, such as filtering or querying data based on specific date-time criteria.
- */
-export type PublicDateTimePropertyOperation = {
-  /**
-   * A boolean indicating whether objects with no value set for the property should be included in the operation.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string representing the type of operation being performed. The default value is 'DATE_TIME'.
-   */
-  operationType: "DATETIME";
-  /**
-   * A string specifying the operator used in the operation.
-   */
-  operator: string;
-  /**
-   * A boolean indicating whether the operation requires conversion based on time zones.
-   */
-  requiresTimeZoneConversion: boolean;
-  /**
-   * An integer representing a Unix timestamp in milliseconds, used as a reference point for the operation.
-   */
-  timestamp: number;
-};
-
-/**
  * The PublicDefaultAssociation component represents the default association configuration between two objects in HubSpot. It is used to define how objects are related to each other within the platform.
  */
 export type PublicDefaultAssociation_1 = {
@@ -27015,28 +29081,6 @@ export type PublicEmailPatternResponse = {
 };
 
 /**
- * Represents an operation for handling enumeration properties within the API. This component is used to define operations that involve enumeration types, specifying how they should be processed or filtered.
- */
-export type PublicEnumerationPropertyOperation = {
-  /**
-   * A boolean indicating whether objects with no value set should be included in the operation.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation, with a default value of 'ENUMERATION'.
-   */
-  operationType: "ENUMERATION";
-  /**
-   * A string representing the operator used in the enumeration operation.
-   */
-  operator: string;
-  /**
-   * An array of strings representing the enumeration values involved in the operation.
-   */
-  values: string[];
-};
-
-/**
  * PublicEventFilterMetadata is a schema used within the ListAppService API to define metadata for event filters. It is utilized to specify the criteria for filtering events based on certain properties and operations.
  */
 export type PublicEventFilterMetadata = {
@@ -27044,29 +29088,67 @@ export type PublicEventFilterMetadata = {
    * Defines the operation to be applied to the property for filtering. It is a string value.
    */
   operation:
-    | ListsPublicBoolPropertyOperation
-    | ListsPublicNumberPropertyOperation
-    | ListsPublicStringPropertyOperation
-    | PublicDateTimePropertyOperation
-    | ListsPublicRangedDatePropertyOperation
-    | ListsPublicComparativePropertyUpdatedOperation
-    | ListsPublicComparativeDatePropertyOperation
-    | ListsPublicRollingDateRangePropertyOperation
+    | AutomationV4PublicBoolPropertyOperation
+    | AutomationV4PublicNumberPropertyOperation
+    | AutomationV4PublicStringPropertyOperation
+    | AutomationV4PublicDateTimePropertyOperation
+    | AutomationV4PublicRangedDatePropertyOperation
+    | AutomationV4PublicComparativePropertyUpdatedOperation
+    | AutomationV4PublicComparativeDatePropertyOperation
+    | AutomationV4PublicRollingDateRangePropertyOperation
     | PublicRollingPropertyUpdatedOperation
-    | PublicEnumerationPropertyOperation
-    | PublicAllPropertyTypesOperation
-    | ListsPublicRangedNumberPropertyOperation
-    | ListsPublicMultiStringPropertyOperation
-    | ListsPublicDatePropertyOperation
-    | ListsPublicCalendarDatePropertyOperation
-    | PublicTimePointOperation
-    | PublicRangedTimeOperation
+    | AutomationV4PublicEnumerationPropertyOperation
+    | AutomationV4PublicAllPropertyTypesOperation
+    | AutomationV4PublicRangedNumberPropertyOperation
+    | AutomationV4PublicMultiStringPropertyOperation
+    | AutomationV4PublicDatePropertyOperation
+    | AutomationV4PublicCalendarDatePropertyOperation
+    | AutomationV4PublicTimePointOperation
+    | AutomationV4PublicRangedTimeOperation
     | PublicComparativeStringPropertyOperation
     | PublicComparativeNumberPropertyOperation;
   /**
    * Represents the specific property of the event that the filter is targeting. It is a string value.
    */
   property: string;
+};
+
+export type PublicFavorite = {
+  /**
+   * A number used to determine where in the overall ordering this favorite should be sorted. Optional; favorites without an explicit `displayOrder` will be last in the favorite list.
+   */
+  displayOrder?: number;
+  /**
+   * The ID of the favorited report or dashboard.
+   */
+  objectId: string;
+  /**
+   * The name of the favorited report or dashboard.
+   */
+  objectName: string;
+  /**
+   * The type of the favorited object. Possible values are:
+   * - `DASHBOARD`
+   * - `REPORT`
+   */
+  objectType: "DASHBOARD" | "REPORT";
+};
+
+export type PublicFavoriteRequest = {
+  /**
+   * A number used to determine where in the overall ordering this favorite should be sorted. Optional; favorites without an explicit `displayOrder` will be last in the favorite list.
+   */
+  displayOrder?: number;
+  /**
+   * The ID of the report or dashboard to favorite.
+   */
+  objectId: string;
+  /**
+   * The type of object to favorite. Possible values are:
+   * - `DASHBOARD`
+   * - `REPORT`
+   */
+  objectType: "DASHBOARD" | "REPORT";
 };
 
 export type PublicFolder = {
@@ -27209,86 +29291,443 @@ export type PublicOwner = {
   userIdIncludingInactive?: number;
 };
 
-/**
- * Represents a reference to a specific quarter, including details such as the day, month, and time components. This component is used in the API to specify or retrieve information related to a particular quarter.
- */
-export type PublicQuarterReference = {
+export type PublicPermissionGrant = {
   /**
-   * An integer representing the day of the month.
+   * The type of entity to grant permissions to, either `USER` or `TEAM`.
    */
-  day: number;
+  grantType: "TEAM" | "USER";
   /**
-   * An integer representing the hour of the day.
+   * The ID of the user or team to grant permissions to.
    */
-  hour?: number;
-  /**
-   * An integer representing the millisecond within the second.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute within the hour.
-   */
-  minute?: number;
-  /**
-   * An integer representing the month of the year.
-   */
-  month: number;
-  /**
-   * A string indicating the type of reference, which is 'QUARTER' for this component.
-   */
-  referenceType: "QUARTER";
-  /**
-   * An integer representing the second within the minute.
-   */
-  second?: number;
+  granteeId: string;
 };
 
-/**
- * Represents a time-based range operation used within the ListAppService API to filter or manipulate data based on time constraints. This component is utilized in scenarios where operations need to consider a range of time points, such as filtering records within a specific time frame.
- */
-export type PublicRangedTimeOperation = {
+export type PublicRecurringDashboardExport = {
   /**
-   * A boolean indicating whether objects with no value set should be included in the operation.
+   * The date and time when the report was created, in ISO 8601 format.
    */
-  includeObjectsWithNoValueSet: boolean;
+  createdAt: string;
   /**
-   * A string specifying the behavior of the lower bound endpoint in the time range.
+   * The ID of the user who created the recurring export. May be absent.
    */
-  lowerBoundEndpointBehavior?: string;
+  createdByUserId: string;
   /**
-   * An object representing the lower bound time point of the range, which can be a date point, indexed time point, or property-referenced time.
+   * The ID of the dashboard that the recurring export will export.
    */
-  lowerBoundTimePoint:
-    | PublicDatePoint
-    | ListsPublicIndexedTimePoint
-    | ListsPublicPropertyReferencedTime;
+  dashboardId: string;
   /**
-   * A string indicating the operation type, which is related to time range operations.
+   * The type of export performed. Possible values are:
+   * - `SCREENSHOT`: Individual report screenshots.
+   * - `PDF`: PDF with individual report screenshots.
+   * - `PPTX`: PPTX with individual report screenshots.
+   * - `ZIP`: ZIP of individual report screenshots.
+   * - `CSV`: ZIP with one or more CSV files per report.
+   * - `XLS`: ZIP with one XLS file per report, each with one or more sheets.
+   * - `XLSX`: ZIP with one XLSX file per report, each with one or more sheets.
    */
-  operationType: string;
+  exportType: "CSV" | "PDF" | "PPTX" | "SCREENSHOT" | "XLS" | "XLSX" | "ZIP";
   /**
-   * A string representing the operator used in the time range operation.
+   * The ID of the recurring dashboard export.
    */
-  operator: string;
+  id: string;
   /**
-   * A string that defines the property parser used in the operation.
+   * The message sent in the export.
    */
-  propertyParser?: string;
+  message: string;
   /**
-   * A string indicating the type of operation, which is 'TIME_RANGED'.
+   * The recurring export's name, for identification in HubSpot (not shown to export recipients).
    */
-  type: "TIME_RANGED";
+  name: string;
   /**
-   * A string specifying the behavior of the upper bound endpoint in the time range.
+   * The ID of the user who owns the recurring export. The export is performed using this user's data permissions.
    */
-  upperBoundEndpointBehavior?: string;
+  ownerUserId: string;
   /**
-   * An object representing the upper bound time point of the range, which can be a date point, indexed time point, or property-referenced time.
+   * Array of user IDs that the export is sent to.
    */
-  upperBoundTimePoint:
-    | PublicDatePoint
-    | ListsPublicIndexedTimePoint
-    | ListsPublicPropertyReferencedTime;
+  recipientUserIds?: string[];
+  /**
+   * Array of IDs of reports on the target dashboard which should be included in the export, if present. All reports on the dashboard are included if absent.
+   */
+  reportIds?: string[];
+  schedule: PublicRecurringExportSchedule;
+  /**
+   * The subject line sent in the export.
+   */
+  subject: string;
+  /**
+   * The date and time when the report was last updated, in ISO 8601 format.
+   */
+  updatedAt: string;
+};
+
+export type PublicRecurringDashboardExportCreateRequest = {
+  /**
+   * The ID of the dashboard that the recurring export should export.
+   */
+  dashboardId: string;
+  /**
+   * The type of export to perform. Possible values are:
+   * - `SCREENSHOT`: Individual report screenshots.
+   * - `PDF`: PDF with individual report screenshots.
+   * - `PPTX`: PPTX with individual report screenshots.
+   * - `ZIP`: ZIP of individual report screenshots.
+   * - `CSV`: ZIP with one or more CSV files per report.
+   * - `XLS`: ZIP with one XLS file per report, each with one or more sheets.
+   * - `XLSX`: ZIP with one XLSX file per report, each with one or more sheets.
+   */
+  exportType: "CSV" | "PDF" | "PPTX" | "SCREENSHOT" | "XLS" | "XLSX" | "ZIP";
+  /**
+   * The message to include with the export. Max length of 5000 characters.
+   */
+  message: string;
+  /**
+   * The recurring export's name, for identification in HubSpot (not shown to export recipients).  Max length of 255 characters.
+   */
+  name: string;
+  /**
+   * The ID of the user who should own the recurring export. The export is performed using this user's data permissions.
+   *
+   * **Note:** apps with account-level access MUST set this to explicitly specify an owning user. For apps with user-level access, optional; if not specified, the requesting user is used by default. In all cases, the specified user must have at least VIEW permissions on the recurring export's target dashboard.
+   */
+  ownerUserId?: string;
+  /**
+   * Array of user IDs to send the export to.  If absent or empty, the owner user is used as the sole recipient; otherwise, this exact set of users is used.
+   */
+  recipientUserIds?: string[];
+  /**
+   * Array of IDs of reports on the target dashboard which should be included in the export, if present. All reports on the dashboard are included if absent.
+   */
+  reportIds?: string[];
+  schedule: PublicRecurringExportSchedule;
+  /**
+   * The subject line to use for the export. Max length of 100 characters.
+   */
+  subject: string;
+};
+
+export type PublicRecurringDashboardExportUpdateRequest = {
+  /**
+   * The new type of export to use for the recurring export. Possible values are:
+   * - `SCREENSHOT`: Individual report screenshots.
+   * - `PDF`: PDF with individual report screenshots.
+   * - `PPTX`: PPTX with individual report screenshots.
+   * - `ZIP`: ZIP of individual report screenshots.
+   * - `CSV`: ZIP with one or more CSV files per report.
+   * - `XLS`: ZIP with one XLS file per report, each with one or more sheets.
+   * - `XLSX`: ZIP with one XLSX file per report, each with one or more sheets.
+   *
+   * Omit to leave unchanged.
+   */
+  exportType?: "CSV" | "PDF" | "PPTX" | "SCREENSHOT" | "XLS" | "XLSX" | "ZIP";
+  /**
+   * The new message to include with the export. Max length of 5000 characters. Omit to leave unchanged.
+   */
+  message?: string;
+  /**
+   * The new name to use for the recurring export. Max length of 255 characters. Omit to leave unchanged.
+   */
+  name?: string;
+  /**
+   * The ID of the new user to use as the recurring export owner. The export will be performed using this user's data permissions. The user specified must have at least VIEW permissions on the recurring export's target dashboard. Omit to leave unchanged.
+   */
+  ownerUserId?: string;
+  /**
+   * The new set of user IDs to send the export to. If present, must be non-empty. Omit to leave unchanged.
+   */
+  recipientUserIds?: string[];
+  /**
+   * The new set of report IDs to narrow the export to. Send an empty array to clear the existing set. Omit to leave unchanged.
+   */
+  reportIds?: string[];
+  schedule?: PublicRecurringExportSchedule;
+  /**
+   * The new subject line to use for the export. Max length of 100 characters. Omit to leave unchanged.
+   */
+  subject?: string;
+};
+
+export type PublicRecurringExportSchedule = {
+  /**
+   * The frequency with which to send the recurring export. Also determines how the `scheduledDays` field is used. One of the following:
+   * - `DAILY`: The export is sent daily at `scheduledHour`. The `scheduledDays` field is not used.
+   * - `WEEKLY`: The export is sent weekly at `scheduledHour`, one or more days of the week. The `scheduledDays` field must be used to specify one or more days.
+   * - `MONTHLY`: The export is sent monthly at `scheduledHour`, one or more days of the month. The `scheduledDays` field must be used to specify one or more days.
+   */
+  frequency: "DAILY" | "MONTHLY" | "WEEKLY";
+  /**
+   * The day(s) of the week or month on which to send the recurring export. The exact usage of this field differs depending on whether `frequency` is `WEEKLY` or `MONTHLY`:
+   * - `WEEKLY`: Values must be in the range `1` to `7`, inclusive. `1` represents Monday, `7` represents Sunday.
+   * - `MONTHLY`: Values must be in the range `1` to `31`, inclusive. `1` represents the first day of the month, and so on. Days `29`, `30`, and/or `31` will clamp to the last day of the month for months that have fewer days.
+   *
+   * At least one day must be specified when `frequency` is `WEEKLY` or `MONTHLY`; more than one may be specified to send the recurring export multiple times a week/month.
+   */
+  scheduledDays?: number[];
+  /**
+   * The hour of the day at which to send the recurring export. An hour in the range `0` (12am/midnight) to `23` (11pm), inclusive.
+   *
+   * The hour is interpreted according to the account's time zone. For example, `9` indicates 9am in the account's time zone.
+   */
+  scheduledHour: number;
+};
+
+export type PublicRecurringReportExport = {
+  /**
+   * The date and time when the report was created, in ISO 8601 format.
+   */
+  createdAt: string;
+  /**
+   * The ID of the user who created the recurring export. May be absent.
+   */
+  createdByUserId: string;
+  /**
+   * The type of export performed. Possible values are:
+   * - `SCREENSHOT`: Screenshot of the report.
+   * - `CSV`: ZIP with one or more CSV files.
+   * - `XLS`: XLS file with one or more sheets.
+   * - `XLSX`: XLSX file with one or more sheets.
+   */
+  exportType: "CSV" | "SCREENSHOT" | "XLS" | "XLSX";
+  /**
+   * The ID of the recurring report export.
+   */
+  id: string;
+  /**
+   * The message sent in the export.
+   */
+  message: string;
+  /**
+   * The recurring export's name, for identification in HubSpot (not shown to export recipients).
+   */
+  name: string;
+  /**
+   * The ID of the user who owns the recurring export. The export is performed using this user's data permissions.
+   */
+  ownerUserId: string;
+  /**
+   * Array of user IDs that the export is sent to.
+   */
+  recipientUserIds?: string[];
+  /**
+   * The ID of the report that the recurring export will export.
+   */
+  reportId: string;
+  schedule: PublicRecurringExportSchedule;
+  /**
+   * The subject line sent in the export.
+   */
+  subject: string;
+  /**
+   * The date and time when the report was last updated, in ISO 8601 format.
+   */
+  updatedAt: string;
+};
+
+export type PublicRecurringReportExportCreateRequest = {
+  /**
+   * The type of export to perform. Possible values are:
+   * - `SCREENSHOT`: Screenshot of the report.
+   * - `CSV`: ZIP with one or more CSV files.
+   * - `XLS`: XLS file with one or more sheets.
+   * - `XLSX`: XLSX file with one or more sheets.
+   */
+  exportType: "CSV" | "SCREENSHOT" | "XLS" | "XLSX";
+  /**
+   * The message to include with the export. Max length of 5000 characters.
+   */
+  message: string;
+  /**
+   * The recurring export's name, for identification in HubSpot (not shown to export recipients). Max length of 255 characters.
+   */
+  name: string;
+  /**
+   * The ID of the user who should own the recurring export. The export is performed using this user's data permissions.
+   *
+   * **Note:** apps with account-level access MUST set this to explicitly specify an owning user. For apps with user-level access, optional; if not specified, the requesting user is used by default. In all cases, the specified user must have at least VIEW permissions on the recurring export's target report.
+   */
+  ownerUserId?: string;
+  /**
+   * Array of user IDs to send the export to. If absent or empty, the owner user is used as the sole recipient; otherwise, this exact set of users is used.
+   */
+  recipientUserIds?: string[];
+  /**
+   * The ID of the report that the recurring export should export.
+   */
+  reportId: string;
+  schedule: PublicRecurringExportSchedule;
+  /**
+   * The subject line to use for the export. Max length of 100 characters.
+   */
+  subject: string;
+};
+
+export type PublicRecurringReportExportUpdateRequest = {
+  /**
+   * The new type of export to use for the recurring export. Possible values are:
+   * - `SCREENSHOT`: Screenshot of the report.
+   * - `CSV`: ZIP with one or more CSV files.
+   * - `XLS`: XLS file with one or more sheets.
+   * - `XLSX`: XLSX file with one or more sheets.
+   *
+   * Omit to leave unchanged.
+   */
+  exportType?: "CSV" | "SCREENSHOT" | "XLS" | "XLSX";
+  /**
+   * The new message to include with the export. Max length of 5000 characters. Omit to leave unchanged.
+   */
+  message?: string;
+  /**
+   * The new name to use for the recurring export. Max length of 255 characters. Omit to leave unchanged.
+   */
+  name?: string;
+  /**
+   * The ID of the new user to use as the recurring export owner. The export will be performed using this user's data permissions. The user specified must have at least VIEW permissions on the recurring export's target report. Omit to leave unchanged.
+   */
+  ownerUserId?: string;
+  /**
+   * The new set of user IDs to send the export to. If present, must be non-empty. Omit to leave unchanged.
+   */
+  recipientUserIds?: string[];
+  schedule?: PublicRecurringExportSchedule;
+  /**
+   * The new subject line to use for the export. Max length of 100 characters. Omit to leave unchanged.
+   */
+  subject?: string;
+};
+
+export type PublicReport = {
+  /**
+   * Whether the report is archived.
+   */
+  archived: boolean;
+  /**
+   * If the report is archived, the date and time when the report was archived, in ISO 8601 format. Absent if the report is not archived.
+   */
+  archivedAt?: string;
+  /**
+   * The ID of the business unit that the report is associated with.
+   */
+  businessUnitId: string;
+  /**
+   * The date and time when the report was created, in ISO 8601 format.
+   */
+  createdAt: string;
+  /**
+   * The ID of the user who created the report. May be absent.
+   */
+  createdByUserId?: string;
+  /**
+   * Array of IDs of the dashboards that this report is on.
+   *
+   * For GET endpoints, only returned when requested by including the `dashboardIds` field in the `properties` query parameter. For other endpoints, not returned.
+   */
+  dashboardIds?: string[];
+  /**
+   * A description of the report. May be absent.
+   */
+  description?: string;
+  /**
+   * The ID of the report.
+   */
+  id: string;
+  /**
+   * The date and time when the report was last viewed, in ISO 8601 format. Absent if it has not been viewed yet.
+   */
+  lastViewedAt?: string;
+  /**
+   * The ID of the user who last viewed the report. Absent if it has not been viewed yet.
+   */
+  lastViewedByUserId?: string;
+  /**
+   * The name of the report.
+   */
+  name: string;
+  /**
+   * The ID of the user who owns the report. Absent if the report is currently unowned.
+   */
+  ownerUserId?: string;
+  permissions?: PublicReportPermissions;
+  /**
+   * Array of objects representing the tags that the report is tagged with.
+   *
+   * For GET endpoints, only returned when requested by including the `tags` field in the `properties` query parameter. For other endpoints, returned when applicable.
+   */
+  tags?: PublicTag[];
+  /**
+   * The date and time when the report was last updated, in ISO 8601 format.
+   */
+  updatedAt: string;
+  /**
+   * The ID of the user who last updated the report. May be absent.
+   */
+  updatedByUserId?: string;
+};
+
+export type PublicReportCloneRequest = {
+  /**
+   * The name of the cloned report.
+   */
+  name: string;
+  permissions: PublicReportPermissions;
+};
+
+export type PublicReportExportRequest = {
+  /**
+   * The type of export to perform. Valid values are:
+   * - `SCREENSHOT`: Screenshot of the report.
+   * - `CSV`: ZIP with one or more CSV files.
+   * - `XLS`: XLS file with one or more sheets.
+   * - `XLSX`: XLSX file with one or more sheets.
+   */
+  exportType: "CSV" | "SCREENSHOT" | "XLS" | "XLSX";
+  /**
+   * The message to include with the export. Optional, empty by default.
+   */
+  message?: string;
+  /**
+   * Array of user IDs to send the export to. If absent or empty, the requesting user is used as the sole recipient; otherwise, this exact set of users is used.
+   */
+  recipientUserIds?: string[];
+  /**
+   * The subject line to use for the export. If absent, the name of the requested report will be used. Max length of 100 characters.
+   */
+  subject?: string;
+};
+
+export type PublicReportPermissions = {
+  /**
+   * The type of permission to apply to the report. Valid values are:
+   * - PRIVATE: The report is only accessible to its owner and administrators.
+   * - EVERYONE_VIEW: The report is viewable by everyone.
+   * - EVERYONE_EDIT: The report is viewable and editable by everyone.
+   * - SPECIFIC: In addition to the owner, specific users and/or teams are granted VIEW or EDIT permissions. The `specificPermissions` field must also be present.
+   */
+  permissionType: "EVERYONE_EDIT" | "EVERYONE_VIEW" | "PRIVATE" | "SPECIFIC";
+  specificPermissions?: PublicSpecificPermissionConfig;
+};
+
+export type PublicReportUpdateRequest = {
+  /**
+   * Whether to archive (`true`) or restore (`false`) the report. Cannot be combined with any other fields.
+   */
+  archived?: boolean;
+  /**
+   * The new business unit ID to use for the report. Set to `null` to reset to the account's default business unit. Omit to leave unchanged.
+   */
+  businessUnitId?: JsonObject;
+  /**
+   * The new description to use for the report. Set to `null` to clear the description. Omit to leave unchanged.
+   */
+  description?: JsonObject;
+  /**
+   * The new name to use for the report. Omit to leave unchanged.
+   */
+  name?: string;
+  /**
+   * The ID of the user to change the report's owner to. Omit to leave unchanged.
+   */
+  ownerUserId?: string;
+  permissions?: PublicReportPermissions;
 };
 
 /**
@@ -27884,6 +30323,128 @@ export type PublicSequenceTimelinePointResponse = {
   meetingsBooked: number;
 };
 
+export type PublicSpecificPermissionConfig = {
+  /**
+   * An array of grants detailing the users and/or teams to grant the specific permission to. At least one grantee must be specified.
+   */
+  grants?: PublicPermissionGrant[];
+  /**
+   * The type of permission granted, either `VIEW` or `EDIT`.
+   */
+  permissionType: "EDIT" | "VIEW";
+};
+
+export type PublicTag = {
+  /**
+   * The color to display the tag with. Possible values are:
+   * - `BLUE`
+   * - `PINK`
+   * - `PURPLE`
+   * - `GREEN`
+   * - `ORANGE`
+   * - `GRAY`
+   * - `BLACK`
+   * - `RED`
+   * - `YELLOW`
+   */
+  color: "BLACK" | "BLUE" | "GRAY" | "GREEN" | "ORANGE" | "PINK" | "PURPLE" | "RED" | "YELLOW";
+  /**
+   * The date and time when the tag was created, in ISO 8601 format. May be absent.
+   */
+  createdAt?: string;
+  /**
+   * The ID of the user who created the tag. May be absent.
+   */
+  createdByUserId?: string;
+  /**
+   * A number used to determine where in the overall ordering this tag should be sorted. Optional; tags without an explicit `displayOrder` will be last in the tags list.
+   */
+  displayOrder?: number;
+  /**
+   * The ID for the tag.
+   */
+  id: string;
+  /**
+   * The name of the tag.
+   */
+  name: string;
+  /**
+   * The date and time when the tag was last updated, in ISO 8601 format. May be absent.
+   */
+  updatedAt?: string;
+  /**
+   * The ID of the user who last updated the tag. May be absent.
+   */
+  updatedByUserId?: string;
+};
+
+export type PublicTagAssociation = {
+  /**
+   * The ID of the report or dashboard the tag is associated with.
+   */
+  objectId: string;
+  /**
+   * The type of object the tag is associated with. Possible values are:
+   * - `DASHBOARD`
+   * - `REPORT`
+   */
+  objectType: "DASHBOARD" | "REPORT";
+  /**
+   * The ID of the tag associated with the report or dashboard.
+   */
+  tagId: string;
+};
+
+export type PublicTagRequest = {
+  /**
+   * The color to display the tag with. Possible values are:
+   * - `BLUE`
+   * - `PINK`
+   * - `PURPLE`
+   * - `GREEN`
+   * - `ORANGE`
+   * - `GRAY`
+   * - `BLACK`
+   * - `RED`
+   * - `YELLOW`
+   */
+  color: "BLACK" | "BLUE" | "GRAY" | "GREEN" | "ORANGE" | "PINK" | "PURPLE" | "RED" | "YELLOW";
+  /**
+   * A number used to determine where in the overall ordering this tag should be sorted. Optional; tags without an explicit `displayOrder` will be last in the tags list.
+   */
+  displayOrder?: number;
+  /**
+   * The name of the tag.
+   */
+  name: string;
+};
+
+export type PublicTagUpdateRequest = {
+  /**
+   * The new color to display the tag with. Possible values are:
+   * - `BLUE`
+   * - `PINK`
+   * - `PURPLE`
+   * - `GREEN`
+   * - `ORANGE`
+   * - `GRAY`
+   * - `BLACK`
+   * - `RED`
+   * - `YELLOW`
+   *
+   * Omit to leave unchanged.
+   */
+  color?: "BLACK" | "BLUE" | "GRAY" | "GREEN" | "ORANGE" | "PINK" | "PURPLE" | "RED" | "YELLOW";
+  /**
+   * The new number to use to determine where in the overall ordering this tag should be sorted. Omit to leave unchanged, send `null` to clear; tags without an explicit `displayOrder` will be last in the tags list.
+   */
+  displayOrder?: JsonObject;
+  /**
+   * The new name to use for the tag. Omit to leave unchanged.
+   */
+  name?: string;
+};
+
 export type PublicTaskPatternResponseV2 = {
   /**
    * The date and time when this task pattern was created, in ISO 8601 format.
@@ -28031,66 +30592,6 @@ export type PublicTimeOffset = {
    * A string representing the unit of time for the offset. Valid values include 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', and 'YEAR'.
    */
   timeUnit: string;
-};
-
-/**
- * Represents a time point operation used in filtering or querying data based on specific time-related criteria. This component is typically used in scenarios where time-based operations are required, such as filtering records by a specific date or time point.
- */
-export type PublicTimePointOperation = {
-  /**
-   * A string describing the behavior of the endpoint in the context of the time point operation.
-   */
-  endpointBehavior?: string;
-  /**
-   * A boolean indicating whether to include objects that have no value set for the time point.
-   */
-  includeObjectsWithNoValueSet: boolean;
-  /**
-   * A string indicating the type of operation, which is 'TIME_POINT' by default.
-   */
-  operationType: "TIME_POINT";
-  /**
-   * A string representing the operator used in the time point operation.
-   */
-  operator: string;
-  /**
-   * A string representing the parser used for the property in the time point operation.
-   */
-  propertyParser?: string;
-  /**
-   * An object representing the specific time point used in the operation. It can be one of several types, such as a date point, indexed time point, or property-referenced time.
-   */
-  timePoint: PublicDatePoint | ListsPublicIndexedTimePoint | ListsPublicPropertyReferencedTime;
-  /**
-   * A string indicating the specific type of the time point operation.
-   */
-  type: string;
-};
-
-/**
- * Represents a reference to the current day, used in time-related operations within the API. This component is typically utilized when specifying or manipulating time points relative to today's date.
- */
-export type PublicTodayReference = {
-  /**
-   * An integer representing the hour of the day.
-   */
-  hour?: number;
-  /**
-   * An integer representing the millisecond within the second.
-   */
-  millisecond?: number;
-  /**
-   * An integer representing the minute within the hour.
-   */
-  minute?: number;
-  /**
-   * A string indicating the type of reference, which is 'TODAY' by default.
-   */
-  referenceType: "TODAY";
-  /**
-   * An integer representing the second within the minute.
-   */
-  second?: number;
 };
 
 /**
@@ -28357,7 +30858,7 @@ export type QuotesBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type QuotesCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: QuotesPaging;
   /**
    * An array of associated IDs, where each item is an object containing an 'id' and 'type'.
    */
@@ -28368,7 +30869,7 @@ export type QuotesCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type QuotesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: QuotesForwardPaging;
   /**
    * An array of multi-associated objects with labels, each containing association details and the associated object ID.
    */
@@ -28379,7 +30880,7 @@ export type QuotesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging 
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type QuotesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: QuotesForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated data.
    */
@@ -28390,7 +30891,7 @@ export type QuotesCollectionResponseSimplePublicObjectWithAssociationsForwardPag
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type QuotesCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: QuotesPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual CRM object.
    */
@@ -28451,6 +30952,13 @@ export type QuotesFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type QuotesForwardPaging = {
+  next?: QuotesNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type QuotesMultiAssociatedObjectWithLabel = {
@@ -28462,6 +30970,42 @@ export type QuotesMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which associations are made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type QuotesNextPage = {
+  /**
+   * A string token used to identify the starting point for the next page of results.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to access the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type QuotesPaging = {
+  next?: QuotesNextPage;
+  prev?: QuotesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type QuotesPreviousPage = {
+  /**
+   * A string representing the cursor token used to access the previous page of results.
+   */
+  before: string;
+  /**
+   * A string containing the URL link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -28863,6 +31407,119 @@ export type QuotesValueWithTimestamp = {
   value: string;
 };
 
+export type ReportingBatchInputString = {
+  /**
+   * Array of report or dashboard IDs.
+   */
+  inputs: string[];
+};
+
+/**
+ * Represents detailed information about an error that occurred in the API. This component is used to provide additional context and specifics about errors, typically as part of an error response.
+ */
+export type ReportingErrorDetail = {
+  /**
+   * The status code associated with the error detail.
+   */
+  code?: string;
+  /**
+   * Context about the error condition, represented as an object with additional properties that are arrays of strings.
+   */
+  context?: {
+    [key: string]: string[];
+  };
+  /**
+   * The name of the field or parameter in which the error was found.
+   */
+  in?: string;
+  /**
+   * A human readable message describing the error along with remediation steps where appropriate.
+   */
+  message: string;
+  /**
+   * A specific category that contains more specific detail about the error.
+   */
+  subCategory?: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type ReportingNextPage = {
+  /**
+   * A string token representing the cursor for the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that links to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type ReportingPaging = {
+  next?: ReportingNextPage;
+  prev?: ReportingPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type ReportingPreviousPage = {
+  /**
+   * A string token representing the cursor for the previous page of results.
+   */
+  before: string;
+  /**
+   * A string URL that links to the previous page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Ye olde error
+ */
+export type ReportingStandardError = {
+  /**
+   * A string categorizing the type of error.
+   */
+  category: string;
+  /**
+   * An object containing additional context about the error, with keys as context names and values as arrays of strings.
+   */
+  context: {
+    [key: string]: string[];
+  };
+  /**
+   * An array of ErrorDetail objects providing further information about the error.
+   */
+  errors: ReportingErrorDetail[];
+  /**
+   * A string representing a unique identifier for the error.
+   */
+  id?: string;
+  /**
+   * An object mapping link names to their associated URIs, which may contain documentation or remediation steps related to the error.
+   */
+  links: {
+    [key: string]: string;
+  };
+  /**
+   * A string containing a human-readable message describing the error.
+   */
+  message: string;
+  /**
+   * A string indicating the status of the error.
+   */
+  status: number;
+  /**
+   * An object providing more specific categorization of the error.
+   */
+  subCategory?: JsonObject;
+};
+
 /**
  * The definition of an association
  */
@@ -28972,66 +31629,6 @@ export type SchemasObjectSchema = {
   updatedByUserId?: number;
 };
 
-export type SchemasObjectTypeDefinition = {
-  /**
-   * Indicates whether the object type allows properties that contain sensitive data.
-   */
-  allowsSensitiveProperties: boolean;
-  /**
-   * Indicates whether the object type is archived.
-   */
-  archived: boolean;
-  /**
-   * When the object type was created.
-   */
-  createdAt?: string;
-  /**
-   * A description of the object type.
-   */
-  description?: string;
-  /**
-   * An assigned unique ID for the object, including portal ID and object name.
-   */
-  fullyQualifiedName: string;
-  /**
-   * A unique ID for this object type. Will be defined as {meta-type}-{unique ID}.
-   */
-  id: string;
-  labels: SchemasObjectTypeDefinitionLabels;
-  /**
-   * A unique name for this object. For internal use only.
-   */
-  name: string;
-  /**
-   * A unique identifier for the object type.
-   */
-  objectTypeId: string;
-  /**
-   * The ID of the account that this object type is specific to.
-   */
-  portalId?: number;
-  /**
-   * The name of the primary property for this object. This will be displayed as primary on the HubSpot record page for this object type.
-   */
-  primaryDisplayProperty?: string;
-  /**
-   * The names of properties that should be **required** when creating an object of this type.
-   */
-  requiredProperties: string[];
-  /**
-   * Names of properties that will be indexed for this object type in by HubSpot's product search.
-   */
-  searchableProperties: string[];
-  /**
-   * The names of secondary properties for this object. These will be displayed as secondary on the HubSpot record page for this object type.
-   */
-  secondaryDisplayProperties: string[];
-  /**
-   * When the object type was last updated.
-   */
-  updatedAt?: string;
-};
-
 export type SchemasObjectTypeDefinitionLabels = {
   /**
    * The word for multiple objects. (There’s no way to change this later.)
@@ -29041,42 +31638,6 @@ export type SchemasObjectTypeDefinitionLabels = {
    * The word for one object. (There’s no way to change this later.)
    */
   singular?: string;
-};
-
-export type SchemasObjectTypeDefinitionPatch = {
-  /**
-   * Determines if the object type can include properties that are marked as sensitive.
-   */
-  allowsSensitiveProperties?: boolean;
-  /**
-   * Indicates whether the description of the object type should be cleared.
-   */
-  clearDescription: boolean;
-  /**
-   * A brief explanation of the object type.
-   */
-  description?: string;
-  labels?: SchemasObjectTypeDefinitionLabels;
-  /**
-   * The name of the primary property for this object. This will be displayed as primary on the HubSpot record page for this object type.
-   */
-  primaryDisplayProperty?: string;
-  /**
-   * The names of properties that should be **required** when creating an object of this type.
-   */
-  requiredProperties?: string[];
-  /**
-   * Specifies if the object type can be restored after being deleted.
-   */
-  restorable?: boolean;
-  /**
-   * Names of properties that will be indexed for this object type in by HubSpot's product search.
-   */
-  searchableProperties?: string[];
-  /**
-   * The names of secondary properties for this object. These will be displayed as secondary on the HubSpot record page for this object type.
-   */
-  secondaryDisplayProperties?: string[];
 };
 
 /**
@@ -29233,6 +31794,42 @@ export type SchemasPropertyModificationMetadata = {
    * Indicates whether the property's value is read-only.
    */
   readOnlyValue: boolean;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type SequencesNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type SequencesPaging = {
+  next?: SequencesNextPage;
+  prev?: SequencesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type SequencesPreviousPage = {
+  /**
+   * A string token used to retrieve the previous page of results.
+   */
+  before: string;
+  /**
+   * A string URL that points to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -29459,7 +32056,7 @@ export type ServicesBatchResponseSimplePublicUpsertObject = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type ServicesCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: ServicesPaging;
   /**
    * An array of associated IDs, each represented by an AssociatedId object. This property is required and contains the list of associations.
    */
@@ -29470,7 +32067,7 @@ export type ServicesCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type ServicesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ServicesForwardPaging;
   /**
    * An array of objects, each containing multiple associations with labels. These objects are of type MultiAssociatedObjectWithLabel.
    */
@@ -29481,7 +32078,7 @@ export type ServicesCollectionResponseMultiAssociatedObjectWithLabelForwardPagin
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type ServicesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: ServicesForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated properties and relationships.
    */
@@ -29492,7 +32089,7 @@ export type ServicesCollectionResponseSimplePublicObjectWithAssociationsForwardP
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type ServicesCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: ServicesPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual object in the collection.
    */
@@ -29553,6 +32150,13 @@ export type ServicesFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type ServicesForwardPaging = {
+  next?: ServicesNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type ServicesMultiAssociatedObjectWithLabel = {
@@ -29564,6 +32168,42 @@ export type ServicesMultiAssociatedObjectWithLabel = {
    * The ID of the object to which this object is associated.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type ServicesNextPage = {
+  /**
+   * A string token that indicates the position after the last item on the current page, used to retrieve the next set of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type ServicesPaging = {
+  next?: ServicesNextPage;
+  prev?: ServicesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type ServicesPreviousPage = {
+  /**
+   * A string token used to identify the position of the previous page in the pagination sequence.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -30519,7 +33159,7 @@ export type TasksBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type TasksCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: TasksPaging;
   /**
    * An array of associated IDs, where each item is an object representing an association with a unique ID and type.
    */
@@ -30530,7 +33170,7 @@ export type TasksCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type TasksCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: TasksForwardPaging;
   /**
    * An array of objects, each containing multiple associations with labels. Each object includes details about the associated object and the types of associations.
    */
@@ -30541,7 +33181,7 @@ export type TasksCollectionResponseMultiAssociatedObjectWithLabelForwardPaging =
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type TasksCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: TasksForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, representing the objects retrieved in the current page of results.
    */
@@ -30552,7 +33192,7 @@ export type TasksCollectionResponseSimplePublicObjectWithAssociationsForwardPagi
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type TasksCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: TasksPaging;
   /**
    * An array of SimplePublicObject items, each representing a CRM object with its properties.
    */
@@ -30613,6 +33253,13 @@ export type TasksFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type TasksForwardPaging = {
+  next?: TasksNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type TasksMultiAssociatedObjectWithLabel = {
@@ -30624,6 +33271,42 @@ export type TasksMultiAssociatedObjectWithLabel = {
    * The unique identifier of the target object to which associations are being made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type TasksNextPage = {
+  /**
+   * A string token that serves as the paging cursor for the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides the link to access the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type TasksPaging = {
+  next?: TasksNextPage;
+  prev?: TasksPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type TasksPreviousPage = {
+  /**
+   * A string token used to identify the position before the current page in the pagination sequence.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -31156,6 +33839,38 @@ export type TaxesBatchReadInputSimplePublicObjectId = {
 };
 
 /**
+ * A public object batch response object
+ */
+export type TaxesBatchResponseSimplePublicObject = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * A map of link names to associated URIs, providing additional information or actions related to the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of SimplePublicObject items representing the results of the batch operation.
+   */
+  results: TaxesSimplePublicObject[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+/**
  * Represents the result of a batch operation on CRM objects, including the processing status, batch results, timestamps, and a list of any errors encountered during the operation.
  */
 export type TaxesBatchResponseSimplePublicObjectWithErrors = {
@@ -31271,7 +33986,7 @@ export type TaxesBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type TaxesCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: TaxesPaging;
   /**
    * An array of associated IDs, each represented by an object containing details about the association. This property is required.
    */
@@ -31282,7 +33997,7 @@ export type TaxesCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type TaxesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: TaxesForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object includes details about the associated object and its labels.
    */
@@ -31290,10 +34005,21 @@ export type TaxesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging =
 };
 
 /**
+ * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
+ */
+export type TaxesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
+  paging?: TaxesForwardPaging;
+  /**
+   * An array of SimplePublicObjectWithAssociations, each representing a CRM object along with its associated data.
+   */
+  results: TaxesSimplePublicObjectWithAssociations[];
+};
+
+/**
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type TaxesCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: TaxesPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual object within the collection.
    */
@@ -31354,6 +34080,13 @@ export type TaxesFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type TaxesForwardPaging = {
+  next?: TaxesNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type TaxesMultiAssociatedObjectWithLabel = {
@@ -31365,6 +34098,42 @@ export type TaxesMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which associations are being made. This is a string value.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type TaxesNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next set of results in a paginated response.
+   */
+  after: string;
+  /**
+   * A URL string that points to the next page of results in the paginated response.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type TaxesPaging = {
+  next?: TaxesNextPage;
+  prev?: TaxesPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type TaxesPreviousPage = {
+  /**
+   * A string token that indicates the position in the result set before the current page.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -31821,6 +34590,16 @@ export type TicketsBatchInputSimplePublicObjectBatchInput = {
 };
 
 /**
+ * Represents a batch input for creating multiple simple public objects in a single request. This component is used to streamline the process of adding new objects to a HubSpot account by allowing multiple entries to be created at once.
+ */
+export type TicketsBatchInputSimplePublicObjectBatchInputForCreate = {
+  /**
+   * An array of SimplePublicObjectBatchInputForCreate objects, each containing the properties and associations needed to create a single CRM object.
+   */
+  inputs: TicketsSimplePublicObjectBatchInputForCreate[];
+};
+
+/**
  * Represents a batch input operation for upserting simple public objects in HubSpot. This component is used to process multiple upsert operations in a single request, improving efficiency and performance.
  */
 export type TicketsBatchInputSimplePublicObjectBatchInputUpsert = {
@@ -32010,7 +34789,7 @@ export type TicketsBatchResponseSimplePublicUpsertObjectWithErrors = {
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type TicketsCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: TicketsPaging;
   /**
    * An array of associated IDs, each represented by an AssociatedId object. This property is required.
    */
@@ -32021,7 +34800,7 @@ export type TicketsCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type TicketsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: TicketsForwardPaging;
   /**
    * An array of objects, each representing an association with multiple labels. Each object contains details about the associated object and the labels applied to the association.
    */
@@ -32032,7 +34811,7 @@ export type TicketsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type TicketsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: TicketsForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated data.
    */
@@ -32043,7 +34822,7 @@ export type TicketsCollectionResponseSimplePublicObjectWithAssociationsForwardPa
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type TicketsCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: TicketsPaging;
   /**
    * An array of SimplePublicObject items, each representing an individual object in the collection.
    */
@@ -32104,6 +34883,13 @@ export type TicketsFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type TicketsForwardPaging = {
+  next?: TicketsNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type TicketsMultiAssociatedObjectWithLabel = {
@@ -32115,6 +34901,42 @@ export type TicketsMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object to which associations are being made. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type TicketsNextPage = {
+  /**
+   * A string token that serves as a cursor for fetching the next page of results.
+   */
+  after: string;
+  /**
+   * A string URL that provides a direct link to access the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type TicketsPaging = {
+  next?: TicketsNextPage;
+  prev?: TicketsPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type TicketsPreviousPage = {
+  /**
+   * A string token used to identify the starting point for retrieving the previous page of results.
+   */
+  before: string;
+  /**
+   * A string containing the URL link to access the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -32746,10 +35568,50 @@ export type UsersBatchResponseSimplePublicUpsertObject = {
 };
 
 /**
+ * Represents the response from a batch upsert operation, including the status, timestamps, successfully processed objects, and any errors that occurred during processing.
+ */
+export type UsersBatchResponseSimplePublicUpsertObjectWithErrors = {
+  /**
+   * The date and time when the batch operation was completed, in ISO 8601 format.
+   */
+  completedAt: string;
+  /**
+   * An array of errors encountered during the batch operation, each represented as a StandardError.
+   */
+  errors?: UsersStandardError[];
+  /**
+   * A map of link names to associated URIs that provide additional information about the batch operation.
+   */
+  links?: {
+    [key: string]: string;
+  };
+  /**
+   * The total number of errors encountered during the batch operation.
+   */
+  numErrors?: number;
+  /**
+   * The date and time when the batch operation was requested, in ISO 8601 format.
+   */
+  requestedAt?: string;
+  /**
+   * An array of results from the batch upsert operation, each represented as a SimplePublicUpsertObject.
+   */
+  results: UsersSimplePublicUpsertObject[];
+  /**
+   * The date and time when the batch operation started, in ISO 8601 format.
+   */
+  startedAt: string;
+  /**
+   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
+   */
+  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
+};
+
+/**
  * Represents a collection of associated IDs returned by an API request, including pagination details for navigating through the results.
  */
 export type UsersCollectionResponseAssociatedId = {
-  paging?: Paging;
+  paging?: UsersPaging;
   /**
    * An array of associated IDs, where each item represents an association with a unique identifier and type.
    */
@@ -32760,7 +35622,7 @@ export type UsersCollectionResponseAssociatedId = {
  * Represents a paginated collection of objects that are associated with multiple labels, including the results and pagination details. This component is used when retrieving associated objects with specific labels in a forward-paging manner.
  */
 export type UsersCollectionResponseMultiAssociatedObjectWithLabelForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: UsersForwardPaging;
   /**
    * An array of objects, each representing an association with a label. Each object includes details about the associated object and the types of associations.
    */
@@ -32771,7 +35633,7 @@ export type UsersCollectionResponseMultiAssociatedObjectWithLabelForwardPaging =
  * Represents a paginated collection response that includes simple public objects with their associations. This component is used to handle the results and pagination details when retrieving a list of objects from the API.
  */
 export type UsersCollectionResponseSimplePublicObjectWithAssociationsForwardPaging = {
-  paging?: ForwardPaging;
+  paging?: UsersForwardPaging;
   /**
    * An array of SimplePublicObjectWithAssociations, each representing a CRM object with its associated data.
    */
@@ -32782,7 +35644,7 @@ export type UsersCollectionResponseSimplePublicObjectWithAssociationsForwardPagi
  * Represents a list of simple objects returned from an API request, along with the total count of objects available.
  */
 export type UsersCollectionResponseWithTotalSimplePublicObject = {
-  paging?: Paging;
+  paging?: UsersPaging;
   /**
    * An array of SimplePublicObject items, each representing a CRM object with basic properties.
    */
@@ -32843,6 +35705,13 @@ export type UsersFilterGroup = {
 };
 
 /**
+ * Paging information for forward-only pagination. Contains the next page reference when more results are available; omitted or empty on the last page.
+ */
+export type UsersForwardPaging = {
+  next?: UsersNextPage;
+};
+
+/**
  * Represents an object that is associated with multiple other objects, with optional context.
  */
 export type UsersMultiAssociatedObjectWithLabel = {
@@ -32854,6 +35723,42 @@ export type UsersMultiAssociatedObjectWithLabel = {
    * The unique identifier of the object that is associated with another object. It is a string.
    */
   toObjectId: string;
+};
+
+/**
+ * Specifies the paging information needed to retrieve the next set of results in a paginated API response
+ */
+export type UsersNextPage = {
+  /**
+   * A string token used as a cursor to fetch the next set of results in a paginated response.
+   */
+  after: string;
+  /**
+   * A URL string that provides a direct link to the next page of results.
+   */
+  link?: string;
+};
+
+/**
+ * Represents the pagination information for navigating through a list of results in the API. It provides details on how to access the previous or next set of results.
+ */
+export type UsersPaging = {
+  next?: UsersNextPage;
+  prev?: UsersPreviousPage;
+};
+
+/**
+ * specifies the paging information needed to retrieve the previous set of results in a paginated API response
+ */
+export type UsersPreviousPage = {
+  /**
+   * A string token that indicates the position of the last item on the previous page. It is used to retrieve the previous set of results in a paginated list.
+   */
+  before: string;
+  /**
+   * A string URL that provides a direct link to the previous page of results.
+   */
+  link?: string;
 };
 
 /**
@@ -34053,7 +36958,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
        */
       propertiesWithHistory?: string[];
     } = {},
-  ): Promise<HubSpotResult<CollectionResponseSimplePublicObjectWithAssociationsForwardPaging>> {
+  ): Promise<
+    HubSpotResult<CommercePaymentsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listCommercePayments", input);
   }
 
@@ -34628,7 +37535,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The request body.
      */
     body: CompaniesPublicObjectSearchRequest;
-  }): Promise<HubSpotResult<CollectionResponseWithTotalSimplePublicObject>> {
+  }): Promise<HubSpotResult<CompaniesCollectionResponseWithTotalSimplePublicObject>> {
     return run(this.env, this.ctx.props, "searchCompanies", input);
   }
 
@@ -35170,7 +38077,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The request body.
      */
     body: ContractsPublicObjectSearchRequest;
-  }): Promise<HubSpotResult<CollectionResponseWithTotalSimplePublicObject>> {
+  }): Promise<HubSpotResult<ContractsCollectionResponseWithTotalSimplePublicObject>> {
     return run(this.env, this.ctx.props, "searchContracts", input);
   }
 
@@ -35439,7 +38346,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The request body.
      */
     body: CoursesPublicObjectSearchRequest;
-  }): Promise<HubSpotResult<CollectionResponseWithTotalSimplePublicObject>> {
+  }): Promise<HubSpotResult<CoursesCollectionResponseWithTotalSimplePublicObject>> {
     return run(this.env, this.ctx.props, "searchCourses", input);
   }
 
@@ -35544,7 +38451,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInput;
+    body: DealsBatchInputSimplePublicObjectBatchInput;
   }): Promise<
     HubSpotResult<
       DealsBatchResponseSimplePublicObject | DealsBatchResponseSimplePublicObjectWithErrors
@@ -35771,7 +38678,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInputForCreate;
+    body: DiscountsBatchInputSimplePublicObjectBatchInputForCreate;
   }): Promise<
     HubSpotResult<
       DiscountsBatchResponseSimplePublicObject | DiscountsBatchResponseSimplePublicObjectWithErrors
@@ -35813,7 +38720,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInput;
+    body: DiscountsBatchInputSimplePublicObjectBatchInput;
   }): Promise<
     HubSpotResult<
       DiscountsBatchResponseSimplePublicObject | DiscountsBatchResponseSimplePublicObjectWithErrors
@@ -35947,7 +38854,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
        */
       propertiesWithHistory?: string[];
     } = {},
-  ): Promise<HubSpotResult<CollectionResponseSimplePublicObjectWithAssociationsForwardPaging>> {
+  ): Promise<
+    HubSpotResult<DiscountsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listDiscounts", input);
   }
 
@@ -36178,7 +39087,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The maximum number of results to display per page.
      */
     limit?: number;
-  }): Promise<HubSpotResult<CollectionResponseMultiAssociatedObjectWithLabelForwardPaging>> {
+  }): Promise<HubSpotResult<EmailsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging>> {
     return run(this.env, this.ctx.props, "listEmailAssociations", input);
   }
 
@@ -36314,7 +39223,8 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     body: FeedbackSubmissionsBatchInputSimplePublicObjectBatchInputForCreate;
   }): Promise<
     HubSpotResult<
-      BatchResponseSimplePublicObject | FeedbackSubmissionsBatchResponseSimplePublicObjectWithErrors
+      | FeedbackSubmissionsBatchResponseSimplePublicObject
+      | FeedbackSubmissionsBatchResponseSimplePublicObjectWithErrors
     >
   > {
     return run(this.env, this.ctx.props, "batchCreateFeedbackSubmissions", input);
@@ -36336,7 +39246,8 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     body: FeedbackSubmissionsBatchReadInputSimplePublicObjectId;
   }): Promise<
     HubSpotResult<
-      BatchResponseSimplePublicObject | FeedbackSubmissionsBatchResponseSimplePublicObjectWithErrors
+      | FeedbackSubmissionsBatchResponseSimplePublicObject
+      | FeedbackSubmissionsBatchResponseSimplePublicObjectWithErrors
     >
   > {
     return run(this.env, this.ctx.props, "batchReadFeedbackSubmissions", input);
@@ -36356,7 +39267,8 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     body: FeedbackSubmissionsBatchInputSimplePublicObjectBatchInput;
   }): Promise<
     HubSpotResult<
-      BatchResponseSimplePublicObject | FeedbackSubmissionsBatchResponseSimplePublicObjectWithErrors
+      | FeedbackSubmissionsBatchResponseSimplePublicObject
+      | FeedbackSubmissionsBatchResponseSimplePublicObjectWithErrors
     >
   > {
     return run(this.env, this.ctx.props, "batchUpdateFeedbackSubmissions", input);
@@ -36584,7 +39496,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      */
     body: FeesBatchInputSimplePublicObjectBatchInputForCreate;
   }): Promise<
-    HubSpotResult<BatchResponseSimplePublicObject | FeesBatchResponseSimplePublicObjectWithErrors>
+    HubSpotResult<
+      FeesBatchResponseSimplePublicObject | FeesBatchResponseSimplePublicObjectWithErrors
+    >
   > {
     return run(this.env, this.ctx.props, "batchCreateFees", input);
   }
@@ -36604,7 +39518,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      */
     body: FeesBatchReadInputSimplePublicObjectId;
   }): Promise<
-    HubSpotResult<BatchResponseSimplePublicObject | FeesBatchResponseSimplePublicObjectWithErrors>
+    HubSpotResult<
+      FeesBatchResponseSimplePublicObject | FeesBatchResponseSimplePublicObjectWithErrors
+    >
   > {
     return run(this.env, this.ctx.props, "batchReadFees", input);
   }
@@ -36620,9 +39536,11 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInput;
+    body: FeesBatchInputSimplePublicObjectBatchInput;
   }): Promise<
-    HubSpotResult<BatchResponseSimplePublicObject | FeesBatchResponseSimplePublicObjectWithErrors>
+    HubSpotResult<
+      FeesBatchResponseSimplePublicObject | FeesBatchResponseSimplePublicObjectWithErrors
+    >
   > {
     return run(this.env, this.ctx.props, "batchUpdateFees", input);
   }
@@ -36714,7 +39632,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The maximum number of results to display per page.
      */
     limit?: number;
-  }): Promise<HubSpotResult<CollectionResponseMultiAssociatedObjectWithLabelForwardPaging>> {
+  }): Promise<HubSpotResult<FeesCollectionResponseMultiAssociatedObjectWithLabelForwardPaging>> {
     return run(this.env, this.ctx.props, "listFeeAssociations", input);
   }
 
@@ -36908,7 +39826,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInputUpsert;
+    body: GoalTargetsBatchInputSimplePublicObjectBatchInputUpsert;
   }): Promise<
     HubSpotResult<
       | GoalTargetsBatchResponseSimplePublicUpsertObject
@@ -37325,7 +40243,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The request body.
      */
     body: InvoicesPublicObjectSearchRequest;
-  }): Promise<HubSpotResult<CollectionResponseWithTotalSimplePublicObject>> {
+  }): Promise<HubSpotResult<InvoicesCollectionResponseWithTotalSimplePublicObject>> {
     return run(this.env, this.ctx.props, "searchInvoices", input);
   }
 
@@ -37450,7 +40368,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInputUpsert;
+    body: LeadsBatchInputSimplePublicObjectBatchInputUpsert;
   }): Promise<
     HubSpotResult<
       | LeadsBatchResponseSimplePublicUpsertObject
@@ -37795,7 +40713,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The maximum number of results to display per page.
      */
     limit?: number;
-  }): Promise<HubSpotResult<CollectionResponseMultiAssociatedObjectWithLabelForwardPaging>> {
+  }): Promise<
+    HubSpotResult<LineItemsCollectionResponseMultiAssociatedObjectWithLabelForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listLineItemAssociations", input);
   }
 
@@ -37831,7 +40751,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
        */
       propertiesWithHistory?: string[];
     } = {},
-  ): Promise<HubSpotResult<CollectionResponseSimplePublicObjectWithAssociationsForwardPaging>> {
+  ): Promise<
+    HubSpotResult<LineItemsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listLineItems", input);
   }
 
@@ -38195,7 +41117,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInputForCreate;
+    body: MeetingsBatchInputSimplePublicObjectBatchInputForCreate;
   }): Promise<
     HubSpotResult<
       MeetingsBatchResponseSimplePublicObject | MeetingsBatchResponseSimplePublicObjectWithErrors
@@ -38237,7 +41159,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInput;
+    body: MeetingsBatchInputSimplePublicObjectBatchInput;
   }): Promise<
     HubSpotResult<
       MeetingsBatchResponseSimplePublicObject | MeetingsBatchResponseSimplePublicObjectWithErrors
@@ -38371,7 +41293,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
        */
       propertiesWithHistory?: string[];
     } = {},
-  ): Promise<HubSpotResult<CollectionResponseSimplePublicObjectWithAssociationsForwardPaging>> {
+  ): Promise<
+    HubSpotResult<MeetingsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listMeetings", input);
   }
 
@@ -38939,7 +41863,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The request body.
      */
     body: OrdersPublicObjectSearchRequest;
-  }): Promise<HubSpotResult<CollectionResponseWithTotalSimplePublicObject>> {
+  }): Promise<HubSpotResult<OrdersCollectionResponseWithTotalSimplePublicObject>> {
     return run(this.env, this.ctx.props, "searchOrders", input);
   }
 
@@ -39181,7 +42105,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
        */
       propertiesWithHistory?: string[];
     } = {},
-  ): Promise<HubSpotResult<CollectionResponseSimplePublicObjectWithAssociationsForwardPaging>> {
+  ): Promise<
+    HubSpotResult<PartnerClientsCollectionResponseSimplePublicObjectWithAssociationsForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listPartnerClients", input);
   }
 
@@ -39453,7 +42379,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
        */
       propertiesWithHistory?: string[];
     } = {},
-  ): Promise<HubSpotResult<CollectionResponseSimplePublicObjectWithAssociationsForwardPaging>> {
+  ): Promise<
+    HubSpotResult<PartnerServicesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listPartnerServices", input);
   }
 
@@ -39820,7 +42748,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInputForCreate;
+    body: ProductsBatchInputSimplePublicObjectBatchInputForCreate;
   }): Promise<
     HubSpotResult<
       ProductsBatchResponseSimplePublicObject | ProductsBatchResponseSimplePublicObjectWithErrors
@@ -40075,7 +43003,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectId;
+    body: ProjectsBatchInputSimplePublicObjectId;
   }): Promise<HubSpotResult<null>> {
     return run(this.env, this.ctx.props, "batchArchiveProjects", input);
   }
@@ -41113,7 +44041,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      * The request body.
      */
     body: CommerceSubscriptionsPublicObjectSearchRequest;
-  }): Promise<HubSpotResult<CollectionResponseWithTotalSimplePublicObject>> {
+  }): Promise<HubSpotResult<CommerceSubscriptionsCollectionResponseWithTotalSimplePublicObject>> {
     return run(this.env, this.ctx.props, "searchSubscriptions", input);
   }
 
@@ -41447,7 +44375,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      */
     body: TaxesBatchInputSimplePublicObjectBatchInputForCreate;
   }): Promise<
-    HubSpotResult<BatchResponseSimplePublicObject | TaxesBatchResponseSimplePublicObjectWithErrors>
+    HubSpotResult<
+      TaxesBatchResponseSimplePublicObject | TaxesBatchResponseSimplePublicObjectWithErrors
+    >
   > {
     return run(this.env, this.ctx.props, "batchCreateTaxes", input);
   }
@@ -41467,7 +44397,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      */
     body: TaxesBatchReadInputSimplePublicObjectId;
   }): Promise<
-    HubSpotResult<BatchResponseSimplePublicObject | TaxesBatchResponseSimplePublicObjectWithErrors>
+    HubSpotResult<
+      TaxesBatchResponseSimplePublicObject | TaxesBatchResponseSimplePublicObjectWithErrors
+    >
   > {
     return run(this.env, this.ctx.props, "batchReadTaxes", input);
   }
@@ -41485,7 +44417,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
      */
     body: TaxesBatchInputSimplePublicObjectBatchInput;
   }): Promise<
-    HubSpotResult<BatchResponseSimplePublicObject | TaxesBatchResponseSimplePublicObjectWithErrors>
+    HubSpotResult<
+      TaxesBatchResponseSimplePublicObject | TaxesBatchResponseSimplePublicObjectWithErrors
+    >
   > {
     return run(this.env, this.ctx.props, "batchUpdateTaxes", input);
   }
@@ -41613,7 +44547,9 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
        */
       propertiesWithHistory?: string[];
     } = {},
-  ): Promise<HubSpotResult<CollectionResponseSimplePublicObjectWithAssociationsForwardPaging>> {
+  ): Promise<
+    HubSpotResult<TaxesCollectionResponseSimplePublicObjectWithAssociationsForwardPaging>
+  > {
     return run(this.env, this.ctx.props, "listTaxes", input);
   }
 
@@ -41706,7 +44642,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     /**
      * The request body.
      */
-    body: BatchInputSimplePublicObjectBatchInputForCreate;
+    body: TicketsBatchInputSimplePublicObjectBatchInputForCreate;
   }): Promise<
     HubSpotResult<
       TicketsBatchResponseSimplePublicObject | TicketsBatchResponseSimplePublicObjectWithErrors
@@ -42040,7 +44976,8 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     body: UsersBatchInputSimplePublicObjectBatchInputUpsert;
   }): Promise<
     HubSpotResult<
-      UsersBatchResponseSimplePublicUpsertObject | BatchResponseSimplePublicUpsertObjectWithErrors
+      | UsersBatchResponseSimplePublicUpsertObject
+      | UsersBatchResponseSimplePublicUpsertObjectWithErrors
     >
   > {
     return run(this.env, this.ctx.props, "batchUpsertUsers", input);
@@ -42391,7 +45328,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
    *
    * Set association labels between two records.
    *
-   * Asks the user first when their approval level is `all_changes`.
+   * Asks the user first unless their approval level is `none`.
    */
   async createAssociation(input: {
     /**
@@ -42657,42 +45594,6 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
   }
 
   /**
-   * Create a new custom object schema.
-   *
-   * Create a new custom object schema by defining its properties and associations.
-   *
-   * Asks the user first when their approval level is `all_changes`.
-   */
-  async createSchema(input: {
-    /**
-     * The request body.
-     */
-    body: ObjectSchemaEgg;
-  }): Promise<HubSpotResult<SchemasObjectSchema>> {
-    return run(this.env, this.ctx.props, "createSchema", input);
-  }
-
-  /**
-   * Create an association for a specified object type.
-   *
-   * Create a new association between the specified object type and another object type. This operation requires the definition of the association attributes, such as the primary and target object type IDs.
-   *
-   * Asks the user first when their approval level is `all_changes`.
-   */
-  async createSchemaAssociation(input: {
-    /**
-     * The unique identifier of the object type for which the association is being created.
-     */
-    objectType: string;
-    /**
-     * The request body.
-     */
-    body: AssociationDefinitionEgg;
-  }): Promise<HubSpotResult<SchemasAssociationDefinition>> {
-    return run(this.env, this.ctx.props, "createSchemaAssociation", input);
-  }
-
-  /**
    * Retrieve the schema of a specified custom object.
    *
    * Retrieve details of a custom object schema, including its properties and associations, using the object type ID or fully qualified name.
@@ -42744,26 +45645,6 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     } = {},
   ): Promise<HubSpotResult<SchemasCollectionResponseObjectSchemaNoPaging>> {
     return run(this.env, this.ctx.props, "listSchemas", input);
-  }
-
-  /**
-   * Update the schema of a specified custom object.
-   *
-   * Update attributes of a custom object schema, such as properties and labels, using the object type ID or fully qualified name.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async updateSchema(input: {
-    /**
-     * The unique identifier of the CRM object type whose schema is to be updated.
-     */
-    objectType: string;
-    /**
-     * The request body.
-     */
-    body: SchemasObjectTypeDefinitionPatch;
-  }): Promise<HubSpotResult<SchemasObjectTypeDefinition>> {
-    return run(this.env, this.ctx.props, "updateSchema", input);
   }
 
   /**
@@ -43285,6 +46166,1116 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
   }
 
   /**
+   * Search dashboards
+   *
+   * Searches for and returns pages of dashboards using a variety of filters. Search is eventually-consistent; changes to dashboards may take a few seconds to reflect in search results.
+   *
+   * Also supports retrieving pages of archived dashboards; however, the following restrictions apply: only the `limit` and `after` parameters are respected, all others are ignored; archived dashboard retrieval does not support filtering, custom sorting, or property projection. Results are always returned in order from most recently deleted to least recently deleted.
+   */
+  async searchDashboards(
+    input: {
+      /**
+       * A cursor token for pagination. Use the value from the previous response's `paging.next.after` field.
+       */
+      after?: string;
+      /**
+       * Whether to retrieve archived dashboards only. Default false.
+       */
+      archived?: boolean;
+      /**
+       * Filter to dashboards that are a part of the specified business units.
+       */
+      businessUnitIds?: string[];
+      /**
+       * Filter to dashboards created after the specified date and time.
+       */
+      createdAfter?: string;
+      /**
+       * Filter to dashboards created before the specified date and time.
+       */
+      createdBefore?: string;
+      /**
+       * Filter to dashboards with the specified IDs.
+       */
+      ids?: string[];
+      /**
+       * The maximum number of results to display per page. Default 25, max 100.
+       */
+      limit?: number;
+      /**
+       * Filter to only dashboards that are favorited by the requesting user. Default false.
+       */
+      onlyFavorites?: boolean;
+      /**
+       * Filter to dashboards owned by the specified users.
+       */
+      ownerUserIds?: string[];
+      /**
+       * Additional properties to include in the response. Valid values are: `permissions`, `tags`, `widgets`, `widgets.report`.
+       */
+      properties?: string[];
+      /**
+       * Filter to dashboards whose name or description contains the search string.
+       */
+      q?: string;
+      /**
+       * Sort field and direction (ascending by default; prepend `-` for descending). Supported fields are `name`, `updatedAt`, and `lastViewedAt`. Defaults to `-updatedAt`
+       */
+      sort?: string[];
+      /**
+       * Filter to dashboards tagged with the specified tags.
+       */
+      tagIds?: string[];
+      /**
+       * Filter to dashboards updated after the specified date and time.
+       */
+      updatedAfter?: string;
+      /**
+       * Filter to dashboards updated before the specified date and time.
+       */
+      updatedBefore?: string;
+    } = {},
+  ): Promise<HubSpotResult<CollectionResponseWithTotalPublicDashboard>> {
+    return run(this.env, this.ctx.props, "searchDashboards", input);
+  }
+
+  /**
+   * Create dashboard
+   *
+   * Creates a new dashboard. Existing reports can optionally be attached to the dashboard at creation time; report widgets will be appended sequentially.
+   *
+   * Attaching reports to the dashboard is done on a best-effort basis, and it's possible that some or all reports may fail to be attached. The dashboard will still be created, and no error will be returned. The requestor should check the `widgets` field in the response object to see which reports were successfully attached.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async createDashboard(input: {
+    /**
+     * The request body.
+     */
+    body: PublicDashboardCreateRequest;
+  }): Promise<HubSpotResult<PublicDashboard>> {
+    return run(this.env, this.ctx.props, "createDashboard", input);
+  }
+
+  /**
+   * Batch archive dashboards
+   *
+   * Archives one or more dashboards. Already-archived dashboards are silently ignored. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Archived dashboards are purged after 90 days.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchArchiveDashboards(input: {
+    /**
+     * The request body.
+     */
+    body: ReportingBatchInputString;
+  }): Promise<
+    HubSpotResult<BatchResponsePublicDashboard | BatchResponsePublicDashboardWithErrors>
+  > {
+    return run(this.env, this.ctx.props, "batchArchiveDashboards", input);
+  }
+
+  /**
+   * Batch restore dashboards
+   *
+   * Restores one or more archived dashboards. Already-active dashboards are silently ignored. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchRestoreDashboards(input: {
+    /**
+     * The request body.
+     */
+    body: ReportingBatchInputString;
+  }): Promise<
+    HubSpotResult<BatchResponsePublicDashboard | BatchResponsePublicDashboardWithErrors>
+  > {
+    return run(this.env, this.ctx.props, "batchRestoreDashboards", input);
+  }
+
+  /**
+   * Batch update dashboard business units
+   *
+   * Updates the business unit for one or more dashboards. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateDashboardBusinessUnits(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithBusinessUnitId;
+  }): Promise<
+    HubSpotResult<BatchResponsePublicDashboard | BatchResponsePublicDashboardWithErrors>
+  > {
+    return run(this.env, this.ctx.props, "batchUpdateDashboardBusinessUnits", input);
+  }
+
+  /**
+   * Batch update dashboard owners
+   *
+   * Updates the owner of one or more dashboards. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateDashboardOwners(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithOwnerId;
+  }): Promise<
+    HubSpotResult<BatchResponsePublicDashboard | BatchResponsePublicDashboardWithErrors>
+  > {
+    return run(this.env, this.ctx.props, "batchUpdateDashboardOwners", input);
+  }
+
+  /**
+   * Batch update dashboard permissions
+   *
+   * Updates the permissions for one or more dashboards. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateDashboardPermissions(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithDashboardPermissions;
+  }): Promise<
+    HubSpotResult<BatchResponsePublicDashboard | BatchResponsePublicDashboardWithErrors>
+  > {
+    return run(this.env, this.ctx.props, "batchUpdateDashboardPermissions", input);
+  }
+
+  /**
+   * Get dashboard
+   *
+   * Retrieves a single dashboard.
+   *
+   * Also supports retrieving archived dashboards via the `archived` query parameter. Retrieving archived dashboards requires the requesting user to be the dashboard owner, a reporting admin, or a super admin.
+   */
+  async getDashboard(input: {
+    /**
+     * The ID of the dashboard to retrieve.
+     */
+    dashboardId: number | string;
+    /**
+     * Whether to retrieve an archived dashboard instead of an active one. Default false.
+     */
+    archived?: boolean;
+    /**
+     * Additional properties to include in the response. Valid values are: `permissions`, `tags`, `widgets`, `widgets.report`.
+     */
+    properties?: string[];
+  }): Promise<HubSpotResult<PublicDashboard>> {
+    return run(this.env, this.ctx.props, "getDashboard", input);
+  }
+
+  /**
+   * Update dashboard
+   *
+   * Partially updates a dashboard. All fields in the request are optional; only the fields which are present will be updated.
+   *
+   * Can also be used to archive or restore a dashboard using the `archived` field. When `archived` is present in a request, it must be the only field present, or it will result in an error. Archived dashboards are purged after 90 days.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async updateDashboard(input: {
+    /**
+     * The ID of the dashboard to update.
+     */
+    dashboardId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicDashboardUpdateRequest;
+  }): Promise<HubSpotResult<PublicDashboard>> {
+    return run(this.env, this.ctx.props, "updateDashboard", input);
+  }
+
+  /**
+   * Batch add reports to dashboard
+   *
+   * Adds one or more reports to a dashboard. Report widgets are appended to the end of the existing dashboard layout. Any reports which are already on the dashboard, don't exist, or the requesting user doesn't have permissions for are skipped. Check the dashboard in the response to determine which reports were successfully added.
+   *
+   * Dashboards cannot have more than 50 reports on them; attempting to add beyond that limit will fail.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async batchAddDashboardReports(input: {
+    /**
+     * The ID of the dashboard to add reports to.
+     */
+    dashboardId: number | string;
+    /**
+     * The request body.
+     */
+    body: ReportingBatchInputString;
+  }): Promise<HubSpotResult<PublicDashboard>> {
+    return run(this.env, this.ctx.props, "batchAddDashboardReports", input);
+  }
+
+  /**
+   * Clone dashboard
+   *
+   * Clones an existing dashboard. The cloned dashboard may either retain references to the reports on the original dashboard, or clone the original's reports and reference the clones.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async cloneDashboard(input: {
+    /**
+     * The ID of the dashboard to clone.
+     */
+    dashboardId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicDashboardCloneRequest;
+  }): Promise<HubSpotResult<PublicDashboard>> {
+    return run(this.env, this.ctx.props, "cloneDashboard", input);
+  }
+
+  /**
+   * Export dashboard
+   *
+   * Exports a dashboard's content to one or more HubSpot users via standard HubSpot communication channels (notably, email).
+   *
+   * Status tracking is not available; a successful request will result in a `204 No Content` response.
+   *
+   * Any set of HubSpot users can be specified as the recipients. However, if a given user does not have access to reporting, does not have CRM export permissions, etc., then they will receive a notification with an error rather than a successful export.
+   *
+   * **NOTE: This API can only be called from apps with user-level access.** Attempting to call from an app with account-level access (including legacy apps) will fail, because only real users can request exports.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async exportDashboard(input: {
+    /**
+     * The ID of the dashboard to export.
+     */
+    dashboardId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicDashboardExportRequest;
+  }): Promise<HubSpotResult<null>> {
+    return run(this.env, this.ctx.props, "exportDashboard", input);
+  }
+
+  /**
+   * Add report to dashboard
+   *
+   * Adds a single report to a dashboard. The report widget is appended to the end of the existing dashboard layout. If the report is already on the dashboard, does not exist, or the requesting user doesn't have permission to access it, does nothing. Check the dashboard in the response to determine whether the report was successfully added.
+   *
+   * Dashboards cannot have more than 50 reports on them; attempting to add beyond that limit will fail.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async addDashboardReport(input: {
+    /**
+     * The ID of the dashboard to modify
+     */
+    dashboardId: number | string;
+    /**
+     * The ID of the report to add to the dashboard.
+     */
+    reportId: number | string;
+  }): Promise<HubSpotResult<PublicDashboard>> {
+    return run(this.env, this.ctx.props, "addDashboardReport", input);
+  }
+
+  /**
+   * Remove report from dashboard
+   *
+   * Removes a single report from a dashboard.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async removeDashboardReport(input: {
+    /**
+     * The ID of the dashboard to modify.
+     */
+    dashboardId: number | string;
+    /**
+     * The ID of the report to remove from the dashboard.
+     */
+    reportId: number | string;
+  }): Promise<HubSpotResult<PublicDashboard>> {
+    return run(this.env, this.ctx.props, "removeDashboardReport", input);
+  }
+
+  /**
+   * List favorites
+   *
+   * Retrieves a list of the requesting user's favorite reports and dashboards.
+   *
+   * Favorites are returned sorted according to their display order, and then alphabetically by object name as a tiebreaker (favorites without an explicit display order are placed at the end of the results).
+   *
+   * **NOTE: This API can only be called from apps with user-level access.** Attempting to call from an app with account-level access (including legacy apps) will fail.
+   */
+  async listFavorites(
+    input: Record<string, never> = {},
+  ): Promise<HubSpotResult<CollectionResponseWithTotalPublicFavorite>> {
+    return run(this.env, this.ctx.props, "listFavorites", input);
+  }
+
+  /**
+   * Add favorite
+   *
+   * Adds the report or dashboard specified in the request as a favorite for the requesting user. If the specified report or dashboard is already a favorite, the request will succeed, updating the existing favorite's display order if necessary.
+   *
+   * A user may have at most 10 favorites for each object type (reports, dashboards); attempting to add more will result in an error. Additionally, the user must have at least VIEW permissions for the target object to favorite it.
+   *
+   * **NOTE: This API can only be called from apps with user-level access.** Attempting to call from an app with account-level access (including legacy apps) will fail.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async addFavorite(input: {
+    /**
+     * The request body.
+     */
+    body: PublicFavoriteRequest;
+  }): Promise<HubSpotResult<PublicFavorite>> {
+    return run(this.env, this.ctx.props, "addFavorite", input);
+  }
+
+  /**
+   * Set all favorites
+   *
+   * Replaces all of the requesting user's favorites with the ones specified in the request.
+   *
+   * A user may have at most 10 favorites for each object type (reports, dashboards); the entire request will fail if it includes too many favorites for either object type. Additionally, the user must have at least VIEW permissions for the target object to favorite it, or that specific favorite will fail. As a special case, if all requested favorites fail individually, the user's existing set of favorites will remain unchanged.
+   *
+   * **NOTE: This API can only be called from apps with user-level access.** Attempting to call from an app with account-level access (including legacy apps) will fail.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async replaceFavorites(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputPublicFavoriteRequest;
+  }): Promise<HubSpotResult<BatchResponsePublicFavorite | BatchResponsePublicFavoriteWithErrors>> {
+    return run(this.env, this.ctx.props, "replaceFavorites", input);
+  }
+
+  /**
+   * Remove favorite
+   *
+   * Removes a favorite for the requesting user. Idempotent.
+   *
+   * **NOTE: This API can only be called from apps with user-level access.** Attempting to call from an app with account-level access (including legacy apps) will fail.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async removeFavorite(input: {
+    /**
+     * The ID of the dashboard or report to unfavorite.
+     */
+    objectId: number | string;
+    /**
+     * The type of object to which `objectId` refers, either `dashboard` or `report`
+     */
+    objectType: string;
+  }): Promise<HubSpotResult<null>> {
+    return run(this.env, this.ctx.props, "removeFavorite", input);
+  }
+
+  /**
+   * Create recurring dashboard export
+   *
+   * Creates a recurring dashboard export
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async createRecurringDashboardExport(input: {
+    /**
+     * The request body.
+     */
+    body: PublicRecurringDashboardExportCreateRequest;
+  }): Promise<HubSpotResult<PublicRecurringDashboardExport>> {
+    return run(this.env, this.ctx.props, "createRecurringDashboardExport", input);
+  }
+
+  /**
+   * Batch delete recurring dashboard exports
+   *
+   * Permanently deletes one or more recurring dashboard exports. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchDeleteRecurringDashboardExports(input: {
+    /**
+     * The request body.
+     */
+    body: ReportingBatchInputString;
+  }): Promise<HubSpotResult<BatchResponsePublicRecurringDashboardExportWithErrors | null>> {
+    return run(this.env, this.ctx.props, "batchDeleteRecurringDashboardExports", input);
+  }
+
+  /**
+   * Batch update recurring dashboard export owners
+   *
+   * Updates the owner of one or more recurring dashboard exports. The maximum batch size is 500. The new owner must have at least VIEW permissions on the dashboards targeted by the specified recurring dashboard exports; any items which do not satisfy that condition will fail to be updated.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * When a recurring export is sent, the data permissions of the export's owner are used, ensuring that only the data that they have access to in HubSpot is included in the export.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateRecurringDashboardExportOwners(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithOwnerId;
+  }): Promise<
+    HubSpotResult<
+      | BatchResponsePublicRecurringDashboardExport
+      | BatchResponsePublicRecurringDashboardExportWithErrors
+    >
+  > {
+    return run(this.env, this.ctx.props, "batchUpdateRecurringDashboardExportOwners", input);
+  }
+
+  /**
+   * Search recurring dashboard exports
+   *
+   * Searches for and returns pages of recurring dashboard exports using a variety of filters.
+   */
+  async searchRecurringDashboardExports(
+    input: {
+      /**
+       * A cursor token for pagination. Use the value from the previous response's `paging.next.after` field.
+       */
+      after?: string;
+      /**
+       * Filter to recurring dashboard exports that target the specified dashboards.
+       */
+      dashboardIds?: string[];
+      /**
+       * Filter to recurring dashboard exports with the specified IDs.
+       */
+      ids?: string[];
+      /**
+       * The maximum number of results to display per page. Default 25, max 100.
+       */
+      limit?: number;
+      /**
+       * Filter to recurring dashboard exports owned by the specified users.
+       */
+      ownerUserIds?: string[];
+      /**
+       * Filter to recurring dashboard exports whose name contains the search string.
+       */
+      q?: string;
+      /**
+       * Sort field and direction (ascending by default; prepend `-` for descending). Supported fields are `name` and `updatedAt`. Defaults to `-updatedAt`
+       */
+      sort?: string[];
+    } = {},
+  ): Promise<HubSpotResult<CollectionResponseWithTotalPublicRecurringDashboardExport>> {
+    return run(this.env, this.ctx.props, "searchRecurringDashboardExports", input);
+  }
+
+  /**
+   * Get recurring dashboard export.
+   *
+   * Retrieves a single recurring dashboard export.
+   */
+  async getRecurringDashboardExport(input: {
+    /**
+     * The ID of the recurring dashboard export to retrieve.
+     */
+    recurringDashboardExportId: number | string;
+  }): Promise<HubSpotResult<PublicRecurringDashboardExport>> {
+    return run(this.env, this.ctx.props, "getRecurringDashboardExport", input);
+  }
+
+  /**
+   * Delete recurring dashboard export
+   *
+   * Deletes a recurring dashboard export. Idempotent.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async deleteRecurringDashboardExport(input: {
+    /**
+     * The ID of the recurring dashboard export to delete.
+     */
+    recurringDashboardExportId: number | string;
+  }): Promise<HubSpotResult<null>> {
+    return run(this.env, this.ctx.props, "deleteRecurringDashboardExport", input);
+  }
+
+  /**
+   * Update recurring dashboard export.
+   *
+   * Partially updates a recurring dashboard export. All fields in the request are optional; only the fields which are present will be updated.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async updateRecurringDashboardExport(input: {
+    /**
+     * The ID of the recurring dashboard export to update.
+     */
+    recurringDashboardExportId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicRecurringDashboardExportUpdateRequest;
+  }): Promise<HubSpotResult<PublicRecurringDashboardExport>> {
+    return run(this.env, this.ctx.props, "updateRecurringDashboardExport", input);
+  }
+
+  /**
+   * Create recurring report export
+   *
+   * Creates a recurring report export.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async createRecurringReportExport(input: {
+    /**
+     * The request body.
+     */
+    body: PublicRecurringReportExportCreateRequest;
+  }): Promise<HubSpotResult<PublicRecurringReportExport>> {
+    return run(this.env, this.ctx.props, "createRecurringReportExport", input);
+  }
+
+  /**
+   * Batch delete recurring report exports
+   *
+   * Permanently deletes one or more recurring report exports. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchDeleteRecurringReportExports(input: {
+    /**
+     * The request body.
+     */
+    body: ReportingBatchInputString;
+  }): Promise<HubSpotResult<BatchResponsePublicRecurringReportExportWithErrors | null>> {
+    return run(this.env, this.ctx.props, "batchDeleteRecurringReportExports", input);
+  }
+
+  /**
+   * Batch update recurring report export owners
+   *
+   * Updates the owner of one or more recurring report exports. The maximum batch size is 500. The new owner must have at least VIEW permissions on the reports targeted by the specified recurring report exports; any items which do not satisfy that condition will fail to be updated.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * When a recurring export is sent, the data permissions of the export's owner are used, ensuring that only the data that they have access to in HubSpot is included in the export.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateRecurringReportExportOwners(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithOwnerId;
+  }): Promise<
+    HubSpotResult<
+      BatchResponsePublicRecurringReportExport | BatchResponsePublicRecurringReportExportWithErrors
+    >
+  > {
+    return run(this.env, this.ctx.props, "batchUpdateRecurringReportExportOwners", input);
+  }
+
+  /**
+   * Search recurring report exports
+   *
+   * Searches for and returns pages of recurring report exports using a variety of filters.
+   */
+  async searchRecurringReportExports(
+    input: {
+      /**
+       * A cursor token for pagination. Use the value from the previous response's `paging.next.after` field.
+       */
+      after?: string;
+      /**
+       * Filter to recurring report exports with the specified IDs.
+       */
+      ids?: string[];
+      /**
+       * The maximum number of results to display per page. Default 25, max 100.
+       */
+      limit?: number;
+      /**
+       * Filter to recurring report exports owned by the specified users.
+       */
+      ownerUserIds?: string[];
+      /**
+       * Filter to recurring report exports whose name contains the search string.
+       */
+      q?: string;
+      /**
+       * Filter to recurring report exports that target the specified reports.
+       */
+      reportIds?: string[];
+      /**
+       * Sort field and direction (ascending by default; prepend `-` for descending). Supported fields are `name` and `updatedAt`. Defaults to `-updatedAt`
+       */
+      sort?: string[];
+    } = {},
+  ): Promise<HubSpotResult<CollectionResponseWithTotalPublicRecurringReportExport>> {
+    return run(this.env, this.ctx.props, "searchRecurringReportExports", input);
+  }
+
+  /**
+   * Get recurring report export
+   *
+   * Retrieves a single recurring report export.
+   */
+  async getRecurringReportExport(input: {
+    /**
+     * The ID of the recurring report export to retrieve.
+     */
+    recurringReportExportId: number | string;
+  }): Promise<HubSpotResult<PublicRecurringReportExport>> {
+    return run(this.env, this.ctx.props, "getRecurringReportExport", input);
+  }
+
+  /**
+   * Delete recurring report export
+   *
+   * Deletes a recurring report export. Idempotent.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async deleteRecurringReportExport(input: {
+    /**
+     * The ID of the recurring report export to delete.
+     */
+    recurringReportExportId: number | string;
+  }): Promise<HubSpotResult<null>> {
+    return run(this.env, this.ctx.props, "deleteRecurringReportExport", input);
+  }
+
+  /**
+   * Update recurring report export
+   *
+   * Partially updates a recurring report export. All fields in the request are optional; only the fields which are present will be updated.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async updateRecurringReportExport(input: {
+    /**
+     * The ID of the recurring report export to update.
+     */
+    recurringReportExportId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicRecurringReportExportUpdateRequest;
+  }): Promise<HubSpotResult<PublicRecurringReportExport>> {
+    return run(this.env, this.ctx.props, "updateRecurringReportExport", input);
+  }
+
+  /**
+   * Search reports
+   *
+   * Searches for and returns pages of reports using a variety of filters. Search is eventually-consistent; changes to dashboards may take a few seconds to reflect in search results.
+   *
+   * Also supports retrieving pages of archived reports; however, the following restrictions apply: only the `limit` and `after` parameters are respected, all others are ignored; archived report retrieval does not support filtering, custom sorting, or property projection. Results are always returned in order from most recently deleted to least recently deleted.
+   */
+  async searchReports(
+    input: {
+      /**
+       * A cursor token for pagination. Use the value from the previous response's `paging.next.after` field.
+       */
+      after?: string;
+      /**
+       * Whether to retrieve archived reports only. Default false.
+       */
+      archived?: boolean;
+      /**
+       * Filter to reports that are a part of the specified business units.
+       */
+      businessUnitIds?: string[];
+      /**
+       * Filter to reports created after a specific date and time.
+       */
+      createdAfter?: string;
+      /**
+       * Filter to reports created before a specific date and time.
+       */
+      createdBefore?: string;
+      /**
+       * Filter to reports on the specified dashboard.
+       */
+      dashboardId?: string;
+      /**
+       * Filter to reports with the specified IDs.
+       */
+      ids?: string[];
+      /**
+       * The maximum number of results to display per page. Default 25, max 100.
+       */
+      limit?: number;
+      /**
+       * Filter to reports that are on, or not on, any dashboard. Unset by default.
+       */
+      onDashboard?: boolean;
+      /**
+       * Filter to only reports that are favorited by the requesting user. Default false.
+       */
+      onlyFavorites?: boolean;
+      /**
+       * Filter to reports owned by the specified users.
+       */
+      ownerUserIds?: string[];
+      /**
+       * Additional properties to include in the response. Valid values are: `dashboardIds`, `permissions`, `tags`.
+       */
+      properties?: string[];
+      /**
+       * Filter to reports whose name or description contains the search string.
+       */
+      q?: string;
+      /**
+       * Sort field and direction (ascending by default; prepend `-` for descending). Supported fields are `name`, `updatedAt`, and `lastViewedAt`. Defaults to `-updatedAt`
+       */
+      sort?: string[];
+      /**
+       * Filter to reports tagged with the specified tags.
+       */
+      tagIds?: string[];
+      /**
+       * Filter to reports updated after a specific date and time.
+       */
+      updatedAfter?: string;
+      /**
+       * Filter to reports updated before a specific date and time.
+       */
+      updatedBefore?: string;
+    } = {},
+  ): Promise<HubSpotResult<CollectionResponseWithTotalPublicReport>> {
+    return run(this.env, this.ctx.props, "searchReports", input);
+  }
+
+  /**
+   * Batch archive reports
+   *
+   * Archives one or more reports. Already-archived reports are silently ignored. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Archived reports are purged after 90 days.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchArchiveReports(input: {
+    /**
+     * The request body.
+     */
+    body: ReportingBatchInputString;
+  }): Promise<HubSpotResult<BatchResponsePublicReport | BatchResponsePublicReportWithErrors>> {
+    return run(this.env, this.ctx.props, "batchArchiveReports", input);
+  }
+
+  /**
+   * Batch restore reports
+   *
+   * Restores one or more archived reports. Already-active reports are silently ignored. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchRestoreReports(input: {
+    /**
+     * The request body.
+     */
+    body: ReportingBatchInputString;
+  }): Promise<HubSpotResult<BatchResponsePublicReport | BatchResponsePublicReportWithErrors>> {
+    return run(this.env, this.ctx.props, "batchRestoreReports", input);
+  }
+
+  /**
+   * Batch update report business units
+   *
+   * Updates the business unit for one or more reports. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateReportBusinessUnits(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithBusinessUnitId;
+  }): Promise<HubSpotResult<BatchResponsePublicReport | BatchResponsePublicReportWithErrors>> {
+    return run(this.env, this.ctx.props, "batchUpdateReportBusinessUnits", input);
+  }
+
+  /**
+   * Batch update report owners
+   *
+   * Updates the owner of one or more reports. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateReportOwners(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithOwnerId;
+  }): Promise<HubSpotResult<BatchResponsePublicReport | BatchResponsePublicReportWithErrors>> {
+    return run(this.env, this.ctx.props, "batchUpdateReportOwners", input);
+  }
+
+  /**
+   * Batch update report permissions
+   *
+   * Updates the permissions for one or more reports. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Note that reports on any dashboards cannot have their permissions updated; they inherit the dashboards' permissions. Attempting to update them will result in an error.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchUpdateReportPermissions(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputWithReportPermissions;
+  }): Promise<HubSpotResult<BatchResponsePublicReport | BatchResponsePublicReportWithErrors>> {
+    return run(this.env, this.ctx.props, "batchUpdateReportPermissions", input);
+  }
+
+  /**
+   * Get report
+   *
+   * Retrieves a single report.
+   *
+   * Also supports retrieving archived reports via the `archived` query parameter. Retrieving archived reports requires the requesting user to be the report owner, a reporting admin, or a super admin.
+   */
+  async getReport(input: {
+    /**
+     * The ID of the report to retrieve.
+     */
+    reportId: number | string;
+    /**
+     * Whether to retrieve an archived dashboard instead of an active one. Default false.
+     */
+    archived?: boolean;
+    /**
+     * Additional properties to include in the response. Valid values are: `dashboardIds`, `permissions`, `tags`.
+     */
+    properties?: string[];
+  }): Promise<HubSpotResult<PublicReport>> {
+    return run(this.env, this.ctx.props, "getReport", input);
+  }
+
+  /**
+   * Update report
+   *
+   * Partially updates a report. All fields in the request are optional; only the fields which are present will be updated.
+   *
+   * Can also be used to archive or restore a report using the `archived` field. When `archived` is present in a request, it must be the only field present, or it will result in an error. Archived reports are purged after 90 days.
+   *
+   * Note that reports on any dashboards cannot have their permissions updated; they inherit the dashboards' permissions. Attempting to update them will result in an error.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async updateReport(input: {
+    /**
+     * The ID of the report to update.
+     */
+    reportId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicReportUpdateRequest;
+  }): Promise<HubSpotResult<PublicReport>> {
+    return run(this.env, this.ctx.props, "updateReport", input);
+  }
+
+  /**
+   * Clone report
+   *
+   * Clones an existing report.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async cloneReport(input: {
+    /**
+     * The ID of the report to clone.
+     */
+    reportId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicReportCloneRequest;
+  }): Promise<HubSpotResult<PublicReport>> {
+    return run(this.env, this.ctx.props, "cloneReport", input);
+  }
+
+  /**
+   * Export report
+   *
+   * Exports a report to one or more HubSpot users via standard HubSpot communication channels (notably, email).
+   *
+   * Status tracking is not available; a successful request will result in a `204 No Content` response.
+   *
+   * Any set of HubSpot users can be specified as the recipients. However, if a given user does not have access to reporting, does not have CRM export permissions, etc., then they will receive a notification with an error rather than a successful export.
+   *
+   * **NOTE: This API can only be called from apps with user-level access.** Attempting to call from an app with account-level access (including legacy apps) will fail, because only real users can request exports.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async exportReport(input: {
+    /**
+     * The ID of the report to export.
+     */
+    reportId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicReportExportRequest;
+  }): Promise<HubSpotResult<null>> {
+    return run(this.env, this.ctx.props, "exportReport", input);
+  }
+
+  /**
+   * List tags
+   *
+   * Lists the reporting tags available in the account.
+   *
+   * Tags are returned sorted according to their display order, and then alphabetically by name as a tiebreaker (tags without an explicit display order are placed at the end of the results).
+   */
+  async listReportingTags(
+    input: {
+      /**
+       * A cursor token for pagination. Use the value from the previous response's `paging.next.after` field.
+       */
+      after?: string;
+      /**
+       * The maximum number of results to display per page. Default 25, max 100.
+       */
+      limit?: number;
+    } = {},
+  ): Promise<HubSpotResult<CollectionResponseWithTotalPublicTag>> {
+    return run(this.env, this.ctx.props, "listReportingTags", input);
+  }
+
+  /**
+   * Create tag
+   *
+   * Creates a new tag.
+   *
+   * All tags in the account must have unique names (case-insensitive); attempting to create a tag using an existing tag's name will fail.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async createReportingTag(input: {
+    /**
+     * The request body.
+     */
+    body: PublicTagRequest;
+  }): Promise<HubSpotResult<PublicTag>> {
+    return run(this.env, this.ctx.props, "createReportingTag", input);
+  }
+
+  /**
+   * Associate tags
+   *
+   * Creates one or more tag associations between specified tags and reports or dashboards. Idempotent. The maximum batch size is 500.
+   *
+   * Each report and dashboard in the account can have up to 5 tags associated with it. If the request would cause that limit to be exceeded for any given object, all requested associations for that object are rejected (requested associations that already exist are still treated as successes).
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first when their approval level is `all_changes`.
+   */
+  async batchCreateReportingTagAssociations(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputPublicTagAssociation;
+  }): Promise<
+    HubSpotResult<BatchResponsePublicTagAssociation | BatchResponsePublicTagAssociationWithErrors>
+  > {
+    return run(this.env, this.ctx.props, "batchCreateReportingTagAssociations", input);
+  }
+
+  /**
+   * Disassociate tags
+   *
+   * Deletes one or more tag associations between the specified tags and reports or dashboards. Idempotent. The maximum batch size is 500.
+   *
+   * If any of the requested items fail, the response code will be `207 Multi-Status` and the response will include details of individual failures.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async batchDeleteReportingTagAssociations(input: {
+    /**
+     * The request body.
+     */
+    body: BatchInputPublicTagAssociation;
+  }): Promise<HubSpotResult<BatchResponsePublicTagAssociationWithErrors | null>> {
+    return run(this.env, this.ctx.props, "batchDeleteReportingTagAssociations", input);
+  }
+
+  /**
+   * Delete tag
+   *
+   * Deletes an existing tag, disassociating it from all reports and dashboards to which it is currently applied. Idempotent.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async deleteReportingTag(input: {
+    /**
+     * The ID of the tag to delete.
+     */
+    tagId: number | string;
+  }): Promise<HubSpotResult<null>> {
+    return run(this.env, this.ctx.props, "deleteReportingTag", input);
+  }
+
+  /**
+   * Update tag
+   *
+   * Updates an existing tag.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async updateReportingTag(input: {
+    /**
+     * The ID of the tag to update.
+     */
+    tagId: number | string;
+    /**
+     * The request body.
+     */
+    body: PublicTagUpdateRequest;
+  }): Promise<HubSpotResult<PublicTag>> {
+    return run(this.env, this.ctx.props, "updateReportingTag", input);
+  }
+
+  /**
    * Create sequence
    *
    * Create a new sequence in your HubSpot account using the specified settings and steps. This endpoint allows you to define the sequence's properties, such as its name, settings, steps, and dependencies, to automate processes effectively. Please note: the scopes for this endpoint requires user-level access and will not work for existing apps with portal-level access.
@@ -43450,7 +47441,7 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
    *
    * Create a new automation flow by providing the necessary details in the request body.
    *
-   * Asks the user first when their approval level is `all_changes`.
+   * Asks the user first unless their approval level is `none`.
    */
   async createWorkflow(input: {
     /**

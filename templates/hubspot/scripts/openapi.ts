@@ -1,7 +1,8 @@
 // HubSpot publishes one OpenAPI description per API, such as Contacts, Notes or
 // Properties, in versions named by date (`2026-09`) or number (`3`), listed in
-// one index. `download` reads the newest version of every API that is not a
-// beta and joins them into one description:
+// one index. `download` reads the newest version of every API, a beta only for
+// an API HubSpot publishes only as a beta, such as Reporting, and joins them
+// into one description:
 // - An operation that several APIs describe, such as the association
 //   operations every CRM object's description repeats, is kept once.
 // - Components of the same name that the APIs describe differently are renamed
@@ -41,13 +42,13 @@ const text = async (url: string) => {
 };
 
 // Newer dated versions first, then numbered versions, newest first; betas, such
-// as `2027-03-beta`, rank below every version.
+// as `2027-03-beta`, rank below every other version.
 const rank = (version: string) => {
-  const dated = /^(\d{4})-(\d{2})$/.exec(version);
+  const dated = /^(\d{4})-(\d{2})(-beta)?$/.exec(version);
 
-  if (dated) return 1_000_000 + Number(dated[1]) * 100 + Number(dated[2]);
+  if (dated) return (dated[3] ? -1_000_000 : 1_000_000) + Number(dated[1]) * 100 + Number(dated[2]);
 
-  return /^\d+$/.test(version) ? Number(version) : -1;
+  return /^\d+$/.test(version) ? Number(version) : -Infinity;
 };
 
 const httpMethods = new Set(["get", "put", "post", "patch", "delete"]);
@@ -79,9 +80,11 @@ export const download = async () => {
     .parse(JSON.parse(await text(index)))
     // HubSpot lists its own test APIs too.
     .results.filter(({ group, name }) => group !== "Test" && !/\bTest\b/.test(name))
+    // HubSpot's index lists the APIs in no fixed order.
+    .sort((a, b) => `${a.group}/${a.name}`.localeCompare(`${b.group}/${b.name}`))
     .flatMap(({ name, versions }) => {
       const newest = versions
-        .filter(({ version }) => rank(version) >= 0)
+        .filter(({ version }) => rank(version) > -Infinity)
         .sort((a, b) => rank(b.version) - rank(a.version))[0];
 
       return newest ? [{ name, url: newest.openApi }] : [];
@@ -89,11 +92,11 @@ export const download = async () => {
 
   if (!apis.length) throw new Error("HubSpot's index lists no API descriptions");
 
-  const documents: { name: string; text: string }[] = [];
+  const downloaded: { name: string; text: string }[] = [];
 
   // A few descriptions at a time, so HubSpot is not flooded.
   for (let start = 0; start < apis.length; start += 8)
-    documents.push(
+    downloaded.push(
       ...(await Promise.all(
         apis
           .slice(start, start + 8)
@@ -101,66 +104,89 @@ export const download = async () => {
       )),
     );
 
-  const parsed = documents.map(({ name, text }) => ({
+  // Each API with the components it renames, by reference.
+  const parsed = downloaded.map(({ name, text }) => ({
     name,
-    document: description.parse(JSON.parse(text)),
+    text: JSON.stringify(description.parse(JSON.parse(text))),
+    renames: new Set<string>(),
   }));
 
-  // How often each definition of a component name occurs; the most common
-  // keeps the name, the others are renamed after their API.
-  const definitions = new Map<string, Map<string, number>>();
+  // An API's description with its renamed components' references renamed.
+  // References are whole JSON strings, so renaming them in the API's text
+  // renames exactly its references.
+  const renamed = ({ name, text, renames }: (typeof parsed)[number]) => {
+    let result = text;
 
-  for (const { document } of parsed)
-    for (const [kind, named] of Object.entries(document.components))
-      for (const [name, definition] of Object.entries(named)) {
-        const key = `#/components/${kind}/${name}`;
-        const counts = definitions.get(key) ?? new Map<string, number>();
-        const value = canonical(definition);
+    for (const key of renames) {
+      const at = key.lastIndexOf("/") + 1;
+      result = result.replaceAll(
+        JSON.stringify(key),
+        JSON.stringify(`${key.slice(0, at)}${pascal(name)}${key.slice(at)}`),
+      );
+    }
 
-        counts.set(value, (counts.get(value) ?? 0) + 1);
-        definitions.set(key, counts);
-      }
+    return { name, renames, document: description.parse(JSON.parse(result)) };
+  };
 
-  const kept = new Map(
-    [...definitions].map(([key, counts]) => [
-      key,
-      [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0]?.[0],
-    ]),
-  );
+  // The most common definition of a component name keeps the name; the others
+  // are renamed after their API. Renaming a component changes the definitions
+  // that refer to it, which can then differ too, so this repeats until every
+  // definition that keeps its name is the same in every API.
+  let documents = parsed.map(renamed);
+
+  for (;;) {
+    const definitions = new Map<string, Map<string, number>>();
+
+    for (const { document, renames } of documents)
+      for (const [kind, named] of Object.entries(document.components))
+        for (const [name, definition] of Object.entries(named)) {
+          const key = `#/components/${kind}/${name}`;
+
+          if (renames.has(key)) continue;
+          const counts = definitions.get(key) ?? new Map<string, number>();
+          const value = canonical(definition);
+
+          counts.set(value, (counts.get(value) ?? 0) + 1);
+          definitions.set(key, counts);
+        }
+
+    const kept = new Map(
+      [...definitions].map(([key, counts]) => [
+        key,
+        [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0]?.[0],
+      ]),
+    );
+
+    let changed = false;
+
+    for (const { document, renames } of documents)
+      for (const [kind, named] of Object.entries(document.components))
+        for (const [name, definition] of Object.entries(named)) {
+          const key = `#/components/${kind}/${name}`;
+
+          if (renames.has(key) || kept.get(key) === canonical(definition)) continue;
+          renames.add(key);
+          changed = true;
+        }
+
+    if (!changed) break;
+    documents = parsed.map(renamed);
+  }
 
   const components: Record<string, Record<string, Json>> = {};
   const paths: Record<string, Record<string, Json>> = {};
   const ownerOf = new Map<string, number>();
 
-  for (const { name, document: original } of parsed) {
-    // References are whole JSON strings, so renaming them in the API's text
-    // renames exactly its references.
-    let renamed = JSON.stringify(original);
-
-    for (const [kind, named] of Object.entries(original.components))
-      for (const [component, definition] of Object.entries(named)) {
-        const key = `#/components/${kind}/${component}`;
-
-        if (kept.get(key) !== canonical(definition))
-          renamed = renamed.replaceAll(
-            JSON.stringify(key),
-            JSON.stringify(`#/components/${kind}/${pascal(name)}${component}`),
-          );
-      }
-
-    const document = description.parse(JSON.parse(renamed));
-
+  for (const { name, document, renames } of documents) {
     for (const [kind, named] of Object.entries(document.components)) {
       // Security schemes describe HubSpot's OAuth and keys, which the template handles itself.
       if (kind === "securitySchemes") continue;
       const target = (components[kind] ??= {});
 
       for (const [component, definition] of Object.entries(named)) {
-        const renamedKey = `${pascal(name)}${component}`;
-        const key = `#/components/${kind}/${component}`;
-        const own = kept.get(key) === canonical(original.components[kind]?.[component]);
+        const own = !renames.has(`#/components/${kind}/${component}`);
 
-        target[own ? component : renamedKey] = definition;
+        target[own ? component : `${pascal(name)}${component}`] = definition;
       }
     }
 

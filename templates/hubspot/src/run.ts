@@ -10,16 +10,16 @@ import { base, operations } from "./schema.ts";
 /** Props of a call, with the user's answer when Widefleet calls again after a question. */
 export type HubSpotProperties = Properties & { input?: z.input<typeof approvalAnswer> };
 
-// HubSpot's error answer. Every field may be missing, so only the message is required.
+// HubSpot's error answer, whose fields may each be missing.
 const hubspotError = z.object({
-  message: z.string(),
+  message: z.string().optional(),
   category: z.string().optional(),
   subCategory: z.string().optional(),
   correlationId: z.string().optional(),
   errors: z
     .array(
       z.object({
-        message: z.string(),
+        message: z.string().optional(),
         code: z.string().optional(),
         in: z.string().optional(),
         subCategory: z.string().optional(),
@@ -29,6 +29,8 @@ const hubspotError = z.object({
     .optional(),
   context: z.record(z.string(), z.array(z.string())).optional(),
 });
+
+const rateLimit = z.object({ policyName: z.string() });
 
 /**
  * Runs one HubSpot operation for the current user. The request is checked
@@ -72,17 +74,21 @@ export const run = async <T>(
 
   if (response.status === 401) return { status: "reconnect_required", connectUrl };
 
-  // HubSpot answers 429 when the app's rolling ten-second limit for the account,
-  // or the account's daily limit, is reached.
-  if (response.status === 429)
-    return { status: "rate_limited", retryAfter: response.headers.get("retry-after") };
-
   const tooLarge = { status: "too_large", maximumBytes: maximumResponseBytes } as const;
 
   const read = await boundedJson(response);
 
   if (read.status === "too_large") return tooLarge;
   const { body } = read;
+
+  // HubSpot answers 429 when the app's rolling ten-second limit for the account,
+  // or the account's daily limit, is reached, and names the limit.
+  if (response.status === 429)
+    return {
+      status: "rate_limited",
+      retryAfter: response.headers.get("retry-after"),
+      policyName: rateLimit.safeParse(body).data?.policyName ?? null,
+    };
 
   if (response.ok)
     // SAFETY: HubSpot answered with the result this operation describes, which its
