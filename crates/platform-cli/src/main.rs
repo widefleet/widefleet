@@ -172,6 +172,9 @@ enum Command {
         app: Uuid,
         user: String,
     },
+    /// Refresh the cached latest release; started detached by other commands.
+    #[command(name = update::REFRESH_COMMAND, hide = true)]
+    UpdateCheck,
 }
 
 /// The per-user state directory: XDG state, Windows local app data, or `~/.local/state`.
@@ -442,7 +445,8 @@ async fn run(args: Arguments) -> Result<()> {
         | Command::Telemetry(_)
         | Command::Init { .. }
         | Command::Login(_)
-        | Command::Logout => {
+        | Command::Logout
+        | Command::UpdateCheck => {
             unreachable!("Local and authentication commands return before API dispatch")
         }
     }
@@ -451,6 +455,9 @@ async fn run(args: Arguments) -> Result<()> {
 #[tokio::main]
 async fn main() {
     let args = Arguments::parse();
+    if matches!(args.command, Command::UpdateCheck) {
+        return update::refresh().await;
+    }
     let command = match &args.command {
         Command::Config(_) => "config",
         Command::Telemetry(_) => "telemetry",
@@ -492,6 +499,7 @@ async fn main() {
         Command::DisableAgent { .. } => "disable_agent",
         Command::Grant { .. } => "grant",
         Command::Revoke { .. } => "revoke",
+        Command::UpdateCheck => unreachable!("The update check returns before reporting"),
     };
     let telemetry = if matches!(command, "telemetry" | "config") {
         None
