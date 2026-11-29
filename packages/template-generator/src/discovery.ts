@@ -30,6 +30,13 @@ export interface DiscoveryRules {
    * documents in prose: Drive removes a file property set to null.
    */
   nullableValues?: readonly string[] | undefined;
+  /**
+   * The values the API really uses for enum fields, as `Schema.field`, when its
+   * description lists others: Search Console's lists `SITE_OWNER` for the
+   * `siteOwner` it sends. Each value of the description maps to the API's value,
+   * or to null when the API never uses it. A field of an array maps its items.
+   */
+  enumValues?: Readonly<Record<string, Readonly<Record<string, string | null>>>> | undefined;
 }
 
 /** The names the generated code uses for the template's service. */
@@ -264,7 +271,13 @@ const changes = z.enum(["create", "update", "delete", "send"]);
 
 export const generateDiscovery = (
   source: string,
-  { operations, scopes, required: requiredByRules = {}, nullableValues = [] }: DiscoveryRules,
+  {
+    operations,
+    scopes,
+    required: requiredByRules = {},
+    nullableValues = [],
+    enumValues = {},
+  }: DiscoveryRules,
   service: DiscoveryService,
   header: string,
 ): GeneratedFiles => {
@@ -277,6 +290,41 @@ export const generateDiscovery = (
 
     if (entries) entries.nullable = true;
     else problems.push(`The rules name map field ${path}, which the API does not have`);
+  }
+
+  for (const [path, values] of Object.entries(enumValues)) {
+    const parts = path.split(".");
+    const [schemaName = "", field = ""] = parts;
+    const found = parts.length === 2 ? api.schemas[schemaName]?.properties?.[field] : undefined;
+    const target = found?.enum ? found : found?.items?.enum ? found.items : undefined;
+    const listed = target?.enum;
+
+    if (!target || !listed) {
+      problems.push(`The rules name enum field ${path}, which the API does not have`);
+      continue;
+    }
+
+    const added = listed.filter((value) => !Object.hasOwn(values, value));
+    const removed = Object.keys(values).filter((value) => !listed.includes(value));
+
+    if (added.length)
+      problems.push(`${path} has the new values ${added.join(", ")}; add them to the rules`);
+
+    if (removed.length)
+      problems.push(`The rules map ${path}'s values ${removed.join(", ")}, which it no longer has`);
+
+    const kept = listed.flatMap((value, index) => {
+      const used = values[value] ?? null;
+
+      return used === null ? [] : [{ used, description: target.enumDescriptions?.[index] }];
+    });
+
+    if (!kept.length) problems.push(`The rules leave ${path} without values`);
+
+    target.enum = kept.map(({ used }) => used);
+
+    if (target.enumDescriptions)
+      target.enumDescriptions = kept.map(({ description }) => description ?? "");
   }
 
   const all = collect(api.resources).filter((entry) => !entry.deprecated);
