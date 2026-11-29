@@ -93,25 +93,28 @@ pub fn check() -> Option<Check> {
     release(env!("CARGO_PKG_VERSION"))?;
     let path = path()?;
     let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let cached = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok());
-        if let Some(version) = cached
-            .as_ref()
-            .and_then(|cache| newer(env!("CARGO_PKG_VERSION"), &cache.latest))
-        {
-            let _ = sender.send(version);
-        }
-        drop(sender);
-        if !cached.is_some_and(|cache| fresh(&cache, now()))
-            && let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-        {
-            runtime.block_on(refresh(&path));
-        }
-    });
+    // A process at its thread limit runs the command without the check.
+    std::thread::Builder::new()
+        .spawn(move || {
+            let cached = std::fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok());
+            if let Some(version) = cached
+                .as_ref()
+                .and_then(|cache| newer(env!("CARGO_PKG_VERSION"), &cache.latest))
+            {
+                let _ = sender.send(version);
+            }
+            drop(sender);
+            if !cached.is_some_and(|cache| fresh(&cache, now()))
+                && let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+            {
+                runtime.block_on(refresh(&path));
+            }
+        })
+        .ok()?;
     Some(Check(receiver))
 }
 
