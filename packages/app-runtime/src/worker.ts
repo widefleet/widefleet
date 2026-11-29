@@ -1,3 +1,4 @@
+import { accountConnectionPath } from "@platform/contracts";
 import { workerBindings, workerSource, workerTails } from "./worker-definition.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 
@@ -116,11 +117,22 @@ const appBindings = (
         }),
       );
 
-  for (const [name, grant] of Object.entries(app.capabilities))
+  for (const [name, grant] of Object.entries(app.capabilities)) {
+    const props = { ...grant, sourceAppId: app.appId };
+
+    // A connector links the app's person here to connect their own account and come back.
+    const connectUrl = new URL(
+      `${accountConnectionPath}${name}`,
+      app.origin ?? `https://${app.hostname}`,
+    ).href;
+
     bindings.set(
       `WIDEFLEET_SERVICE_${name}`,
-      context.exports.AppService({ props: { ...grant, sourceAppId: app.appId } }),
+      context.exports.AppService({
+        props: app.metadata.web === false ? props : { ...props, connectUrl },
+      }),
     );
+  }
 
   return {
     env: Object.fromEntries(bindings),

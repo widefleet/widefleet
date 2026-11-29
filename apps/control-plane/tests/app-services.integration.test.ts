@@ -476,6 +476,81 @@ describe("App service connections", () => {
     );
   });
 
+  it("keeps a connector's personal connection entrypoint out of its API and bindings", async () => {
+    const entry = (name: string) => ({
+      name,
+      summary: "",
+      remarks: "",
+      examples: [],
+      http: false,
+      methods: [
+        {
+          name: "status",
+          summary: "",
+          remarks: "",
+          examples: [],
+          throws: [],
+          signatures: [{ parameters: [], returns: { type: "Promise<void>", description: "" } }],
+        },
+      ],
+    });
+
+    const connector = await app(["default", "UserConnection"], principal, {
+      format: 3,
+      entrypoints: [entry("default"), entry("UserConnection")],
+      types: [],
+    });
+
+    const catalog = (await services().services(principal)).unwrap();
+    expect(catalog.find((service) => service.appId === connector.id)?.entrypoints).toEqual([
+      "default",
+    ]);
+    const described = (await services().describe(principal, connector.id)).unwrap();
+    expect(described.entrypoints).toEqual(["default"]);
+    expect((await services().reference(principal, connector.id)).unwrap().entrypoints).toEqual([
+      "default",
+    ]);
+    expect(described.methods).toEqual([{ entrypoint: "default", name: "status", summary: "" }]);
+    expect(
+      await services().types(principal, connector.id, {
+        entrypoint: "UserConnection",
+        binding: "CONNECTOR",
+      }),
+    ).toMatchObject({ error: { code: "NOT_FOUND" } });
+
+    const source = await app();
+
+    const refused = await services().bind(principal, source.id, "CONNECTOR", {
+      app: connector.id,
+      entrypoint: "UserConnection",
+    });
+
+    expect(refused).toMatchObject({ error: { code: "CONFLICT" } });
+    expect(refused.isErr() ? refused.error.message : "").toBe(
+      "Apps cannot call UserConnection; send the person to the connectUrl of the connector's result instead",
+    );
+    expect(
+      (
+        await services().bind(principal, source.id, "CRM", {
+          app: connector.id,
+          entrypoint: "default",
+        })
+      ).unwrap().grants,
+    ).toEqual({ CRM: { app: connector.id, entrypoint: "default" } });
+
+    const plain = await app(["default"], principal, {
+      format: 3,
+      entrypoints: [entry("default")],
+      types: [],
+    });
+
+    expect(
+      (
+        await services().types(principal, plain.id, { entrypoint: "default", binding: "PLAIN" })
+      ).unwrap().declarations,
+    ).not.toContain("connect(");
+  });
+
   it("generates binding types from the active deployment for members of its organization", async () => {
     const undocumented = await app(["Reader"]);
 

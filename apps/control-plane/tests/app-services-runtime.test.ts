@@ -56,6 +56,26 @@ const relayId = crypto.randomUUID();
 
 const identityTargetId = crypto.randomUUID();
 
+const connectorId = crypto.randomUUID();
+
+// A connector whose launch URL carries the completion URL and caller it was prepared with.
+// Only bob has finished the administrator setup the connector checks.
+const connector = `import {WorkerEntrypoint} from 'cloudflare:workers';
+export default class Connector extends WorkerEntrypoint { lookup(status, connectUrl) { return {status:status ?? 'connection_required',connectUrl:connectUrl ?? this.env.WIDEFLEET_ORIGIN,data:{connectUrl:this.env.WIDEFLEET_ORIGIN}}; } fetch(request) { return new Response('connector page '+new URL(request.url).pathname); } }
+export class UserConnection extends WorkerEntrypoint {
+  status() { return {setup:this.ctx.props.caller?.subject==='bob' ? 'ready' : 'required',connection:'disconnected',account:null}; }
+  prepare({completionUrl}) { if(completionUrl.endsWith('/broken')) throw new Error('provider token secret'); const url=new URL(this.env.WIDEFLEET_ORIGIN+'/connect/start'); url.searchParams.set('completion',completionUrl); url.searchParams.set('caller',this.ctx.props.caller.subject); return {url:url.href,expiresAt:new Date(Date.now()+120000).toISOString()}; }
+  disconnect() { return {disconnected:true}; }
+}`;
+
+// Calls the connector and tries to manage the person's connection itself.
+const connectorCaller = `export default {async fetch(request, env) {
+  const url=new URL(request.url);
+  if(url.pathname==='/link') return Response.json(await env.CRM.lookup(url.searchParams.get('status') ?? undefined, url.searchParams.get('url') ?? undefined));
+  if(url.pathname==='/disconnect') { try { return Response.json(await env.ACCOUNT.disconnect()); } catch (error) { return new Response(error.message, {status:409}); } }
+  return new Response('app page '+url.pathname);
+}};`;
+
 const identitySource = (
   handler: "object" | "class",
 ) => `import {WorkerEntrypoint} from 'cloudflare:workers';
@@ -346,7 +366,9 @@ export default { async fetch(request, env, ctx) {
       const headers=new Headers(request.headers);
       headers.set('cookie',url.searchParams.get('user')==='bob' ? ${JSON.stringify(identity.otherCookie)} : ${JSON.stringify(identity.cookie)});
       headers.set('x-auth-request-user','forged');
-      return await runtime.fetch(new Request('https://${identitySourceId}.apps.example.test/'+url.pathname.slice('/identity/'.length),{headers,method:request.method}),env,ctx);
+      const forwarded=new URL('https://'+(url.searchParams.get('host') ?? '${identitySourceId}.apps.example.test')+'/'+url.pathname.slice('/identity/'.length));
+      for(const [name,value] of url.searchParams) if(name!=='user'&&name!=='host') forwarded.searchParams.append(name,value);
+      return await runtime.fetch(new Request(forwarded,{headers,method:request.method}),env,ctx);
     }
     if(url.pathname==='/anonymous') return Response.json(await ctx.exports.AppService({props:{sourceAppId:'${identitySourceId}',organizationId:'widefleet',app:'${relayId}',hostname:'${relayId}.apps.example.test',entrypoint:'Relay'}}).invoke('who',[]));
     const service=ctx.exports.AppService({props:{organizationId:'widefleet',app:${JSON.stringify(sourceId)},hostname:'${sourceId}.apps.example.test',entrypoint:'default'}});
@@ -1787,6 +1809,163 @@ export default { async fetch(request, env, ctx) {
         caller: { issuer: identityIssuer, subject: "bob", name: "Example User" },
         marker: "private-field",
       });
+    });
+    it("connects the person's account in a bound connector and returns to the calling app", async () => {
+      const metadata = snapshot(connectorId, connector).metadata;
+      const connectorHost = `${connectorId}.apps.example.test`;
+      const sourceHost = `${identitySourceId}.apps.example.test`;
+      await publish(connectorId, connector, "v1", {
+        metadata: { ...metadata, web: true, entrypoints: ["default", "UserConnection"] },
+      });
+      await publish(identitySourceId, connectorCaller, "v1", {
+        metadata: { ...metadata, web: true, entrypoints: ["default"] },
+        capabilities: {
+          CRM: {
+            organizationId: "widefleet",
+            app: connectorId,
+            hostname: connectorHost,
+            entrypoint: "default",
+          },
+          // A grant on the private entrypoint, as the control plane no longer issues one.
+          ACCOUNT: {
+            organizationId: "widefleet",
+            app: connectorId,
+            hostname: connectorHost,
+            entrypoint: "UserConnection",
+          },
+        },
+      });
+
+      const open = (
+        path: string,
+        init: { method?: string; headers?: Record<string, string> } = {},
+      ) =>
+        (harness ? harness.fetch : fetch)(`${origin}/identity${path}`, {
+          redirect: "manual",
+          ...init,
+        });
+
+      const lookup = async (query = "") =>
+        z
+          .object({ status: z.string(), connectUrl: z.string(), data: z.unknown() })
+          .parse(await (await open(`/link?user=bob${query}`)).json());
+
+      // Where the connector links to its own page, the app gets its own link instead.
+      const asked = await lookup();
+      const link = asked.connectUrl;
+      expect(asked).toEqual({
+        status: "connection_required",
+        connectUrl: `https://${sourceHost}/.widefleet/connect/CRM`,
+        data: { connectUrl: `https://${connectorHost}` },
+      });
+      expect((await lookup("&status=setup_required")).connectUrl).toBe(link);
+      expect(
+        (await lookup(`&url=${encodeURIComponent(`https://${connectorHost}/settings`)}`))
+          .connectUrl,
+      ).toBe(link);
+      // A link another connector returned passes through.
+      expect((await lookup("&url=https%3A%2F%2Fother.example.test")).connectUrl).toBe(
+        "https://other.example.test",
+      );
+
+      const from = (page: string) => ({ headers: { referer: `https://${sourceHost}${page}` } });
+      const started = await open(`${new URL(link).pathname}?user=bob`, from("/orders?id=7#notes"));
+      expect(started.status, await started.clone().text()).toBe(303);
+      expect(started.headers.get("cache-control")).toBe("no-store");
+      expect(started.headers.get("referrer-policy")).toBe("no-referrer");
+      const launch = new URL(started.headers.get("location") ?? "");
+      expect(launch.origin).toBe(`https://${connectorHost}`);
+      // The person returns to the page they came from.
+      expect(launch.searchParams.get("completion")).toBe(`https://${sourceHost}/orders?id=7`);
+      expect(launch.searchParams.get("caller")).toBe("bob");
+
+      const landed = await open(
+        `${launch.pathname}${launch.search}&user=bob&host=${connectorHost}`,
+      );
+
+      expect(await landed.text()).toBe("connector page /connect/start");
+
+      const status = async (
+        path: string,
+        init?: { method?: string; headers?: Record<string, string> },
+      ) => {
+        const response = await open(path, init);
+
+        return { status: response.status, text: await response.text() };
+      };
+
+      const back = async (path: string, init?: { headers?: Record<string, string> }) => {
+        const response = await open(path, init);
+        expect(response.status, await response.clone().text()).toBe(303);
+
+        return response.headers.get("location");
+      };
+
+      const completion = async (init?: { headers?: Record<string, string> }) =>
+        new URL((await back("/.widefleet/connect/CRM?user=bob", init)) ?? "").searchParams.get(
+          "completion",
+        );
+
+      // Another site, a page that browsers read differently or no referrer leads to the start
+      // page, and an earlier reason is dropped.
+      for (const referer of [
+        "https://other.example.test/orders",
+        `https://${sourceHost}//other.example.test/`,
+        "not a url",
+      ])
+        expect(await completion({ headers: { referer } }), referer).toBe(`https://${sourceHost}/`);
+      expect(await completion()).toBe(`https://${sourceHost}/`);
+      expect(await completion(from("/orders?id=7&connectionError=failed"))).toBe(
+        `https://${sourceHost}/orders?id=7`,
+      );
+
+      // When connecting cannot start, the person returns to the app with the reason.
+      expect(await back("/.widefleet/connect/MISSING?user=bob", from("/orders?id=7"))).toBe(
+        `https://${sourceHost}/orders?id=7&connectionError=failed`,
+      );
+      // The connector's error stays out of the address.
+      expect(await back("/.widefleet/connect/CRM?user=bob", from("/broken"))).toBe(
+        `https://${sourceHost}/broken?connectionError=failed`,
+      );
+
+      // The connector's own groups apply, and a request cannot claim groups itself.
+      const restricted = await request("/mcp-setup", {
+        hostname: connectorHost,
+        appId: connectorId,
+        access: appAccessSnapshot.parse({ revision: 2, groups: ["staff"] }),
+      });
+
+      expect(restricted.status, await restricted.text()).toBe(200);
+      expect(
+        await back("/.widefleet/connect/CRM?user=bob", {
+          headers: { "x-auth-request-groups": "staff" },
+        }),
+      ).toBe(`https://${sourceHost}/?connectionError=access`);
+
+      const opened = await request("/mcp-setup", {
+        hostname: connectorHost,
+        appId: connectorId,
+        access: appAccessSnapshot.parse({ revision: 3, groups: [] }),
+      });
+
+      expect(opened.status, await opened.text()).toBe(200);
+
+      // Only Widefleet manages the person's connection, even with an earlier grant.
+      expect(await status("/disconnect?user=bob")).toEqual({
+        status: 409,
+        text: "App service entrypoint is not available",
+      });
+      // Other app routes are unchanged.
+      expect(await status("/.widefleet?user=bob")).toEqual({
+        status: 200,
+        text: "app page /.widefleet",
+      });
+
+      // An app without a personal connection keeps its own link, which no connect link could serve.
+      await publish(connectorId, connector, "v2", {
+        metadata: { ...metadata, web: true, entrypoints: ["default"] },
+      });
+      expect((await lookup()).connectUrl).toBe(`https://${connectorHost}`);
     });
     it("keeps generated helper names and JavaScript keywords available as service exports", async () => {
       const names = ["app", "workers", "callerEntrypoint", "App_Reader", "class"];

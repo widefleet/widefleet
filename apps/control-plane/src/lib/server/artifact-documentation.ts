@@ -26,7 +26,15 @@ const encoder = new TextEncoder();
 
 const decoder = new TextDecoder();
 
-export const encodeDocumentation = (documentation: Documentation) => {
+export const encodeDocumentation = (input: Documentation) => {
+  // Only Widefleet calls the entrypoint that manages a person's connection, so it is no API.
+  const documentation = {
+    ...input,
+    entrypoints: input.entrypoints.filter(
+      (entry) => entry.name !== contract.userConnectionEntrypoint,
+    ),
+  };
+
   const bytes = encoder.encode(JSON.stringify(documentation));
 
   return {

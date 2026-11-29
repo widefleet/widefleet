@@ -64,7 +64,10 @@ const activeService = (
           slug: record.app.slug,
           displayName: record.app.displayName,
           deploymentId: record.deploymentId,
-          entrypoints: metadata.entrypoints ?? [],
+          // Only Widefleet calls the personal connection entrypoint, so apps never see it.
+          entrypoints: (metadata.entrypoints ?? []).filter(
+            (entrypoint) => entrypoint !== contract.userConnectionEntrypoint,
+          ),
           artifactId: record.artifactId,
           documented: record.documentation !== null,
         });
