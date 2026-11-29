@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 use std::{
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::mpsc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -51,7 +52,7 @@ fn fresh(cache: &Cache, now: u64) -> bool {
     now.saturating_sub(cache.checked_at) < CHECK_INTERVAL.as_secs()
 }
 
-async fn refresh() -> Option<()> {
+async fn refresh(path: &Path) -> Option<()> {
     let client = reqwest::Client::builder()
         .timeout(REGISTRY_TIMEOUT)
         .user_agent(concat!("widefleet/", env!("CARGO_PKG_VERSION")))
@@ -68,7 +69,6 @@ async fn refresh() -> Option<()> {
         .json()
         .await
         .ok()?;
-    let path = path()?;
     let parent = path.parent()?;
     std::fs::create_dir_all(parent).ok()?;
     let mut file = tempfile::NamedTempFile::new_in(parent).ok()?;
@@ -81,24 +81,43 @@ async fn refresh() -> Option<()> {
     Some(())
 }
 
-/// The newer release known from an earlier check. An outdated answer is
-/// refreshed in the background for the next command, which never waits for it.
-pub fn check() -> Option<String> {
+pub struct Check(mpsc::Receiver<String>);
+
+/// Reads the newer release known from an earlier check and refreshes an
+/// outdated answer for the next command. A detached thread does both: the
+/// process exits without waiting for a slow file system, resolver or registry.
+pub fn check() -> Option<Check> {
     if std::env::var_os("CI").is_some() || std::env::var_os("NO_UPDATE_NOTIFIER").is_some() {
         return None;
     }
     release(env!("CARGO_PKG_VERSION"))?;
-    let cached = path()
-        .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok());
-    if !cached.as_ref().is_some_and(|cache| fresh(cache, now())) {
-        tokio::spawn(refresh());
-    }
-    newer(env!("CARGO_PKG_VERSION"), &cached?.latest)
+    let path = path()?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let cached = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok());
+        if let Some(version) = cached
+            .as_ref()
+            .and_then(|cache| newer(env!("CARGO_PKG_VERSION"), &cache.latest))
+        {
+            let _ = sender.send(version);
+        }
+        drop(sender);
+        if !cached.is_some_and(|cache| fresh(&cache, now()))
+            && let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+        {
+            runtime.block_on(refresh(&path));
+        }
+    });
+    Some(Check(receiver))
 }
 
-pub fn report(version: Option<String>) {
-    if let Some(version) = version {
+pub fn report(check: Option<Check>) {
+    // Reading the cache finishes long before nearly every command; never wait long for it.
+    if let Some(Ok(version)) = check.map(|check| check.0.recv_timeout(Duration::from_millis(100))) {
         // A closed or full stderr must not turn a finished command into a panic.
         let _ = writeln!(
             std::io::stderr().lock(),
