@@ -71,6 +71,36 @@ export const declaredSecrets = (wrangler: string | undefined) => {
   return secretsSettings.safeParse(configuration.data.secrets).data?.required ?? [];
 };
 
+// Tests, in test directories or beside the code, are not part of the deployed app.
+const testFile = /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
+/** The files of a project its build reads: everything but tests. */
+export const buildInput = (files: Readonly<Record<string, Uint8Array>>) =>
+  Object.fromEntries(Object.entries(files).filter(([path]) => !testFile.test(path)));
+
+/**
+ * The template's project as the installed app's source: its Wrangler `name`
+ * is the app's slug, so `widefleet deploy` in a clone deploys to the app.
+ */
+export const namedProject = (files: Readonly<Record<string, Uint8Array>>, slug: string) =>
+  Result.gen(function* () {
+    const path = files["wrangler.jsonc"] ? "wrangler.jsonc" : "wrangler.json";
+    const wrangler = files[path];
+
+    if (!wrangler) return yield* invalid("The template has no Wrangler configuration");
+    const text = decoder.decode(wrangler);
+
+    // The templates name their Worker before any other `name` in the file.
+    const renamed = text.replace(/"name"\s*:\s*"[^"]*"/, `"name": ${JSON.stringify(slug)}`);
+
+    const named = Result.try(() => z.looseObject({ name: z.string() }).parse(parseJsonc(renamed)));
+
+    if (named.isErr() || named.value.name !== slug)
+      return yield* invalid("The template's Wrangler configuration cannot name the app");
+
+    return Result.ok({ ...files, [path]: new TextEncoder().encode(renamed) });
+  });
+
 export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
   Result.gen(function* () {
     const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];

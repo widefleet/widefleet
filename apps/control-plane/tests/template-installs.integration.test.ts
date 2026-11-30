@@ -1,4 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import * as contract from "@platform/contracts";
 import { generatedAppIcons } from "@platform/contracts";
 import {
@@ -15,15 +19,25 @@ import { createApi } from "../src/lib/server/api.ts";
 import { createAppBuilder } from "../src/lib/server/app-builder.ts";
 import { createRuntime, type Runtime } from "../src/lib/server/runtime-services.ts";
 import { templateNetworkChanged } from "../src/lib/server/template-installs.ts";
-import { InvalidOperation } from "../src/lib/server/errors.ts";
+import { InvalidOperation, StorageUnavailable } from "../src/lib/server/errors.ts";
+import type { SourceBackend } from "../src/lib/server/source-backend.ts";
+import { parseJsonc } from "@platform/contracts/jsonc";
 import { AuthenticationFailed } from "../src/lib/server/identity.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import { createTestEnvironment } from "./environment.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
+import { createGitServer, git } from "./git-server.fixture.ts";
 import { templateCommit, templateRepository } from "./template-repository.fixture.ts";
 
+const run = promisify(execFile);
+
 let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
+
+// App repositories, as installations with source storage keep them.
+let repositories: Awaited<ReturnType<typeof createGitServer>>;
+
+let checkouts: string;
 
 const originalFetch = globalThis.fetch;
 
@@ -129,7 +143,7 @@ const builder = createAppBuilder({
 
 const runtimes: Runtime[] = [];
 
-const runtimeWith = async (appBuilder?: typeof builder) => {
+const runtimeWith = async (appBuilder?: typeof builder, source?: SourceBackend) => {
   const options: Parameters<typeof createRuntime>[0] = {
     configuration: environment.configuration,
     database: environment.database,
@@ -140,6 +154,8 @@ const runtimeWith = async (appBuilder?: typeof builder) => {
   };
 
   if (appBuilder) options.builder = appBuilder;
+
+  if (source) options.source = source;
 
   const runtime = await createRuntime(options)();
 
@@ -175,20 +191,31 @@ const install = (
 
 beforeAll(async () => {
   environment = await createTestEnvironment();
+  repositories = await createGitServer({ origin: "https://git.example.test" });
+  checkouts = await mkdtemp(join(tmpdir(), "widefleet-template-checkouts-"));
 });
 
 beforeEach(() => {
   builderRequests.length = 0;
+  bundleResponse = successfulBundle;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
 
-    return (await templateRepository(url)) ?? originalFetch(input, init);
+    return (
+      (await templateRepository(url)) ??
+      (await repositories.forward(input, init)) ??
+      originalFetch(input, init)
+    );
   });
 });
 
 afterEach(() => vi.restoreAllMocks());
 
-afterAll(async () => environment?.close());
+afterAll(async () => {
+  await environment?.close();
+  await repositories?.close();
+  await rm(checkouts, { recursive: true, force: true });
+});
 
 it("builds a template's sources and deploys them as the CLI would", async () => {
   const runtime = await runtimeWith(builder);
@@ -207,6 +234,8 @@ it("builds a template's sources and deploys them as the CLI would", async () => 
   expect(result.app.slug).toBe("mail-reader");
   expect(result.deployment).toMatchObject({ appId: result.app.id, status: "queued" });
   expect(result.warnings).toEqual(["A bundling note"]);
+  // This installation stores no source code.
+  expect(result.source).toBe(null);
 
   // The app records the template it was installed from, and the catalog
   // leads to it instead of offering another install.
@@ -265,6 +294,8 @@ it("builds a template's sources and deploys them as the CLI would", async () => 
   expect(Object.keys(files)).toEqual(
     expect.arrayContaining(["wrangler.jsonc", "package.json", "src/app.ts", "template.md"]),
   );
+  // The project is named as the app, so `widefleet deploy` in it deploys to the app.
+  expect(parseJsonc(files["wrangler.jsonc"] ?? "")).toMatchObject({ name: "mail-reader" });
   // Tests stay out, in test directories and beside the code (src/*.test.ts).
   expect(
     Object.keys(files).filter((path) => path.startsWith("tests/") || path.includes(".test.")),
@@ -973,4 +1004,229 @@ it("serves a template's favicon from its static assets for the catalog", async (
   expect(
     (await api(new Request("http://localhost/api/v1/catalog/templates/Bad%2Fid/icon"))).status,
   ).toBe(400);
+});
+
+const appBySlug = async (slug: string) => {
+  const record = await environment.database.db.query.apps.findFirst({
+    where: (apps, { and, eq, isNull }) => and(eq(apps.slug, slug), isNull(apps.removedAt)),
+  });
+
+  if (!record) throw new Error(`No app ${slug}`);
+
+  return record;
+};
+
+const deploymentsOf = (appId: string) =>
+  environment.database.db.query.deployments.findMany({
+    where: (deployments, { eq }) => eq(deployments.appId, appId),
+  });
+
+// The paths Git tracks in a template directory of this repository.
+const trackedFiles = async (template: string) =>
+  (
+    await run("git", ["ls-files"], {
+      cwd: new URL(`../../../templates/${template}/`, import.meta.url),
+    })
+  ).stdout
+    .trim()
+    .split("\n");
+
+it("saves the template's project as the app's first commit, which its deployment runs", async () => {
+  const runtime = await runtimeWith(builder, repositories.source);
+  const response = await install(runtime, "github", { name: "code-reader" });
+
+  expect(response.status, await response.clone().text()).toBe(200);
+  const result = contract.templateInstall.parse(await response.json());
+  const commit = result.source?.commit ?? "";
+
+  expect(result.source).toEqual({ commit, branch: "main", directory: "." });
+  expect(await repositories.source.head(result.app.id, "main")).toBe(commit);
+
+  // The deployment names the commit as its source, as after `widefleet deploy`.
+  const artifact = await environment.database.db.query.artifacts.findFirst({
+    where: (artifacts, { eq }) => eq(artifacts.id, result.deployment.artifactId),
+  });
+
+  expect(contract.workerMetadata.parse(artifact?.metadata).source).toEqual(result.source);
+
+  const source = contract.appSource.parse(
+    await (
+      await createApi(runtime)(new Request(`http://localhost/api/v1/apps/${result.app.id}/source`))
+    ).json(),
+  );
+
+  // Queued here; once active, the deployment's source is this commit.
+  expect(source).toMatchObject({
+    supported: true,
+    available: true,
+    repository: { branch: "main", commit },
+  });
+
+  // The upstream revision stays recorded.
+  expect(await deploymentsOf(result.app.id)).toHaveLength(1);
+  expect(await appBySlug("code-reader")).toMatchObject({ templateId: "github", templateCommit });
+
+  // The commit holds every tracked file of the template, tests and binary
+  // assets included, with the Wrangler name set to the app.
+  const checkout = join(checkouts, result.app.id);
+  await git("clone", "--quiet", repositories.remote(result.app.id), checkout);
+  const committed = (await git("-C", checkout, "ls-files")).split("\n");
+  const tracked = await trackedFiles("github");
+
+  expect(committed).toEqual(expect.arrayContaining(tracked));
+  expect(committed).toEqual(
+    expect.arrayContaining([
+      "tests/app.test.ts",
+      "pnpm-lock.yaml",
+      ".gitignore",
+      "public/favicon.svg",
+    ]),
+  );
+
+  for (const path of tracked.filter((path) => path !== "wrangler.jsonc"))
+    expect(new Uint8Array(await readFile(join(checkout, path))), path).toEqual(
+      new Uint8Array(await readFile(new URL(`../../../templates/github/${path}`, import.meta.url))),
+    );
+
+  const wrangler = await readFile(join(checkout, "wrangler.jsonc"), "utf8");
+
+  const original = await readFile(
+    new URL("../../../templates/github/wrangler.jsonc", import.meta.url),
+    "utf8",
+  );
+
+  expect(parseJsonc(wrangler)).toEqual({
+    ...z.record(z.string(), z.json()).parse(parseJsonc(original)),
+    name: "code-reader",
+  });
+  expect(await git("-C", checkout, "log", "--format=%an <%ae>%n%B")).toBe(
+    `Widefleet <noreply@widefleet.app>\nInstall the github template\n\nFrom templates/github at widefleet/widefleet@${templateCommit}.`,
+  );
+}, 30_000);
+
+it("saves a repeated install's source on top of the earlier attempt's", async () => {
+  const runtime = await runtimeWith(builder, repositories.source);
+
+  vi.spyOn(runtime.uploads, "publish").mockResolvedValueOnce(
+    Result.err(new StorageUnavailable({ message: "Storage is unavailable", cause: undefined })),
+  );
+
+  const failed = await install(runtime, "github", { name: "retried-reader" });
+
+  expect(failed.status).toBe(503);
+  const app = await appBySlug("retried-reader");
+  const saved = await repositories.source.head(app.id, "main");
+
+  expect(saved).toMatch(/^[0-9a-f]{40}$/);
+  expect(await deploymentsOf(app.id)).toEqual([]);
+
+  const retried = await install(runtime, "github", { name: "retried-reader" });
+
+  expect(retried.status, await retried.clone().text()).toBe(200);
+  const head = await repositories.source.head(app.id, "main");
+
+  expect(contract.templateInstall.parse(await retried.json()).source?.commit).toBe(head);
+  expect(await git("--git-dir", repositories.directory(app.id), "rev-parse", "main^")).toBe(saved);
+}, 30_000);
+
+it("does not publish when the source cannot be saved", async () => {
+  // A credential that cannot push, as when the repository refuses the write.
+  const runtime = await runtimeWith(builder, {
+    ...repositories.source,
+    credential: (id) => repositories.source.credential(id, "read"),
+  });
+
+  const principal = (
+    await runtime.identity.authenticate(new Request("http://localhost"), "platform:write")
+  ).unwrap();
+
+  const failed = await runtime.templates.install(
+    principal,
+    contract.templateInstallInput.parse({ templateId: "github", name: "unsaved-reader" }),
+    {},
+  );
+
+  expect(failed.isErr() && failed.error).toMatchObject({
+    _tag: "StorageUnavailable",
+    message: "The app's source could not be saved. Install the template again.",
+  });
+  const app = await appBySlug("unsaved-reader");
+
+  expect(await repositories.source.head(app.id, "main")).toBe(null);
+  expect(await deploymentsOf(app.id)).toEqual([]);
+
+  // Installing again saves the source and deploys it.
+  const retried = await install(await runtimeWith(builder, repositories.source), "github", {
+    name: "unsaved-reader",
+  });
+
+  expect(retried.status, await retried.clone().text()).toBe(200);
+  const result = contract.templateInstall.parse(await retried.json());
+
+  expect(result.app.id).toBe(app.id);
+  expect(await repositories.source.head(app.id, "main")).toBe(result.source?.commit);
+}, 30_000);
+
+it("does not install under the name of a preview", async () => {
+  const runtime = await runtimeWith(builder, repositories.source);
+
+  const principal = (
+    await runtime.identity.authenticate(new Request("http://localhost"), "platform:write")
+  ).unwrap();
+
+  const parent = (
+    await runtime.apps.create(
+      principal,
+      contract.createAppInput.parse({ slug: "parent-app", displayName: "Parent" }),
+    )
+  ).unwrap();
+
+  await runtime.apps.create(
+    principal,
+    contract.createAppInput.parse({
+      slug: "parent-app-review",
+      displayName: "Review",
+      parentId: parent.id,
+      previewBranch: "review",
+    }),
+  );
+
+  const refused = await install(runtime, "github", { name: "parent-app-review" });
+
+  expect(refused.status).toBe(409);
+  expect(await refused.text()).toContain("An app named parent-app-review already exists");
+  // The parent's repository stays untouched.
+  expect(await repositories.source.repository(parent.id)).toBe(null);
+  expect(builderRequests).toEqual([]);
+});
+
+it("does not install into an app another member cannot see", async () => {
+  const runtime = await runtimeWith(builder, repositories.source);
+
+  const owner = (
+    await runtime.identity.authenticate(new Request("http://localhost"), "platform:write")
+  ).unwrap();
+
+  await runtime.apps.create(
+    owner,
+    contract.createAppInput.parse({ slug: "private-reader", displayName: "Private" }),
+  );
+
+  const member = {
+    ...owner,
+    id: crypto.randomUUID(),
+    role: "member" as const,
+    admin: false,
+    application: { ...owner.application, admin: false },
+  };
+
+  const refused = await runtime.templates.install(
+    member,
+    contract.templateInstallInput.parse({ templateId: "notion", name: "private-reader" }),
+    {},
+  );
+
+  expect(refused.isErr() && refused.error.message).toBe(
+    "An app named private-reader already exists. Install the template under another name.",
+  );
 });

@@ -41,6 +41,8 @@ bash tools/cargo.sh test --workspace
 
 Build the CLI with `bash tools/cargo.sh build -p platform-cli`, then run `RUN_CLI_TESTS=1 pnpm exec vitest run apps/control-plane/tests/cli.test.ts apps/control-plane/tests/network-cli.test.ts` to check it against a local synthetic API.
 
+With the CLI and the app builder (`pnpm --filter @platform/app-builder build`) built, `RUN_TEMPLATE_PROJECT_TESTS=1 pnpm exec vitest run apps/control-plane/tests/template-projects.release.test.ts` installs a template under another name with the builder and takes the saved project through the steps of a server build: a clean clone, `pnpm install --frozen-lockfile` from the npm registry, the template's tests and `widefleet deploy`. Both deployments run the saved commit with the same Worker configuration.
+
 Vitest exercises PostgreSQL and S3 through real local services. Playwright starts the built Node server and verifies Microsoft login, device authorization and management forms. The browser suite sends the protocol header that a trusted TLS proxy supplies in deployment.
 
 Enable the additional integration suites after building their local binaries and images:

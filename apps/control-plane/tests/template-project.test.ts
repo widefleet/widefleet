@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
-import { declaredSecrets, templateProject } from "../src/lib/server/template-project.ts";
+import {
+  buildInput,
+  declaredSecrets,
+  namedProject,
+  templateProject,
+} from "../src/lib/server/template-project.ts";
 
 const encoder = new TextEncoder();
 
@@ -85,5 +90,45 @@ describe("template projects", () => {
       "not JSON",
     ])
       expect(declaredSecrets(wrangler)).toEqual([]);
+  });
+
+  it("names the project as the app, keeping the Wrangler file's comments and layout", () => {
+    const decoder = new TextDecoder();
+
+    const named = (wrangler: string) =>
+      namedProject({ "wrangler.jsonc": encoder.encode(wrangler) }, "code-reader").map((files) =>
+        decoder.decode(files["wrangler.jsonc"]),
+      );
+
+    const wrangler = `{
+  // The Worker's name.
+  "name"  :  "github", /* after */
+  "main": "src/app.ts",
+}
+`;
+
+    expect(named(wrangler).unwrap()).toBe(
+      wrangler.replace('"name"  :  "github"', '"name": "code-reader"'),
+    );
+
+    // A file whose first name is not the Worker's cannot name the app.
+    expect(named('{ "assets": { "name": "nested" }, "main": "src/app.ts" }').isErr()).toBe(true);
+    expect(
+      namedProject({ "src/app.ts": encoder.encode("export default {};\n") }, "code-reader").isErr(),
+    ).toBe(true);
+  });
+
+  it("builds without tests", () => {
+    expect(
+      Object.keys(
+        buildInput({
+          "src/app.ts": new Uint8Array(),
+          "src/app.test.ts": new Uint8Array(),
+          "tests/app.ts": new Uint8Array(),
+          "src/__tests__/case.ts": new Uint8Array(),
+          "pnpm-lock.yaml": new Uint8Array(),
+        }),
+      ),
+    ).toEqual(["src/app.ts", "pnpm-lock.yaml"]);
   });
 });

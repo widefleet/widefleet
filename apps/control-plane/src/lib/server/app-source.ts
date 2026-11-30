@@ -200,6 +200,8 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
 
   return {
     ...source,
+    /** Whether this installation stores source code in Git repositories. */
+    supported: Boolean(backend),
     prepare: async (principal: Principal, appId: string) => {
       if (!backend) {
         const status = await source.deploymentTarget(principal, { appId });

@@ -1,4 +1,5 @@
 import { createConnectionService } from "../src/lib/server/connections.ts";
+import { createAppSource } from "../src/lib/server/app-source.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
 import { createWorkflowService } from "../src/lib/server/workflows.ts";
 import { createMigrationService } from "../src/lib/server/migrations.ts";
@@ -133,6 +134,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         createUploadService(environment.database.db, storage, configuration),
         createNetworkService(environment.database.db),
         createAppSecrets(environment.database.db, environment.encryption),
+        createAppSource(environment.database.db),
       ),
       telemetry: createTelemetry(environment.database.db, storage, configuration),
     });

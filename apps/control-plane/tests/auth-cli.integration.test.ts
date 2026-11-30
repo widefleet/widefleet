@@ -1,4 +1,5 @@
 import { createConnectionService } from "../src/lib/server/connections.ts";
+import { createAppSource } from "../src/lib/server/app-source.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
 import { createWorkflowService } from "../src/lib/server/workflows.ts";
 import { createMigrationService } from "../src/lib/server/migrations.ts";
@@ -186,6 +187,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
           createUploadService(database, storage, configuration),
           createNetworkService(database),
           createAppSecrets(environment.database.db, environment.encryption),
+          createAppSource(database),
         ),
         telemetry: createTelemetry(database, storage, configuration),
       });
