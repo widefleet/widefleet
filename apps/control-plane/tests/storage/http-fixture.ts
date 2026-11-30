@@ -10,7 +10,8 @@ export const createStorageFixture = async (provider: "azure" | "gcs") => {
   const requests: { method: string; key: string; conditional: boolean }[] = [];
   const failures: Error[] = [];
   let deny = false;
-  let failDeletion = false;
+  // Deletions that still succeed before every further one fails; null never fails.
+  let deletionsBeforeFailure: number | null = null;
   let listingPages = 0;
   let duplicateStatus = provider === "azure" ? 409 : 412;
   let uploadFailure: { status: number; code: string } | undefined;
@@ -87,7 +88,12 @@ export const createStorageFixture = async (provider: "azure" | "gcs") => {
 
     requests.push({ method, key, conditional });
 
-    if (deny || (failDeletion && method === "DELETE")) return failure(response, 403);
+    if (deny) return failure(response, 403);
+
+    if (method === "DELETE" && deletionsBeforeFailure !== null) {
+      if (deletionsBeforeFailure === 0) return failure(response, 403);
+      deletionsBeforeFailure--;
+    }
 
     if (listing) {
       listingPages++;
@@ -197,8 +203,8 @@ export const createStorageFixture = async (provider: "azure" | "gcs") => {
     deny: (value: boolean) => {
       deny = value;
     },
-    failDeletion: (value: boolean) => {
-      failDeletion = value;
+    failDeletionsAfter: (count: number | null) => {
+      deletionsBeforeFailure = count;
     },
     duplicateStatus: (value: 409 | 412) => {
       duplicateStatus = value;

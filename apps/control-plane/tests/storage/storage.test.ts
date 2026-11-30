@@ -138,11 +138,13 @@ describe.each(["azure", "gcs"] as const)(
       const storage = await setup();
 
       fixture.objects.set("apps/example/assets/one", Buffer.from("one"));
-      fixture.failDeletion(true);
+      fixture.objects.set("apps/example/assets/two", Buffer.from("two"));
+      fixture.failDeletionsAfter(1);
       expect((await storage.removeApp("example")).isErr()).toBe(true);
-      expect(fixture.objects.size).toBe(1);
-      fixture.failDeletion(false);
+      expect([...fixture.objects.keys()]).toEqual(["apps/example/assets/two"]);
+      fixture.failDeletionsAfter(null);
       expect((await storage.removeApp("example")).isOk()).toBe(true);
+      expect(fixture.objects.size).toBe(0);
     });
   },
 );
