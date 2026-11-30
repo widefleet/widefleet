@@ -201,7 +201,7 @@ export const catalogEntry = app
   });
 
 /** The place of a screenshot among an app's static assets, such as `/screenshots/1.png`. */
-export const screenshotNumber = z.number().int().min(1).max(3);
+export const screenshotNumber = z.number().int().min(1).max(10);
 
 /** An app's page for the people who use it. */
 export const catalogApp = catalogEntry.extend({

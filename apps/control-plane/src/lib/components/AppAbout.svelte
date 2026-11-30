@@ -4,6 +4,7 @@
   import { getUserConnections, getUserConnectionStatus } from "#lib/user-connections.remote";
   import InlineText from "#shadcn/components/InlineText.svelte";
   import Markdown from "#shadcn/components/Markdown.svelte";
+  import ScreenshotGallery from "#shadcn/components/ScreenshotGallery.svelte";
   import UserConnectionEntry from "#shadcn/components/UserConnectionEntry.svelte";
   import UserConnectionRow from "#shadcn/components/UserConnectionRow.svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
@@ -38,37 +39,25 @@
     ),
   );
 
-  // A screenshot that does not load is left out.
-  let broken = $state<string[]>([]);
-
   // A connector whose status check finds no personal connection drops out of the list.
   const visible = $derived(connections.filter((_, index) => statuses[index]?.current !== null));
 </script>
 
 <div class="space-y-8">
   {#if listing.screenshots.length}
-    <ul aria-label="Screenshots" class="flex gap-3 overflow-x-auto">
-      {#each listing.screenshots as number (number)}
-        {@const source = workspace.path(
+    <ScreenshotGallery
+      label="Screenshots"
+      images={listing.screenshots.map((number) => ({
+        src: workspace.path(
           `/apps/${listing.id}/screenshots/${number}?deployment=${listing.activeDeploymentId}`,
-        )}
-        <li class="shrink-0" hidden={broken.includes(source)}>
-          <a href={source} target="_blank" rel="noreferrer"
-            ><img
-              src={source}
-              alt={`Screenshot ${number} of ${listing.displayName}`}
-              loading="lazy"
-              onerror={() => broken.push(source)}
-              class="bg-muted h-56 rounded-lg border"
-            /></a
-          >
-        </li>
-      {/each}
-    </ul>
+        ),
+        alt: `Screenshot ${number} of ${listing.displayName}`,
+      }))}
+    />
   {:else if editable}
     <p class="text-muted-foreground text-xs">
-      To show screenshots here, deploy up to three images with the app's static files as
-      <code>screenshots/1.png</code>, <code>2.png</code> and <code>3.png</code>.
+      To show screenshots here, deploy up to ten images with the app's static files as
+      <code>screenshots/1.png</code>, <code>2.png</code> and so on.
     </p>
   {/if}
   <div class="max-w-2xl space-y-8">

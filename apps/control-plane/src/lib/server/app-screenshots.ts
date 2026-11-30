@@ -1,9 +1,9 @@
 import type { assetManifest } from "@platform/contracts";
 import type { z } from "zod";
 
-// An app shows itself with up to three pictures among its static assets, such as
+// An app shows itself with up to ten pictures among its static assets, such as
 // `/screenshots/1.png`. Like its icon, they come with a deployment and need no upload.
-export const screenshotNumbers = [1, 2, 3] as const;
+export const screenshotNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 const screenshotTypes = new Map([
   ["png", "image/png"],
