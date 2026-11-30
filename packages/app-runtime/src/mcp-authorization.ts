@@ -2,6 +2,8 @@ import { authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { mcpClaims } from "@platform/contracts";
 import type { ParentEnvironment } from "./types.ts";
+import { entraClaims, isEntraToken } from "./mcp-entra.ts";
+import { findMcpOrganization } from "./mcp-organization.ts";
 import { mcpAccess, mcpAuthorizationServer, readMcpCompanyConfiguration } from "./mcp-oauth.ts";
 
 export const verifyMcpToken = async (environment: ParentEnvironment, token: string) => {
@@ -30,6 +32,30 @@ export const verifyMcpToken = async (environment: ParentEnvironment, token: stri
     },
   });
 };
+
+/**
+ * Verifies the request's credential for the MCP tools: a Widefleet MCP token, or an Entra token
+ * with the organization in `X-Widefleet-Organization`. Widefleet tokens are checked again on
+ * every use so a changed company policy applies at once; an Entra token is checked once per
+ * request, since each check exchanges it with Microsoft.
+ */
+export const mcpCredential = (environment: ParentEnvironment, request: Request) => {
+  const token = request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "";
+  const organizationId = request.headers.get("x-widefleet-organization");
+
+  if (!organizationId || !isEntraToken(token))
+    return { token, verify: () => verifyMcpToken(environment, token) };
+
+  const verified = findMcpOrganization(environment, organizationId).then((configuration) => {
+    if (!configuration) throw new Error("Organization unavailable");
+
+    return entraClaims(configuration, token);
+  });
+
+  return { token, verify: () => verified };
+};
+
+export type McpCredential = ReturnType<typeof mcpCredential>;
 
 export const serviceRoute = async (environment: ParentEnvironment, hostname: string) => {
   const stored = await environment.AUTH_CONFIG.get(authRouteKey(hostname));

@@ -8,7 +8,7 @@ import type { AuthConfiguration } from "@platform/auth-proxy";
 import { companyDomain, organizationIdentifier } from "@platform/contracts";
 import { base64url } from "jose";
 import { z } from "zod";
-import { findMcpOrganization } from "./mcp-oauth.ts";
+import { findMcpOrganization } from "./mcp-organization.ts";
 import type { ParentEnvironment } from "./types.ts";
 
 const organizationsFrom = async (

@@ -85,11 +85,12 @@ const graphProfile = z.object({
 });
 
 // The token's audience is the client that also signs users in to apps, so it
-// authenticates the same person a regular company sign-in would.
-const entraIdentity = async (
+// authenticates the same person a regular company sign-in would. Callers without a
+// page to show the person's picture pass no store.
+export const entraIdentity = async (
   configuration: AuthConfiguration,
   token: string,
-  pictures: PictureStore,
+  pictures: PictureStore | null,
 ) => {
   const provider = configuration.provider;
 
@@ -198,9 +199,11 @@ const entraIdentity = async (
   }
 
   // A missing picture never blocks sign-in.
-  const picture = await pictures
-    .refresh(claims.oid, () => fetchGraphPicture(accessToken))
-    .catch(() => undefined);
+  const picture = pictures
+    ? await pictures
+        .refresh(claims.oid, () => fetchGraphPicture(accessToken))
+        .catch(() => undefined)
+    : undefined;
 
   // Regular Entra sign-in uses the same object ID, so apps see one caller.
   const identity = proxyIdentity.safeParse({

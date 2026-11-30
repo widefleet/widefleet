@@ -9,6 +9,7 @@
     "./publication": "./src/publication.ts",
     "./identity": "./src/identity.ts",
     "./company-oauth": "./src/company-oauth.ts",
+    "./embedded": "./src/embedded.ts",
     "./mcp-login": "./src/mcp-login.ts",
     "./mcp-cli-login": "./src/mcp-cli-login.ts",
     "./picture": "./src/picture.ts",

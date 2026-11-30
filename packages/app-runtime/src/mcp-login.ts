@@ -17,10 +17,10 @@ import {
 import {
   mcpAuthorizationServer,
   mcpGrant,
-  readMcpConfiguration,
   readMcpLogin,
   readMcpOrganization,
 } from "./mcp-oauth.ts";
+import { readMcpConfiguration } from "./mcp-organization.ts";
 import { mcpPage } from "#mcp-ui";
 import type { ParentEnvironment } from "./types.ts";
 
