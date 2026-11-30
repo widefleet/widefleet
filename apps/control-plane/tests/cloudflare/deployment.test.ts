@@ -2937,6 +2937,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           method: "PUT",
           body: JSON.stringify({ ciphertext: "synthetic-sealed-key" }),
         });
+        // A record from before the host authority.
+        await worker.fetch(`http://fixture/storage?key=hosts/${entry.hostname}.json`, {
+          method: "PUT",
+          body: JSON.stringify({ deleted: true, appId: entry.appId }),
+        });
       }
 
       expect((await remove(root.appId)).status).toBe(200);
@@ -2969,6 +2974,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         expect(
           await (
             await worker.fetch(`http://fixture/storage?prefix=app-keys/${entry.appId}/`)
+          ).json(),
+        ).toEqual([]);
+        expect(
+          await (
+            await worker.fetch(`http://fixture/storage?prefix=hosts/${entry.hostname}.json`)
           ).json(),
         ).toEqual([]);
         expect((await authenticatedFetch(`https://${entry.hostname}/`)).status).toBe(404);

@@ -280,6 +280,8 @@ export const executeCloudflareRemoval = async (
         `app-keys/${target.id}/`,
         `versions/${target.id}/`,
         `workflow-versions/${target.id}/`,
+        // The record from before the host authority, which keeps the published body.
+        `hosts/${target.hostname}.json`,
       ])
         for (let page = 0; ; page++) {
           const done = await step.do(`storage-${prefix}-${page}`, options, () =>
