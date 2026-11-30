@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-11-27
+lastModified: 2026-11-30
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -128,17 +128,30 @@ in [Ask the user before continuing](/guides/app-services#ask-the-user-before-con
 
 ## Customize a template
 
-Open **View source** on the template page and copy the template's directory into
-your project. Keep `pnpm-workspace.yaml` and `patches/` with the source.
-
-To change an installed template app, set `name` in `wrangler.jsonc` to the app's
-name and deploy. The app keeps its secrets and connected accounts:
+An app installed from a template keeps the template's project in its Git
+repository, like an app you deploy yourself. Check with
+`widefleet source status --app APP_UUID` or the app's **Source** tab, then clone
+the code, change it and deploy. The app keeps its secrets and connected accounts:
 
 ```sh
+widefleet source clone APP_UUID my-gmail
+cd my-gmail
 pnpm install
 pnpm test
 widefleet deploy
 ```
+
+The clone holds the template's whole project, including its tests, lockfile,
+`pnpm-workspace.yaml` and `patches/`, with `name` in `wrangler.jsonc` set to the
+app. See [saving and recovering source code](/guides/source-code) for previews
+and other workflows.
+
+If the app has no saved code, such as an app installed before templates saved
+their project or one on an installation without source storage, open
+**View source** on the template page, copy the template's directory into your
+project and set `name` in `wrangler.jsonc` to the app's name. If your
+installation supports source storage, deploying from there saves the code for
+next time.
 
 To deploy the source as a new app, create it and save the secrets the template
 requires first, such as for Gmail:

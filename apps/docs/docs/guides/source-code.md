@@ -1,7 +1,7 @@
 ---
 title: Save and recover source code
 description: Keep your app's code in Git and continue working from another session or machine.
-lastModified: 2026-11-16
+lastModified: 2026-11-30
 ---
 
 Widefleet keeps your app's source code so you or your agent can pick up where you
@@ -45,7 +45,10 @@ cd my-app
 
 Replace `APP_UUID` with the app's ID. The clone includes the latest code on the
 app's branch and sets up Git to use your Widefleet login. Install the project's
-dependencies, then continue editing and deploying as usual.
+dependencies, then continue editing and deploying as usual. An app installed
+from a template starts with the template's project as its first commit; see
+[customize a template](/guides/app-templates#customize-a-template) for an app
+without saved code.
 
 For a monorepo, enter the app's project directory before deploying. You can find
 that directory with `widefleet source status --app APP_UUID`.
