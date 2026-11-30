@@ -613,7 +613,20 @@ test(`lets owners allow and remove network origins beside the app's connections`
     await expect(requested.getByText("api.example.test")).toHaveCount(0);
     // The changed list is not reported as enforced before the runtime confirms it.
     await expect(page.getByText("Applying changes")).toBeVisible();
+
+    // Leaving the page before the server has the change asks first, and only then.
+    const leaving = async () =>
+      page.evaluate(() => {
+        const event = new Event("beforeunload", { cancelable: true });
+
+        window.dispatchEvent(event);
+
+        return event.defaultPrevented;
+      });
+
+    expect(await leaving()).toBe(true);
     await release();
+    await expect.poll(leaving).toBe(false);
     await expect.poll(policy).toEqual({
       policy: { backend: ["https://api.example.test", "https://legacy.example.test"], browser: [] },
       error: null,

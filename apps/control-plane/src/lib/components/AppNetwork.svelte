@@ -1,7 +1,15 @@
 <script lang="ts" module>
+  import { browser } from "$app/environment";
+
   // Changes to one app's lists reach the server in click order, also when its card is left and
   // opened again before earlier changes finish. The last choice is the one kept.
   const saves = new Map<string, Promise<void>>();
+
+  // Leaving the page drops changes that have not reached the server yet, so the browser asks first.
+  if (browser)
+    window.addEventListener("beforeunload", (event) => {
+      if (saves.size) event.preventDefault();
+    });
 </script>
 
 <script lang="ts">
@@ -83,7 +91,7 @@
   const stateHints = {
     saved: "Applies with the first deployment",
     pending: "Applying changes",
-    failed: "Could not apply the changes. The previous permissions stay in effect.",
+    failed: "Could not apply the changes.",
   } satisfies Record<Exclude<View["network"]["state"], "active">, string>;
 
   // Every origin is HTTPS, so the host alone names it.
