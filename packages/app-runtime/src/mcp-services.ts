@@ -247,9 +247,6 @@ export const callMcpService = async (
           "Search with this hostname to list its entrypoints and methods.",
       );
 
-    // Management methods never ask for input, so no form answers them.
-    if (answer !== undefined) throw new Error("Widefleet management methods take no form answers");
-
     // Recheck the company authorization on every call, as for app services.
     const claims = await credential.verify();
 
