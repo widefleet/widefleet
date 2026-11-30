@@ -9,6 +9,17 @@ import { InvalidRequest, maximumResponseBytes } from "./input.ts";
 import type { SlackResult } from "./results.ts";
 import { approve } from "./run.ts";
 
+// Slack hands out upload and file addresses on its file host. The token, and
+// file content, go nowhere else.
+const fileAddress = (address: string, name: string) => {
+  const url = URL.canParse(address) ? new URL(address) : null;
+
+  if (url?.protocol !== "https:" || url.host !== "files.slack.com")
+    throw new InvalidRequest(`${name} must be an https://files.slack.com address Slack returned`);
+
+  return url.href;
+};
+
 /**
  * Use the current user's Slack workspace through Slack's Web API, as that
  * person. Each offered Web API method is a method of the same name in camel
@@ -42,17 +53,6 @@ import { approve } from "./run.ts";
  * if (sent.status === "connected") console.log(sent.data.ts);
  * ```
  */
-// Slack hands out upload and file addresses on its file host. The token, and
-// file content, go nowhere else.
-const fileAddress = (address: string, name: string) => {
-  const url = URL.canParse(address) ? new URL(address) : null;
-
-  if (url?.protocol !== "https:" || url.host !== "files.slack.com")
-    throw new InvalidRequest(`${name} must be an https://files.slack.com address Slack returned`);
-
-  return url.href;
-};
-
 export default class Slack extends SlackApi {
   /** Check account setup and linking. Connect the Slack account on this app's page. */
   async connectionStatus() {
@@ -63,9 +63,7 @@ export default class Slack extends SlackApi {
    * Send a file's content to the `upload_url` that `filesGetUploadURLExternal`
    * returned. The file appears once `filesCompleteUploadExternal` completes it.
    *
-   * Asks the user first when their approval level is `all_changes`, and like
-   * sending a message for an address `filesGetUploadURLExternal` did not
-   * return to them.
+   * Asks the user first when their approval level is `all_changes`.
    */
   async sendFileUpload(input: {
     upload_url: string;

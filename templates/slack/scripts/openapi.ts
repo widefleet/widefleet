@@ -233,7 +233,7 @@ export const schemaOf = (value: SlackSchema | null | undefined, key?: string): S
       (variant) => !isNull(variant) && !(variants.length > 1 && isEmptyString(variant)),
     );
 
-    if (others.length < variants.length) result.nullable = true;
+    if (variants.some(isNull)) result.nullable = true;
 
     if (others.length === 1 && variant !== "allOf")
       return { ...schemaOf(others[0], key), ...result };

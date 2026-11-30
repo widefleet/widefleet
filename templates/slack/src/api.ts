@@ -8594,7 +8594,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A comma separated string of encoded channel IDs for which the User Group uses as a default.
        */
-      channels?: (Channel | null)[];
+      channels?: Channel[];
       /**
        * A comma separated string of encoded channel IDs for which the User Group can custom add usergroup members too.
        */
@@ -8670,7 +8670,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A comma separated string of encoded channel IDs for which the User Group uses as a default.
        */
-      channels?: (Channel | null)[];
+      channels?: Channel[];
       /**
        * A comma separated string of encoded channel IDs for which the User Group can custom add usergroup members too.
        */
