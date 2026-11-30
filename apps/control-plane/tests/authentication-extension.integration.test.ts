@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createAuthEndpoint } from "better-auth/api";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { createAuthentication } from "../src/lib/server/auth.ts";
-import { session } from "../src/lib/server/auth-schema.ts";
+import { member, organization, session, ssoProvider } from "../src/lib/server/auth-schema.ts";
+import { organizationSettings } from "../src/lib/server/schema.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
 import { createTestEnvironment } from "./environment.ts";
 
@@ -152,3 +154,98 @@ it.each([false, true])(
     expect(renewed.headers.get("set-cookie")).toMatch(/Max-Age=604800/i);
   },
 );
+
+it("lets an extension's own sessions stand for a person's company SSO", async () => {
+  const organizationId = crypto.randomUUID();
+  const providerId = `company-${organizationId}`;
+  const database = environment.database.db;
+
+  await database
+    .insert(organization)
+    .values({ id: organizationId, name: "Acting", slug: "acting", createdAt: new Date() });
+  await database.insert(ssoProvider).values({
+    id: crypto.randomUUID(),
+    providerId,
+    organizationId,
+    issuer: "https://sso.example.test",
+    domain: "acting.example.test",
+    domainVerified: true,
+  });
+  // Addresses on the domain sign in only through the organization's SSO.
+  await database.insert(organizationSettings).values({
+    organizationId,
+    settings: {},
+    ssoRequired: true,
+    domainSsoRequired: true,
+  });
+
+  const person = environment.users.createUser({
+    email: "person@acting.example.test",
+    name: "Person",
+    emailVerified: false,
+  });
+
+  await environment.users.saveUser(person);
+  await database.insert(member).values({
+    id: crypto.randomUUID(),
+    organizationId,
+    userId: person.id,
+    role: "member",
+    createdAt: new Date(),
+  });
+
+  const auth = createAuthentication(environment.configuration, environment.database.db, {
+    organizationAccess: {
+      filterOrganizations: async (candidates) => candidates.map(({ id }) => id),
+    },
+    authentication: {
+      plugins: [
+        {
+          id: "fixture-acting",
+          endpoints: {
+            actAs: createAuthEndpoint("/fixture/act-as", { method: "POST" }, async (ctx) => {
+              const created = await ctx.context.internalAdapter.createSession(person.id);
+
+              return ctx.json({ id: created.id });
+            }),
+            signInDirectly: createAuthEndpoint(
+              "/fixture/sign-in-directly",
+              { method: "POST" },
+              async (ctx) => {
+                const created = await ctx.context.internalAdapter.createSession(person.id);
+
+                return ctx.json({ id: created.id });
+              },
+            ),
+          },
+        },
+      ],
+      sessionProvider: async (_, path) => (path === "/fixture/act-as" ? providerId : undefined),
+    },
+  });
+
+  const post = (path: string) =>
+    auth.handler(
+      new Request(`${environment.configuration.PLATFORM_URL}/api/auth${path}`, {
+        method: "POST",
+        headers: { origin: environment.configuration.PLATFORM_URL },
+      }),
+    );
+
+  // Any other session for the address still needs the organization's SSO.
+  expect((await post("/fixture/sign-in-directly")).status).not.toBe(200);
+
+  const acting = await post("/fixture/act-as");
+
+  expect(acting.status).toBe(200);
+  const { id } = z.object({ id: z.string() }).parse(await acting.json());
+
+  const [stored] = await database.select().from(session).where(eq(session.id, id));
+
+  expect(stored?.identityOrganizationId).toBe(organizationId);
+  // Acting as the person proves neither the provider's configuration nor their address.
+  expect(stored?.companyConfiguration).toBe("");
+  expect((await (await auth.$context).internalAdapter.findUserById(person.id))?.emailVerified).toBe(
+    false,
+  );
+});
