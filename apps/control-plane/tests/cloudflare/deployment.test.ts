@@ -2581,49 +2581,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toBeNull();
     }, 60_000);
 
-    it("reports a reused secret revision with other values without retrying it", async () => {
-      const target = await seedDeployment(environment.database.db, { bindings: [] });
-
-      const store = async (value: string) =>
-        environment.database.db
-          .update(apps)
-          .set({
-            secretRevision: 1,
-            secrets: {
-              TOKEN: await environment.encryption.encrypt(
-                {
-                  kind: "app-secret",
-                  organizationId: target.organizationId,
-                  appId: target.appId,
-                  name: "TOKEN",
-                },
-                value,
-              ),
-            },
-          })
-          .where(eq(apps.id, target.appId));
-
-      await store("synthetic-first");
-      await seed(target);
-      await dispatch(target);
-      await completed(target.command.id);
-
-      // A restored database lost the revision that already holds these values.
-      await store("synthetic-restored");
-
-      const next = await seedDeployment(environment.database.db, {
-        appId: target.appId,
-        bindings: [],
-      });
-
-      await seed(next);
-      await dispatch(next);
-      await expect.poll(() => nativeStatus(next.command.id), { timeout: 30000 }).toBe("errored");
-      expect((await operation(next.command.id))?.error).toBe(
-        "Secret revision 1 of this app already holds other values. Change the app's secrets to publish them under a new revision.",
-      );
-    }, 60_000);
-
     it("lets a member connect their app and retries with a new activation after Cloudflare is unavailable", async () => {
       const creator = environment.users.createUser({
         name: "Connection creator",

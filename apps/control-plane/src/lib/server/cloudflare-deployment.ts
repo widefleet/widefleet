@@ -311,17 +311,6 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
                 },
               );
 
-              // Only a control plane whose revision counter went back, for
-              // example after a database restore, reuses a revision with other
-              // values. Retrying cannot succeed; a secret change moves it on.
-              if (response.status === 409) {
-                await response.body?.cancel();
-                throw new InvalidOperation({
-                  code: "CONFLICT",
-                  message: `Secret revision ${app.secretRevision} of this app already holds other values. Change the app's secrets to publish them under a new revision.`,
-                });
-              }
-
               if (!response.ok) {
                 await response.body?.cancel();
                 throw new Error("App secrets could not be published");
@@ -683,18 +672,12 @@ export const executeCloudflareDeployment = async (
       retryable(() => runner.finish(command, null)),
     );
   } catch (error) {
-    // A step rethrows the NonRetryableError that `retryable` made of an
-    // InvalidOperation as a plain error named in its message.
-    const refused = "NonRetryableError: ";
-
     const message =
       error instanceof InvalidOperation ||
       error instanceof CloudflareApiError ||
       (error instanceof Error && error.message.startsWith("Cloudflare subscription update "))
         ? error.message
-        : error instanceof Error && error.message.startsWith(refused)
-          ? error.message.slice(refused.length)
-          : "Cloudflare could not complete the deployment";
+        : "Cloudflare could not complete the deployment";
 
     await step.do("record-failure", options, () =>
       retryable(() => runner.finish(command, message)),

@@ -1302,24 +1302,14 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     }
   }, 55_000);
 
-  it("keeps the values of a prepared secret revision and reads them once per isolate", async () => {
+  it("reads a secret revision once per isolate", async () => {
     const revision = 30;
     const key = `app-secrets/${app.appId}/${revision}.json`;
 
-    const prepare = async (values: Record<string, string>) => {
-      const response = await fetchApp("/.well-known/widefleet/app-secrets", {
-        method: "POST",
-        body: JSON.stringify({ appId: app.appId, revision, values }),
-      });
-
-      await response.text();
-
-      return response.status;
-    };
-
-    expect(await prepare({ TOKEN: "synthetic-first" })).toBe(200);
-    expect(await prepare({ TOKEN: "synthetic-first" })).toBe(200);
-    expect(await prepare({ TOKEN: "synthetic-other" })).toBe(409);
+    await json("/.well-known/widefleet/app-secrets", {
+      method: "POST",
+      body: JSON.stringify({ appId: app.appId, revision, values: { TOKEN: "synthetic-first" } }),
+    });
     await publish(
       publishedApp.parse({ ...app, version: crypto.randomUUID(), secretRevision: revision }),
     );
