@@ -7,7 +7,7 @@ import {
   type publishedCapability,
 } from "@platform/contracts";
 import { z } from "zod";
-import { readApp } from "./catalog.ts";
+import { servingApp } from "./hosts.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
@@ -52,7 +52,7 @@ export class AppService extends WorkerEntrypoint<
     const { app: appId, hostname, organizationId, entrypoint } = this.ctx.props;
 
     await requireOrganizationAvailability(this.env, organizationId);
-    const app = await readApp(this.env, `hosts/${hostname}.json`, { appId, organizationId });
+    const app = await servingApp(this.env, hostname, { appId, organizationId });
 
     if (!app || app.appId !== appId || app.organizationId !== organizationId)
       throw new Error("App service is not available");

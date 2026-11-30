@@ -1,6 +1,5 @@
 import { appUrl } from "./apps.ts";
 import { configuredSecretEncryption } from "./secret-encryption.ts";
-import { migrateAppServices } from "./app-services-migration.ts";
 import { storedAppSecrets } from "./app-secrets.ts";
 import { checkServiceConsumers } from "./app-services.ts";
 import { resolveCloudflareCapabilities } from "./cloudflare-capabilities.ts";
@@ -36,6 +35,8 @@ import {
 import { transact } from "./transactions.ts";
 import { publishAuthRoute } from "./cloudflare-auth-proxy.ts";
 import { refreshCloudflareServiceIndex } from "./cloudflare-service-index.ts";
+import { commitHost, readHost, readServingVersion } from "./cloudflare-hosts.ts";
+import { samePublication } from "@platform/app-runtime/hosts";
 
 const deploymentConfiguration = z.object({
   CLOUDFLARE_ACCOUNT_ID: z.string().regex(/^[a-f0-9]{32}$/),
@@ -84,23 +85,16 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
       return parsed;
     });
 
-  const immutable = async (key: string, body: string, customMetadata?: Record<string, string>) => {
+  const immutable = async (key: string, body: string) => {
     const written = await bindings.ARTIFACTS.put(key, body, {
       onlyIf: { etagDoesNotMatch: "*" },
       httpMetadata: { contentType: "application/json" },
-      customMetadata: customMetadata ?? {},
     });
 
     if (!written) {
       const existing = await bindings.ARTIFACTS.get(key);
 
-      if (
-        !existing ||
-        (await existing.text()) !== body ||
-        Object.entries(customMetadata ?? {}).some(
-          ([name, expected]) => existing.customMetadata?.[name] !== expected,
-        )
-      )
+      if (!existing || (await existing.text()) !== body)
         throw new Error("The immutable deployment snapshot contains different data");
     }
   };
@@ -174,24 +168,15 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
                 message: "The app is no longer available for deployment",
               });
 
-            const hostKey = `hosts/${app.hostname}.json`;
-            const current = await bindings.ARTIFACTS.get(hostKey);
-            const currentBody = current ? await current.text() : null;
+            const host = await readHost(bindings, app.hostname);
 
-            const entry = currentBody
-              ? contract.publishedHost.parse(JSON.parse(currentBody))
-              : null;
-
-            const serving = entry && !("deleted" in entry) ? entry : null;
-
-            const servingSequence = z.coerce
-              .number()
-              .int()
-              .nonnegative()
-              .parse(current?.customMetadata?.["widefleet_deployment_sequence"] ?? 0);
-
-            if (serving && serving.appId !== app.id)
+            if (host?.state === "serving" && host.appId !== app.id)
               throw new Error("The hostname belongs to another app");
+
+            const serving =
+              host?.state === "serving" ? await readServingVersion(bindings, host) : null;
+
+            const servingSequence = host?.appId === app.id ? host.deploymentSequence : 0;
 
             // Settings follow the version actually being served, even after a lost SQL commit.
             // An older deployment may retry, but must never replace newer code.
@@ -217,7 +202,7 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
                     and(
                       eq(cloudflareOperations.appId, app.id),
                       sql`${cloudflareOperations.command}->>'kind' = 'deploy'`,
-                      // Older history without the marker cannot prove that no PUT started.
+                      // Older history without the marker cannot prove that no commit started.
                       sql`${cloudflareOperations.targets}->0->>'publicationStarted' IS DISTINCT FROM 'false'`,
                     ),
                   )
@@ -341,13 +326,14 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
             const published = contract.publishedApp.parse({ ...selected, version });
             const body = JSON.stringify(published);
 
-            const customMetadata = {
-              widefleet_deployment_sequence: String(
-                command.kind === "deploy" ? sequence : servingSequence,
-              ),
-            };
+            const publication = {
+              state: "serving",
+              appId: app.id,
+              version,
+              deploymentSequence: command.kind === "deploy" ? sequence : servingSequence,
+            } as const;
 
-            await immutable(`versions/${app.id}/${version}.json`, body, customMetadata);
+            await immutable(`versions/${app.id}/${version}.json`, body);
 
             const response = await runtime.fetch(
               `https://${app.hostname}/.well-known/widefleet/ready`,
@@ -432,8 +418,12 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
               access,
             });
 
-            if (currentBody !== body) {
-              if (command.kind === "deploy" && !current)
+            // The version identifies the exact published body, so a retry after a
+            // lost acknowledgement finds its publication and does not commit again.
+            if (!samePublication(host, publication)) {
+              // Whenever this app serves nothing yet, including on a hostname that still
+              // holds another app's removal, as capability confirmation checks the same.
+              if (command.kind === "deploy" && !serving)
                 await withCloudflareDatabase(bindings, async ({ db: history }) => {
                   const [operation] = await history
                     .select()
@@ -441,7 +431,7 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
                     .where(eq(cloudflareOperations.id, command.id));
 
                   if (!operation) throw new Error("Deployment operation history is missing");
-                  // Commit before PUT, independently of the activation transaction. A
+                  // Commit before publishing, independently of the activation transaction. A
                   // timed-out first publication may still arrive after this lock is released.
                   await history
                     .update(cloudflareOperations)
@@ -456,14 +446,17 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
                     .where(eq(cloudflareOperations.id, command.id));
                 });
 
-              // CAS also protects against a timed-out PUT arriving after this SQL lock was released.
-              const activated = await bindings.ARTIFACTS.put(hostKey, body, {
-                onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: "*" },
-                httpMetadata: { contentType: "application/json" },
-                customMetadata,
-              });
+              // The expected generation also rejects a timed-out commit arriving after
+              // this SQL lock was released.
+              const activated = await commitHost(
+                bindings,
+                app.hostname,
+                host?.generation ?? 0,
+                publication,
+              );
 
-              if (!activated) throw new Error("The active version changed during activation");
+              if (!activated.committed)
+                throw new Error("The active version changed during activation");
             }
 
             if (hasEvents)
@@ -645,9 +638,6 @@ export const executeCloudflareDeployment = async (
       );
 
     const admitted = registration.command ?? command;
-
-    // Run outside registration: that step may replay a pre-upgrade checkpoint.
-    await migrateAppServices(bindings.ARTIFACTS, step);
 
     const nativeBindings = await step.do("provision-resources", options, () =>
       retryable(() => runner.provision(admitted)),

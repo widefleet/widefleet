@@ -14,18 +14,10 @@ const first = "2a600000-0000-4000-8000-000000000001";
 
 const second = "2a600000-0000-4000-8000-000000000002";
 
-const stored = z.union([
-  z.object({ ciphertext: z.string() }),
-  z.looseObject({ appId: z.string() }),
-  z.looseObject({ deleted: z.literal(true) }),
-]);
+const stored = z.object({ ciphertext: z.string() });
 
-// Both test apps are published, as apps that use their keys are.
 const bucket = () => {
-  const objects = new Map<string, string>([
-    [`hosts/first.example.test.json`, JSON.stringify({ appId: first })],
-    [`hosts/second.example.test.json`, JSON.stringify({ appId: second })],
-  ]);
+  const objects = new Map<string, string>();
 
   let writes = 0;
   let reads = 0;
@@ -57,10 +49,28 @@ const bucket = () => {
   return store;
 };
 
-const environment = (packages = bucket(), key = testKeyring()) => ({
+// Both test apps are published, as apps that use their keys are.
+const authority = () => {
+  const records = new Map([
+    ["first.example.test", { state: "serving", appId: first }],
+    ["second.example.test", { state: "serving", appId: second }],
+  ]);
+
+  return {
+    records,
+    namespace: { getByName: (hostname: string) => ({ lookup: async () => records.get(hostname) }) },
+  };
+};
+
+const environment = (packages = bucket(), key = testKeyring(), hosts = authority()) => ({
   packages,
-  // SAFETY: The tests use only the bucket methods the key store calls.
-  environment: { WIDEFLEET_PACKAGES: packages as never, WIDEFLEET_SECRETS_KEYS: key },
+  hosts,
+  // SAFETY: The tests use only the bucket and host authority methods the key store calls.
+  environment: {
+    WIDEFLEET_PACKAGES: packages as never,
+    WIDEFLEET_HOSTS: hosts.namespace as never,
+    WIDEFLEET_SECRETS_KEYS: key,
+  },
 });
 
 describe("app keys", () => {
@@ -216,12 +226,9 @@ describe("app keys", () => {
 
   it("creates no keys for an app that is no longer published", async () => {
     const appKeys = await isolate();
-    const { packages, environment: env } = environment();
+    const { packages, hosts, environment: env } = environment();
 
-    packages.objects.set(
-      "hosts/first.example.test.json",
-      JSON.stringify({ deleted: true, appId: first }),
-    );
+    hosts.records.set("first.example.test", { state: "removed", appId: first });
 
     await expect(
       appKeys(env, { appId: first, hostname: "first.example.test" }).encrypt("late", "data"),

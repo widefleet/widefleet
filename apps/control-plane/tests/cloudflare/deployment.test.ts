@@ -771,6 +771,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           const url = new URL(request.url);
           if (url.pathname === '/.well-known/widefleet/runtime')
             return nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version', {headers:{authorization:'Bearer local-provisioning-token'}});
+          if (url.pathname === '/.well-known/widefleet/hosts') {
+            const input = await request.clone().json();
+            if (input.action === 'commit' && input.hostname === await this.env.AUTH_CONFIG.get('fixture:host-commit-fault'))
+              return new Response('Synthetic host commit timeout', {status:504});
+          }
           const response = await super.fetch(request);
           if (url.pathname === '/.well-known/widefleet/ready' && response.ok) {
             const version = await nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version?readiness', {headers:{authorization:'Bearer local-provisioning-token'}});
@@ -913,10 +918,17 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           }
           return Response.json((await env.ARTIFACTS.list({prefix:url.searchParams.get('prefix') ?? ''})).objects.map(object=>object.key));
         }
+        if (url.hostname === 'fixture' && url.pathname === '/host-fault') {
+          if (request.method === 'DELETE') { await env.AUTH_CONFIG.delete('fixture:host-commit-fault'); return new Response(null,{status:204}); }
+          const input = await request.json();
+          await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(input.hostname, 0, {state:'removed',appId:input.removedApp,deploymentSequence:0});
+          await env.AUTH_CONFIG.put('fixture:host-commit-fault', input.hostname);
+          return new Response(null,{status:204});
+        }
         if (url.hostname === 'fixture' && url.pathname === '/stale-publication') {
           const input = await request.json();
-          const written = await env.ARTIFACTS.put('hosts/'+input.hostname+'.json',JSON.stringify(input.app),{onlyIf:{etagDoesNotMatch:'*'}});
-          return Response.json({written:written!==null});
+          const result = await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(input.hostname, 0, {state:'serving',appId:input.app.appId,version:input.app.version,deploymentSequence:0});
+          return Response.json({written:result.committed});
         }
         if (url.hostname === 'fixture' && url.pathname === '/stale-stage') {
           const input = await request.json();
@@ -972,9 +984,10 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           return Response.json(result.unwrap());
         }
         if (url.hostname === 'fixture' && url.pathname === '/host') {
-          const obj = await env.ARTIFACTS.get('hosts/' + url.searchParams.get('hostname') + '.json');
+          const record = await env.WIDEFLEET_HOSTS.getByName(url.searchParams.get('hostname')).lookup(url.searchParams.get('hostname'));
           const route = await env.AUTH_CONFIG.get('apps/' + url.searchParams.get('hostname'), 'json');
-          return Response.json(obj ? { body: await obj.json(), access: route ? JSON.stringify(route.access) : null } : null);
+          const body = record?.state === 'removed' ? {deleted:true,appId:record.appId} : record ? await (await env.ARTIFACTS.get('versions/'+record.appId+'/'+record.version+'.json')).json() : null;
+          return Response.json(record ? { body, access: route ? JSON.stringify(route.access) : null } : null);
         }
         if (url.hostname === 'fixture' && url.pathname === '/service-index') {
           const key = 'service-index/' + url.searchParams.get('organization') + '.json';
@@ -1043,9 +1056,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           durable_objects: {
             bindings: [
               { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "CloudflareWorkflowCatalog" },
+              { name: "WIDEFLEET_HOSTS", class_name: "HostAuthority" },
             ],
           },
-          migrations: [{ tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] }],
+          migrations: [
+            { tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] },
+            { tag: "v2", new_sqlite_classes: ["HostAuthority"] },
+          ],
           kv_namespaces: [
             { binding: "AUTH_CONFIG", id: "auth-config" },
             ...[first, preview].map((entry) => ({
@@ -2355,50 +2372,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(schedules).not.toContainEqual({ cron: "61 * * * *" });
     }, 30_000);
 
-    it("cuts over legacy host and version grants before redeploying an app", async () => {
-      const entry = await seedDeployment(environment.database.db, { bindings: [] });
-      await seed(entry);
-      const original = contract.publishedApp.parse((await host(first.hostname))?.body);
-
-      const legacy = {
-        ...original,
-        ...entry.artifact,
-        hostname: entry.hostname,
-        version: crypto.randomUUID(),
-        capabilities: {
-          OLD: { connector: "retired-service", entrypoint: "Reader", organizationId: "widefleet" },
-        },
-      };
-
-      const versionKeys = Array.from(
-        { length: 65 },
-        () => `versions/${entry.appId}/${crypto.randomUUID()}.json`,
-      );
-
-      for (const key of [`hosts/${entry.hostname}.json`, ...versionKeys])
-        await worker.fetch(`http://fixture/storage?key=${key}`, {
-          method: "PUT",
-          body: JSON.stringify(legacy),
-        });
-      await worker.fetch("http://fixture/storage?key=migrations/app-services-v3.json", {
-        method: "DELETE",
-      });
-      await dispatch(entry);
-      await completed(entry.command.id);
-      expect(contract.publishedApp.parse((await host(entry.hostname))?.body).capabilities).toEqual(
-        {},
-      );
-
-      for (const versionKey of versionKeys)
-        expect(
-          await (await worker.fetch(`http://fixture/storage?key=${versionKey}`)).json(),
-        ).toMatchObject({
-          body: z.json().parse(JSON.parse(JSON.stringify({ ...legacy, capabilities: {} }))),
-          metadata: { widefleet_deployment_sequence: "0" },
-        });
-      expect((await authenticatedFetch(`https://${entry.hostname}/`)).status).toBe(200);
-    }, 30_000);
-
     it("resumes a deployment with a registration checkpoint from before the upgrade", async () => {
       const entry = await seedDeployment(environment.database.db, {
         bindings: [],
@@ -2406,29 +2379,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       });
 
       await seed(entry);
-
-      const legacy = {
-        ...contract.publishedApp.parse((await host(first.hostname))?.body),
-        ...entry.artifact,
-        hostname: entry.hostname,
-        capabilities: {
-          OLD: { connector: "retired-service", entrypoint: "Reader", organizationId: "widefleet" },
-        },
-      };
-
-      await worker.fetch(`http://fixture/storage?key=hosts/${entry.hostname}.json`, {
-        method: "PUT",
-        body: JSON.stringify(legacy),
-      });
-      await worker.fetch("http://fixture/storage?key=migrations/app-services-v3.json", {
-        method: "DELETE",
-      });
       await dispatch(entry, "legacy-registration");
       await completed(entry.command.id);
       expect((await host(entry.hostname))?.body).toMatchObject({
         id: entry.artifact.id,
         deploymentId: entry.command.id,
-        capabilities: {},
       });
       expect(await (await authenticatedFetch(`https://${entry.hostname}/`)).text()).toBe("resumed");
     }, 30_000);
@@ -2982,6 +2937,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           method: "PUT",
           body: JSON.stringify({ ciphertext: "synthetic-sealed-key" }),
         });
+        // A record from before the host authority.
+        await worker.fetch(`http://fixture/storage?key=hosts/${entry.hostname}.json`, {
+          method: "PUT",
+          body: JSON.stringify({ deleted: true, appId: entry.appId }),
+        });
       }
 
       expect((await remove(root.appId)).status).toBe(200);
@@ -3014,6 +2974,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         expect(
           await (
             await worker.fetch(`http://fixture/storage?prefix=app-keys/${entry.appId}/`)
+          ).json(),
+        ).toEqual([]);
+        expect(
+          await (
+            await worker.fetch(`http://fixture/storage?prefix=hosts/${entry.hostname}.json`)
           ).json(),
         ).toEqual([]);
         expect((await authenticatedFetch(`https://${entry.hostname}/`)).status).toBe(404);
@@ -3184,6 +3149,44 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       });
       await removed(delayed.appId);
       expect(buckets.has(resourceName(delayed.appId, "r2", "files"))).toBe(false);
+    }, 60000);
+
+    it("marks a first publication on a hostname that holds another app's removal", async () => {
+      const replacement = await seedDeployment(environment.database.db, { bindings: [] });
+
+      expect(
+        (
+          await worker.fetch("http://fixture/host-fault", {
+            method: "POST",
+            body: JSON.stringify({
+              hostname: replacement.hostname,
+              removedApp: crypto.randomUUID(),
+            }),
+          })
+        ).status,
+      ).toBe(204);
+
+      try {
+        await seed(replacement);
+        await dispatch(replacement, "fast-retries");
+        await expect
+          .poll(() => nativeStatus(replacement.command.id), { timeout: 30_000, interval: 100 })
+          .toBe("errored");
+      } finally {
+        await worker.fetch("http://fixture/host-fault", { method: "DELETE" });
+      }
+
+      // A commit that may still land must keep capability confirmation from
+      // recording a revocation as applied.
+      const [record] = await environment.database.db
+        .select()
+        .from(cloudflareOperations)
+        .where(eq(cloudflareOperations.id, replacement.command.id));
+
+      expect(record?.targets).toMatchObject([
+        { appId: replacement.appId, publicationStarted: true },
+      ]);
+      expect((await host(replacement.hostname))?.body).toMatchObject({ deleted: true });
     }, 60000);
 
     it("removes an undeployed replacement whose hostname still contains the previous app's deletion fence", async () => {
