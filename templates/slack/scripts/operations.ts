@@ -1,6 +1,6 @@
 // How the template generator offers Slack's Web API for the person who
 // connects their account: conversations and messages, search, files, canvases,
-// Lists, bookmarks, pins, reactions, reminders, Do Not Disturb,
+// Lists, bookmarks, pins, reactions, Do Not Disturb,
 // user groups, users and profiles, Calls, Slackbot skills, featured workflows
 // and the workspace's information. This file lists the methods the template
 // offers, by Slack's method name; each becomes the method of the same name in
@@ -28,11 +28,13 @@
 //   serve classic apps;
 // - `apps.icon.set`, which takes a configuration scope, and
 //   `apps.activities.list`, which takes a workflow app's service token;
+// - `files.remote.*`, which answer `no_bot_user_for_app` to an app without a
+//   bot user, and list the remote files an app added;
 // - `migration.exchange`, whose scope `tokens.basic` Slack refuses as a user
 //   scope in an app's manifest;
-// - methods Slack retired: `files.upload` on November 12, 2025, `stars.*`,
-//   whose saved items people no longer see since Later replaced them, and
-//   `users.setActive`, which does nothing.
+// - methods Slack retired: `files.upload` on November 12, 2025, `stars.*`
+//   and `reminders.*`, whose items people no longer see since Later replaced
+//   them, and `users.setActive`, which does nothing.
 import { download, index } from "./openapi.ts";
 
 /** Where the generator reads the API, and the names of the generated code. */
@@ -115,10 +117,6 @@ const offered = {
   "files.comments.delete": "delete",
   "files.sharedPublicURL": "update",
   "files.revokePublicURL": "update",
-  "files.remote.list": null,
-  "files.remote.info": null,
-  // Slack serves it as GET, but it posts the file into channels.
-  "files.remote.share": "send",
 
   // Canvases
   "canvases.create": "create",
@@ -156,12 +154,7 @@ const offered = {
   "reactions.add": "create",
   "reactions.remove": "delete",
 
-  // Reminders and Do Not Disturb
-  "reminders.list": null,
-  "reminders.info": null,
-  "reminders.add": "create",
-  "reminders.complete": "update",
-  "reminders.delete": "delete",
+  // Do Not Disturb
   "dnd.info": null,
   "dnd.teamInfo": null,
   "dnd.setSnooze": "update",

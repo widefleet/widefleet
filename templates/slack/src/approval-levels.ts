@@ -19,12 +19,12 @@ export const levelTexts = {
   all_changes: {
     title: "Always ask",
     detail:
-      "Every new channel, canvas, List item, reaction, reminder and upload asks first, and so do sending, changing and deleting.",
+      "Every new channel, canvas, List item, reaction and upload asks first, and so do sending, changing and deleting.",
   },
   updates_and_deletions: {
     title: "Ask except for new content",
     detail:
-      "New channels, canvases, List items, reactions, reminders and uploads are created at once. Sending messages and invitations, changing and deleting ask first.",
+      "New channels, canvases, List items, reactions and uploads are created at once. Sending messages and invitations, changing and deleting ask first.",
   },
   none: {
     title: "Never ask",

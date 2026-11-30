@@ -8,8 +8,8 @@ secretHelp:
     Use the client secret of the same app under **Basic Information** in [Slack's app settings](https://api.slack.com/apps).
 ---
 
-Read and send messages, search, and work with channels, files, canvases, Lists,
-reminders and user groups from your agents and apps. Each person connects their own
+Read and send messages, search, and work with channels, files, canvases, Lists
+and user groups from your agents and apps. Each person connects their own
 Slack account, and apps act as that person.
 
 ## Set up
@@ -61,10 +61,6 @@ Slack account, and apps act as that person.
          - pins:write
          - reactions:read
          - reactions:write
-         - reminders:read
-         - reminders:write
-         - remote_files:read
-         - remote_files:share
          - search:read
          - search:read.files
          - search:read.im
