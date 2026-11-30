@@ -154,6 +154,8 @@ export const createRuntime = ({
 
   const appSecrets = createAppSecrets(database.db, encryption, execution);
 
+  const appSource = createAppSource(database.db, source);
+
   const runtime = {
     auth,
     userConnections: createUserConnections(
@@ -203,7 +205,7 @@ export const createRuntime = ({
     ).signInProvider,
     discoverPlatform: (domain: string) => discoverPlatform(domain, discoveryTransport),
     cliLogin: createCliLogin(database.db, configuration),
-    source: createAppSource(database.db, source),
+    source: appSource,
     apps,
     agents: createAgentService(database.db),
     jobs: createJobService(
@@ -224,7 +226,15 @@ export const createRuntime = ({
     releases: createRuntimeReleaseService(database.db, storage, execution),
     uploads,
     builds: createBuildService(database.db, source, builds, buildPolicy),
-    templates: createTemplateInstalls(configuration, apps, uploads, network, appSecrets, builder),
+    templates: createTemplateInstalls(
+      configuration,
+      apps,
+      uploads,
+      network,
+      appSecrets,
+      appSource,
+      builder,
+    ),
     telemetry: createTelemetry(database.db, storage, configuration, hostedLogs),
   };
 

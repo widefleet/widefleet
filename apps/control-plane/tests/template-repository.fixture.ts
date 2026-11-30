@@ -1,4 +1,4 @@
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +26,10 @@ export const templateRepository = async (url: URL) => {
     );
   }
 
-  if (url.href === "https://api.github.com/repos/widefleet/widefleet/commits/main")
+  if (
+    url.href === "https://api.github.com/repos/widefleet/widefleet/commits/main" ||
+    url.href === `https://api.github.com/repos/widefleet/widefleet/commits/${templateCommit}`
+  )
     return Response.json({ sha: templateCommit });
 
   if (
@@ -37,18 +40,26 @@ export const templateRepository = async (url: URL) => {
 
     return Response.json({
       truncated: false,
-      tree: entries.flatMap((entry) => {
-        const path = relative(fileURLToPath(root), join(entry.parentPath, entry.name));
+      tree: await Promise.all(
+        entries.flatMap((entry) => {
+          const file = join(entry.parentPath, entry.name);
+          const path = relative(fileURLToPath(root), file);
 
-        return path.split(sep).includes("node_modules")
-          ? []
-          : [
-              {
-                path: `templates/${path.split(sep).join("/")}`,
-                type: entry.isDirectory() ? "tree" : "blob",
-              },
-            ];
-      }),
+          return path.split(sep).includes("node_modules")
+            ? []
+            : [
+                (async () => ({
+                  path: `templates/${path.split(sep).join("/")}`,
+                  type: entry.isDirectory() ? "tree" : "blob",
+                  mode: entry.isDirectory()
+                    ? "040000"
+                    : ((await stat(file)).mode & 0o111) === 0
+                      ? "100644"
+                      : "100755",
+                }))(),
+              ];
+        }),
+      ),
     });
   }
 

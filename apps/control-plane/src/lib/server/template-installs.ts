@@ -1,9 +1,13 @@
-// One-click template installs: the builder builds a template's sources at the
+// One-click template installs: the builder builds a template's project at the
 // current commit, and the result is published through the same upload path as
-// `widefleet deploy`, under the caller's authorization. An install never
-// replaces a deployed app: it creates the app, or continues an earlier install
-// whose app never received a deployment. The values of the secrets the
-// template requires are saved when that first deployment is published.
+// `widefleet deploy`, under the caller's authorization. Where the installation
+// stores source code, the project is first saved as a commit on the main branch
+// of the app's repository, which the deployment names as its source, so the app can be
+// cloned, changed and built like one deployed with `widefleet deploy`. An
+// install never replaces a deployed app: it creates the app, or continues an
+// earlier install whose app never received a deployment. The values of the
+// secrets the template requires are saved when that first deployment is
+// published.
 import * as contract from "@platform/contracts";
 import { decodeBase64 } from "@platform/contracts/builds";
 import { Result } from "better-result";
@@ -11,11 +15,13 @@ import { z } from "zod";
 import type { AppBuilder } from "./app-builder.ts";
 import { templateDescription, templateSources } from "./app-templates.ts";
 import { hashAsset } from "./asset-hash.ts";
-import { declaredSecrets, templateProject } from "./template-project.ts";
+import { buildInput, declaredSecrets, namedProject, templateProject } from "./template-project.ts";
 import type { createAppSecrets } from "./app-secrets.ts";
+import type { createAppSource } from "./app-source.ts";
 import type { createAppService } from "./apps.ts";
 import type { Configuration } from "./config.ts";
-import { InvalidOperation } from "./errors.ts";
+import { InvalidOperation, StorageUnavailable } from "./errors.ts";
+import { pushCommit } from "./git-push.ts";
 import type { Principal } from "./identity.ts";
 import type { createNetworkService } from "./network.ts";
 import { appAlreadyDeployed, type createUploadService } from "./uploads.ts";
@@ -27,6 +33,19 @@ const decoder = new TextDecoder();
 export const templateNetworkChanged =
   "The template's network access changed. Review it and install again.";
 
+// Whether a network policy names origins another one does not allow.
+const exceeds = (
+  declared: z.infer<typeof contract.networkPolicy>,
+  allowed: z.infer<typeof contract.networkPolicy>,
+) =>
+  (["backend", "browser"] as const).some((target) =>
+    declared[target].some((origin) => !allowed[target].includes(origin)),
+  );
+
+// The author of the commit an install saves, as `widefleet deploy` commits
+// without a configured Git identity.
+const author = { name: "Widefleet", email: "noreply@widefleet.app" };
+
 export const createTemplateInstalls = (
   configuration: Pick<Configuration, "GITHUB_TOKEN">,
   apps: Pick<
@@ -36,6 +55,7 @@ export const createTemplateInstalls = (
   uploads: Pick<ReturnType<typeof createUploadService>, "start" | "putAsset" | "publish">,
   network: Pick<ReturnType<typeof createNetworkService>, "change" | "read">,
   secrets: Pick<ReturnType<typeof createAppSecrets>, "encrypt">,
+  source: Pick<ReturnType<typeof createAppSource>, "supported" | "prepare" | "credential">,
   builder?: AppBuilder,
 ) => ({
   available: Boolean(builder),
@@ -86,11 +106,17 @@ export const createTemplateInstalls = (
 
       const existing = yield* Result.await(apps.named(principal, name));
 
-      if (existing?.deployed) return yield* nameTaken();
+      // A preview's source is a branch of its parent's repository, which an
+      // install never writes. Apps the caller does not see reveal nothing more.
+      if (existing && (existing.deployed || existing.preview || !existing.visible))
+        return yield* nameTaken();
 
-      const { commit, files } = yield* Result.await(
-        templateSources(configuration, input.templateId),
-      );
+      const template = yield* Result.await(templateSources(configuration, input.templateId));
+
+      // The app's source is the template's whole project, named as the app; the
+      // build reads it without tests.
+      const project = yield* namedProject(template.files, name);
+      const files = buildInput(project);
 
       // Read before any write: failing once the deployment was accepted would leave
       // a deployed app that the install can neither finish nor repeat.
@@ -134,12 +160,7 @@ export const createTemplateInstalls = (
       const consented =
         options.consentedNetwork === "declared" ? declared : options.consentedNetwork;
 
-      if (
-        consented &&
-        (["backend", "browser"] as const).some((target) =>
-          declared[target].some((origin) => !consented[target].includes(origin)),
-        )
-      )
+      if (consented && exceeds(declared, consented))
         return yield* new InvalidOperation({
           code: "CONFLICT",
           message: templateNetworkChanged,
@@ -206,6 +227,44 @@ export const createTemplateInstalls = (
 
       const installed = yield* created;
 
+      // Saved before publishing, so a failed save leaves the app without
+      // deployments for the install to be repeated. A repeated install commits
+      // on top of what an earlier one saved.
+      let commit: string | null = null;
+
+      if (source.supported) {
+        // Preparing creates the app's repository.
+        yield* Result.await(source.prepare(principal, installed.id));
+
+        const credential = yield* Result.await(source.credential(principal, installed.id, "write"));
+
+        commit = yield* Result.await(
+          Result.tryPromise({
+            try: () =>
+              pushCommit(
+                credential,
+                "main",
+                Object.entries(project).map(([path, bytes]) => ({
+                  path,
+                  bytes,
+                  executable: template.executable.has(path),
+                })),
+                {
+                  message: `Install the ${input.templateId} template\n\nFrom templates/${input.templateId} at widefleet/widefleet@${template.commit}.`,
+                  author: { ...author, time: Math.floor(Date.now() / 1000) },
+                },
+              ),
+            catch: (cause) =>
+              new StorageUnavailable({
+                message: "The app's source could not be saved. Install the template again.",
+                cause,
+              }),
+          }),
+        );
+      }
+
+      const sourceRevision = commit && { commit, branch: "main", directory: "." };
+
       const session = yield* Result.await(uploads.start(principal, installed.id, assets.manifest));
 
       const missing = new Set(session.missing);
@@ -219,6 +278,7 @@ export const createTemplateInstalls = (
       const metadata = {
         ...checked.data,
         assets: { ...checked.data.assets, upload_session: session.id },
+        ...(sourceRevision && { source: sourceRevision }),
       };
 
       const modules = [
@@ -259,7 +319,7 @@ export const createTemplateInstalls = (
       // keeps offering Install in the catalog and leaves the app's description.
       const recorded = await apps.recordTemplateInstall(installed.id, deployment.id, {
         id: input.templateId,
-        commit,
+        commit: template.commit,
         description: description.value,
       });
 
@@ -288,6 +348,7 @@ export const createTemplateInstalls = (
         contract.templateInstall.parse({
           app: { ...installed, ...(recorded.isOk() ? recorded.value : undefined) },
           deployment,
+          source: sourceRevision,
           warnings: [...built.warnings, ...documented.warnings, ...notes],
           requestedNetwork:
             requested && (requested.backend.length > 0 || requested.browser.length > 0)

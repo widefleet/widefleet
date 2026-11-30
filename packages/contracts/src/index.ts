@@ -550,6 +550,12 @@ export const templateInstallInput = templatePath.extend({
 export const templateInstall = z.strictObject({
   app,
   deployment,
+  /**
+   * The app's saved source: the template's project as the first commit of
+   * the app's repository, which the deployment runs. Null where the
+   * installation does not store source code.
+   */
+  source: sourceRevision.nullable(),
   /** Build notes, such as dependencies whose types could not be installed. */
   warnings: z.array(z.string()),
   /** Origins the template declares that the app is not allowed to reach yet. */

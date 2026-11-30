@@ -221,12 +221,10 @@ const github = async <T>(url: string, schema: z.ZodType<T>, headers: Headers) =>
   return schema.parse(await response.json());
 };
 
-// Tests, in test directories or beside the code, are not part of the deployed app.
-const testFile = /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
-
 /**
- * A template's files at the current commit, by path relative to its
- * directory, without tests. Static assets can be binary, so files are bytes.
+ * A template's tracked files at the current commit, by path relative to its
+ * directory, with the files Git marks executable. Static assets can be
+ * binary, so files are bytes.
  */
 export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: string) =>
   Result.gen(async function* () {
@@ -245,7 +243,7 @@ export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN
             `${api}/git/trees/${sha}?recursive=1`,
             z.object({
               truncated: z.boolean().optional(),
-              tree: z.array(z.object({ path: z.string(), type: z.string() })),
+              tree: z.array(z.object({ path: z.string(), type: z.string(), mode: z.string() })),
             }),
             headers,
           );
@@ -264,31 +262,43 @@ export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN
 
     const prefix = `templates/${id}/`;
 
-    const paths = tree.entries.flatMap((entry) =>
-      entry.type === "blob" && entry.path.startsWith(prefix)
-        ? [entry.path.slice(prefix.length)]
+    const entries = tree.entries.flatMap((entry) =>
+      entry.path.startsWith(prefix) && entry.type !== "tree"
+        ? [{ ...entry, path: entry.path.slice(prefix.length) }]
         : [],
     );
 
-    if (!paths.includes("template.md"))
+    if (!entries.some((entry) => entry.path === "template.md" && entry.type === "blob"))
       return yield* new InvalidOperation({ code: "NOT_FOUND", message: "App template not found" });
+
+    // An installed app's repository holds regular files only.
+    const unsupported = entries.find(
+      (entry) => entry.type !== "blob" || !["100644", "100755"].includes(entry.mode),
+    );
+
+    if (unsupported)
+      return yield* new InvalidOperation({
+        code: "BAD_REQUEST",
+        message: `The template contains ${unsupported.path}, which is not a regular file`,
+      });
 
     const files = yield* Result.await(
       Result.tryPromise({
         try: async () =>
           Object.fromEntries(
             await Promise.all(
-              paths
-                .filter((path) => !testFile.test(path))
-                .map(async (path) => {
-                  const response = await fetch(`${raw}/${tree.commit}/${prefix}${path}`, {
-                    signal: AbortSignal.timeout(10_000),
-                  });
+              entries.map(async ({ path }) => {
+                // Paths can hold characters a URL reads as syntax, such as `#` or `?`.
+                const encoded = `${prefix}${path}`.split("/").map(encodeURIComponent).join("/");
 
-                  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+                const response = await fetch(`${raw}/${tree.commit}/${encoded}`, {
+                  signal: AbortSignal.timeout(10_000),
+                });
 
-                  return [path, new Uint8Array(await response.arrayBuffer())] as const;
-                }),
+                if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+
+                return [path, new Uint8Array(await response.arrayBuffer())] as const;
+              }),
             ),
           ),
         catch: (cause) =>
@@ -299,7 +309,13 @@ export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN
       }),
     );
 
-    return Result.ok({ commit: tree.commit, files });
+    return Result.ok({
+      commit: tree.commit,
+      files,
+      executable: new Set(
+        entries.flatMap((entry) => (entry.mode === "100755" ? [entry.path] : [])),
+      ),
+    });
   });
 
 /**

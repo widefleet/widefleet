@@ -731,7 +731,11 @@ export const createAppService = (
   named: (principal: Principal, slug: string) =>
     transact(database, async (transaction) => {
       const [existing] = await transaction
-        .select({ id: apps.id })
+        .select({
+          id: apps.id,
+          parentId: apps.parentId,
+          visible: sql<boolean>`${appVisibility(transaction, principal)}`,
+        })
         .from(apps)
         .where(
           and(
@@ -750,7 +754,13 @@ export const createAppService = (
         .where(eq(deployments.appId, existing.id))
         .limit(1);
 
-      return Result.ok({ id: existing.id, deployed: deployment !== undefined });
+      return Result.ok({
+        id: existing.id,
+        deployed: deployment !== undefined,
+        preview: existing.parentId !== null,
+        /** Whether the caller sees the app; details of other apps stay private. */
+        visible: existing.visible,
+      });
     }),
   create: (principal: Principal, input: z.infer<typeof contract.createAppInput>) =>
     provisionApp(database, configuration, principal, input, "create", observation),
