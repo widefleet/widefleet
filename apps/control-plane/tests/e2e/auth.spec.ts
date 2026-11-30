@@ -3806,8 +3806,8 @@ test.describe(`app templates`, () => {
     expect(detail.prompt).toContain("--organization 'widefleet'");
     expect(detail.prompt).toContain(`--url '${environment.configuration.PLATFORM_URL}'`);
 
-    const setup = page.getByRole("region", { name: "Set up with your agent" });
-    await expect(setup.getByLabel("Prompt for your agent")).toHaveCount(0);
+    const setup = page.getByRole("region", { name: "Set up with your AI assistant" });
+    await expect(setup.getByLabel("Prompt for your AI assistant")).toHaveCount(0);
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await setup.getByRole("button", { name: "Copy prompt" }).click();
     await expect(setup.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
@@ -3839,7 +3839,7 @@ test.describe(`app templates`, () => {
     await expect(setup.getByRole("alert")).toHaveText(
       "Copying is not available here. Select the prompt and copy it manually.",
     );
-    await expect(setup.getByLabel("Prompt for your agent")).toHaveValue(detail.prompt);
+    await expect(setup.getByLabel("Prompt for your AI assistant")).toHaveValue(detail.prompt);
 
     const configure = page.getByRole("heading", { name: "Set up", exact: true });
 
@@ -3859,8 +3859,8 @@ test.describe(`app templates`, () => {
     await expect(page.getByRole("heading", { name: "Start from a template" })).toBeVisible();
 
     // The prompt for an app of one's own stays behind its button until copying fails.
-    const agent = page.getByRole("region", { name: "Build it with your agent" });
-    await expect(agent.getByLabel("Prompt for your agent")).toHaveCount(0);
+    const agent = page.getByRole("region", { name: "Build it with your AI assistant" });
+    await expect(agent.getByLabel("Prompt for your AI assistant")).toHaveCount(0);
     await agent.getByRole("button", { name: "Copy prompt" }).click();
     await expect(agent.getByRole("button", { name: "Copied" })).toBeVisible();
     const prompt = await page.evaluate(() => navigator.clipboard.readText());
@@ -3875,7 +3875,7 @@ test.describe(`app templates`, () => {
     await expect(agent.getByRole("alert")).toHaveText(
       "Copying is not available here. Select the prompt and copy it manually.",
     );
-    await expect(agent.getByLabel("Prompt for your agent")).toHaveValue(prompt);
+    await expect(agent.getByLabel("Prompt for your AI assistant")).toHaveValue(prompt);
     await environment.database.db
       .update(authSession)
       .set({ expiresAt: new Date(Date.now() - 1000) })
@@ -4295,7 +4295,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
     // Create app offers the two ways to start: a prompt for the agent and the templates.
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByRole("link", { name: "Create app", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Build with your agent/ }).click();
+    await page.getByRole("menuitem", { name: /^Build with your AI assistant/ }).click();
     await expect(page.getByText("Prompt copied.")).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       "Help me create an app on Widefleet.",
@@ -4308,11 +4308,11 @@ test(`personal connections account controls and workspace entry`, async ({ brows
       }),
     );
     await page.getByRole("link", { name: "Create app", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Build with your agent/ }).click();
+    await page.getByRole("menuitem", { name: /^Build with your AI assistant/ }).click();
     await expect(
       page.getByText("Copying is not available here. Select the prompt and copy it manually."),
     ).toBeVisible();
-    await expect(page.getByLabel("Prompt for your agent")).toHaveValue(
+    await expect(page.getByLabel("Prompt for your AI assistant")).toHaveValue(
       /Help me create an app on Widefleet\./,
     );
     await page.getByRole("link", { name: "Create app", exact: true }).click();

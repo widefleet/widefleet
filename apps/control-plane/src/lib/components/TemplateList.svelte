@@ -30,8 +30,8 @@
 
 <AgentPromptCard
   id="build-with-agent"
-  title="Build it with your agent"
-  description="Copy the prompt and tell your agent what you need. It builds and deploys the app for you."
+  title="Build it with your AI assistant"
+  description="Copy the prompt and tell your AI assistant what you need. It builds and deploys the app for you."
   {prompt}
   class="mb-10"
 />
@@ -39,7 +39,7 @@
   <div>
     <h2 class="text-lg font-semibold">Start from a template</h2>
     <p class="text-muted-foreground mt-1 text-sm">
-      Choose an app, then let your agent deploy and set it up.
+      Choose an app, then let your AI assistant deploy and set it up.
     </p>
   </div>
   <form method="GET" role="search" class="flex w-full gap-2 sm:w-auto">
@@ -64,7 +64,7 @@
 {:else if catalog.templates.length === 0}
   <EmptyState
     title="No matching templates"
-    description="Try another search or create an app with your agent."
+    description="Try another search or create an app with your AI assistant."
   >
     {#snippet icon()}<Search />{/snippet}
     <Button href={page.url.pathname} variant="outline">Reset search</Button>

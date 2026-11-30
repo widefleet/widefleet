@@ -45,7 +45,7 @@
   {#if failed}
     <!-- A text area takes keyboard focus, so the prompt can be selected without a pointer. -->
     <div class="mt-4 space-y-2">
-      <Label for={`${id}-prompt`}>Prompt for your agent</Label>
+      <Label for={`${id}-prompt`}>Prompt for your AI assistant</Label>
       <Textarea
         id={`${id}-prompt`}
         readonly

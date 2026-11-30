@@ -8,7 +8,7 @@
   import Link2 from "@lucide/svelte/icons/link-2";
   import Users from "@lucide/svelte/icons/users";
   import Settings2 from "@lucide/svelte/icons/settings-2";
-  import Terminal from "@lucide/svelte/icons/terminal";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Menu from "@lucide/svelte/icons/menu";
@@ -146,7 +146,11 @@
   const active = (item: { href: string; paths: string[] }) =>
     currentPath === item.href || item.paths.some((prefix) => currentPath.startsWith(prefix));
 
-  const section = $derived(navigation.find((item) => active(item))?.label ?? "Workspace");
+  const section = $derived(
+    currentPath === "/assistant"
+      ? "Connect your AI assistant"
+      : (navigation.find((item) => active(item))?.label ?? "Workspace"),
+  );
 
   const signOut = async () => {
     signingOut = true;
@@ -334,9 +338,10 @@
     {@render navigationLinks()}
     <div class="mt-auto space-y-3 pt-8">
       <a
-        href="/device"
-        class="text-muted-foreground hover:text-foreground hover:bg-sidebar-accent flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px]"
-        ><Terminal class="size-4" />Connect CLI</a
+        href={path("/assistant")}
+        aria-current={currentPath === "/assistant" ? "page" : undefined}
+        class={`hover:text-foreground hover:bg-sidebar-accent flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] ${currentPath === "/assistant" ? "bg-sidebar-accent text-foreground font-medium" : "text-muted-foreground"}`}
+        ><Sparkles class="size-4" />Connect your AI assistant</a
       >
       <div class="border-t pt-3">
         <DropdownMenu.Root>
@@ -394,8 +399,8 @@
             <Button href={path("/account")} variant="ghost" class="w-full justify-start"
               ><Users />Your account</Button
             >
-            <Button href="/device" variant="ghost" class="w-full justify-start"
-              ><Terminal />Connect CLI</Button
+            <Button href={path("/assistant")} variant="ghost" class="w-full justify-start"
+              ><Sparkles />Connect your AI assistant</Button
             ><Button
               variant="ghost"
               class="w-full justify-start"

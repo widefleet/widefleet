@@ -52,7 +52,7 @@
       </div>
     {:else}
       <p class="text-muted-foreground mt-2 mb-4 text-sm leading-6">
-        Clone the saved code to continue working locally, with an agent or in CI.
+        Clone the saved code to continue working locally, with an AI assistant or in CI.
       </p>
       <CopyValue value={`${cli} source clone ${app.id} ${app.slug}`} label="Copy clone command" />
     {/if}

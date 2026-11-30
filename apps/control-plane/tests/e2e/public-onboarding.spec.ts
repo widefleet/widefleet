@@ -159,7 +159,9 @@ for (const entry of ["registration", "sign-in"] as const)
           .where(eq(member.organizationId, created.id)),
       ).toMatchObject([{ role: "owner" }]);
       await expect(page.getByRole("heading", { name: "Manage", exact: true })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Build it with your agent" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Build it with your AI assistant" }),
+      ).toBeVisible();
 
       const other = await page.request.get("/api/v1/apps", {
         headers: { "x-widefleet-organization": "widefleet" },

@@ -6,7 +6,7 @@ import { mcpManagement } from "@platform/auth-proxy/mcp-management";
 import { z } from "zod";
 import { activationStatus } from "@platform/contracts";
 import type { AppSignIn } from "./app-sign-in.ts";
-import { appCallbackUrl } from "./app-sign-in.ts";
+import { appCallbackUrl, platformServiceOrigin } from "./app-sign-in.ts";
 import type { Configuration } from "./config.ts";
 import { installationOrganizationId } from "../organization.ts";
 
@@ -52,11 +52,9 @@ export const createInstalledAppSignIn = (
     publish: async (identity, clientSecret, organizationName, emailDomains) => {
       const input = prepare(identity, clientSecret, organizationName, emailDomains);
       const expectedRevision = await configurationRevision(input);
-      const origin = new URL(input.redirectUrl);
-      origin.hostname = `mcp.${configuration.APP_DOMAIN}`;
 
       const login = mcpLoginConfiguration.parse({
-        origin: origin.origin,
+        origin: platformServiceOrigin(configuration, "mcp"),
         platformUrl: configuration.PLATFORM_URL,
       });
 
