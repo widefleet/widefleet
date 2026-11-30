@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { browser } from "$app/environment";
+  import { browser } from "$app/env";
 
   // Changes to one app's lists reach the server in click order, also when its card is left and
   // opened again before earlier changes finish. The last choice is the one kept.
