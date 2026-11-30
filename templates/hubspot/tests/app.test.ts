@@ -143,6 +143,20 @@ describe("HubSpot personal account app", () => {
       },
     });
     expect((await alice.request("/connect", "POST")).headers.get("location")).toBe("/");
+
+    // A link from an app leads to this page, which tells an administrator what to set up.
+    const launch = z.object({ url: z.url() }).parse(
+      await (
+        await alice.request(
+          "/rpc/personal/prepare",
+          "POST",
+          origin,
+          JSON.stringify({ completionUrl: "https://orders.example.test/deals" }),
+        )
+      ).json(),
+    ).url;
+
+    expect((await alice.request(launch)).headers.get("location")).toBe("/");
   });
 
   it("connects HubSpot users with the organization's app and isolates users and identity issuers", async () => {
@@ -428,7 +442,7 @@ describe("HubSpot personal account app", () => {
     const relay = z.string().parse((await alice.request(denied.href)).headers.get("location"));
     expect(new URL(relay).pathname).toBe("/connect/complete");
     expect((await alice.request(relay)).headers.get("location")).toBe(
-      `${completionUrl}&connectionError=1`,
+      `${completionUrl}&connectionError=failed`,
     );
     expect(await (await alice.request("/rpc/personal/status")).json()).toMatchObject({
       connection: "disconnected",
