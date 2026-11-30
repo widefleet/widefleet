@@ -108,19 +108,28 @@ next to app services, at your installation's Widefleet address, such as
 
 The methods follow the CLI commands:
 
-| Area        | Methods                                                           |
-| ----------- | ----------------------------------------------------------------- |
-| Apps        | `apps`, `history`, `events`, `logs`, `secrets`, `rollback`        |
-| Access      | `access`, `setAccess`, `groups`, `grant`, `revoke`                |
-| Members     | `members`, `setRole`, `invitations`, `invite`, `cancelInvitation` |
-| Connections | `connections`, `bindings`, `bind`, `unbind`                       |
-| Templates   | `catalog`, `templates`, `template`, `installTemplate`             |
-| Workflows   | `workflows`                                                       |
+| Area         | Methods                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------- |
+| Apps         | `apps`, `app`, `findApp`, `rename`, `setDescription`, `setAbout`, `source`, `removeApp`           |
+| Deployments  | `history`, `events`, `logs`, `build`, `builds`, `buildDetails`, `rollback`                        |
+| Access       | `access`, `setAccess`, `groups`, `grant`, `revoke`                                                |
+| Members      | `members`, `setRole`, `removeMember`, `invitations`, `invite`, `cancelInvitation`                 |
+| Connections  | `connections`, `bindings`, `bind`, `unbind`, `secrets`, `deleteSecret`                            |
+| Workflows    | `workflows`, `queryWorkflows`, `manageWorkflows`, `workflowOperation`                             |
+| Catalog      | `catalog`, `catalogApp`, `setListing`, `templates`, `template`, `installTemplate`                 |
+| Organization | `settings`, `domainAccess`, `addDomain`, `verifyDomain`, `activateSso`, `addJoinDomain`, and more |
+| You          | `whoami`, `account`, `myConnections`, `connectMyAccount`, `disconnectMyAccount`                   |
+| Installation | `agents`, `disableAgent`, `runtime`, `rollbackRuntime`, `reporting`, `setReporting`               |
 
 Each call acts as you, so your [role](/guides/members) decides what succeeds,
-as in the CLI. `secrets` lists an app's secret names. Set secret values, and
-install templates that need them, in the Widefleet console or with the CLI.
-Deploy your own code with the CLI, as the `widefleet` skill describes.
+as in the CLI. Before a change that deletes something, changes who has access,
+switches what is live or changes how people sign in, Widefleet asks you to
+confirm it, in the same dialog or form as a service's question.
+
+`secrets` lists an app's secret names. Set secret values, and install templates
+that need them, in the Widefleet console or with the CLI. Deploy your own code
+and change an app's network access with the CLI, as the `widefleet` skill
+describes.
 
 ## Choose who can use an app's services
 
