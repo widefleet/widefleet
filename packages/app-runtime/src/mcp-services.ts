@@ -195,6 +195,9 @@ export const describeMcpMethods = async (
 // with state it relays from a call result.
 export type McpInputChannel = "client" | "form";
 
+// Management answers to the same channels as app services, under its own target.
+const managementTarget = "widefleet-management";
+
 const authorizeCall = async (
   environment: ParentEnvironment,
   credential: McpCredential,
@@ -202,7 +205,17 @@ const authorizeCall = async (
 ) => {
   // Recheck the published policy on every subcall, including calls from code mode.
   const claims = await credential.verify();
-  const app = await target(environment, claims, input.hostname, input.entrypoint);
+  const management = input.hostname === (await managementService(environment)).hostname;
+
+  if (management && input.entrypoint !== "default")
+    throw new Error(
+      `${input.entrypoint} on ${input.hostname} is not a documented entrypoint. ` +
+        "Search with this hostname to list its entrypoints and methods.",
+    );
+
+  const app = management
+    ? null
+    : await target(environment, claims, input.hostname, input.entrypoint);
 
   const caller = {
     issuer: claims.mcp.identity.issuer,
@@ -223,7 +236,7 @@ const authorizeCall = async (
         caller.subject,
       ]),
     call: {
-      appId: app.appId,
+      appId: app?.appId ?? managementTarget,
       entrypoint: input.entrypoint,
       method: input.method,
       args: input.arguments,
@@ -240,24 +253,26 @@ export const callMcpService = async (
   answer?: InputAnswer,
   channel: McpInputChannel = "client",
 ) => {
-  if (input.hostname === (await managementService(environment)).hostname) {
-    if (input.entrypoint !== "default")
-      throw new Error(
-        `${input.entrypoint} on ${input.hostname} is not a documented entrypoint. ` +
-          "Search with this hostname to list its entrypoints and methods.",
-      );
-
-    // Recheck the company authorization on every call, as for app services.
-    const claims = await credential.verify();
-
-    return callManagement(environment, claims, input.method, input.arguments);
-  }
-
   const { claims, app, caller, binding, call } = await authorizeCall(
     environment,
     credential,
     input,
   );
+
+  const secret = environment.WIDEFLEET_CONTROL_TOKEN;
+
+  if (!app) {
+    // Management checks the answers itself; the statement ties them to this call.
+    const answers =
+      answer === undefined
+        ? undefined
+        : (await openInput(secret, binding(channel), call, answer)).inputResponses;
+
+    const value = await callManagement(environment, claims, input.method, input.arguments, answers);
+    const question = requestedInput(value);
+
+    return question ? sealInput(secret, binding(channel), call, question) : value;
+  }
 
   const proof = await signAppCaller(
     environment.WIDEFLEET_CONTROL_TOKEN,
@@ -266,8 +281,6 @@ export const callMcpService = async (
     caller,
     claims.exp * 1000,
   );
-
-  const secret = environment.WIDEFLEET_CONTROL_TOKEN;
 
   const props =
     answer === undefined

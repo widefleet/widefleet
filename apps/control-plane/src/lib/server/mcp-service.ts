@@ -17,7 +17,15 @@ export interface McpMethod {
   summary: string;
   /** Input fields MCP clients may not send, such as secret values. */
   omit?: readonly string[];
+  /**
+   * What the person confirms before the call runs, or null when this input needs no
+   * confirmation. Set for changes that delete, take away or open access, switch what is
+   * live, or change how the organization signs in or joins.
+   */
+  confirm?: (input: McpInput) => string | null;
 }
+
+export type McpInput = z.infer<ReturnType<typeof z.json>>;
 
 export type McpMeta = { mcp?: McpMethod };
 
@@ -175,7 +183,10 @@ export const mcpDocumentation = (procedures: ReturnType<typeof mcpProcedures>) =
         methods: [...procedures.values()].map(({ method, inputSchema, outputSchema }) => ({
           name: method.name,
           summary: method.summary,
-          remarks: "",
+          // The MCP client shows the question to the person; the call completes with their answer.
+          remarks: method.confirm
+            ? "Asks the person to confirm before it changes anything; the call returns once they answer."
+            : "",
           examples: [],
           throws: [],
           signatures: [
@@ -226,7 +237,7 @@ export const createMcpManagement = (
   settings: McpManagementSettings,
   auth: Pick<Authentication, "api">,
 ) => ({
-  /** The headers that act as the statement's person, or why it cannot. */
+  /** The headers that act as the statement's person and the call they answered, or why not. */
   async credential(statement: string) {
     const organizationId = mcpStatementOrganization(statement);
     const verified = organizationId && (await settings.verifyManagement(organizationId, statement));
@@ -252,9 +263,12 @@ export const createMcpManagement = (
       },
     });
 
-    return new Headers({
-      authorization: `Bearer ${token}`,
-      "x-widefleet-organization": organizationId,
-    });
+    return {
+      headers: new Headers({
+        authorization: `Bearer ${token}`,
+        "x-widefleet-organization": organizationId,
+      }),
+      answered: verified.answered,
+    };
   },
 });

@@ -1,3 +1,4 @@
+import { mcpManagementAnswer } from "@platform/auth-proxy/mcp-management";
 import { serviceDocumentation } from "@platform/contracts";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -58,8 +59,16 @@ describe("Widefleet management through MCP", () => {
     await environment?.close();
   });
 
-  const statement = (subject: string, organizationId = "widefleet") =>
-    environment.authControl.signManagement({ organizationId, issuer, subject });
+  const statement = (
+    subject: string,
+    organizationId = "widefleet",
+    answered: string | null = null,
+  ) =>
+    environment.authControl.signManagement(
+      { organizationId, issuer, subject },
+      Date.now() + 300_000,
+      answered,
+    );
 
   const management = async (
     bearer: string,
@@ -73,6 +82,36 @@ describe("Widefleet management through MCP", () => {
         ...(method && { body: JSON.stringify(input === undefined ? {} : { input }) }),
       }),
     );
+
+  // A retry with the person's answer, as the MCP server sends it after checking the answer.
+  const answered = async (
+    subject: string,
+    method: string,
+    input: z.infer<ReturnType<typeof z.json>>,
+    action: "accept" | "decline",
+    signed = method,
+  ) => {
+    const body = JSON.stringify({
+      input,
+      answers: { confirm: action === "accept" ? { action, content: {} } : { action } },
+    });
+
+    return api(
+      new Request(`${origin}/api/v1/mcp/${method}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${await statement(subject, "widefleet", await mcpManagementAnswer(signed, body))}`,
+          "content-type": "application/json",
+        },
+        body,
+      }),
+    );
+  };
+
+  const question = z.object({
+    resultType: z.literal("input_required"),
+    inputRequests: z.object({ confirm: z.object({ message: z.string() }) }),
+  });
 
   it("documents the management methods as a service", async () => {
     const response = await management(await statement(memberObject));
@@ -89,6 +128,25 @@ describe("Widefleet management through MCP", () => {
     expect(install?.signatures[0]?.parameters[0]?.type).toContain("templateId");
     expect(install?.signatures[0]?.parameters[0]?.type).not.toContain("secrets");
 
+    const names = entrypoint?.methods.map((method) => method.name) ?? [];
+    expect(names).toEqual(
+      expect.arrayContaining(["removeApp", "removeMember", "settings", "build"]),
+    );
+
+    // Deploying own code, network changes, agent tokens and full settings stay with the CLI.
+    for (const name of [
+      "createApp",
+      "createAgent",
+      "changeNetwork",
+      "updateSettings",
+      "startUpload",
+    ])
+      expect(names).not.toContain(name);
+
+    const remove = entrypoint?.methods.find((method) => method.name === "removeApp");
+    expect(remove?.remarks).toContain("confirm");
+    expect(entrypoint?.methods.find((method) => method.name === "apps")?.remarks).toBe("");
+
     // A list of a union is one list of either variant.
     const workflows = entrypoint?.methods.find((method) => method.name === "workflows");
     expect(workflows?.signatures[0]?.returns.type).toMatch(/^\(\{.*\}\)\[\]$/su);
@@ -102,21 +160,30 @@ describe("Widefleet management through MCP", () => {
     const members = await management(await statement(ownerObject), "members", {});
     expect(members.status, await members.clone().text()).toBe(200);
     expect(JSON.stringify(await members.json())).toContain("member@example.test");
+
+    // Reads without input, as the CLI runs them.
+    for (const method of [
+      "whoami",
+      "account",
+      "settings",
+      "myConnections",
+      "agents",
+      "runtime",
+      "reporting",
+      "catalog",
+    ]) {
+      const response = await management(await statement(ownerObject), method);
+      expect(response.status, `${method}: ${await response.clone().text()}`).toBe(200);
+    }
   });
 
   it("applies the person's role, including organization changes made through Better Auth", async () => {
-    const denied = await management(await statement(memberObject), "setRole", {
-      memberId,
-      role: "admin",
-    });
+    const change = { memberId, role: "admin" };
+    const denied = await answered(memberObject, "setRole", change, "accept");
 
     expect(denied.status, await denied.clone().text()).toBe(403);
 
-    const changed = await management(await statement(ownerObject), "setRole", {
-      memberId,
-      role: "admin",
-    });
-
+    const changed = await answered(ownerObject, "setRole", change, "accept");
     expect(changed.status, await changed.clone().text()).toBe(200);
 
     const [record] = await environment.database.db
@@ -149,11 +216,45 @@ describe("Widefleet management through MCP", () => {
 
     expect(secrets.status).toBe(400);
     expect(await secrets.json()).toMatchObject({ message: "secrets cannot be sent through MCP" });
-    expect((await management(await statement(ownerObject), "removeApp", {})).status).toBe(404);
+    expect((await management(await statement(ownerObject), "createApp", {})).status).toBe(404);
+  });
+
+  it("asks the person before changes that need confirmation and runs them only once they accept", async () => {
+    const change = { memberId, role: "member" };
+    const asked = await management(await statement(ownerObject), "setRole", change);
+
+    expect(asked.status, await asked.clone().text()).toBe(200);
+    const { inputRequests } = question.parse(await asked.json());
+    expect(inputRequests.confirm.message).toContain("Change this member's organization role.");
+    expect(inputRequests.confirm.message).toContain(`memberId: "${memberId}"`);
+
+    const role = async () =>
+      (
+        await environment.database.db
+          .select({ role: member.role })
+          .from(member)
+          .where(eq(member.id, memberId))
+      )[0]?.role;
+
+    expect(await role()).toBe("admin");
+
+    // Answers the MCP server did not tie to this call ask again.
+    question.parse(
+      await (await answered(ownerObject, "setRole", change, "accept", "removeMember")).json(),
+    );
+
+    const declined = await answered(ownerObject, "setRole", change, "decline");
+    expect(declined.status).toBe(409);
+    expect(await role()).toBe("admin");
+
+    const accepted = await answered(ownerObject, "setRole", change, "accept");
+    expect(accepted.status, await accepted.clone().text()).toBe(200);
+    expect(await role()).toBe("member");
   });
 
   it("explains invalid input", async () => {
     const response = await management(await statement(memberObject), "history", {});
+    expect((await management(await statement(ownerObject), "removeApp", {})).status).toBe(400);
 
     expect(response.status).toBe(400);
     expect(z.object({ message: z.string() }).parse(await response.json()).message).toContain(

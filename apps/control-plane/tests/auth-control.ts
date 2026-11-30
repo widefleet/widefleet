@@ -167,7 +167,8 @@ export const createAuthControl = async (directory: string) => {
     signManagement: (
       caller: Parameters<typeof signMcpManagement>[1],
       authorizedUntil = Date.now() + 300_000,
-    ) => signMcpManagement(key, caller, authorizedUntil),
+      answered: string | null = null,
+    ) => signMcpManagement(key, caller, authorizedUntil, answered),
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

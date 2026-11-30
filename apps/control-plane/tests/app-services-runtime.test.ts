@@ -22,7 +22,7 @@ import {
 } from "@platform/contracts";
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { verifyMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
-import { verifyMcpManagement } from "@platform/auth-proxy/mcp-management";
+import { mcpManagementAnswer, verifyMcpManagement } from "@platform/auth-proxy/mcp-management";
 import { runtimeIdentity } from "./runtime-identity.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import { z } from "zod";
@@ -295,6 +295,8 @@ const management = async (request, url) => {
   managementRequests.push({method:request.method,path:url.pathname,authorization:request.headers.get('authorization'),body:request.method === 'POST' ? await request.json() : null});
   if (url.pathname === '/api/v1/mcp') return Response.json(managementDocumentation);
   if (url.pathname === '/api/v1/mcp/apps') return Response.json([{id:'managed-app'}]);
+  const {body} = managementRequests.at(-1);
+  if (url.pathname === '/api/v1/mcp/removeApp') return Response.json(body.answers ? {accepted:true,answers:body.answers} : {resultType:'input_required',inputRequests:{confirm:{message:'Delete this app permanently?'}}});
   return Response.json({code:'FORBIDDEN',message:'Only organization owners and admins can manage members.'},{status:403});
 };
 globalThis.fetch = (input, init) => {
@@ -1129,6 +1131,74 @@ export default { async fetch(request, env, ctx) {
       const forged = await rpc("answer", { ...ask, requestState: relayedState, inputResponses });
       expect(forged.isError).toBe(true);
       expect(forged.content[0]?.text).toContain("Invalid or expired input request state");
+
+      // Management asks through the same form, and names the answered call in its statement.
+      const removal = {
+        hostname: "platform.example.test",
+        entrypoint: "default",
+        method: "removeApp",
+        arguments: [{ appId: "managed-app" }],
+      };
+
+      const removalState = z
+        .string()
+        .parse(
+          JSON.parse(
+            (await rpc("call", removal)).content[0]?.text?.match(/requestState ("[^"]+")/)?.[1] ??
+              "null",
+          ),
+        );
+
+      const removalForm = (await tool("ask", { ...removal, requestState: removalState }))._meta?.[
+        "widefleet/input"
+      ];
+
+      expect(removalForm?.inputRequests.confirm.message).toBe("Delete this app permanently?");
+
+      const confirmation = { confirm: { action: "accept", content: {} } };
+
+      const managedRemoval = await tool("answer", {
+        ...removal,
+        requestState: removalForm?.requestState ?? "",
+        inputResponses: confirmation,
+      });
+
+      expect(JSON.parse(managedRemoval.content[0]?.text ?? "null")).toEqual({
+        accepted: true,
+        answers: confirmation,
+      });
+
+      // An answer for one app does not remove another; the MCP server never forwards it.
+      const misdirected = await tool("answer", {
+        ...removal,
+        arguments: [{ appId: "another-app" }],
+        requestState: removalForm?.requestState ?? "",
+        inputResponses: confirmation,
+      });
+
+      expect(misdirected.isError).toBe(true);
+
+      const removals = z
+        .array(z.object({ path: z.string(), authorization: z.string(), body: z.json() }))
+        .parse(await (await request("/management-requests")).json())
+        .filter(({ path }) => path === "/api/v1/mcp/removeApp");
+
+      expect(removals.map(({ body }) => body)).toEqual([
+        { input: { appId: "managed-app" } },
+        { input: { appId: "managed-app" }, answers: confirmation },
+      ]);
+
+      const [askedRemoval, confirmedRemoval] = await Promise.all(
+        removals.map(({ authorization }) =>
+          verifyMcpManagement(token, authorization.replace(/^Bearer /u, "")),
+        ),
+      );
+
+      expect(askedRemoval?.answered).toBeNull();
+
+      expect(confirmedRemoval?.answered).toBe(
+        await mcpManagementAnswer("removeApp", JSON.stringify(removals[1]?.body)),
+      );
 
       const executed = await rpc("execute", {
         code: `const first = await tools.call(${JSON.stringify(service)}); return {version:first.version, credentials:typeof process};`,

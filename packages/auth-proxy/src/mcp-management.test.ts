@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { signMcpCliLogin } from "./mcp-cli-login.ts";
-import { signMcpManagement, verifyMcpManagement } from "./mcp-management.ts";
+import { mcpManagementAnswer, signMcpManagement, verifyMcpManagement } from "./mcp-management.ts";
 import { authControlPath } from "./publication.ts";
 import { createAuthHandler } from "./worker.ts";
 
@@ -25,12 +25,22 @@ describe("MCP management statements", () => {
       ...caller,
       purpose: "widefleet-mcp-management/v1",
       expiresAt: 1_800_000_060_000,
+      answered: null,
     });
 
     const short = await signMcpManagement(key, caller, 1_800_000_010_000);
     vi.setSystemTime(1_800_000_010_000);
     expect(await verifyMcpManagement(key, short)).toBeNull();
     expect(await verifyMcpManagement(key, statement)).not.toBeNull();
+  });
+
+  it("carries the call the person answered", async () => {
+    const answered = await mcpManagementAnswer("removeApp", '{"input":{}}');
+    const statement = await signMcpManagement(key, caller, Date.now() + 300_000, answered);
+
+    expect(await verifyMcpManagement(key, statement)).toMatchObject({ answered });
+    expect(await mcpManagementAnswer("removeApp", '{"input":{"x":1}}')).not.toBe(answered);
+    expect(await mcpManagementAnswer("rollback", '{"input":{}}')).not.toBe(answered);
   });
 
   it("rejects CLI login codes and other keys", async () => {
