@@ -182,7 +182,7 @@ it("lets an extension's own sessions stand for a person's company SSO", async ()
   const person = environment.users.createUser({
     email: "person@acting.example.test",
     name: "Person",
-    emailVerified: true,
+    emailVerified: false,
   });
 
   await environment.users.saveUser(person);
@@ -243,4 +243,9 @@ it("lets an extension's own sessions stand for a person's company SSO", async ()
   const [stored] = await database.select().from(session).where(eq(session.id, id));
 
   expect(stored?.identityOrganizationId).toBe(organizationId);
+  // Acting as the person proves neither the provider's configuration nor their address.
+  expect(stored?.companyConfiguration).toBe("");
+  expect((await (await auth.$context).internalAdapter.findUserById(person.id))?.emailVerified).toBe(
+    false,
+  );
 });

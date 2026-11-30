@@ -238,8 +238,10 @@ export const createAuthentication = (
             )
               throw new APIError("FORBIDDEN", { message: "This account is unavailable" });
 
-            const providerId = context?.path.startsWith("/sso/callback/")
-              ? context.params?.["providerId"]
+            const callback = context?.path.startsWith("/sso/callback/") === true;
+
+            const providerId = callback
+              ? context?.params?.["providerId"]
               : await options.authentication?.sessionProvider?.(record, context?.path);
 
             const [provider] = providerId
@@ -253,7 +255,8 @@ export const createAuthentication = (
               throw new APIError("FORBIDDEN", { message: "Company SSO is not verified" });
             let revision = "";
 
-            if (provider && context) {
+            // Only the provider's own sign-in proves its configuration and the address.
+            if (provider && context && callback) {
               const subject = await context.context.internalAdapter.findUserById(record.userId);
 
               // Domain ownership proves matching addresses, not external guests' email.
