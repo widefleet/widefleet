@@ -443,12 +443,13 @@ export default {
       if (request.method === 'PUT') {
         const { hostname, record, sequence } = await request.json();
         await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { customMetadata: { widefleet_deployment_sequence: String(sequence) } });
+        if (!record.deleted) await env.WIDEFLEET_PACKAGES.put('versions/' + record.appId + '/' + record.version + '.json', JSON.stringify(record));
         return new Response(null, { status: 204 });
       }
       if (request.method === 'POST') {
-        // An earlier control plane's conditional write.
-        const { hostname, record, etag } = await request.json();
-        const written = await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' } });
+        // An earlier control plane's first publication.
+        const { hostname, record } = await request.json();
+        const written = await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { onlyIf: { etagDoesNotMatch: '*' } });
         return Response.json({ written: written !== null });
       }
       const hostname = url.searchParams.get('hostname');

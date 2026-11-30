@@ -721,11 +721,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       ).status,
     ).toBe(204);
 
-  const legacyWrite = async (host: string, record: z.input<typeof publishedHost>, etag?: string) =>
+  const legacyWrite = async (host: string, record: z.input<typeof publishedHost>) =>
     z.object({ written: z.boolean() }).parse(
       await json("/fixture/legacy-hosts", {
         method: "POST",
-        body: JSON.stringify({ hostname: host, record, etag }),
+        body: JSON.stringify({ hostname: host, record }),
       }),
     ).written;
 
@@ -740,7 +740,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     const removedHost = `imported-${crypto.randomUUID()}.example.test`;
     const removedApp = crypto.randomUUID();
 
-    // Its version snapshot is missing, as it can be for records from before versions.
     const imported = publishedApp.parse({
       ...app,
       version: crypto.randomUUID(),
@@ -781,18 +780,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       record: { state: "removed", appId: removedApp, deploymentSequence: 4, generation: 1 },
     });
 
-    // The fence keeps only the publication. Removal deletes the published body,
-    // so a copy must not outlive it here.
-    expect((await legacyObject(servingHost))?.body).toEqual({
-      hostAuthority: {
-        publication: {
-          state: "serving",
-          appId: app.appId,
-          version: imported.version,
-          deploymentSequence: 9,
-        },
-      },
-    });
+    // The import only reads the earlier record.
+    expect((await legacyObject(servingHost))?.body).toEqual(imported);
   });
 
   it("keeps an imported newer deployment when an older one retries after the switch", async () => {
@@ -828,27 +817,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     ).toMatchObject({ committed: false, record: { version: newer.version } });
   });
 
-  it("fences earlier writers out of an imported host record", async () => {
-    const host = `imported-${crypto.randomUUID()}.example.test`;
-    const record = publishedApp.parse({ ...app, version: crypto.randomUUID(), hostname: host });
-
-    await legacyHost(host, record, 3);
-    const before = await legacyObject(host);
-
-    await hostAuthority({ action: "read", hostname: host });
-
-    const next = { ...record, version: crypto.randomUUID() };
-
-    // An activation that read the record before the import.
-    expect(await legacyWrite(host, next, before?.etag)).toBe(false);
-
-    // Earlier runtimes and control planes cannot read the marker as a publication.
-    expect(publishedHost.safeParse((await legacyObject(host))?.body).success).toBe(false);
-    expect((await hostAuthority({ action: "read", hostname: host })).record).toMatchObject({
-      version: record.version,
-    });
-  });
-
   it("stores nothing for a lookup of an unknown hostname and finds a later first publication", async () => {
     const host = `unknown-${crypto.randomUUID()}.example.test`;
 
@@ -863,29 +831,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect(await legacyWrite(host, record)).toBe(true);
     expect((await hostAuthority({ action: "read", hostname: host })).record).toMatchObject({
       state: "serving",
-      version: record.version,
-    });
-  });
-
-  it("claims an absent earlier record when it commits", async () => {
-    const host = `claimed-${crypto.randomUUID()}.example.test`;
-    const record = publishedApp.parse({ ...app, version: crypto.randomUUID(), hostname: host });
-
-    expect(
-      await hostAuthority({
-        action: "commit",
-        hostname: host,
-        expected: 0,
-        publication: {
-          state: "serving",
-          appId: record.appId,
-          version: record.version,
-          deploymentSequence: 1,
-        },
-      }),
-    ).toMatchObject({ committed: true });
-    expect(await legacyWrite(host, { ...record, version: crypto.randomUUID() })).toBe(false);
-    expect((await hostAuthority({ action: "read", hostname: host })).record).toMatchObject({
       version: record.version,
     });
   });

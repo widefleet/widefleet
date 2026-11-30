@@ -27,8 +27,8 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
 
   // Until the object holds a record, each request first imports the hostname's
   // earlier record, before any lookup or commit can interleave. Afterwards the
-  // object never reads it again. Only a commit claims an absent record.
-  async #imported(hostname: string, claimAbsent: boolean) {
+  // object never reads it again.
+  async #imported(hostname: string) {
     if (this.ctx.storage.kv.get(recordKey) !== undefined) return;
     const namespace = this.env.WIDEFLEET_HOSTS;
 
@@ -37,14 +37,14 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
 
     await this.ctx.blockConcurrencyWhile(async () => {
       if (this.ctx.storage.kv.get(recordKey) !== undefined) return;
-      const record = await importLegacyHost(this.env.WIDEFLEET_PACKAGES, hostname, claimAbsent);
+      const record = await importLegacyHost(this.env.WIDEFLEET_PACKAGES, hostname);
 
       if (record) this.ctx.storage.kv.put(recordKey, record);
     });
   }
 
   async lookup(hostname: string): Promise<HostRecord | null> {
-    await this.#imported(hostname, false);
+    await this.#imported(hostname);
 
     return this.#record();
   }
@@ -55,7 +55,7 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
   async commit(hostname: string, expected: number, input: HostPublication) {
     const publication = hostPublication.parse(input);
 
-    await this.#imported(hostname, true);
+    await this.#imported(hostname);
     const current = this.#record();
 
     if (current && samePublication(current, publication))
