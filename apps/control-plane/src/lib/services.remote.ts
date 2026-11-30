@@ -164,7 +164,8 @@ const secretPath = contract.appPath.extend({
 });
 
 export const putAppSecret = form(
-  secretPath.extend({ _value: contract.appSecretValue }),
+  // The page keeps one form per app, which submits the app as `id`.
+  secretPath.extend({ id: z.string().max(300).optional(), _value: contract.appSecretValue }),
   async ({ appId, secret, _value, organizationId }) => {
     const { runtime, principal, organization } = await remoteContext({ organizationId });
     formValue(await runtime.appSecrets.set(principal, appId, secret, _value));

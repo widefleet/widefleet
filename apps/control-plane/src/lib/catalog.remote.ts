@@ -72,6 +72,8 @@ const appText = (value: z.ZodType<string, string>) =>
     ...organizationSelection.shape,
     value,
     search: z.string().trim().max(200).default(""),
+    // The editor keeps one form per app, which submits the app as `id`.
+    id: z.string().max(300).optional(),
   });
 
 // The description appears with the app in the catalog, so both views reload.

@@ -208,25 +208,25 @@
 <!-- Below the actions, so editing the name or the description does not move them. -->
 <!-- Keyed by app, so an unfinished edit does not carry over to the next app. -->
 {#key data.app.id}<div class="mt-1">
-  <InlineText
-    form={renameApp}
-    appId={data.app.id}
-    search={route.search}
-    value={data.app.displayName}
-    label="Name"
-    maxlength={appNameLength}
-    heading
-  />
-</div>
-{#if !data.app.parentId}<InlineText
-    form={setAppDescription}
-    appId={data.app.id}
-    search={route.search}
-    value={data.app.description ?? ""}
-    label="Description"
-    maxlength={appDescriptionLength}
-    empty="Add a description"
-  />{/if}{/key}
+    <InlineText
+      form={renameApp}
+      appId={data.app.id}
+      search={route.search}
+      value={data.app.displayName}
+      label="Name"
+      maxlength={appNameLength}
+      heading
+    />
+  </div>
+  {#if !data.app.parentId}<InlineText
+      form={setAppDescription}
+      appId={data.app.id}
+      search={route.search}
+      value={data.app.description ?? ""}
+      label="Description"
+      maxlength={appDescriptionLength}
+      empty="Add a description"
+    />{/if}{/key}
 <p class="text-muted-foreground mt-2 text-sm wrap-anywhere">{data.app.hostname}</p>
 <nav class="mt-7 mb-8 flex gap-5 overflow-x-auto border-b sm:gap-7" aria-label="App sections">
   {#each tabs as tab (tab.id)}<a
