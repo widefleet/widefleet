@@ -23,10 +23,13 @@
   // Required by the latest deployment's version, which secret changes redeploy.
   const missing = $derived(secrets.required.filter((name) => !secrets.names.includes(name)));
 
+  // One form per app, so a typed but unsaved secret is not offered for another app.
+  const put = $derived(putAppSecret.for(appId));
+
   let valueField = $state<HTMLTextAreaElement | null>(null);
 
   const setMissing = (name: string) => {
-    putAppSecret.fields.secret.set(name);
+    put.fields.secret.set(name);
     valueField?.focus();
   };
 </script>
@@ -82,15 +85,15 @@
       >
     </form>
   {/each}
-  <form {...putAppSecret} class="space-y-4 rounded-lg border p-4">
-    <OrganizationField field={putAppSecret.fields.organizationId} /><input
-      {...putAppSecret.fields.appId.as("hidden", appId)}
-    /><FormIssues issues={putAppSecret.fields.allIssues()} />
+  <form {...put} class="space-y-4 rounded-lg border p-4">
+    <OrganizationField field={put.fields.organizationId} /><input
+      {...put.fields.appId.as("hidden", appId)}
+    /><FormIssues issues={put.fields.allIssues()} />
     <h3 class="text-sm font-medium">Add or replace a secret</h3>
     <div class="space-y-2">
       <Label for="secret-name">Name</Label><Input
         id="secret-name"
-        {...putAppSecret.fields.secret.as("text")}
+        {...put.fields.secret.as("text")}
         required
       />
     </div>
@@ -98,12 +101,12 @@
       <Label for="secret-value">Value</Label><Textarea
         bind:ref={valueField}
         id="secret-value"
-        {...putAppSecret.fields._value.as("text")}
+        {...put.fields._value.as("text")}
         autocomplete="new-password"
         spellcheck={false}
         required
       />
     </div>
-    <Button type="submit" disabled={putAppSecret.pending > 0}>Save secret</Button>
+    <Button type="submit" disabled={put.pending > 0}>Save secret</Button>
   </form>
 </section>
