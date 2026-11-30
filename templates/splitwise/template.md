@@ -14,7 +14,9 @@ and apps. Each person connects their own Splitwise account.
 ## Set up
 
 1. [Register an app with Splitwise](https://secure.splitwise.com/apps) with
-   `https://YOUR-APP-HOST/auth/callback/splitwise` as its callback URL.
+   `https://YOUR-APP-HOST/auth/callback/splitwise` as its callback URL. Registering
+   needs an active Splitwise Pro subscription on the registering account; when it
+   lapses, everyone loses access through the app until it is renewed.
 2. Enter its consumer key and consumer secret as `SPLITWISE_CLIENT_ID` and
    `SPLITWISE_CLIENT_SECRET` and install the template.
 
