@@ -527,7 +527,7 @@ export const appSecretValue = z
 
 export const appSecretPreparation = z.strictObject({
   appId: identifier,
-  revision: z.number().int().positive(),
+  revision: z.number().int().nonnegative(),
   values: z.record(appSecretName, appSecretValue),
 });
 

@@ -41,6 +41,9 @@ const sameValues = (left: Values, right: Values) => {
 export const prepareAppSecrets = async (request: Request, environment: ParentEnvironment) => {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const input = appSecretPreparation.parse(await request.json());
+
+  // Revision 0 is an app without secrets; readers never open it.
+  if (input.revision === 0) return new Response(null, { status: 400 });
   const path = secretKey(input);
 
   for (;;) {
@@ -69,12 +72,14 @@ export const prepareAppSecrets = async (request: Request, environment: ParentEnv
 
 // Decrypted values of recently read revisions, most recently used last. The
 // parent isolate holds the keyring that opens every revision anyway, so keeping
-// opened values adds no exposure. Bounded by count and by stored size.
+// opened values adds no exposure. Bounded by count and by stored size. Only
+// finished reads are kept: a pending read belongs to the request that started
+// it and may never settle once that request ends.
 const cacheLimit = 256;
 
 const cacheBytes = 4 * 1024 * 1024;
 
-type Entry = { values: Promise<Values | null>; size: number };
+type Entry = { values: Values; size: number };
 
 const revisions = new Map<string, Entry>();
 
@@ -91,37 +96,23 @@ const evict = () => {
 };
 
 const revisionValues = async (environment: ParentEnvironment, path: string) => {
-  let entry = revisions.get(path);
+  const cached = revisions.get(path);
 
-  if (entry) revisions.delete(path);
-  else {
-    const created: Entry = {
-      size: 0,
-      values: read(environment, path).then((stored) => {
-        if (!stored) return null;
-        created.size = stored.size;
-        evict();
+  if (cached) {
+    revisions.delete(path);
+    revisions.set(path, cached);
 
-        return stored.values;
-      }),
-    };
-
-    // A revision that is missing may still be prepared, so only values stay.
-    created.values.then(
-      (values) => {
-        if (!values && revisions.get(path) === created) revisions.delete(path);
-      },
-      () => {
-        if (revisions.get(path) === created) revisions.delete(path);
-      },
-    );
-    entry = created;
+    return cached.values;
   }
 
-  revisions.set(path, entry);
+  // A revision that is missing may still be prepared, so only values stay.
+  const stored = await read(environment, path);
+
+  if (!stored) return null;
+  revisions.set(path, stored);
   evict();
 
-  return entry.values;
+  return stored.values;
 };
 
 export class AppSecrets extends WorkerEntrypoint<
