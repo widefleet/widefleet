@@ -331,26 +331,18 @@ const outputOf = (method: SlackMethod): Schema => {
 };
 
 // Slack describes some arguments as JSON text, which a form sends. A JSON body
-// takes them as JSON too, such as `blocks` as Block Kit blocks.
+// takes them as JSON, such as `blocks` as Block Kit blocks.
 const encoded = /JSON-based|JSON-encoded|URL-encoded JSON|^JSON object/;
-
-const decodedOf = (key: string, description: string): Schema => {
-  if (key === "blocks") return { $ref: reference("blocks") };
-
-  // "JSON object with an `entities` array" is an object.
-  if (!/^JSON object|hash|payload/i.test(description) && /array/i.test(description))
-    return { type: "array", items: { type: "object", additionalProperties: true } };
-
-  return { type: "object", additionalProperties: true };
-};
 
 const jsonArgument = (key: string, value: SlackSchema): Schema => {
   const description = value.desc ?? value.description ?? "";
 
   if (!encoded.test(description)) return schemaOf(value, key);
+
+  if (key !== "blocks") return { description };
   const text = schemaOf({ ...value, desc: null, description: null }, key);
 
-  return { description, anyOf: [text, decodedOf(key, description)] };
+  return { description, anyOf: [text, { $ref: reference("blocks") }] };
 };
 
 // Whether an argument is a file, which only a multipart form sends.

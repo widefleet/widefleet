@@ -308,19 +308,8 @@ describe("Slack personal account app", () => {
     for (const url of [
       "https://evil.example.test/upload/v1/x",
       "http://files.slack.com/upload/v1/x",
-      "https://files.slack.com/files-pri/T0/x",
     ])
       expect((await alice.request(`/rpc/upload?url=${encodeURIComponent(url)}`)).status).toBe(500);
-
-    // Content for an upload Slack issued to someone else asks like a message.
-    expect(
-      await (
-        await alice.request(
-          `/rpc/upload?url=${encodeURIComponent("https://files.slack.com/upload/v1/foreign")}`,
-        )
-      ).json(),
-    ).toMatchObject({ resultType: "input_required" });
-    expect(upstream.uploads.has("/upload/v1/foreign")).toBe(false);
 
     // Completing shares the file into a channel, which asks first.
     expect(await (await alice.request("/rpc/complete")).json()).toMatchObject({

@@ -4730,13 +4730,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?:
-        | string
-        | boolean
-        | {
-            [key: string]: JsonValue;
-          }[]
-        | null;
+      attachments?: JsonValue;
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
@@ -4768,12 +4762,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with event_type and event_payload fields, presented as a URL-encoded string. You can also provide Work Object entity metadata using this parameter. Metadata you post to Slack is accessible to any app or user who is a member of that workspace.
        */
-      metadata?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }
-        | null;
+      metadata?: JsonValue;
       /**
        * Disable Slack markup parsing by setting to `false`. Enabled by default.
        */
@@ -4867,12 +4856,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }[]
-        | null;
+      attachments?: JsonValue;
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
@@ -4900,12 +4884,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with an `entities` array of work object entity metadata, presented as a URL-encoded string. Only entity metadata is supported: ephemeral messages are not persisted and never dispatch `message_metadata_*` events, so `event_type`/`event_payload` message metadata is ignored here. Each entity requires `entity_type`, `entity_payload`, `external_ref`, and `url`.
        */
-      metadata?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }
-        | null;
+      metadata?: JsonValue;
       /**
        * Change how messages are treated. Defaults to `none`. See [below](#formatting).
        */
@@ -5030,11 +5009,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }[];
+      attachments?: JsonValue;
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
@@ -5082,12 +5057,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with event_type and event_payload fields, presented as a URL-encoded string. Metadata you post to Slack is accessible to any app or user who is a member of that workspace.
        */
-      metadata?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }
-        | null;
+      metadata?: JsonValue;
     };
   }): Promise<
     SlackResult<{
@@ -5142,21 +5112,11 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      attachments?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }[]
-        | null;
+      attachments?: JsonValue;
       /**
        * A JSON-based array of structured attachments, presented as a URL-encoded string.
        */
-      unfurled_attachments?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }[]
-        | null;
+      unfurled_attachments?: JsonValue;
       /**
        * A JSON-based array of structured blocks, presented as a URL-encoded string.
        */
@@ -5168,12 +5128,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
       /**
        * JSON object with event_type and event_payload fields, presented as a URL-encoded string. If you don't include this field, the message's previous `metadata` will be retained. To remove previous `metadata`, include an empty object for this field. Metadata you post to Slack is accessible to any app or user who is a member of that workspace.
        */
-      metadata?:
-        | string
-        | {
-            [key: string]: JsonValue;
-          }
-        | null;
+      metadata?: JsonValue;
       /**
        * Channel containing the message to be updated. For direct messages, ensure that this value is a DM ID (starts with `D`) instead of a User ID (starts with either `U` or `W`).
        */
@@ -5472,19 +5427,11 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
         /**
          * A JSON-encoded [message payload](/messaging/creating-interactive-messages) to validate. Provide exactly one of `blocks`, `view`, or `message`.
          */
-        message?:
-          | string
-          | {
-              [key: string]: JsonValue;
-            };
+        message?: JsonValue;
         /**
          * A JSON-encoded [view payload](/reference/views) to validate. Provide exactly one of `blocks`, `view`, or `message`.
          */
-        view?:
-          | string
-          | {
-              [key: string]: JsonValue;
-            };
+        view?: JsonValue;
       };
     } = {},
   ): Promise<
@@ -9710,11 +9657,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
         /**
          * Collection of key:value pairs presented as a URL-encoded JSON hash. At most 50 fields may be set. Each field name is limited to 255 characters.
          */
-        profile?:
-          | string
-          | {
-              [key: string]: JsonValue;
-            };
+        profile?: JsonValue;
         /**
          * ID of user to change. This argument may only be specified by admins on paid teams.
          */
@@ -11352,56 +11295,5 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
     }>
   > {
     return run(this.env, this.ctx.props, "workflowsFeaturedRemove", input);
-  }
-
-  /**
-   * Updates the connection status between a user and an app.
-   *
-   * Needs the user scope `users:write`.
-   *
-   * Rate limit: Tier 2.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async appsUserConnectionUpdate(input: {
-    /**
-     * The request body.
-     */
-    body: {
-      /**
-       * The ID of the user for the status update.
-       */
-      user_id: UserId;
-      /**
-       * The status that should be set for the user.
-       */
-      status: "connected" | "disconnected";
-    };
-  }): Promise<
-    SlackResult<{
-      /**
-       * Whether the call succeeded; always `true` in results.
-       */
-      ok: boolean;
-      /**
-       * Warnings about the call, such as a deprecated argument, separated by commas.
-       */
-      warning?: string;
-      /**
-       * The cursor of the next page and any warnings.
-       */
-      response_metadata?: {
-        /**
-         * The cursor of the next page; empty or missing on the last page.
-         */
-        next_cursor?: string;
-        warnings?: string[];
-        messages?: string[];
-        [key: string]: JsonValue;
-      };
-      [key: string]: JsonValue;
-    }>
-  > {
-    return run(this.env, this.ctx.props, "appsUserConnectionUpdate", input);
   }
 }

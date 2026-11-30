@@ -1711,16 +1711,4 @@ export const operations = {
     pageable: false,
     change: "delete",
   },
-  appsUserConnectionUpdate: {
-    httpMethod: "POST",
-    path: "/apps.user.connection.update",
-    pathParameters: {},
-    queryParameters: {},
-    headerParameters: {},
-    body: "json",
-    bodyRequired: true,
-    response: "json",
-    pageable: false,
-    change: "update",
-  },
 } satisfies Record<string, Operation>;

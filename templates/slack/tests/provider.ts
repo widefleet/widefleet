@@ -103,8 +103,7 @@ export const provider = () => {
       calls.push({ method: request.method, url: url.href, type, body });
 
       if (url.host === "files.slack.com" && url.pathname.startsWith("/files-pri/")) {
-        if (!user)
-          return new Response("<html>sign in</html>", { headers: { "content-type": "text/html" } });
+        if (!user) return new Response(null, { status: 403 });
 
         return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]), {
           headers: { "content-type": "image/png" },

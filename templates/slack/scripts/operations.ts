@@ -20,7 +20,7 @@
 //   connecting;
 // - methods that answer events or interactions the app receives, which a
 //   person's connection never does: `views.*`, `dialog.open`, `chat.unfurl`,
-//   `entity.*` and `functions.*`;
+//   `entity.*`, `functions.*` and `apps.user.connection.*`;
 // - `openid.connect.userInfo` and `users.identity`, whose Sign in with Slack
 //   scopes Slack never grants together with other scopes;
 // - the OAuth and token methods, `auth.revoke`, `apps.uninstall` and
@@ -205,12 +205,11 @@ const offered = {
   "slackbot.skills.library.add": "update",
   "slackbot.skills.library.remove": "update",
 
-  // Featured workflows of channels, and the person's connections to apps
+  // Featured workflows of channels
   "workflows.featured.list": "read",
   "workflows.featured.add": "create",
   "workflows.featured.set": "update",
   "workflows.featured.remove": "delete",
-  "apps.user.connection.update": "update",
 } satisfies Record<string, Change | "read" | null>;
 
 /** A method's name in camel case, such as `chatPostMessage` for `chat.postMessage`. */

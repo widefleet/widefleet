@@ -4,8 +4,7 @@ import type { ApprovalLevel } from "./approval.ts";
 import { changeApprovalLevel, readApprovalLevel, saveApprovalLevel } from "./approval-methods.ts";
 import { accountConnection } from "./connection.ts";
 import { binaryContent, type BinaryContent, type UploadContent } from "./content.ts";
-import { caller, callerId, type Environment, type Properties } from "./context.ts";
-import { initialize } from "./database.ts";
+import type { Environment, Properties } from "./context.ts";
 import { InvalidRequest, maximumResponseBytes } from "./input.ts";
 import type { SlackResult } from "./results.ts";
 import { approve } from "./run.ts";
@@ -43,74 +42,21 @@ import { approve } from "./run.ts";
  * if (sent.status === "connected") console.log(sent.data.ts);
  * ```
  */
-// Slack hands out upload and file addresses on its file host; the token and
-// file content go nowhere else.
-const fileHost = "files.slack.com";
-
-const onFileHost = (address: string, name: string) => {
+// Slack hands out upload and file addresses on its file host. The token, and
+// file content, go nowhere else.
+const fileAddress = (address: string, name: string) => {
   const url = URL.canParse(address) ? new URL(address) : null;
 
-  if (url?.protocol !== "https:" || url.host !== fileHost || url.username || url.password)
-    throw new InvalidRequest(`${name} must be an https://${fileHost} address Slack returned`);
-
-  return url;
-};
-
-const uploadAddress = (address: string) => {
-  const url = onFileHost(address, "upload_url");
-
-  if (!url.pathname.startsWith("/upload/"))
-    throw new InvalidRequest("upload_url must be the address filesGetUploadURLExternal returned");
+  if (url?.protocol !== "https:" || url.host !== "files.slack.com")
+    throw new InvalidRequest(`${name} must be an https://files.slack.com address Slack returned`);
 
   return url.href;
-};
-
-const fileAddress = (address: string) => {
-  const url = onFileHost(address, "url");
-
-  if (!url.pathname.startsWith("/files-pri/"))
-    throw new InvalidRequest("url must be a file's url_private or url_private_download");
-
-  return url.href;
-};
-
-// The upload addresses Slack issued to each user. Content sent to an address
-// issued to someone else goes into their upload, like a message they receive.
-const issuedUploads = async (environment: Environment, properties: Properties) => {
-  const id = await callerId(caller.parse(properties.caller));
-  await initialize(environment.DB);
-
-  return {
-    add: (url: string) =>
-      environment.DB.prepare("INSERT OR IGNORE INTO file_upload (url, userId) VALUES (?, ?)")
-        .bind(url, id)
-        .run(),
-    has: async (url: string) =>
-      (await environment.DB.prepare("SELECT userId FROM file_upload WHERE url = ? AND userId = ?")
-        .bind(url, id)
-        .first()) !== null,
-    remove: (url: string) =>
-      environment.DB.prepare("DELETE FROM file_upload WHERE url = ?").bind(url).run(),
-  };
 };
 
 export default class Slack extends SlackApi {
   /** Check account setup and linking. Connect the Slack account on this app's page. */
   async connectionStatus() {
     return accountConnection(this.env, this.ctx.props).status();
-  }
-
-  override async filesGetUploadURLExternal(
-    input: Parameters<SlackApi["filesGetUploadURLExternal"]>[0],
-  ) {
-    const result = await super.filesGetUploadURLExternal(input);
-
-    if (result.status === "connected")
-      await (
-        await issuedUploads(this.env, this.ctx.props)
-      ).add(new URL(result.data.upload_url).href);
-
-    return result;
   }
 
   /**
@@ -125,13 +71,8 @@ export default class Slack extends SlackApi {
     upload_url: string;
     content: UploadContent;
   }): Promise<SlackResult<{ uploaded: true }>> {
-    const url = uploadAddress(input.upload_url);
-    const status = await accountConnection(this.env, this.ctx.props).status();
-
-    if (status.status !== "connected") return status;
-    const issued = await issuedUploads(this.env, this.ctx.props);
-    const change = (await issued.has(url)) ? "create" : "send";
-    const asked = await approve(this.env, this.ctx.props, "sendFileUpload", change, input);
+    const url = fileAddress(input.upload_url, "upload_url");
+    const asked = await approve(this.env, this.ctx.props, "sendFileUpload", "create", input);
 
     if (asked) return asked;
     const { content } = input;
@@ -155,7 +96,6 @@ export default class Slack extends SlackApi {
       return { status: "rate_limited", retryAfter: response.headers.get("retry-after") };
 
     if (!response.ok) throw new Error(`Slack upload failed (HTTP ${response.status})`);
-    await issued.remove(url);
 
     return { status: "connected", data: { uploaded: true } };
   }
@@ -166,28 +106,20 @@ export default class Slack extends SlackApi {
    * other content as base64.
    */
   async downloadFile(input: { url: string }): Promise<SlackResult<BinaryContent>> {
-    const url = fileAddress(input.url);
+    const url = fileAddress(input.url, "url");
     const sent = await accountConnection(this.env, this.ctx.props).send(url, {});
 
     if (sent.status !== "connected") return sent;
     const { response } = sent;
 
-    // Without access, Slack answers a file address with its sign-in page.
-    if (!response.ok || response.headers.get("content-type")?.startsWith("text/html")) {
+    if (response.status === 429)
+      return { status: "rate_limited", retryAfter: response.headers.get("retry-after") };
+
+    // A redirect leads to the content, which binaryContent answers with.
+    if (response.status >= 400) {
       await response.body?.cancel();
 
-      if (response.status === 429)
-        return { status: "rate_limited", retryAfter: response.headers.get("retry-after") };
-
-      if (response.status >= 500)
-        throw new Error(`Slack download failed (HTTP ${response.status})`);
-
-      // A redirect goes to the file's content, which binaryContent answers with.
-      if (response.status < 300 || response.status >= 400)
-        return {
-          status: "slack_error",
-          error: { error: "file_not_found", details: {} },
-        };
+      throw new Error(`Slack download failed (HTTP ${response.status})`);
     }
 
     const content = await binaryContent(response);
