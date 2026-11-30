@@ -59,23 +59,25 @@
       .flatMap((entry) => (entry.type === "text" && entry.text ? [entry.text] : []))
       .join("\n");
 
-  // The model learns the outcome from the host; hosts differ in which path they offer.
-  const report = async (outcome: string) => {
+  // The model learns the outcome from the host. Some hosts accept model context but never
+  // show it to the model, so a short message also says what happened. Service results stay
+  // out of that message: it is shown as the person's own words.
+  const report = async (summary: string, details: string) => {
     const host = app.getHostCapabilities();
-    const content = [{ type: "text" as const, text: outcome }];
 
     // Delivery is best effort: the person already sees the outcome in the form.
-    if (host?.updateModelContext) await app.updateModelContext({ content }).catch(() => undefined);
-
-    if (host?.message)
+    if (host?.updateModelContext)
       await app
-        .sendMessage({
-          role: "user",
-          content: host.updateModelContext
-            ? [{ type: "text", text: "I answered the form." }]
-            : content,
-        })
+        .updateModelContext({ content: [{ type: "text", text: details }] })
         .catch(() => undefined);
+
+    if (!host?.message) return true;
+
+    const sent = await app
+      .sendMessage({ role: "user", content: [{ type: "text", text: summary }] })
+      .catch(() => undefined);
+
+    return sent !== undefined && !sent.isError;
   };
 
   const reply = async (action: "accept" | "decline") => {
@@ -119,15 +121,23 @@
 
       question = undefined;
 
-      if (result.isError) {
-        status = `The answer was not accepted. ${message}`;
-        await report(
-          `The person answered the form for ${asked.call.method}, but the call failed: ${message}`,
-        );
-      } else {
-        status = "Answer sent.";
-        await report(`The person answered the form for ${asked.call.method}. Result: ${message}`);
-      }
+      const method = asked.call.method;
+
+      const summary =
+        action === "decline"
+          ? `I declined the form for ${method}.`
+          : result.isError
+            ? `I answered the form for ${method}, but the call failed.`
+            : `I answered the form for ${method} and the call ran. Do not call it again; read the current state if you need its result.`;
+
+      const details = result.isError
+        ? `The person answered the form for ${method}, but the call failed: ${message}`
+        : `The person answered the form for ${method}. Result: ${message}`;
+
+      status = result.isError ? `The answer was not accepted. ${message}` : "Answer sent.";
+
+      if (!(await report(summary, details)))
+        status = `${status} The chat was not told; tell the assistant: ${summary}`;
     } catch (error) {
       status = `Sending failed: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
