@@ -1,0 +1,8 @@
+{
+  // The provider origins this connector calls: Slack's Web API, and its file
+  // host for uploads and downloads. Deploying requests them; the app's owner or
+  // an administrator allows them.
+  "network": {
+    "backend": ["https://slack.com", "https://files.slack.com"],
+  },
+}
