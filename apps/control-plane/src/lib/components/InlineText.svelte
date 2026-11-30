@@ -39,6 +39,9 @@
     html?: string;
   } = $props();
 
+  // One form per app: a shared form keeps the last submitted text, which another app's field would show.
+  const editor = $derived(form.for(appId));
+
   const multiline = $derived(html !== undefined);
 
   const name = $derived(label.toLowerCase());
@@ -54,10 +57,12 @@
   const changed = $derived(draft.trim() !== value);
 
   // A save in flight ends the edit, so the text cannot change or be discarded meanwhile.
-  const saving = $derived(form.pending > 0);
+  const saving = $derived(editor.pending > 0);
 
   const start = async () => {
     draft = value;
+    // The form keeps text typed before a discard, so each edit starts from the saved text.
+    editor.fields.value.set(value);
     editing = true;
     await tick();
 
@@ -102,7 +107,7 @@
   <!-- The field takes the place of the text. Leaving it keeps unsaved text: only Save and
        Discard end an edit with changes. -->
   <form
-    {...form.enhance(async ({ submit }) => {
+    {...editor.enhance(async ({ submit }) => {
       if (!changed || (await submit())) await close();
     })}
     class={`-ml-2.5 flex flex-wrap gap-1 ${heading ? "-my-1 max-w-xl items-center" : multiline ? "-my-2 max-w-2xl items-start" : "mt-0.5 -mb-1.5 max-w-xl items-center"}`}
@@ -117,13 +122,13 @@
       if (event.key === "Escape" && !saving) void close();
     }}
   >
-    <OrganizationField field={form.fields.organizationId} />
-    <input {...form.fields.appId.as("hidden", appId)} />
-    <input {...form.fields.search.as("hidden", search)} />
+    <OrganizationField field={editor.fields.organizationId} />
+    <input {...editor.fields.appId.as("hidden", appId)} />
+    <input {...editor.fields.search.as("hidden", search)} />
     {#if multiline}
       <Textarea
         bind:ref={input}
-        {...form.fields.value.as("text", value)}
+        {...editor.fields.value.as("text", value)}
         aria-label={label}
         {maxlength}
         readonly={saving}
@@ -135,7 +140,7 @@
     {:else}
       <Input
         bind:ref={input}
-        {...form.fields.value.as("text", value)}
+        {...editor.fields.value.as("text", value)}
         aria-label={label}
         {maxlength}
         required={heading}
@@ -165,7 +170,7 @@
       >
     {/if}
     <div class="basis-full empty:hidden">
-      <FormIssues issues={form.fields.allIssues()} />
+      <FormIssues issues={editor.fields.allIssues()} />
     </div>
   </form>
 {:else}
