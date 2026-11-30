@@ -15,7 +15,7 @@ Check `widefleet config show` before requesting connection details. Use company-
 
 ## App page
 
-Before the first deploy, save a screenshot of the app running with `pnpm dev` and demo data as `static/screenshots/1.png`; up to three ship with each deployment. After deploying, set one sentence with `widefleet catalog describe APP_UUID "..."` and check that `widefleet catalog show APP_UUID` lists a `description` and at least one entry in `screenshots`. See https://widefleet.com/docs/guides/applications.md#show-what-the-app-is-for.
+Before the first deploy, save a screenshot of the app running with `pnpm dev` and demo data as `static/screenshots/1.png`; up to ten ship with each deployment, such as phone or dark-mode views. After deploying, set one sentence with `widefleet catalog describe APP_UUID "..."` and check that `widefleet catalog show APP_UUID` lists a `description` and at least one entry in `screenshots`. See https://widefleet.com/docs/guides/applications.md#show-what-the-app-is-for.
 
 ## Network access
 
