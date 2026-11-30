@@ -54,6 +54,8 @@ const clients = {
       "Channel.ReadBasic.All",
       "ChannelMessage.Read.All",
       "ChannelMessage.Send",
+      "Sites.ReadWrite.All",
+      "Sites.Manage.All",
     ],
     hosts: ["https://graph.microsoft.com"],
     issuer: "https://login.microsoftonline.com/{tenantid}/v2.0",
@@ -89,6 +91,7 @@ for (const [template, kind, prefix] of [
   ["outlook", "microsoft", "MICROSOFT"],
   ["excel", "microsoft", "MICROSOFT"],
   ["teams", "microsoft", "MICROSOFT"],
+  ["sharepoint", "microsoft", "MICROSOFT"],
   ["linear", "linear", "LINEAR"],
   ["notion", "notion", "NOTION"],
 ] as const)
