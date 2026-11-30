@@ -256,6 +256,20 @@ describe("Widefleet management through MCP", () => {
     const response = await management(await statement(memberObject), "history", {});
     expect((await management(await statement(ownerObject), "removeApp", {})).status).toBe(400);
 
+    // A question shows the whole change, so one too long to show is refused.
+    const groups = Array.from({ length: 100 }, (_, index) => `${index}`.padEnd(200, "g"));
+
+    const long = await management(await statement(ownerObject), "setAccess", {
+      appId: crypto.randomUUID(),
+      groups,
+      revision: 0,
+    });
+
+    expect(long.status, await long.clone().text()).toBe(400);
+    expect(z.object({ message: z.string() }).parse(await long.json()).message).toContain(
+      "too long",
+    );
+
     expect(response.status).toBe(400);
     expect(z.object({ message: z.string() }).parse(await response.json()).message).toContain(
       "appId",

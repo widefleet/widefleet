@@ -185,7 +185,7 @@ export const mcpDocumentation = (procedures: ReturnType<typeof mcpProcedures>) =
           summary: method.summary,
           // The MCP client shows the question to the person; the call completes with their answer.
           remarks: method.confirm
-            ? "Asks the person to confirm before it changes anything; the call returns once they answer."
+            ? "Asks the person to confirm changes that need it before they run; the call then returns once they answer."
             : "",
           examples: [],
           throws: [],

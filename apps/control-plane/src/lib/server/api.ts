@@ -337,7 +337,13 @@ export const createApi = (runtime: Runtime) => {
       .handler(({ context }) => apiOperation(() => runtime.invitations.list(context.principal))),
     invite: write
       .route({ method: "POST", path: "/invitations" })
-      .meta({ mcp: { name: "invite", summary: "Invite a person to the organization by email." } })
+      .meta({
+        mcp: {
+          name: "invite",
+          summary: "Invite a person to the organization by email.",
+          confirm: () => "Invite this person to the organization with this role.",
+        },
+      })
       .input(contract.invitationInput)
       .output(contract.invitationEntry)
       .handler(({ context, input }) =>
@@ -408,6 +414,12 @@ export const createApi = (runtime: Runtime) => {
       .handler(async () => (await runtime.reporting.status()).effective),
     reportingPreview: read
       .route({ method: "GET", path: "/reporting/preview" })
+      .meta({
+        mcp: {
+          name: "reportingPreview",
+          summary: "Show an example of what the installation reports to Widefleet.",
+        },
+      })
       .output(z.json())
       .handler(({ context }) => apiOperation(() => runtime.reporting.preview(context.principal))),
     updateReporting: write
@@ -540,7 +552,11 @@ export const createApi = (runtime: Runtime) => {
     appBind: write
       .route({ method: "PUT", path: "/apps/{appId}/bindings/{binding}" })
       .meta({
-        mcp: { name: "bind", summary: "Bind one of an app's bindings to another app's service." },
+        mcp: {
+          name: "bind",
+          summary: "Bind one of an app's bindings to another app's service.",
+          confirm: () => "Let this app call the other app's service through this binding.",
+        },
       })
       .input(contract.capabilityPath.extend(contract.capabilityGrant.shape))
       .output(contract.capabilityState)
@@ -606,7 +622,7 @@ export const createApi = (runtime: Runtime) => {
         mcp: {
           name: "manageWorkflows",
           summary:
-            "Create, pause, resume, restart, terminate or delete an app's Workflow instances, or send them an event. Returns an operation; read its result with workflowOperation.",
+            "Create, pause, resume, restart, terminate or delete an app's Workflow instances, or send them an event. Terminating and deleting ask the person first. Returns an operation; read its result with workflowOperation.",
           confirm: (input) => {
             const action = workflowAction.safeParse(input).data?.request.action;
 
@@ -844,7 +860,9 @@ export const createApi = (runtime: Runtime) => {
         mcp: {
           name: "verifyDomain",
           summary:
-            "Check a company domain's published TXT record without changing how people sign in.",
+            "Check a company domain's published TXT record. Once it verifies, company SSO covers the domain.",
+          confirm: () =>
+            "Verify this domain, or every pending domain when none is named. Company SSO then covers verified domains, and when the organization requires company SSO for its domains, people with these addresses must sign in through it.",
         },
       })
       .input(contract.ssoDomainInput.partial().optional())
@@ -858,7 +876,8 @@ export const createApi = (runtime: Runtime) => {
         mcp: {
           name: "activateSso",
           summary: "Require company SSO for this organization after domain verification.",
-          confirm: () => "Require company SSO for every sign-in to this organization.",
+          confirm: () =>
+            "Require company SSO for every sign-in to this organization and for every sign-in with an address on its verified domains.",
         },
       })
       .output(contract.settingsView)
@@ -1279,7 +1298,11 @@ export const createApi = (runtime: Runtime) => {
     grant: write
       .route({ method: "PUT", path: "/apps/{appId}/creators/{userId}" })
       .meta({
-        mcp: { name: "grant", summary: "Let a member change an app as one of its creators." },
+        mcp: {
+          name: "grant",
+          summary: "Let a member change an app as one of its creators.",
+          confirm: () => "Let this member change the app as one of its creators.",
+        },
       })
       .input(contract.appPath.extend({ userId: z.string().min(1).max(128) }))
       .output(z.object({ granted: z.boolean() }))
@@ -1327,6 +1350,7 @@ export const createApi = (runtime: Runtime) => {
         mcp: {
           name: "build",
           summary: "Build and deploy an app from its saved source.",
+          confirm: () => "Build the app's saved source and make the result live.",
         },
       })
       .input(contract.appPath.extend(contract.appBuildInput.shape))
@@ -1604,8 +1628,9 @@ export const createApi = (runtime: Runtime) => {
       if (credential.answered !== (await mcpManagementAnswer(method, body))) {
         const appId = contract.identifier.safeParse(fields["appId"]).data;
 
+        // A name helps the person decide; the call itself checks access to the app.
         const app = appId
-          ? await call(router.getApp, { appId }, { context: { request: acting } })
+          ? await call(router.getApp, { appId }, { context: { request: acting } }).catch(() => null)
           : null;
 
         const details = Object.entries(fields)
@@ -1618,9 +1643,16 @@ export const createApi = (runtime: Runtime) => {
           ...details,
         ].join("\n");
 
+        // The person confirms everything that runs, so a question never drops part of it.
+        if (message.length > 4096)
+          throw new ORPCError("INVALID_REQUEST", {
+            status: 400,
+            message: "This change is too long to show for confirmation; make it with the CLI",
+          });
+
         return Response.json({
           resultType: "input_required",
-          inputRequests: { confirm: { message: message.slice(0, 4096) } },
+          inputRequests: { confirm: { message } },
         });
       }
 
