@@ -1691,6 +1691,7 @@ export const createApi = (runtime: Runtime) => {
     const headers = await credential.headers(
       confirmation !== null && entry.method.network === true,
     );
+
     // A retried MCP call is a new request, as a repeated CLI command is.
     headers.set("idempotency-key", crypto.randomUUID());
     const acting = new Request(request.url, { method: "POST", headers });
