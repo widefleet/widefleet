@@ -63,14 +63,14 @@ export const binaryPaths = {
       operationId: "getAppScreenshot",
       summary: "Read one of an app's screenshots from its active deployment",
       description:
-        "Returns the PNG, JPEG or WebP image an app carries among its static assets at `/screenshots/1` to `/screenshots/3` with the extension `.png`, `.jpg` or `.webp`, up to 2 MiB. The app's page lists the numbers that exist. Access and caching follow the app's icon.",
+        "Returns the PNG, JPEG or WebP image an app carries among its static assets at `/screenshots/1` to `/screenshots/10` with the extension `.png`, `.jpg` or `.webp`, up to 2 MiB. The app's page lists the numbers that exist. Access and caching follow the app's icon.",
       parameters: [
         { name: "appId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         {
           name: "number",
           in: "path",
           required: true,
-          schema: { type: "integer", minimum: 1, maximum: 3 },
+          schema: { type: "integer", minimum: 1, maximum: 10 },
         },
         {
           name: "deployment",

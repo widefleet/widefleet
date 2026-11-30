@@ -2686,7 +2686,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(screenshot.headers.get("x-content-type-options")).toBe("nosniff");
     expect(new Uint8Array(await screenshot.arrayBuffer())).toEqual(picture);
     expect((await json(`${screenshots}/1`, "GET")).status).toBe(404);
-    expect((await json(`${screenshots}/4`, "GET")).status).toBe(400);
+    expect((await json(`${screenshots}/11`, "GET")).status).toBe(400);
     expect((await json(`${screenshots}/2`, "GET", undefined, outsiderHeaders)).status).toBe(404);
     expect(
       contract.catalogApp.parse(await (await json(`/catalog/apps/${app.id}`, "GET")).json())

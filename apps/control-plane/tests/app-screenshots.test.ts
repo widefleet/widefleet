@@ -12,6 +12,7 @@ describe("app screenshot discovery", () => {
     ["/screenshots/1.png", 1, "image/png"],
     ["/screenshots/2.jpg", 2, "image/jpeg"],
     ["/screenshots/3.webp", 3, "image/webp"],
+    ["/screenshots/10.png", 10, "image/png"],
   ])("recognizes %s", (path, number, contentType) => {
     expect(findAppScreenshot({ [path]: image }, number)).toEqual({ ...image, contentType });
   });
@@ -22,7 +23,7 @@ describe("app screenshot discovery", () => {
       "/assets/screenshots/1.png": image,
       "/screenshots/2.png": { ...image, size: 0 },
       "/screenshots/3.png": { ...image, size: maxScreenshotBytes + 1 },
-      "/screenshots/4.png": image,
+      "/screenshots/11.png": image,
     };
 
     expect(screenshotNumbers.filter((number) => findAppScreenshot(manifest, number))).toEqual([]);
