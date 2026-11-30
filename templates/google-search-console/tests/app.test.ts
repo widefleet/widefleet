@@ -225,10 +225,26 @@ describe("Google Search Console personal account app", () => {
     expect(await (await alice.request("/rpc/create")).json()).toMatchObject({
       resultType: "input_required",
     });
+    upstream.calls.length = 0;
     expect(await (await alice.request("/rpc/query")).json()).toEqual({
       status: "connected",
       data: { rows: [{ keys: ["müsli"], clicks: 3 }] },
     });
+    // The query sends its date range, dimensions, filter and field selection.
+    expect(upstream.calls).toEqual([
+      {
+        method: "POST",
+        url: "https://searchconsole.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.com/searchAnalytics/query?fields=rows%28keys%2Cclicks%29",
+        body: {
+          startDate: "2026-11-01",
+          endDate: "2026-11-27",
+          dimensions: ["query"],
+          dimensionFilterGroups: [
+            { filters: [{ dimension: "query", operator: "contains", expression: "müsli" }] },
+          ],
+        },
+      },
+    ]);
 
     // At level none, nothing asks.
     expect(await (await alice.request("/rpc/set-level?level=none")).json()).toMatchObject({
