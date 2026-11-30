@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull, like, lt } from "drizzle-orm";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { z } from "zod";
-import { mcpCliLoginOrganization, type mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
+import { mcpStatementOrganization, type mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import { providerIssuer } from "../company-identity.ts";
 import type { OrganizationAccess } from "./application-context.ts";
 import { account, deviceCode, member, verification } from "./auth-schema.ts";
@@ -28,6 +28,38 @@ export interface CliLoginSettings {
   verifyCliLogin(organizationId: string, code: string): Promise<z.infer<typeof mcpCliLogin> | null>;
 }
 
+/**
+ * The Widefleet user behind an MCP authorization: the account linked to the
+ * organization's company SSO, or the Widefleet user when Widefleet is the
+ * organization's app identity provider. Membership is the caller's check.
+ */
+export const mcpAccount = async (
+  database: DatabaseExecutor,
+  configuration: Pick<Configuration, "PLATFORM_URL">,
+  settings: Pick<CliLoginSettings, "resolve">,
+  caller: { organizationId: string; issuer: string; subject: string },
+) => {
+  const { identity, sso } = await settings.resolve(caller.organizationId);
+
+  // Without required company SSO, Widefleet is the organization's app identity provider.
+  if (!identity) {
+    if (caller.issuer !== `${configuration.PLATFORM_URL}/api/auth`) return null;
+
+    return caller.subject;
+  }
+
+  if (!sso || providerIssuer(identity.provider) !== caller.issuer) return null;
+
+  // Company SSO keys accounts by the app identity's subject: the `sub`, or
+  // Entra's object ID.
+  const users = await database
+    .select({ userId: account.userId })
+    .from(account)
+    .where(and(eq(account.providerId, sso.providerId), eq(account.accountId, caller.subject)));
+
+  return users.length === 1 ? (users[0]?.userId ?? null) : null;
+};
+
 // Signs a CLI in as the user behind an MCP authorization. The MCP server signs a
 // short-lived code; the edge verifies it here and this approves the CLI's own
 // device request, so token issuance stays on the normal device grant.
@@ -37,37 +69,15 @@ export const createMcpCliLogin = (
   settings: CliLoginSettings,
   access?: OrganizationAccess,
 ) => {
-  const resolveUser = async (login: z.infer<typeof mcpCliLogin>) => {
-    const { identity, sso } = await settings.resolve(login.organizationId);
-
-    // Without required company SSO, Widefleet is the organization's app identity provider.
-    if (!identity) {
-      if (login.issuer !== `${configuration.PLATFORM_URL}/api/auth`) return null;
-
-      return login.subject;
-    }
-
-    if (!sso || providerIssuer(identity.provider) !== login.issuer) return null;
-
-    // Company SSO keys accounts by the app identity's subject: the `sub`, or
-    // Entra's object ID.
-    const users = await database
-      .select({ userId: account.userId })
-      .from(account)
-      .where(and(eq(account.providerId, sso.providerId), eq(account.accountId, login.subject)));
-
-    return users.length === 1 ? (users[0]?.userId ?? null) : null;
-  };
-
   return {
     async redeem(code: string, userCode: string) {
-      const organizationId = mcpCliLoginOrganization(code);
+      const organizationId = mcpStatementOrganization(code);
 
       if (!organizationId) throw invalidCode();
       const login = await settings.verifyCliLogin(organizationId, code);
 
       if (!login || login.organizationId !== organizationId) throw invalidCode();
-      const userId = await resolveUser(login);
+      const userId = await mcpAccount(database, configuration, settings, login);
 
       const [membership] = userId
         ? await database

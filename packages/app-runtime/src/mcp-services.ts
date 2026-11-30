@@ -14,7 +14,17 @@ import { invokeApp } from "./app-rpc.ts";
 import { openInput, rebindInput, requestedInput, sealInput } from "./service-input.ts";
 import { signAppCaller } from "./app-caller.ts";
 import { executionOptions } from "./execution-limits.ts";
-import { rankMethods, type SearchRequest } from "./mcp-search.ts";
+import {
+  methodTerms,
+  rankMethods,
+  type SearchableMethod,
+  type SearchRequest,
+} from "./mcp-search.ts";
+import {
+  callManagement,
+  managementService,
+  readManagementDocumentation,
+} from "./mcp-management.ts";
 import { readServiceIndex } from "./service-index.ts";
 import type { ParentEnvironment } from "./types.ts";
 
@@ -37,14 +47,43 @@ const target = async (
   return app;
 };
 
+// People without a Widefleet account, and searches while the control plane is
+// unreachable, still find app services.
+const managementMethods = async (
+  environment: ParentEnvironment,
+  claims: z.infer<typeof mcpClaims>,
+  hostname: string,
+): Promise<SearchableMethod[]> => {
+  const documentation = await readManagementDocumentation(environment, claims).catch(() => null);
+
+  return (
+    documentation?.entrypoints.flatMap((entrypoint) =>
+      entrypoint.methods.map((method) => ({
+        hostname,
+        entrypoint: entrypoint.name,
+        method: method.name,
+        summary: method.summary,
+        ...methodTerms(hostname, entrypoint, method),
+      })),
+    ) ?? []
+  );
+};
+
 export const searchMcpMethods = async (
   environment: ParentEnvironment,
   claims: z.infer<typeof mcpClaims>,
   request: SearchRequest,
 ) => {
-  const { services, complete } = await readServiceIndex(environment, claims.mcp.organizationId);
+  const management = await managementService(environment);
 
-  const permitted = Object.entries(services).flatMap(([hostname, service]) =>
+  const [{ services, complete }, managed] = await Promise.all([
+    readServiceIndex(environment, claims.mcp.organizationId),
+    request.hostname === undefined || request.hostname === management.hostname
+      ? managementMethods(environment, claims, management.hostname)
+      : [],
+  ]);
+
+  const permitted: SearchableMethod[] = Object.entries(services).flatMap(([hostname, service]) =>
     hasAppAccess(service.access.groups, claims.mcp.identity.groups)
       ? service.entrypoints.flatMap((entrypoint) =>
           entrypoint.methods.map((method) => ({
@@ -60,11 +99,15 @@ export const searchMcpMethods = async (
       : [],
   );
 
-  const page = rankMethods(permitted, request);
+  const page = rankMethods([...permitted, ...managed], request);
 
   // The index can trail a failed refresh. Authorize each returned service against
   // its current route; describe and call check it again.
-  const hostnames = [...new Set(page.methods.map((method) => method.hostname))];
+  const hostnames = [
+    ...new Set(
+      page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
+    ),
+  ];
 
   const allowed = new Set(
     (
@@ -87,7 +130,11 @@ export const searchMcpMethods = async (
     ...page,
     complete,
     methods: page.methods.flatMap(({ appId, hostname, entrypoint, method, summary }) =>
-      allowed.has(hostname) ? [{ appId, hostname, entrypoint, method, summary }] : [],
+      appId === undefined
+        ? [{ hostname, entrypoint, method, summary }]
+        : allowed.has(hostname)
+          ? [{ appId, hostname, entrypoint, method, summary }]
+          : [],
     ),
   };
 };
@@ -99,8 +146,16 @@ export const describeMcpMethods = async (
   entrypoint: string,
   request: { methods: string[]; types: string[] },
 ) => {
-  const app = await target(environment, claims, hostname, entrypoint);
-  const documentation = await readServiceDocumentation(environment, app);
+  const management = await managementService(environment);
+
+  const app =
+    hostname === management.hostname
+      ? null
+      : await target(environment, claims, hostname, entrypoint);
+
+  const documentation = app
+    ? await readServiceDocumentation(environment, app)
+    : await readManagementDocumentation(environment, claims);
 
   if (!documentation)
     throw new Error(`${hostname} has no API documentation; deploy it with the current CLI`);
@@ -125,7 +180,7 @@ export const describeMcpMethods = async (
     );
 
   return {
-    appId: app.appId,
+    ...(app && { appId: app.appId }),
     hostname,
     entrypoint,
     documentation: selection.entrypoint,
@@ -140,6 +195,9 @@ export const describeMcpMethods = async (
 // with state it relays from a call result.
 export type McpInputChannel = "client" | "form";
 
+// Management answers to the same channels as app services, under its own target.
+const managementTarget = "widefleet-management";
+
 const authorizeCall = async (
   environment: ParentEnvironment,
   credential: McpCredential,
@@ -147,7 +205,17 @@ const authorizeCall = async (
 ) => {
   // Recheck the published policy on every subcall, including calls from code mode.
   const claims = await credential.verify();
-  const app = await target(environment, claims, input.hostname, input.entrypoint);
+  const management = input.hostname === (await managementService(environment)).hostname;
+
+  if (management && input.entrypoint !== "default")
+    throw new Error(
+      `${input.entrypoint} on ${input.hostname} is not a documented entrypoint. ` +
+        "Search with this hostname to list its entrypoints and methods.",
+    );
+
+  const app = management
+    ? null
+    : await target(environment, claims, input.hostname, input.entrypoint);
 
   const caller = {
     issuer: claims.mcp.identity.issuer,
@@ -168,7 +236,7 @@ const authorizeCall = async (
         caller.subject,
       ]),
     call: {
-      appId: app.appId,
+      appId: app?.appId ?? managementTarget,
       entrypoint: input.entrypoint,
       method: input.method,
       args: input.arguments,
@@ -191,6 +259,21 @@ export const callMcpService = async (
     input,
   );
 
+  const secret = environment.WIDEFLEET_CONTROL_TOKEN;
+
+  if (!app) {
+    // Management checks the answers itself; the statement ties them to this call.
+    const answers =
+      answer === undefined
+        ? undefined
+        : (await openInput(secret, binding(channel), call, answer)).inputResponses;
+
+    const value = await callManagement(environment, claims, input.method, input.arguments, answers);
+    const question = requestedInput(value);
+
+    return question ? sealInput(secret, binding(channel), call, question) : value;
+  }
+
   const proof = await signAppCaller(
     environment.WIDEFLEET_CONTROL_TOKEN,
     app.appId,
@@ -198,8 +281,6 @@ export const callMcpService = async (
     caller,
     claims.exp * 1000,
   );
-
-  const secret = environment.WIDEFLEET_CONTROL_TOKEN;
 
   const props =
     answer === undefined

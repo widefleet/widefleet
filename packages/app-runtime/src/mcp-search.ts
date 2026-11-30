@@ -6,7 +6,8 @@ type EntrypointDocumentation = z.infer<typeof serviceDocumentation>["entrypoints
 type MethodDocumentation = EntrypointDocumentation["methods"][number];
 
 export interface SearchableMethod {
-  appId: string;
+  // Management methods belong to no app.
+  appId?: string;
   hostname: string;
   entrypoint: string;
   method: string;

@@ -31,6 +31,7 @@ import { createAppService } from "../src/lib/server/apps.ts";
 import { organization, user } from "../src/lib/server/auth-schema.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
+import { createMcpManagement } from "../src/lib/server/mcp-service.ts";
 import { createJobService } from "../src/lib/server/jobs.ts";
 import {
   agents,
@@ -106,6 +107,12 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       ...environment,
       storage,
       identity: createIdentityService(environment.auth, environment.database.db, configuration),
+      mcpManagement: createMcpManagement(
+        environment.database.db,
+        configuration,
+        environment.settings,
+        environment.auth,
+      ),
       apps: createAppService(environment.database.db, configuration),
       network: createNetworkService(environment.database.db),
       appAccess: createAppAccessService(environment.database.db),

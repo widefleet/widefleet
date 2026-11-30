@@ -3,7 +3,7 @@ import { base64url } from "jose";
 import { z } from "zod";
 import {
   mcpCliLoginLifetime,
-  mcpCliLoginOrganization,
+  mcpStatementOrganization,
   signMcpCliLogin,
   verifyMcpCliLogin,
 } from "./mcp-cli-login.ts";
@@ -27,7 +27,7 @@ describe("MCP CLI login codes", () => {
     vi.useFakeTimers({ now: 1_800_000_000_000 });
     const code = await signMcpCliLogin(key, login);
 
-    expect(mcpCliLoginOrganization(code)).toBe("widefleet");
+    expect(mcpStatementOrganization(code)).toBe("widefleet");
     expect(await verifyMcpCliLogin(key, code)).toMatchObject({
       ...login,
       purpose: "widefleet-mcp-cli-login/v1",
@@ -63,7 +63,7 @@ describe("MCP CLI login codes", () => {
     expect(await verifyMcpCliLogin(key, `${forged}.${signature}`)).toBeNull();
     expect(await verifyMcpCliLogin(key, "not-a-code")).toBeNull();
     expect(await verifyMcpCliLogin(key, "")).toBeNull();
-    expect(mcpCliLoginOrganization("not-a-code")).toBeNull();
+    expect(mcpStatementOrganization("not-a-code")).toBeNull();
   });
 
   it("verifies codes only through the authorized control channel", async () => {

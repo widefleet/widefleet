@@ -8,6 +8,7 @@ import { authConfiguration, type AuthConfiguration } from "@platform/auth-proxy"
 import { authControlPath, configurationRevision } from "@platform/auth-proxy/publication";
 import { mcpLoginConfiguration } from "@platform/auth-proxy/mcp-login";
 import { signMcpCliLogin, verifyMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
+import { signMcpManagement, verifyMcpManagement } from "@platform/auth-proxy/mcp-management";
 
 // Settings/API/browser fixtures exercise HTTP publication. Packaged tests use the real worker.
 export const createAuthControl = async (directory: string) => {
@@ -61,6 +62,21 @@ export const createAuthControl = async (directory: string) => {
       for await (const chunk of request) chunks.push(z.instanceof(Buffer).parse(chunk));
       mcpLogin = mcpLoginConfiguration.parse(JSON.parse(Buffer.concat(chunks).toString()));
       response.writeHead(204).end();
+
+      return;
+    }
+
+    if (request.url === `${authControlPath}/mcp/management` && request.method === "POST") {
+      const chunks: Buffer[] = [];
+
+      for await (const chunk of request) chunks.push(z.instanceof(Buffer).parse(chunk));
+
+      const { statement } = z
+        .object({ statement: z.string() })
+        .parse(JSON.parse(Buffer.concat(chunks).toString()));
+
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ management: await verifyMcpManagement(key, statement) }));
 
       return;
     }
@@ -148,6 +164,11 @@ export const createAuthControl = async (directory: string) => {
     },
     // Stands in for the MCP server's cli_login tool, which signs with the same edge key.
     signCliLogin: (login: Parameters<typeof signMcpCliLogin>[1]) => signMcpCliLogin(key, login),
+    signManagement: (
+      caller: Parameters<typeof signMcpManagement>[1],
+      authorizedUntil = Date.now() + 300_000,
+      answered: string | null = null,
+    ) => signMcpManagement(key, caller, authorizedUntil, answered),
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

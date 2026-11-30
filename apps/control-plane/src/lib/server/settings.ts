@@ -718,6 +718,8 @@ export const createSettingsService = (
     // The edge holds the key that signs MCP CLI login codes; a hosted control plane does not.
     verifyCliLogin: async (organizationId: string, code: string) =>
       (await appSignIn(organizationId)?.verifyCliLogin(code)) ?? null,
+    verifyManagement: async (organizationId: string, statement: string) =>
+      (await appSignIn(organizationId)?.verifyManagement(statement)) ?? null,
 
     inspect: installed.inspect,
     createOwner: async (input: z.infer<typeof setupOwner>, bootstrapPending = false) => {

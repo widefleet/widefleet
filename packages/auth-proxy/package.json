@@ -12,6 +12,7 @@
     "./embedded": "./src/embedded.ts",
     "./mcp-login": "./src/mcp-login.ts",
     "./mcp-cli-login": "./src/mcp-cli-login.ts",
+    "./mcp-management": "./src/mcp-management.ts",
     "./picture": "./src/picture.ts",
     "./configuration": "./src/configuration.ts",
     "./worker": "./src/worker.ts"
