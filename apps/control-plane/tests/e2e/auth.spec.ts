@@ -653,7 +653,10 @@ test(`lets owners allow and remove network origins beside the app's connections`
     await page.emulateMedia({ colorScheme: "light" });
 
     await field.fill("https://partner.example.test");
-    await page.getByLabel("Where the app reaches the origin").selectOption("browser");
+    await page
+      .getByRole("group", { name: "Where the app reaches the origin" })
+      .getByRole("radio", { name: "Browser" })
+      .click();
     await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(field).toHaveCount(0);
     await expect(allowed.getByText("partner.example.test")).toBeVisible();

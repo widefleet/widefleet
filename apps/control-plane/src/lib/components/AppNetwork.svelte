@@ -12,9 +12,11 @@
   import { Badge } from "@platform/ui/badge";
   import { Button } from "@platform/ui/button";
   import { Input } from "@platform/ui/input";
-  import { NativeSelect } from "@platform/ui/native-select";
+  import * as ToggleGroup from "@platform/ui/toggle-group";
+  import AppWindow from "@lucide/svelte/icons/app-window";
   import Network from "@lucide/svelte/icons/network";
   import Plus from "@lucide/svelte/icons/plus";
+  import Server from "@lucide/svelte/icons/server";
   import X from "@lucide/svelte/icons/x";
   import { changeAppNetwork, getAppNetwork, retryAppNetwork } from "#lib/network.remote";
   import { failureMessage } from "#lib/sso-setup.svelte";
@@ -61,6 +63,11 @@
   const targets = ["backend", "browser"] as const satisfies readonly Target[];
 
   const targetLabels = { backend: "Backend", browser: "Browser" } satisfies Record<Target, string>;
+
+  const targetIcons = { backend: Server, browser: AppWindow } satisfies Record<
+    Target,
+    typeof Server
+  >;
 
   const rows = (lists: View["network"]["policy"] | undefined) =>
     targets.flatMap((target) => (lists?.[target] ?? []).map((origin) => ({ target, origin })));
@@ -247,11 +254,17 @@
 </script>
 
 {#snippet row(entry: { target: Target; origin: string }, note?: string)}
+  {@const Icon = targetIcons[entry.target]}
+  <span
+    class="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-md"
+    title={targetLabels[entry.target]}
+    ><Icon class="size-3.5" aria-hidden="true" /><span class="sr-only"
+      >{targetLabels[entry.target]}</span
+    ></span
+  >
   <span class="min-w-0 flex-1 text-xs">
-    <span class="wrap-anywhere">{host(entry.origin)}</span>
-    {#if entry.target === "browser" || note}<span class="text-muted-foreground block"
-        >{[entry.target === "browser" ? "Browser" : "", note].filter(Boolean).join(" · ")}</span
-      >{/if}
+    <span class="block wrap-anywhere">{host(entry.origin)}</span>
+    {#if note}<span class="text-muted-foreground block">{note}</span>{/if}
   </span>
 {/snippet}
 
@@ -309,38 +322,49 @@
   {#if view.canManage}
     {#if adding}
       <form class="space-y-2 border-t px-4 py-3" onsubmit={add} novalidate>
-        <div class="flex gap-2">
-          <Input
-            class="h-8 min-w-0 flex-1 text-xs"
-            placeholder="https://api.example.com"
-            aria-label="Origin to allow"
-            autocomplete="off"
-            spellcheck={false}
-            aria-invalid={draftError ? true : undefined}
-            aria-describedby={draftError ? "network-origin-error" : undefined}
-            bind:value={draft}
-            oninput={() => (draftError = "")}
-            onkeydown={(event) => {
-              if (event.key === "Escape") cancel();
-            }}
-            bind:ref={field}
-          />
-          <NativeSelect
-            size="sm"
-            class="max-sm:[&_select]:h-8"
-            aria-label="Where the app reaches the origin"
-            bind:value={draftTarget}
-          >
-            {#each targets as target (target)}<option value={target}>{targetLabels[target]}</option
-              >{/each}
-          </NativeSelect>
-        </div>
+        <Input
+          class="h-8 text-xs"
+          placeholder="https://api.example.com"
+          aria-label="Origin to allow"
+          autocomplete="off"
+          spellcheck={false}
+          aria-invalid={draftError ? true : undefined}
+          aria-describedby={draftError ? "network-origin-error" : undefined}
+          bind:value={draft}
+          oninput={() => (draftError = "")}
+          onkeydown={(event) => {
+            if (event.key === "Escape") cancel();
+          }}
+          bind:ref={field}
+        />
         {#if draftError}<p id="network-origin-error" class="text-destructive text-xs">
             {draftError}
           </p>{/if}
-        <div class="flex justify-end gap-2">
-          <Button size="xs" variant="ghost" onclick={cancel}>Cancel</Button>
-          <Button type="submit" size="xs">Allow</Button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <ToggleGroup.Root
+            type="single"
+            variant="outline"
+            size="sm"
+            aria-label="Where the app reaches the origin"
+            bind:value={
+              () => draftTarget,
+              (value) => {
+                // The choice cannot be cleared; clicking the selected side keeps it.
+                draftTarget = targets.find((target) => target === value) ?? draftTarget;
+              }
+            }
+          >
+            {#each targets as target (target)}
+              {@const Icon = targetIcons[target]}
+              <ToggleGroup.Item value={target}
+                ><Icon aria-hidden="true" />{targetLabels[target]}</ToggleGroup.Item
+              >
+            {/each}
+          </ToggleGroup.Root>
+          <div class="ml-auto flex gap-2">
+            <Button size="xs" variant="ghost" onclick={cancel}>Cancel</Button>
+            <Button type="submit" size="xs">Allow</Button>
+          </div>
         </div>
       </form>
     {:else}
