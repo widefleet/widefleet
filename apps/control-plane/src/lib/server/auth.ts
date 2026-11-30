@@ -240,7 +240,7 @@ export const createAuthentication = (
 
             const providerId = context?.path.startsWith("/sso/callback/")
               ? context.params?.["providerId"]
-              : undefined;
+              : await options.authentication?.sessionProvider?.(record, context?.path);
 
             const [provider] = providerId
               ? await database

@@ -1,4 +1,4 @@
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthPlugin, Session } from "better-auth";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Observation } from "./observation.ts";
 import type { z } from "zod";
@@ -15,6 +15,12 @@ export interface AuthenticationExtension {
   schema?: Record<string, PgTable>;
   // Applies to browser sessions, bearer credentials and OAuth token issuance.
   allowUser?: (userId: string) => Promise<boolean>;
+  /**
+   * The company SSO provider that a session the extension's own routes create
+   * stands for, such as an operator acting as a person. The session then counts as
+   * that provider's sign-in, with its organization as the authority.
+   */
+  sessionProvider?: (session: Session, path: string | undefined) => Promise<string | undefined>;
 }
 
 /**
