@@ -1302,6 +1302,28 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     }
   }, 55_000);
 
+  it("reads a secret revision once per isolate", async () => {
+    const revision = 30;
+    const key = `app-secrets/${app.appId}/${revision}.json`;
+
+    await json("/.well-known/widefleet/app-secrets", {
+      method: "POST",
+      body: JSON.stringify({ appId: app.appId, revision, values: { TOKEN: "synthetic-first" } }),
+    });
+    await publish(
+      publishedApp.parse({ ...app, version: crypto.randomUUID(), secretRevision: revision }),
+    );
+
+    try {
+      expect(await json("/secret")).toBe("synthetic-first");
+      const deleted = await fetchApp(`/fixture/delete-object?${new URLSearchParams({ key })}`);
+      expect(deleted.status).toBe(204);
+      expect(await json("/secret")).toBe("synthetic-first");
+    } finally {
+      await publish(app);
+    }
+  });
+
   it.each(["synthetic-new", null])(
     "refreshes secrets in warm pinned workflows to %s",
     async (value) => {
