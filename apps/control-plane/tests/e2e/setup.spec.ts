@@ -191,9 +191,12 @@ test("verifies company DNS and enforces company SSO", async ({ page, request }) 
     // The HTTP publication is acknowledged before the settings save completes.
     await expect(page.getByRole("heading", { name: "Connection" })).toBeVisible();
     await expect(
-      page.getByText("The sign-in configuration is published.", {
-        exact: true,
-      }),
+      page.getByText(
+        "The sign-in configuration is published. KV propagation may delay its visibility.",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
 
     const desired = environment.authControl.read();
