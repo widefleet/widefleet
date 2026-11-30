@@ -101,6 +101,7 @@ export default {
     if (url.pathname === '/env') return Response.json({ keys: Object.keys(env), imported: Object.keys(importedEnv) });
     if (url.pathname === '/throw') throw new Error('fixture application failure');
     if (url.pathname === '/service') return Response.json(await env.SERVICE.add(20, 22));
+    if (url.pathname === '/secret') return Response.json(await env.WIDEFLEET_SECRETS.get('TOKEN').catch(() => null));
     if (url.pathname === '/resources') {
       await env.DB.exec('CREATE TABLE IF NOT EXISTS records (value TEXT)');
       if (request.method === 'PUT') {
@@ -426,6 +427,10 @@ export default {
       await socket.opened;
       await socket.close();
       return Response.json({ connected: true });
+    }
+    if (url.pathname === '/fixture/delete-object') {
+      await env.WIDEFLEET_PACKAGES.delete(url.searchParams.get('key'));
+      return new Response(null, { status: 204 });
     }
     if (url.pathname === '/fixture/publish') {
       const { app, modules, assets } = await request.json();
