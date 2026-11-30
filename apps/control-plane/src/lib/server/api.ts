@@ -29,6 +29,24 @@ const workflowAction = z.object({ request: z.object({ action: z.string() }) });
 
 const networkAction = z.object({ action: z.string() });
 
+// Where and why input is invalid, in the words MCP clients show the person.
+const explainIssues = (
+  issues: readonly {
+    message: string;
+    path?: readonly (PropertyKey | { key: PropertyKey })[] | undefined;
+  }[],
+) =>
+  issues
+    .map(
+      (issue) =>
+        `${
+          issue.path
+            ?.map((segment) => String(segment instanceof Object ? segment.key : segment))
+            .join(".") || "input"
+        }: ${issue.message}`,
+    )
+    .join("; ");
+
 const apiOperation = async <T>(operation: () => Promise<T>) => {
   try {
     return await operation();
@@ -1636,9 +1654,17 @@ export const createApi = (runtime: Runtime) => {
         message: `${omitted} cannot be sent through MCP`,
       });
 
-    // Invalid input fails below without asking the person first.
-    const valid = entry.inputSchema?.safeParse(input).success ?? true;
-    const confirmation = valid ? (entry.method.confirm?.(input ?? null) ?? null) : null;
+    // Invalid input is explained before anything else runs: a route's own checks, such
+    // as the network scope, would otherwise report a misleading reason.
+    const parsed = entry.inputSchema?.safeParse(input);
+
+    if (parsed && !parsed.success)
+      throw new ORPCError("INVALID_REQUEST", {
+        status: 400,
+        message: explainIssues(parsed.error.issues),
+      });
+
+    const confirmation = entry.method.confirm?.(input ?? null) ?? null;
 
     // Only the MCP server signs statements, and it marks a call as answered only with
     // the person's answer to the question this call returned.
@@ -1704,16 +1730,7 @@ export const createApi = (runtime: Runtime) => {
       if (cause instanceof ORPCError && cause.cause instanceof ValidationError)
         throw new ORPCError("INVALID_REQUEST", {
           status: 400,
-          message: cause.cause.issues
-            .map(
-              (issue) =>
-                `${
-                  issue.path
-                    ?.map((segment) => String(segment instanceof Object ? segment.key : segment))
-                    .join(".") || "input"
-                }: ${issue.message}`,
-            )
-            .join("; "),
+          message: explainIssues(cause.cause.issues),
           cause,
         });
       throw cause;

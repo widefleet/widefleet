@@ -321,5 +321,18 @@ describe("Widefleet management through MCP", () => {
     expect(z.object({ message: z.string() }).parse(await response.json()).message).toContain(
       "appId",
     );
+
+    // An invalid network change says what is wrong, not that the network scope is missing.
+    const origin = await management(await statement(ownerObject), "changeNetwork", {
+      appId: crypto.randomUUID(),
+      target: "backend",
+      action: "allow",
+      origins: ["https://api.example.test\u200b"],
+    });
+
+    expect(origin.status, await origin.clone().text()).toBe(400);
+    expect(z.object({ message: z.string() }).parse(await origin.json()).message).toContain(
+      "origins.0",
+    );
   });
 });
