@@ -112,7 +112,7 @@ The methods follow the CLI commands:
 | ------------ | ------------------------------------------------------------------------------------------------- |
 | Apps         | `apps`, `app`, `findApp`, `rename`, `setDescription`, `setAbout`, `source`, `removeApp`           |
 | Deployments  | `history`, `events`, `logs`, `build`, `builds`, `buildDetails`, `rollback`                        |
-| Access       | `access`, `setAccess`, `groups`, `grant`, `revoke`                                                |
+| Access       | `access`, `setAccess`, `groups`, `grant`, `revoke`, `network`, `changeNetwork`                    |
 | Members      | `members`, `setRole`, `removeMember`, `invitations`, `invite`, `cancelInvitation`                 |
 | Connections  | `connections`, `bindings`, `bind`, `unbind`, `secrets`, `deleteSecret`                            |
 | Workflows    | `workflows`, `queryWorkflows`, `manageWorkflows`, `workflowOperation`                             |
@@ -128,8 +128,7 @@ confirm it, in the same dialog or form as a service's question.
 
 `secrets` lists an app's secret names. Set secret values, and install templates
 that need them, in the Widefleet console or with the CLI. Deploy your own code
-and change an app's network access with the CLI, as the `widefleet` skill
-describes.
+with the CLI, as the `widefleet` skill describes.
 
 ## Choose who can use an app's services
 
