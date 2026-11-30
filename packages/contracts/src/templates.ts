@@ -31,7 +31,22 @@ export const appTemplate = appTemplateSummary.extend({
   requiredSecrets: z.array(z.string()),
   /** Markdown help keyed by the secret name in Wrangler. */
   secretHelp: z.record(z.string(), z.string()).optional(),
+  /**
+   * The host `markdown` and `secretHelp` name for the app: the installed app's,
+   * or the one an install under the template's ID gets. When that name is taken,
+   * it starts with `<app-name>` instead.
+   */
+  appHost: z.string(),
+  /**
+   * An app with the template's ID as its name exists, so an install needs
+   * another name. Replace `<app-name>` in the instructions with that name and
+   * install under it.
+   */
+  nameTaken: z.boolean(),
 });
+
+/** Stands for the app's name in a template's instructions while the template's own name is taken. */
+export const appNamePlaceholder = "<app-name>";
 
 export const appTemplateCatalog = z.strictObject({
   templates: z.array(appTemplateSummary),
