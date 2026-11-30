@@ -1,9 +1,10 @@
+// Keeps the first object written under a key, like every supported object store.
 export const memoryStorage = () => {
   const objects = new Map<string, Uint8Array>();
 
   return {
     put: async (key: string, bytes: Uint8Array) => {
-      objects.set(key, bytes);
+      if (!objects.has(key)) objects.set(key, bytes);
     },
     get: async (key: string) => {
       const bytes = objects.get(key);

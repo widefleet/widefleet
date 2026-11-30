@@ -17,18 +17,6 @@ const documentation = (summary: string) =>
     types: [],
   });
 
-// Like every supported object store, keep the first object written under a key.
-const immutableStorage = () => {
-  const store = memoryStorage();
-
-  return createArtifactStorage({
-    ...store,
-    put: async (key, bytes) => {
-      if (!(await store.exists(key))) await store.put(key, bytes);
-    },
-  });
-};
-
 describe("Artifact documentation storage", () => {
   const appId = crypto.randomUUID();
 
@@ -40,7 +28,7 @@ describe("Artifact documentation storage", () => {
   });
 
   it("accepts a retried publish only with the documentation it first wrote", async () => {
-    const storage = immutableStorage();
+    const storage = createArtifactStorage(memoryStorage());
     const artifactId = crypto.randomUUID();
     const first = documentation("First attempt.");
 
@@ -58,7 +46,7 @@ describe("Artifact documentation storage", () => {
   });
 
   it("publishes without documentation when none was written for the session", async () => {
-    const storage = immutableStorage();
+    const storage = createArtifactStorage(memoryStorage());
 
     (await storeDocumentation(storage, appId, crypto.randomUUID(), null)).unwrap();
   });
