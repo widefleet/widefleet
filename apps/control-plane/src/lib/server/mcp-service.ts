@@ -235,11 +235,7 @@ export const createMcpManagement = (
     const userId = await mcpAccount(database, configuration, settings, verified);
 
     if (!userId) return "unknown" as const;
-    // The account lookup takes time; the token never outlives the statement.
     const issuedAt = Math.floor(Date.now() / 1000);
-    const expiresAt = Math.floor(verified.expiresAt / 1000);
-
-    if (expiresAt <= issuedAt) return "invalid" as const;
 
     const { token } = await auth.api.signJWT({
       body: {
@@ -250,7 +246,7 @@ export const createMcpManagement = (
           // Like an MCP CLI login, the organization is the sign-in's authority.
           reference_id: authenticationReference(userId, organizationId),
           iat: issuedAt,
-          exp: expiresAt,
+          exp: Math.floor(verified.expiresAt / 1000),
           jti: crypto.randomUUID(),
         },
       },
