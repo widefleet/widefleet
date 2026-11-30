@@ -26,6 +26,7 @@
     "./execution-limits": "./src/execution-limits.ts",
     "./oauth": "./src/oauth-protocol.ts",
     "./workload": "./src/workload-protocol.ts",
+    "./hosts": "./src/host-protocol.ts",
     "./runtime-extension": "./src/runtime-extension.ts"
   },
   "scripts": {

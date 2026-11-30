@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseConfigFileTextToJson } from "typescript";
 import { z } from "zod";
 import { executionLimits } from "@platform/app-runtime/execution-limits";
+import { hostLocation } from "@platform/app-runtime/hosts";
 import { runtimeConfigurationSchema } from "../src/lib/server/config.ts";
 import type { Configuration } from "../src/lib/server/config.ts";
 
@@ -24,9 +25,12 @@ export const hostedInstallation = z
       .string()
       .regex(/^(aws|gcp|azure):[a-z0-9-]+$/)
       .optional(),
-    // The R2 location hint for app artifacts, which the runtime reads on every app request.
+    // The R2 location hint for app artifacts, which the runtime reads when it loads a version.
     // Without it, Cloudflare places the bucket near whoever creates it, such as a CI runner.
     storageLocation: z.enum(["wnam", "enam", "weur", "eeur", "apac", "oc"]),
+    // Where each hostname's publication record is placed, which the runtime reads on every
+    // app request. Place it near most app users; the runtime uses `weur` without it.
+    hostLocation: hostLocation.optional(),
   })
   .refine(
     (value) => value.appDomain === value.appZone || value.appDomain.endsWith(`.${value.appZone}`),
@@ -199,6 +203,9 @@ export const hostedConfigurations = async (
 
   if (installation.executionLimits)
     executionVariables["WIDEFLEET_EXECUTION_LIMITS"] = JSON.stringify(installation.executionLimits);
+
+  if (installation.hostLocation)
+    executionVariables["WIDEFLEET_HOST_LOCATION"] = installation.hostLocation;
 
   if (installation.emailFrom) {
     emailBindings.send_email = [

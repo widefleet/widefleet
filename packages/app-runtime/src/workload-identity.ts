@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { requireOrganizationAvailability } from "./availability.ts";
-import { readApp } from "./catalog.ts";
+import { servingApp } from "./hosts.ts";
 import { signWorkloadToken, workloadKeys } from "./workload-keys.ts";
 import { workloadAudience, workloadIssuer } from "./workload-protocol.ts";
 import type { ParentEnvironment } from "./types.ts";
@@ -46,7 +46,7 @@ export class WorkloadIdentity extends WorkerEntrypoint<
     const { appId, organizationId, hostname } = this.ctx.props;
     await requireOrganizationAvailability(this.env, organizationId);
 
-    const app = await readApp(this.env, `hosts/${hostname}.json`, { appId, organizationId });
+    const app = await servingApp(this.env, hostname, { appId, organizationId });
 
     if (!app || app.appId !== appId || app.organizationId !== organizationId)
       throw new Error("Workload is not available");

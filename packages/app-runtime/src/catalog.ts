@@ -1,8 +1,9 @@
-import { publishedHost, serviceDocumentation } from "@platform/contracts";
+import { publishedApp, serviceDocumentation } from "@platform/contracts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import { reportRuntimeException } from "./runtime-errors.ts";
 import type { WorkerIdentity } from "./runtime-extension.ts";
 
+// Reads an immutable `versions/` snapshot. Hostnames resolve through hosts.ts.
 export const readApp = async (
   environment: ParentEnvironment,
   key: string,
@@ -11,10 +12,7 @@ export const readApp = async (
   try {
     const object = await environment.WIDEFLEET_PACKAGES.get(key);
 
-    if (!object) return null;
-    const entry = publishedHost.parse(await object.json());
-
-    return "deleted" in entry ? null : entry;
+    return object ? publishedApp.parse(await object.json()) : null;
   } catch (cause) {
     reportRuntimeException(cause, environment, { operation: "read_app", ...identity });
     throw cause;

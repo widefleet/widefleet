@@ -20,6 +20,7 @@ import { runCloudflareMigrations } from "./lib/server/cloudflare-migrations.ts";
 import { apps } from "./lib/server/schema.ts";
 import { executeCloudflareRemoval } from "./lib/server/cloudflare-removal.ts";
 import { InvalidOperation } from "./lib/server/errors.ts";
+import { readHost, readServingVersion } from "./lib/server/cloudflare-hosts.ts";
 
 export class AppOperationWorkflow extends WorkflowEntrypoint<
   CloudflareBindings,
@@ -74,13 +75,13 @@ export class AppOperationWorkflow extends WorkflowEntrypoint<
           return record;
         });
 
-        const object = await this.env.ARTIFACTS.get(`hosts/${app.hostname}.json`);
+        const host = await readHost(this.env, app.hostname);
 
-        if (!object) throw new NonRetryableError("App is not published");
-        const published = contract.publishedApp.parse(await object.json());
+        if (host?.state !== "serving") throw new NonRetryableError("App is not published");
 
-        if (published.appId !== command.appId)
+        if (host.appId !== command.appId)
           throw new NonRetryableError("Hostname belongs to another app");
+        const published = await readServingVersion(this.env, host);
 
         if (command.kind === "workflows") {
           if (!this.env.APP_RUNTIME) throw new Error("App runtime is not configured");

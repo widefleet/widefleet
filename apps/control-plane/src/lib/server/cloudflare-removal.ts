@@ -17,6 +17,7 @@ import { finishAppRemoval } from "./app-removal.ts";
 import { InvalidOperation } from "./errors.ts";
 import { removeAuthRoute } from "./cloudflare-auth-proxy.ts";
 import { refreshCloudflareServiceIndex } from "./cloudflare-service-index.ts";
+import { commitHost, readHost } from "./cloudflare-hosts.ts";
 
 export const createCloudflareRemover = (
   bindings: CloudflareBindings,
@@ -65,27 +66,27 @@ export const createCloudflareRemover = (
               code: "CONFLICT",
               message: "App is not marked for removal",
             });
-          const key = `hosts/${target.hostname}.json`;
-          const current = await bindings.ARTIFACTS.get(key);
-          const entry = current ? contract.publishedHost.parse(await current.json()) : null;
+          const host = await readHost(bindings, target.hostname);
 
-          if (entry && !("deleted" in entry) && entry.appId !== target.id)
+          if (host?.state === "serving" && host.appId !== target.id)
             throw new Error("Hostname belongs to another app");
 
-          if (entry && "deleted" in entry && entry.appId === target.id) {
+          if (host?.state === "removed" && host.appId === target.id) {
             await removeAuthRoute(bindings, target.hostname);
 
             return true;
           }
 
-          // Keep this fence after cleanup. Removing the key would allow a delayed
-          // first publication (If-None-Match: *) to resurrect the deleted app.
-          const written = await bindings.ARTIFACTS.put(
-            key,
-            JSON.stringify(contract.deletedApp.parse({ deleted: true, appId: target.id })),
+          // The record outlives cleanup. A delayed first publication expects
+          // generation 0, so it cannot resurrect the deleted app.
+          const { committed: written } = await commitHost(
+            bindings,
+            target.hostname,
+            host?.generation ?? 0,
             {
-              onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: "*" },
-              httpMetadata: { contentType: "application/json" },
+              state: "removed",
+              appId: target.id,
+              deploymentSequence: host?.appId === target.id ? host.deploymentSequence : 0,
             },
           );
 

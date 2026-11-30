@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { verifyAppCaller } from "./app-caller.ts";
 import { requireOrganizationAvailability } from "./availability.ts";
-import { readApp } from "./catalog.ts";
+import { servingApp } from "./hosts.ts";
 import { managedOAuth, type OAuthIdentity } from "./oauth.ts";
 import type { OAuthRequest } from "./oauth-protocol.ts";
 import type { ParentEnvironment } from "./types.ts";
@@ -10,7 +10,7 @@ export const oauthAppAvailable = async (
   environment: ParentEnvironment,
   identity: OAuthIdentity,
 ) => {
-  const app = await readApp(environment, `hosts/${new URL(identity.origin).hostname}.json`, {
+  const app = await servingApp(environment, new URL(identity.origin).hostname, {
     appId: identity.appId,
     organizationId: identity.organizationId,
   });

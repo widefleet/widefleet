@@ -172,7 +172,7 @@ export default {
 `;
 
 export const parentSource = `
-import runtime, { RuntimeManagement as BaseManagement, CloudflareWorkflowCatalog as RuntimeWorkflowCatalog, CloudflareAppWorkflow as RuntimeAppWorkflow, WorkflowSessions as RuntimeWorkflowSessions } from './runtime.js';
+import runtime, { RuntimeManagement as BaseManagement, HostAuthority as RuntimeHostAuthority, CloudflareWorkflowCatalog as RuntimeWorkflowCatalog, CloudflareAppWorkflow as RuntimeAppWorkflow, WorkflowSessions as RuntimeWorkflowSessions } from './runtime.js';
 import { WorkerEntrypoint, WorkflowEntrypoint } from 'cloudflare:workers';
 import { connect } from 'cloudflare:sockets';
 export * from './runtime.js';
@@ -271,12 +271,19 @@ export class CloudflareWorkflowCatalog extends RuntimeWorkflowCatalog {
     await this.ctx.storage.put(key, { ...record, started: false });
   }
   async seedPending(scope, id) {
-    const app = await (await this.env.WIDEFLEET_PACKAGES.get('hosts/' + scope.hostname + '.json')).json();
+    const app = await this.env.WIDEFLEET_HOSTS.getByName(scope.hostname).lookup(scope.hostname);
     await this.ctx.storage.put('instance/' + scope.workflow + '/' + id, {
       id, nativeId: crypto.randomUUID(), createdAt: new Date().toISOString(),
       creation: {}, started: false,
       start: { ...scope, id, version: app.version, params: { mode: 'sleep' } },
     });
+  }
+}
+
+// Lists what the authority stored.
+export class HostAuthority extends RuntimeHostAuthority {
+  async storedKeys() {
+    return [...this.ctx.storage.kv.list()].map(([key]) => key);
   }
 }
 
@@ -432,12 +439,33 @@ export default {
       await env.WIDEFLEET_PACKAGES.delete(url.searchParams.get('key'));
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === '/fixture/legacy-hosts') {
+      if (request.method === 'PUT') {
+        const { hostname, record, sequence } = await request.json();
+        await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { customMetadata: { widefleet_deployment_sequence: String(sequence) } });
+        return new Response(null, { status: 204 });
+      }
+      if (request.method === 'POST') {
+        // An earlier control plane's conditional write.
+        const { hostname, record, etag } = await request.json();
+        const written = await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' } });
+        return Response.json({ written: written !== null });
+      }
+      const hostname = url.searchParams.get('hostname');
+      if (url.searchParams.has('stored'))
+        return Response.json(await env.WIDEFLEET_HOSTS.getByName(hostname).storedKeys());
+      const object = await env.WIDEFLEET_PACKAGES.get('hosts/' + hostname + '.json');
+      return Response.json(object ? { etag: object.etag, body: await object.json() } : null);
+    }
     if (url.pathname === '/fixture/publish') {
       const { app, modules, assets } = await request.json();
       for (const module of modules) await env.WIDEFLEET_PACKAGES.put('apps/' + app.appId + '/modules/' + module.hash, module.source);
       for (const asset of assets) await env.WIDEFLEET_PACKAGES.put('apps/' + app.appId + '/assets/' + asset.hash, asset.source);
       await env.WIDEFLEET_PACKAGES.put('versions/' + app.appId + '/' + app.version + '.json', JSON.stringify(app));
-      await env.WIDEFLEET_PACKAGES.put('hosts/' + app.hostname + '.json', JSON.stringify(app));
+      const authority = env.WIDEFLEET_HOSTS.getByName(app.hostname);
+      const current = await authority.lookup(app.hostname);
+      const published = await authority.commit(app.hostname, current?.generation ?? 0, { state: 'serving', appId: app.appId, version: app.version, deploymentSequence: 0 });
+      if (!published.committed) throw new Error('The fixture publication was not committed');
       await env.AUTH_CONFIG.put('apps/' + app.hostname, JSON.stringify({organizationId:"widefleet",appId:app.appId, access:{revision:1,groups:[]}}));
       return new Response(null, { status: 204 });
     }
@@ -448,14 +476,27 @@ export default {
     const response = await runtime.fetch(request, {
       ...env,
       WIDEFLEET_HTTP_AVAILABILITY: mode === 'disabled' ? '' : env.WIDEFLEET_HTTP_AVAILABILITY,
+      WIDEFLEET_HOSTS: {
+        getByName(name, options) {
+          const authority = env.WIDEFLEET_HOSTS.getByName(name, options);
+          return {
+            async lookup(hostname) {
+              hostStarted = true;
+              if (mode === 'host-error') throw new Error('Synthetic host authority failure');
+              const record = await authority.lookup(hostname);
+              if (mode === 'parallel' && !statusStarted) throw new Error('KV read did not start alongside the host lookup');
+              return record;
+            },
+          };
+        },
+      },
+      // Only immutable versions may be read from storage, and none once cached.
       WIDEFLEET_PACKAGES: new Proxy(env.WIDEFLEET_PACKAGES, {
         get(target, name) {
           if (name === 'get') return async (...args) => {
-            if (!args[0].startsWith('hosts/')) return target.get(...args);
-            hostStarted = true;
-            const object = await target.get(...args);
-            if (mode === 'parallel' && !statusStarted) throw new Error('KV read did not start alongside R2');
-            return object;
+            if (args[0].startsWith('hosts/') || (mode === 'cached-version' && args[0].startsWith('versions/')))
+              throw new Error('Synthetic storage read of ' + args[0]);
+            return target.get(...args);
           };
           const value = target[name];
           return typeof value === 'function' ? value.bind(target) : value;
@@ -465,7 +506,7 @@ export default {
         async get(key, ...args) {
           if (key.endsWith('/http-availability')) {
             statusStarted = true;
-            if (mode === 'parallel' && !hostStarted) throw new Error('R2 read has not started');
+            if (mode === 'parallel' && !hostStarted) throw new Error('The host lookup has not started');
             if (mode === 'kv-error' || mode === 'disabled') throw new Error('Synthetic KV failure');
           }
           return env.AUTH_CONFIG.get(key, ...args);
