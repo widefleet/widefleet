@@ -47,6 +47,26 @@ export const mcpProcedures = (router: Readonly<Record<string, AnyProcedure>>) =>
 
 const identifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
+// Whether a type has a union or intersection outside braces, brackets and strings.
+const compound = (type: string) => {
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+
+  for (const character of type) {
+    if (escaped) escaped = false;
+    else if (quoted) {
+      if (character === "\\") escaped = true;
+      else if (character === '"') quoted = false;
+    } else if (character === '"') quoted = true;
+    else if ("{[(<".includes(character)) depth += 1;
+    else if ("}])>".includes(character)) depth -= 1;
+    else if (depth === 0 && "|&".includes(character)) return true;
+  }
+
+  return false;
+};
+
 const comment = (lines: string[], indent: string) =>
   lines.length ? `${indent}/** ${lines.join(` `).replaceAll("*/", "*\\/")} */\n` : "";
 
@@ -89,7 +109,7 @@ const typeScript = (schema: JsonSchema | boolean, indent = ""): string => {
 
       const item = typeScript(Array.isArray(schema.items) ? true : (schema.items ?? true), indent);
 
-      return /[ |&]/.test(item) && !item.startsWith("{") ? `(${item})[]` : `${item}[]`;
+      return compound(item) ? `(${item})[]` : `${item}[]`;
     }
 
     case "object": {
@@ -215,7 +235,11 @@ export const createMcpManagement = (
     const userId = await mcpAccount(database, configuration, settings, verified);
 
     if (!userId) return "unknown" as const;
+    // The account lookup takes time; the token never outlives the statement.
     const issuedAt = Math.floor(Date.now() / 1000);
+    const expiresAt = Math.floor(verified.expiresAt / 1000);
+
+    if (expiresAt <= issuedAt) return "invalid" as const;
 
     const { token } = await auth.api.signJWT({
       body: {
@@ -226,7 +250,7 @@ export const createMcpManagement = (
           // Like an MCP CLI login, the organization is the sign-in's authority.
           reference_id: authenticationReference(userId, organizationId),
           iat: issuedAt,
-          exp: Math.max(issuedAt + 1, Math.floor(verified.expiresAt / 1000)),
+          exp: expiresAt,
           jti: crypto.randomUUID(),
         },
       },

@@ -752,6 +752,16 @@ export default { async fetch(request, env, ctx) {
       expect(refused.isError).toBe(true);
       expect(refused.content[0]?.text).toContain("Only organization owners and admins");
 
+      const elsewhere = await rpc("call", {
+        ...managementService,
+        entrypoint: "Admin",
+        method: "apps",
+        arguments: [],
+      });
+
+      expect(elsewhere.isError).toBe(true);
+      expect(elsewhere.content[0]?.text).toContain("not a documented entrypoint");
+
       const managedCode = await rpc("execute", {
         code: "return await tools.call({hostname:'platform.example.test',entrypoint:'default',method:'apps',arguments:[]})",
       });

@@ -41,16 +41,19 @@ const request = async (
     method: body === undefined ? "GET" : "POST",
     headers,
     body: body === undefined ? null : JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
+    // As long as the CLI waits for a template install, the slowest method.
+    signal: AbortSignal.timeout(600_000),
   });
 
-  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const failure = managementError.safeParse(await response.json().catch(() => null));
 
-  if (!response.ok)
     throw new Error(
-      managementError.safeParse(value).data?.message ??
-        `Widefleet management returned HTTP ${response.status}`,
+      failure.data?.message ?? `Widefleet management returned HTTP ${response.status}`,
     );
+  }
+
+  const value: unknown = await response.json();
 
   return value;
 };

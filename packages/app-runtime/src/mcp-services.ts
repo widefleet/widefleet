@@ -241,6 +241,15 @@ export const callMcpService = async (
   channel: McpInputChannel = "client",
 ) => {
   if (input.hostname === (await managementService(environment)).hostname) {
+    if (input.entrypoint !== "default")
+      throw new Error(
+        `${input.entrypoint} on ${input.hostname} is not a documented entrypoint. ` +
+          "Search with this hostname to list its entrypoints and methods.",
+      );
+
+    // Management methods never ask for input, so no form answers them.
+    if (answer !== undefined) throw new Error("Widefleet management methods take no form answers");
+
     // Recheck the company authorization on every call, as for app services.
     const claims = await credential.verify();
 

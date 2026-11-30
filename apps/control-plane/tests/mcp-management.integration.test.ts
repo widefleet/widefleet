@@ -88,6 +88,10 @@ describe("Widefleet management through MCP", () => {
     const install = entrypoint?.methods.find((method) => method.name === "installTemplate");
     expect(install?.signatures[0]?.parameters[0]?.type).toContain("templateId");
     expect(install?.signatures[0]?.parameters[0]?.type).not.toContain("secrets");
+
+    // A list of a union is one list of either variant.
+    const workflows = entrypoint?.methods.find((method) => method.name === "workflows");
+    expect(workflows?.signatures[0]?.returns.type).toMatch(/^\(\{.*\}\)\[\]$/su);
   });
 
   it("calls routes as the person behind the MCP authorization", async () => {
@@ -124,9 +128,10 @@ describe("Widefleet management through MCP", () => {
   });
 
   it("rejects statements it cannot verify or map to a member", async () => {
-    const forged = (await statement(memberObject)).replace(/.$/u, (last) =>
-      last === "A" ? "B" : "A",
-    );
+    const valid = await statement(memberObject);
+    const signature = valid.lastIndexOf(".") + 1;
+    // The signature's first character carries six signature bits; its last may carry padding.
+    const forged = `${valid.slice(0, signature)}${valid[signature] === "A" ? "B" : "A"}${valid.slice(signature + 1)}`;
 
     expect((await management(forged, "apps")).status).toBe(401);
     expect((await management("not-a-statement", "apps")).status).toBe(401);

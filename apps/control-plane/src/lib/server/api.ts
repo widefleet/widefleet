@@ -303,7 +303,10 @@ export const createApi = (runtime: Runtime) => {
     invitations: read
       .route({ method: "GET", path: "/invitations" })
       .meta({
-        mcp: { name: "invitations", summary: "List the organization's pending invitations." },
+        mcp: {
+          name: "invitations",
+          summary: "List the organization's invitations with their status.",
+        },
       })
       .output(z.array(contract.invitationEntry))
       .handler(({ context }) => apiOperation(() => runtime.invitations.list(context.principal))),
@@ -993,7 +996,13 @@ export const createApi = (runtime: Runtime) => {
       ),
     changeAppAccess: write
       .route({ method: "PATCH", path: "/apps/{appId}/access" })
-      .meta({ mcp: { name: "setAccess", summary: "Change who may use an app." } })
+      .meta({
+        mcp: {
+          name: "setAccess",
+          summary:
+            "Change who may use an app. An empty group list lets everyone who signs in to the organization use it.",
+        },
+      })
       .input(contract.appPath.extend(contract.appAccessChange.shape))
       .output(contract.appAccessState)
       .handler(async ({ context, input }) => {
