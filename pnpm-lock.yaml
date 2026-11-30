@@ -166,7 +166,7 @@ patchedDependencies:
   '@better-auth/core@1.7.27': 782c4180640796fa03f2ecec9aaebcc28602c2b645d41fea73eb7065650e626e
   '@better-auth/oauth-provider@1.7.27': 0add4a447243333580ae97f4391d0b3339bf001619f11ac421024304331361f5
   '@better-auth/sso@1.7.27': 39273684973460350196805b0573cd78655d590c5515361cdc9c71f5c60cfa3f
-  '@cloudflare/worker-bundler@0.2.6': 0eb0808184ef590337ab61d84c78de641ce65a713d7c6dc1ba070b0ac664cb99
+  '@cloudflare/worker-bundler@0.2.6': c48058a1adcc24240249a382d03ba8c5f0751fa02299a21f68ecf5776bcacbcf
   '@cloudflare/workers-oauth-provider@1.2.4': f21d52790d10f0313efdc1b0a03895a0f63f54f7dfd6b6bd51c889c69415b5d5
   '@opencode/codemode@2.3.0': 74a3d62cb776da99648b8b8841dac898697a072918fc2c1b31477eb2273c744a
   better-auth@1.7.27: 25c544d2c5dd6a14bb6a367f67a778bcd4bd50f78fb595b6f3671611131c9cec
@@ -367,7 +367,7 @@ importers:
     dependencies:
       '@cloudflare/worker-bundler':
         specifier: 0.2.6
-        version: 0.2.6(patch_hash=0eb0808184ef590337ab61d84c78de641ce65a713d7c6dc1ba070b0ac664cb99)(supports-color@10.2.2)
+        version: 0.2.6(patch_hash=c48058a1adcc24240249a382d03ba8c5f0751fa02299a21f68ecf5776bcacbcf)(supports-color@10.2.2)
       '@platform/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -8587,7 +8587,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@cloudflare/worker-bundler@0.2.6(patch_hash=0eb0808184ef590337ab61d84c78de641ce65a713d7c6dc1ba070b0ac664cb99)(supports-color@10.2.2)':
+  '@cloudflare/worker-bundler@0.2.6(patch_hash=c48058a1adcc24240249a382d03ba8c5f0751fa02299a21f68ecf5776bcacbcf)(supports-color@10.2.2)':
     dependencies:
       '@typescript/vfs': 1.6.5(supports-color@10.2.2)(typescript@6.0.3)
       es-module-lexer: 2.3.2
