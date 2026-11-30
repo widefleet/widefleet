@@ -34,14 +34,11 @@ export const manageHosts = async (request: Request, environment: ParentEnvironme
 
   if (input.data.action === "read")
     return Response.json({
-      record: await authority(namespace, environment, input.data.hostname).lookup(
-        input.data.hostname,
-      ),
+      record: await authority(namespace, environment, input.data.hostname).lookup(),
     });
 
   return Response.json(
     await authority(namespace, environment, input.data.hostname).commit(
-      input.data.hostname,
       input.data.expected,
       input.data.publication,
     ),

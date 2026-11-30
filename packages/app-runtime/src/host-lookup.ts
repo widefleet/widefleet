@@ -109,7 +109,7 @@ const lookup = async <T>(
     const namespace = environment.WIDEFLEET_HOSTS;
 
     if (namespace) {
-      const record = await authority(namespace, environment, hostname).lookup(hostname);
+      const record = await authority(namespace, environment, hostname).lookup();
 
       return record?.state === "serving" ? await hosted(record) : null;
     }

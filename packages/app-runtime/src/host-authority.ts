@@ -1,5 +1,4 @@
 import { DurableObject } from "cloudflare:workers";
-import { importLegacyHost } from "./host-import.ts";
 import {
   hostPublication,
   hostRecord,
@@ -19,44 +18,18 @@ const recordKey = "record";
  * removed app still fails its expected generation.
  */
 export class HostAuthority extends DurableObject<ParentEnvironment> {
-  #record() {
+  lookup(): HostRecord | null {
     const stored = this.ctx.storage.kv.get(recordKey);
 
     return stored === undefined ? null : hostRecord.parse(stored);
   }
 
-  // Until the object holds a record, each request first imports the hostname's
-  // earlier record, before any lookup or commit can interleave. Afterwards the
-  // object never reads it again.
-  async #imported(hostname: string) {
-    if (this.ctx.storage.kv.get(recordKey) !== undefined) return;
-    const namespace = this.env.WIDEFLEET_HOSTS;
-
-    if (!namespace?.idFromName(hostname).equals(this.ctx.id))
-      throw new Error("The hostname does not belong to this host authority");
-
-    await this.ctx.blockConcurrencyWhile(async () => {
-      if (this.ctx.storage.kv.get(recordKey) !== undefined) return;
-      const record = await importLegacyHost(this.env.WIDEFLEET_PACKAGES, hostname);
-
-      if (record) this.ctx.storage.kv.put(recordKey, record);
-    });
-  }
-
-  async lookup(hostname: string): Promise<HostRecord | null> {
-    await this.#imported(hostname);
-
-    return this.#record();
-  }
-
   // Applies only if the caller read the current generation, unless the exact
   // publication is already committed, so a retry after a lost acknowledgement
   // succeeds without another generation.
-  async commit(hostname: string, expected: number, input: HostPublication) {
+  commit(expected: number, input: HostPublication) {
     const publication = hostPublication.parse(input);
-
-    await this.#imported(hostname);
-    const current = this.#record();
+    const current = this.lookup();
 
     if (current && samePublication(current, publication))
       return { committed: true as const, record: current };

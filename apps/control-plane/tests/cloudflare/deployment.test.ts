@@ -921,13 +921,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         if (url.hostname === 'fixture' && url.pathname === '/host-fault') {
           if (request.method === 'DELETE') { await env.AUTH_CONFIG.delete('fixture:host-commit-fault'); return new Response(null,{status:204}); }
           const input = await request.json();
-          await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(input.hostname, 0, {state:'removed',appId:input.removedApp,deploymentSequence:0});
+          await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(0, {state:'removed',appId:input.removedApp,deploymentSequence:0});
           await env.AUTH_CONFIG.put('fixture:host-commit-fault', input.hostname);
           return new Response(null,{status:204});
         }
         if (url.hostname === 'fixture' && url.pathname === '/stale-publication') {
           const input = await request.json();
-          const result = await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(input.hostname, 0, {state:'serving',appId:input.app.appId,version:input.app.version,deploymentSequence:0});
+          const result = await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(0, {state:'serving',appId:input.app.appId,version:input.app.version,deploymentSequence:0});
           return Response.json({written:result.committed});
         }
         if (url.hostname === 'fixture' && url.pathname === '/stale-stage') {

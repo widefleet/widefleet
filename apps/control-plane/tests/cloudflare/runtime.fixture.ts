@@ -271,7 +271,7 @@ export class CloudflareWorkflowCatalog extends RuntimeWorkflowCatalog {
     await this.ctx.storage.put(key, { ...record, started: false });
   }
   async seedPending(scope, id) {
-    const app = await this.env.WIDEFLEET_HOSTS.getByName(scope.hostname).lookup(scope.hostname);
+    const app = await this.env.WIDEFLEET_HOSTS.getByName(scope.hostname).lookup();
     await this.ctx.storage.put('instance/' + scope.workflow + '/' + id, {
       id, nativeId: crypto.randomUUID(), createdAt: new Date().toISOString(),
       creation: {}, started: false,
@@ -280,12 +280,7 @@ export class CloudflareWorkflowCatalog extends RuntimeWorkflowCatalog {
   }
 }
 
-// Lists what the authority stored.
-export class HostAuthority extends RuntimeHostAuthority {
-  async storedKeys() {
-    return [...this.ctx.storage.kv.list()].map(([key]) => key);
-  }
-}
+export class HostAuthority extends RuntimeHostAuthority {}
 
 export class PauseWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -439,33 +434,14 @@ export default {
       await env.WIDEFLEET_PACKAGES.delete(url.searchParams.get('key'));
       return new Response(null, { status: 204 });
     }
-    if (url.pathname === '/fixture/legacy-hosts') {
-      if (request.method === 'PUT') {
-        const { hostname, record, sequence } = await request.json();
-        await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { customMetadata: { widefleet_deployment_sequence: String(sequence) } });
-        if (!record.deleted) await env.WIDEFLEET_PACKAGES.put('versions/' + record.appId + '/' + record.version + '.json', JSON.stringify(record));
-        return new Response(null, { status: 204 });
-      }
-      if (request.method === 'POST') {
-        // An earlier control plane's first publication.
-        const { hostname, record } = await request.json();
-        const written = await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { onlyIf: { etagDoesNotMatch: '*' } });
-        return Response.json({ written: written !== null });
-      }
-      const hostname = url.searchParams.get('hostname');
-      if (url.searchParams.has('stored'))
-        return Response.json(await env.WIDEFLEET_HOSTS.getByName(hostname).storedKeys());
-      const object = await env.WIDEFLEET_PACKAGES.get('hosts/' + hostname + '.json');
-      return Response.json(object ? { etag: object.etag, body: await object.json() } : null);
-    }
     if (url.pathname === '/fixture/publish') {
       const { app, modules, assets } = await request.json();
       for (const module of modules) await env.WIDEFLEET_PACKAGES.put('apps/' + app.appId + '/modules/' + module.hash, module.source);
       for (const asset of assets) await env.WIDEFLEET_PACKAGES.put('apps/' + app.appId + '/assets/' + asset.hash, asset.source);
       await env.WIDEFLEET_PACKAGES.put('versions/' + app.appId + '/' + app.version + '.json', JSON.stringify(app));
       const authority = env.WIDEFLEET_HOSTS.getByName(app.hostname);
-      const current = await authority.lookup(app.hostname);
-      const published = await authority.commit(app.hostname, current?.generation ?? 0, { state: 'serving', appId: app.appId, version: app.version, deploymentSequence: 0 });
+      const current = await authority.lookup();
+      const published = await authority.commit(current?.generation ?? 0, { state: 'serving', appId: app.appId, version: app.version, deploymentSequence: 0 });
       if (!published.committed) throw new Error('The fixture publication was not committed');
       await env.AUTH_CONFIG.put('apps/' + app.hostname, JSON.stringify({organizationId:"widefleet",appId:app.appId, access:{revision:1,groups:[]}}));
       return new Response(null, { status: 204 });
@@ -484,7 +460,7 @@ export default {
             async lookup(hostname) {
               hostStarted = true;
               if (mode === 'host-error') throw new Error('Synthetic host authority failure');
-              const record = await authority.lookup(hostname);
+              const record = await authority.lookup();
               if (mode === 'parallel' && !statusStarted) throw new Error('KV read did not start alongside the host lookup');
               return record;
             },

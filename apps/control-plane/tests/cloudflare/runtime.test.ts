@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Unstable_DevWorker } from "wrangler";
 import { cloudflareLog } from "@platform/app-runtime/logs";
-import { publishedApp, publishedHost, runtimeRelease } from "@platform/contracts";
+import { publishedApp, runtimeRelease } from "@platform/contracts";
 import type { HostRequest } from "@platform/app-runtime/hosts";
 import release from "@platform/app-runtime/release" with { type: "json" };
 import { z } from "zod";
@@ -704,134 +704,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     ).toEqual({ committed: true, record: { ...newer, generation: 1 } });
     expect(await hostAuthority({ action: "read", hostname: host })).toEqual({
       record: { ...newer, generation: 1 },
-    });
-  });
-
-  const legacyHost = async (
-    host: string,
-    record: z.input<typeof publishedHost>,
-    sequence: number,
-  ) =>
-    expect(
-      (
-        await fetchApp("/fixture/legacy-hosts", {
-          method: "PUT",
-          body: JSON.stringify({ hostname: host, record, sequence }),
-        })
-      ).status,
-    ).toBe(204);
-
-  const legacyWrite = async (host: string, record: z.input<typeof publishedHost>) =>
-    z.object({ written: z.boolean() }).parse(
-      await json("/fixture/legacy-hosts", {
-        method: "POST",
-        body: JSON.stringify({ hostname: host, record }),
-      }),
-    ).written;
-
-  const legacyObject = async (host: string) =>
-    z
-      .object({ etag: z.string(), body: z.json() })
-      .nullable()
-      .parse(await json(`/fixture/legacy-hosts?hostname=${host}`));
-
-  it("serves an earlier host record on its first lookup, with its sequence and removals", async () => {
-    const servingHost = `imported-${crypto.randomUUID()}.example.test`;
-    const removedHost = `imported-${crypto.randomUUID()}.example.test`;
-    const removedApp = crypto.randomUUID();
-
-    const imported = publishedApp.parse({
-      ...app,
-      version: crypto.randomUUID(),
-      hostname: servingHost,
-    });
-
-    await legacyHost(servingHost, imported, 9);
-    await legacyHost(removedHost, { deleted: true, appId: removedApp }, 4);
-    expect(
-      (
-        await fetchApp("/fixture/auth-route", {
-          method: "POST",
-          body: JSON.stringify({
-            hostname: servingHost,
-            value: JSON.stringify({
-              organizationId: "widefleet",
-              appId: app.appId,
-              access: { revision: 1, groups: [] },
-            }),
-          }),
-        })
-      ).status,
-    ).toBe(204);
-
-    const served = await fetchApp("/asset.txt", undefined, servingHost);
-
-    expect(served.status, await served.text()).toBe(200);
-    expect(await hostAuthority({ action: "read", hostname: servingHost })).toEqual({
-      record: {
-        state: "serving",
-        appId: app.appId,
-        version: imported.version,
-        deploymentSequence: 9,
-        generation: 1,
-      },
-    });
-    expect(await hostAuthority({ action: "read", hostname: removedHost })).toEqual({
-      record: { state: "removed", appId: removedApp, deploymentSequence: 4, generation: 1 },
-    });
-
-    // The import only reads the earlier record.
-    expect((await legacyObject(servingHost))?.body).toEqual(imported);
-  });
-
-  it("keeps an imported newer deployment when an older one retries after the switch", async () => {
-    const host = `imported-${crypto.randomUUID()}.example.test`;
-    const appId = crypto.randomUUID();
-
-    const newer = publishedApp.parse({
-      ...app,
-      appId,
-      version: crypto.randomUUID(),
-      hostname: host,
-    });
-
-    await legacyHost(host, newer, 9);
-
-    const older = {
-      state: "serving",
-      appId,
-      version: crypto.randomUUID(),
-      deploymentSequence: 5,
-    } as const;
-
-    const { record } = await hostAuthority({ action: "read", hostname: host });
-
-    expect(record).toMatchObject({ version: newer.version, deploymentSequence: 9 });
-    expect(
-      await hostAuthority({
-        action: "commit",
-        hostname: host,
-        expected: record?.generation ?? 0,
-        publication: older,
-      }),
-    ).toMatchObject({ committed: false, record: { version: newer.version } });
-  });
-
-  it("stores nothing for a lookup of an unknown hostname and finds a later first publication", async () => {
-    const host = `unknown-${crypto.randomUUID()}.example.test`;
-
-    for (let request = 0; request < 2; request++)
-      expect(await hostAuthority({ action: "read", hostname: host })).toEqual({ record: null });
-    expect(await legacyObject(host)).toBeNull();
-    expect(await json(`/fixture/legacy-hosts?hostname=${host}&stored`)).toEqual([]);
-
-    // An earlier control plane still running during a deployment.
-    const record = publishedApp.parse({ ...app, version: crypto.randomUUID(), hostname: host });
-
-    expect(await legacyWrite(host, record)).toBe(true);
-    expect((await hostAuthority({ action: "read", hostname: host })).record).toMatchObject({
-      state: "serving",
-      version: record.version,
     });
   });
 
