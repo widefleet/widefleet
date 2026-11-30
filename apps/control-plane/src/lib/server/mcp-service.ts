@@ -23,6 +23,8 @@ export interface McpMethod {
    * live, or change how the organization signs in or joins.
    */
   confirm?: (input: McpInput) => string | null;
+  /** Set for a method that changes network access, which it may do only once confirmed. */
+  network?: boolean;
 }
 
 export type McpInput = z.infer<ReturnType<typeof z.json>>;
@@ -250,10 +252,11 @@ export const createMcpManagement = (
     return {
       answered: verified.answered,
       /**
-       * Headers like the person's CLI credential. Network changes need the person's
-       * confirmation of the call, as they need an explicit `network:manage` CLI login.
+       * Headers like the person's CLI credential. `network` adds `network:manage`, which
+       * the dispatcher grants only to a network change the person confirmed, as the CLI
+       * grants it only to an explicit network login.
        */
-      async headers(confirmed: boolean) {
+      async headers(network: boolean) {
         const issuedAt = Math.floor(Date.now() / 1000);
 
         const { token } = await auth.api.signJWT({
@@ -261,7 +264,7 @@ export const createMcpManagement = (
             payload: {
               sub: userId,
               aud: apiResource(configuration),
-              scope: confirmed
+              scope: network
                 ? "platform:read platform:write network:manage"
                 : "platform:read platform:write",
               // Like an MCP CLI login, the organization is the sign-in's authority.

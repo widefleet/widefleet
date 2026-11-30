@@ -701,6 +701,7 @@ export const createApi = (runtime: Runtime) => {
       .meta({
         mcp: {
           name: "changeNetwork",
+          network: true,
           summary:
             "Allow or remove exact HTTPS origins an app's backend or browser code may reach.",
           confirm: (input) =>
@@ -1659,7 +1660,7 @@ export const createApi = (runtime: Runtime) => {
           : null;
 
         const details = Object.entries(fields)
-          .filter(([name]) => name !== "appId")
+          .filter(([name]) => !app || name !== "appId")
           .map(([name, value]) => `${name}: ${JSON.stringify(value)}`);
 
         const message = [
@@ -1687,7 +1688,9 @@ export const createApi = (runtime: Runtime) => {
         });
     }
 
-    const headers = await credential.headers(confirmation !== null);
+    const headers = await credential.headers(
+      confirmation !== null && entry.method.network === true,
+    );
     // A retried MCP call is a new request, as a repeated CLI command is.
     headers.set("idempotency-key", crypto.randomUUID());
     const acting = new Request(request.url, { method: "POST", headers });
