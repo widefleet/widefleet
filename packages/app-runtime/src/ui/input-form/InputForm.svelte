@@ -59,23 +59,16 @@
       .flatMap((entry) => (entry.type === "text" && entry.text ? [entry.text] : []))
       .join("\n");
 
-  // The model learns the outcome from the host; hosts differ in which path they offer.
+  // The model learns the outcome from the host. A message carries it, because some hosts
+  // that offer model context never show it to the model, which then repeats the call.
   const report = async (outcome: string) => {
     const host = app.getHostCapabilities();
     const content = [{ type: "text" as const, text: outcome }];
 
     // Delivery is best effort: the person already sees the outcome in the form.
-    if (host?.updateModelContext) await app.updateModelContext({ content }).catch(() => undefined);
-
-    if (host?.message)
-      await app
-        .sendMessage({
-          role: "user",
-          content: host.updateModelContext
-            ? [{ type: "text", text: "I answered the form." }]
-            : content,
-        })
-        .catch(() => undefined);
+    if (host?.message) await app.sendMessage({ role: "user", content }).catch(() => undefined);
+    else if (host?.updateModelContext)
+      await app.updateModelContext({ content }).catch(() => undefined);
   };
 
   const reply = async (action: "accept" | "decline") => {
@@ -122,11 +115,13 @@
       if (result.isError) {
         status = `The answer was not accepted. ${message}`;
         await report(
-          `The person answered the form for ${asked.call.method}, but the call failed: ${message}`,
+          `I answered the form for ${asked.call.method}, but the call failed: ${message}`,
         );
       } else {
         status = "Answer sent.";
-        await report(`The person answered the form for ${asked.call.method}. Result: ${message}`);
+        await report(
+          `I answered the form for ${asked.call.method}. It ran, so do not call it again. Result: ${message}`,
+        );
       }
     } catch (error) {
       status = `Sending failed: ${error instanceof Error ? error.message : String(error)}`;
