@@ -610,6 +610,19 @@ paths:
     expect(typed).toContain("} | Parent | (Item | Parent)[];");
   });
 
+  it("leaves out the string values named fields add to other keys of any string", () => {
+    const open = edited(
+      '"example.parent":{"type":"object","properties":{"id":{"type":"string"}}',
+      '"example.parent":{"type":"object","additionalProperties":{"type":"string"},"properties":{"id":{"type":"string"},"kind":{"type":"string","enum":["home","trip"]}}',
+    );
+
+    const typed = generateOpenapi(open, rules, service, "").files["src/api.ts"];
+
+    expect(typed).toContain(
+      'export type Parent = {\n  id?: string;\n  kind?: "home" | "trip";\n  [key: string]: string;\n} | null;',
+    );
+  });
+
   it("binds the navigation properties the rules name by address", () => {
     const parent = edited(
       '"parent":{"anyOf":[{"$ref":"#/components/schemas/example.parent"},{"type":"object","nullable":true}]}',
