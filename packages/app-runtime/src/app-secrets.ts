@@ -23,25 +23,24 @@ export const prepareAppSecrets = async (request: Request, environment: ParentEnv
   return Response.json({ result: { revision: input.revision } });
 };
 
-// Opened values of recently read revisions, most recently used last. A
-// revision is replaced only after a lost revision counter, so a warm isolate
-// reads each one once. Only
-// finished reads are kept: a pending read belongs to the request that started
-// it and may never settle once that request ends.
-const cacheLimit = 64;
+// The opened values of each app's latest read revision. A revision is replaced
+// only after a lost revision counter, so a warm isolate reads each one once,
+// and a new revision takes the place of the app's earlier one. Only finished
+// reads are kept: a pending read belongs to the request that started it and
+// may never settle once that request ends.
+const opened = new Map<
+  string,
+  { revision: number; values: z.infer<typeof appSecretPreparation>["values"] }
+>();
 
-const revisions = new Map<string, z.infer<typeof appSecretPreparation>["values"]>();
+const revisionValues = async (
+  environment: ParentEnvironment,
+  identity: { appId: string; revision: number },
+) => {
+  const cached = opened.get(identity.appId);
 
-const revisionValues = async (environment: ParentEnvironment, path: string) => {
-  const cached = revisions.get(path);
-
-  if (cached) {
-    revisions.delete(path);
-    revisions.set(path, cached);
-
-    return cached;
-  }
-
+  if (cached?.revision === identity.revision) return cached.values;
+  const path = secretKey(identity);
   const stored = await environment.WIDEFLEET_PACKAGES.get(path);
 
   // A missing revision may still be prepared, so it is not kept.
@@ -54,12 +53,7 @@ const revisionValues = async (environment: ParentEnvironment, path: string) => {
     snapshot.parse(await stored.json()).ciphertext,
   );
 
-  revisions.set(path, values);
-
-  for (const key of revisions.keys()) {
-    if (revisions.size <= cacheLimit) break;
-    revisions.delete(key);
-  }
+  opened.set(identity.appId, { revision: identity.revision, values });
 
   return values;
 };
@@ -73,9 +67,7 @@ export class AppSecrets extends WorkerEntrypoint<
 
     // Revision 0 is an app without secrets; it is never prepared.
     const values =
-      this.ctx.props.revision > 0
-        ? await revisionValues(this.env, secretKey(this.ctx.props))
-        : null;
+      this.ctx.props.revision > 0 ? await revisionValues(this.env, this.ctx.props) : null;
 
     if (!values || !Object.hasOwn(values, name)) throw new Error("App secret is not configured");
 
