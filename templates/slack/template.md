@@ -77,7 +77,6 @@ Slack account, and apps act as that person.
          - team.billing:read
          - team.preferences:read
          - team:read
-         - tokens.basic
          - usergroups:read
          - usergroups:write
          - users.profile:read

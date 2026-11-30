@@ -149,22 +149,6 @@ export const operations = {
     pageable: false,
     change: null,
   },
-  migrationExchange: {
-    httpMethod: "GET",
-    path: "/migration.exchange",
-    pathParameters: {},
-    queryParameters: {
-      users: ["users", ",", true],
-      team_id: ["team_id", ",", false],
-      to_old: ["to_old", ",", false],
-    },
-    headerParameters: {},
-    body: null,
-    bodyRequired: false,
-    response: "json",
-    pageable: false,
-    change: null,
-  },
   conversationsList: {
     httpMethod: "GET",
     path: "/conversations.list",

@@ -28,6 +28,8 @@
 //   serve classic apps;
 // - `apps.icon.set`, which takes a configuration scope, and
 //   `apps.activities.list`, which takes a workflow app's service token;
+// - `migration.exchange`, whose scope `tokens.basic` Slack refuses as a user
+//   scope in an app's manifest;
 // - methods Slack retired: `files.upload` on November 12, 2025, `stars.*`,
 //   whose saved items people no longer see since Later replaced them, and
 //   `users.setActive`, which does nothing.
@@ -62,7 +64,6 @@ const offered = {
   "team.preferences.list": "read",
   "team.profile.get": null,
   "emoji.list": null,
-  "migration.exchange": null,
 
   // Conversations
   "conversations.list": null,

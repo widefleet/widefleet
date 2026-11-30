@@ -3652,45 +3652,6 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
   }
 
   /**
-   * For Enterprise organization workspaces, map local user IDs to global user IDs
-   *
-   * Needs the user scope `tokens.basic`.
-   *
-   * Rate limit: Tier 2.
-   */
-  async migrationExchange(input: { users: string[]; team_id?: string; to_old?: boolean }): Promise<
-    SlackResult<{
-      /**
-       * Whether the call succeeded; always `true` in results.
-       */
-      ok: boolean;
-      /**
-       * Warnings about the call, such as a deprecated argument, separated by commas.
-       */
-      warning?: string;
-      team_id: string;
-      enterprise_id: string;
-      user_id_map: JsonObject;
-      invalid_user_ids?: string[];
-      /**
-       * The cursor of the next page and any warnings.
-       */
-      response_metadata?: {
-        /**
-         * The cursor of the next page; empty or missing on the last page.
-         */
-        next_cursor?: string;
-        warnings?: string[];
-        messages?: string[];
-        [key: string]: JsonValue;
-      };
-      [key: string]: JsonValue;
-    }>
-  > {
-    return run(this.env, this.ctx.props, "migrationExchange", input);
-  }
-
-  /**
    * Lists all channels in a Slack team.
    *
    * Needs the user scope `groups:read` or `im:read` or `mpim:read` or `channels:read`.

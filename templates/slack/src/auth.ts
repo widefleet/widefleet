@@ -64,7 +64,6 @@ export const scopes = [
   "team.billing:read",
   "team.preferences:read",
   "team:read",
-  "tokens.basic",
   "usergroups:read",
   "usergroups:write",
   "users.profile:read",
