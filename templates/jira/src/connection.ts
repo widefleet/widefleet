@@ -112,7 +112,8 @@ export const accountConnection = (environment: Environment, properties: Properti
     const config = await configuration();
 
     if (config.status !== "configured")
-      return redirect(completionUrl ? `${completionUrl}&error=setup` : "/");
+      // Its page tells an administrator what to set up.
+      return redirect("/");
     const auth = authentication(environment, identity, id, config.credentials);
 
     const established = await auth.api.establishSession({
@@ -171,10 +172,6 @@ export const accountConnection = (environment: Environment, properties: Properti
     disconnect,
     prepare: async (input: { completionUrl: string }) => {
       const { id } = await context();
-      const config = await configuration();
-
-      if (config.status !== "configured")
-        throw new Error("The connector requires administrator setup");
 
       return connectionLaunch(environment.DB, id, environment.WIDEFLEET_ORIGIN).prepare(input);
     },
@@ -264,7 +261,7 @@ export const accountConnection = (environment: Environment, properties: Properti
 
           if (!completionUrl)
             return new Response(
-              "This connection link expired or was already used. Return to Widefleet and try again.",
+              "This connection link expired or was already used. Go back and open it again.",
               {
                 status: 410,
                 headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
@@ -278,7 +275,7 @@ export const accountConnection = (environment: Environment, properties: Properti
 
         if (!completionUrl)
           return new Response(
-            "This connection has already completed or expired. Return to Widefleet to check your connection.",
+            "This connection has already completed or expired. Go back to check your connection.",
             {
               status: 410,
               headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
@@ -286,7 +283,8 @@ export const accountConnection = (environment: Environment, properties: Properti
           );
         const destination = new URL(completionUrl);
 
-        if (url.searchParams.has("error")) destination.searchParams.set("connectionError", "1");
+        if (url.searchParams.has("error"))
+          destination.searchParams.set("connectionError", "failed");
 
         return redirect(destination.href);
       }

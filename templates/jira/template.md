@@ -24,7 +24,7 @@ uses your own Atlassian OAuth 2.0 app:
    sprints (`read`, `write`, `delete`), epics and issues (`read`, `write`),
    with `read:issue-details:jira`, `read:jql:jira` and `read:project:jira`.
 3. Under **Authorization**, set the callback URL to
-   `https://YOUR-APP-URL/auth/callback/atlassian`.
+   `https://YOUR-APP-HOST/auth/callback/atlassian`.
 4. Under **Distribution**, turn on sharing, so people outside your developer
    account can connect.
 5. Under **Settings**, copy the client ID and secret and save them as
