@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const networkOrigin = z.string().refine((value) => {
+const exactHttpsOrigin = (value: string) => {
   const url = URL.parse(value);
 
   return (
@@ -11,7 +11,27 @@ export const networkOrigin = z.string().refine((value) => {
     !url.username &&
     !url.password
   );
-}, "Use an exact HTTPS origin, for example https://api.example.com (no path or wildcard)");
+};
+
+const networkOrigin = z
+  .string()
+  .refine(
+    exactHttpsOrigin,
+    "Use an exact HTTPS origin, for example https://api.example.com (no path or wildcard)",
+  );
+
+/**
+ * An origin to allow or remove. Only HTTPS origins are allowed, so a host such as
+ * `api.example.com` names its origin; some AI clients rewrite URLs in tool arguments but
+ * leave hosts intact.
+ */
+export const networkOriginInput = z
+  .string()
+  .overwrite((value) => (value.includes("://") ? value : `https://${value}`))
+  .refine(
+    exactHttpsOrigin,
+    "Use an exact HTTPS origin or host, for example https://api.example.com or api.example.com (no path or wildcard)",
+  );
 
 const origins = z
   .array(networkOrigin)
@@ -44,7 +64,10 @@ export const networkSnapshot = z.strictObject({
 export const networkChange = z.strictObject({
   target: z.enum(["backend", "browser"]),
   action: z.enum(["allow", "deny"]),
-  origins: z.array(networkOrigin).min(1),
+  origins: z
+    .array(networkOriginInput)
+    .min(1)
+    .describe("Hosts such as api.example.com, or HTTPS origins such as https://api.example.com."),
 });
 
 /** Applies the current lists again after a failed activation, without changing them. */

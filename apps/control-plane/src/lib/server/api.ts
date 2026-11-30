@@ -721,7 +721,7 @@ export const createApi = (runtime: Runtime) => {
           name: "changeNetwork",
           network: true,
           summary:
-            "Allow or remove exact HTTPS origins an app's backend or browser code may reach.",
+            "Allow or remove the HTTPS origins an app's backend or browser code may reach, named by host such as api.example.com.",
           confirm: (input) =>
             networkAction.safeParse(input).data?.action === "deny"
               ? "Stop this app from reaching these origins."

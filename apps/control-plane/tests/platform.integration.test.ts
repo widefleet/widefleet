@@ -2020,6 +2020,9 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       (await json(path, "PATCH", { ...change, origins: ["http://api.example.test"] }, combined))
         .status,
     ).toBe(400);
+    expect(
+      (await json(path, "PATCH", { ...change, origins: ["api.example.test/v1"] }, combined)).status,
+    ).toBe(400);
 
     const deniedCsrf = await api(
       new Request(`${apiResource(environment.configuration)}${path}`, {
@@ -2060,6 +2063,16 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     );
 
     expect(repeated.revision).toBe(saved.revision);
+
+    // A host names the same HTTPS origin, so allowing it again changes nothing.
+    const byHost = contract.networkState.parse(
+      await (
+        await json(path, "PATCH", { ...change, origins: ["api.example.test"] }, combined)
+      ).json(),
+    );
+
+    expect(byHost.revision).toBe(saved.revision);
+    expect(byHost.policy.backend).toEqual(saved.policy.backend);
 
     const removed = contract.networkState.parse(
       await (

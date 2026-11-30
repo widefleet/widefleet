@@ -334,5 +334,16 @@ describe("Widefleet management through MCP", () => {
     expect(z.object({ message: z.string() }).parse(await origin.json()).message).toContain(
       "origins.0",
     );
+
+    // A host is valid input: clients that rewrite URLs in tool arguments leave hosts intact.
+    const host = await management(await statement(ownerObject), "changeNetwork", {
+      appId: crypto.randomUUID(),
+      target: "backend",
+      action: "allow",
+      origins: ["api.example.test"],
+    });
+
+    expect(host.status, await host.clone().text()).toBe(200);
+    expect(await host.json()).toMatchObject({ resultType: "input_required" });
   });
 });
