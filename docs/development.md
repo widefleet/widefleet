@@ -134,6 +134,8 @@ Better Auth 1.7.27 supports SvelteKit 3 without a peer-dependency exception. Its
 
 Templates install standalone, so each declares the patches it needs in its own `pnpm-workspace.yaml` and carries copies of the root patch files; `apps/control-plane/tests/template-patches.test.ts` keeps them identical. That file makes a template directory its own pnpm workspace: run pnpm commands for templates from the repository root, such as `pnpm -r --filter './templates/*' typecheck`. A pnpm command inside a template directory installs it standalone.
 
+An installed template is a standalone project, so each template commits its own `pnpm-lock.yaml`, and server builds of installed apps run `pnpm install --frozen-lockfile` in it. After changing a template's `package.json`, `pnpm-workspace.yaml` or patches, run `pnpm install --lockfile-only` in its directory. `pnpm check:templates`, part of `pnpm check`, fails when a template's lockfile is missing or stale.
+
 The TypeScript version remains 6.0.3 for the selected Svelte compiler integration. Keep compiler upgrades covered by the starter and control-plane checks.
 
 GitHub Actions dependencies are locked in `.github/workflows/actions.lock`, and the runner executes the commits recorded there. After adding a workflow or changing a `uses:` reference, run `gh actions-lock` from the [`github/gh-actions-lock`](https://github.com/github/gh-actions-lock) extension and commit the lockfile with the workflow change. The `Check` workflow fails while the lockfile is stale.
