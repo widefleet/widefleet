@@ -54,11 +54,6 @@
         alt: `Screenshot ${number} of ${listing.displayName}`,
       }))}
     />
-  {:else if editable}
-    <p class="text-muted-foreground text-xs">
-      To show screenshots here, deploy up to ten images with the app's static files as
-      <code>screenshots/1.png</code>, <code>2.png</code> and so on.
-    </p>
   {/if}
   <div class="max-w-2xl space-y-8">
     {#if editable}
