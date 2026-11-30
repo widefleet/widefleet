@@ -58,7 +58,7 @@
     try {
       await navigator.clipboard.writeText(data.createPrompt);
       uncopied = false;
-      toast.success("Prompt copied.", { description: "Paste it into your agent." });
+      toast.success("Prompt copied.", { description: "Paste it into your AI assistant." });
     } catch {
       uncopied = true;
     }
@@ -88,9 +88,9 @@
       <DropdownMenu.Content align="end" class="w-72">
         <DropdownMenu.Item class="items-start gap-3 p-2.5" onSelect={copyPrompt}>
           <span class="flex-1"
-            ><span class="block font-medium">Build with your agent</span><span
+            ><span class="block font-medium">Build with your AI assistant</span><span
               class="text-muted-foreground block text-xs"
-              >Copy a prompt and tell your agent what you need.</span
+              >Copy a prompt and tell your AI assistant what you need.</span
             ></span
           >
           <Copy class="text-muted-foreground mt-0.5" />
@@ -112,7 +112,7 @@
 {#if uncopied}
   <!-- A text area takes keyboard focus, so the prompt can be selected without a pointer. -->
   <div class="mt-6 space-y-2">
-    <Label for="create-prompt">Prompt for your agent</Label>
+    <Label for="create-prompt">Prompt for your AI assistant</Label>
     <Textarea
       id="create-prompt"
       readonly

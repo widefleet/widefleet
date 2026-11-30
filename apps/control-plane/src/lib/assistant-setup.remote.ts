@@ -10,8 +10,8 @@ const cliDefaultPlatform = "https://app.widefleet.com";
 // The MCP server the Widefleet plugin connects. Keep in sync with plugins/widefleet/.mcp.json.
 const pluginMcpUrl = "https://mcp.widefleet.app/mcp";
 
-// What an agent needs to connect to this installation.
-export const getAgentSetup = query(async () => {
+// What an AI assistant needs to connect to this installation.
+export const getAssistantSetup = query(async () => {
   if (!getRequestEvent().locals.user) error(401, "Sign in to continue");
   const { configuration } = await getRuntime();
   const mcpUrl = `${platformServiceOrigin(configuration, "mcp")}/mcp`;

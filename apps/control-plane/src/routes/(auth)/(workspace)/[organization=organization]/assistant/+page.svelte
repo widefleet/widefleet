@@ -1,26 +1,28 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { getAgentSetup } from "#lib/agent-setup.remote";
+  import { replaceState } from "$app/navigation";
+  import { getAssistantSetup } from "#lib/assistant-setup.remote";
   import PageHeading from "#shadcn/components/PageHeading.svelte";
   import CopyValue from "#shadcn/components/CopyValue.svelte";
   import AgentPromptCard from "#shadcn/components/AgentPromptCard.svelte";
   import Feedback from "#shadcn/components/Feedback.svelte";
   import GuideText, { type GuidePart } from "#shadcn/components/GuideText.svelte";
   import { Button } from "@platform/ui/button";
+  import * as Tabs from "@platform/ui/tabs";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import Plug from "@lucide/svelte/icons/plug";
-  import claude from "#shadcn/assets/agents/claude.svg?inline";
-  import openai from "#shadcn/assets/agents/openai.svg?inline";
-  import openaiDark from "#shadcn/assets/agents/openai-dark.svg?inline";
-  import cursor from "#shadcn/assets/agents/cursor.svg?inline";
-  import cursorDark from "#shadcn/assets/agents/cursor-dark.svg?inline";
-  import vscode from "#shadcn/assets/agents/vscode.svg?inline";
+  import claude from "#shadcn/assets/assistants/claude.svg?inline";
+  import openai from "#shadcn/assets/assistants/openai.svg?inline";
+  import openaiDark from "#shadcn/assets/assistants/openai-dark.svg?inline";
+  import cursor from "#shadcn/assets/assistants/cursor.svg?inline";
+  import cursorDark from "#shadcn/assets/assistants/cursor-dark.svg?inline";
+  import vscode from "#shadcn/assets/assistants/vscode.svg?inline";
 
-  const setup = $derived(await getAgentSetup());
+  const setup = $derived(await getAssistantSetup());
 
   type Step = { text: GuidePart[]; copy?: { value: string; label: string } };
 
-  type Agent = {
+  type Assistant = {
     id: string;
     name: string;
     method: string;
@@ -43,8 +45,8 @@
     text: ["Click ", { ui: label }, " and confirm the installation."],
   });
 
-  // Claude comes first and opens when no other agent is chosen.
-  const claudeGuide = $derived<Agent>({
+  // Claude comes first and opens when no other assistant is chosen.
+  const claudeGuide = $derived<Assistant>({
     id: "claude",
     name: "Claude",
     method: "Custom connector",
@@ -92,7 +94,7 @@
     ],
   });
 
-  const agents = $derived<Agent[]>([
+  const assistants = $derived<Assistant[]>([
     claudeGuide,
     {
       id: "chatgpt",
@@ -213,11 +215,11 @@
     {
       id: "other",
       name: "Other",
-      method: "Any agent with remote MCP",
+      method: "Any AI assistant with remote MCP",
       steps: [
         {
           text: [
-            "In your agent's settings, add a remote MCP server named ",
+            "In your AI assistant's settings, add a remote MCP server named ",
             { ui: "Widefleet" },
             ".",
           ],
@@ -237,9 +239,29 @@
     },
   ]);
 
-  const selected = $derived(
-    agents.find((agent) => agent.id === page.url.searchParams.get("agent")) ?? claudeGuide,
-  );
+  // The URL keeps the choice, so a shared link opens the same guide.
+  let chosen = $state(page.url.searchParams.get("assistant"));
+
+  const selected = $derived(assistants.find((assistant) => assistant.id === chosen) ?? claudeGuide);
+
+  // Other stands for any assistant, so the text addresses the member's own.
+  const target = $derived(selected.id === "other" ? "your AI assistant" : selected.name);
+
+  const choose = (id: string) => {
+    chosen = id;
+    const url = new URL(page.url.href);
+    url.searchParams.set("assistant", id);
+    replaceState(url, page.state);
+  };
+
+  // On a phone the tabs scroll sideways, so a guide opened by link keeps its tab in view.
+  let tabList = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    tabList
+      ?.querySelector(`[data-assistant="${selected.id}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
 
   const prompt =
     $derived(`Use Widefleet, which I connected over MCP at ${setup.mcpUrl}. If you can't use Widefleet's tools yet, help me connect it first: add it as a remote MCP server with OAuth if you can, otherwise show me where to add it in your settings, then guide me through the sign-in and check that the tools work.
@@ -253,108 +275,124 @@ Then walk me through Widefleet and publish my first app with me:
 If a step fails, fix the cause or help me fix it, then continue.`);
 </script>
 
-{#snippet logo(agent: Agent, size: string)}
-  {#if agent.logo}
-    <img src={agent.logo.light} alt="" class={`${size} ${agent.logo.scale ?? ""} dark:hidden`} />
+{#snippet logo(assistant: Assistant, size: string)}
+  {#if assistant.logo}
     <img
-      src={agent.logo.dark}
+      src={assistant.logo.light}
       alt=""
-      class={`${size} ${agent.logo.scale ?? ""} hidden dark:block`}
+      class={`${size} ${assistant.logo.scale ?? ""} dark:hidden`}
+    />
+    <img
+      src={assistant.logo.dark}
+      alt=""
+      class={`${size} ${assistant.logo.scale ?? ""} hidden dark:block`}
     />
   {:else}
     <Plug class={`${size} text-muted-foreground`} />
   {/if}
 {/snippet}
 
-<svelte:head><title>Connect your agent · Widefleet</title></svelte:head>
+<svelte:head><title>Connect your AI assistant · Widefleet</title></svelte:head>
 <PageHeading
-  title="Connect your agent"
+  title="Connect your AI assistant"
   description="Use your organization's apps from your AI assistant, and build and publish new ones with it."
 />
 
-<nav aria-label="Choose your agent" class="mt-7 flex flex-wrap gap-2">
-  {#each agents as agent (agent.id)}
-    {@const current = agent.id === selected.id}
-    <a
-      href={`?agent=${agent.id}`}
-      data-sveltekit-replacestate
-      data-sveltekit-reset="false"
-      aria-current={current ? "page" : undefined}
-      class={`flex h-10 items-center gap-2 rounded-lg border px-3 text-sm transition-colors ${current ? "bg-muted text-foreground border-foreground/20 font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
+<Tabs.Root value={selected.id} onValueChange={choose} class="mt-7 gap-0">
+  <div class="overflow-x-auto border-b">
+    <Tabs.List
+      bind:ref={tabList}
+      variant="line"
+      aria-label="Choose your AI assistant"
+      class="h-11 w-max justify-start pb-1"
     >
-      {@render logo(agent, "size-4")}
-      {agent.name}
-    </a>
-  {/each}
-</nav>
-
-<section aria-labelledby="agent-guide-heading" class="mt-5 overflow-hidden rounded-xl border">
-  <header class="flex flex-wrap items-center gap-3 border-b px-5 py-4">
-    <span class="bg-background grid size-9 shrink-0 place-items-center rounded-lg border">
-      {@render logo(selected, "size-5")}
-    </span>
-    <div class="min-w-0 flex-1 basis-40">
-      <h2 id="agent-guide-heading" class="text-sm font-semibold">
-        Add Widefleet to {selected.name}
-      </h2>
-      <p class="text-muted-foreground text-xs">{selected.method}</p>
-    </div>
-    {#if selected.link}
-      <Button
-        href={selected.link.href}
-        target={selected.link.href.startsWith("https:") ? "_blank" : undefined}
-        rel="noreferrer"
-        variant="outline"
-        size="sm"
-      >
-        {selected.link.label}<ArrowUpRight />
-      </Button>
-    {/if}
-  </header>
-  <div class="space-y-4 px-5 py-5">
-    {#if selected.hosted && setup.local}
-      <Feedback>
-        {selected.name} connects from its own servers and cannot reach this local installation. Use Claude
-        Code, Codex, Cursor or VS Code on this computer.
-      </Feedback>
-    {/if}
-    <ol class="text-muted-foreground space-y-4 text-sm leading-6">
-      {#each selected.steps as step, index (index)}
-        <li class="flex gap-3">
-          <span
-            aria-hidden="true"
-            class="text-foreground grid size-6 shrink-0 place-items-center rounded-full border text-xs tabular-nums"
-          >
-            {index + 1}
-          </span>
-          <div class="min-w-0 flex-1">
-            <p><GuideText parts={step.text} /></p>
-            {#if step.copy}
-              <div class="mt-2"><CopyValue value={step.copy.value} label={step.copy.label} /></div>
-            {/if}
-          </div>
-        </li>
+      {#each assistants as assistant (assistant.id)}
+        <Tabs.Trigger value={assistant.id} data-assistant={assistant.id} class="flex-none px-2.5">
+          {@render logo(assistant, "size-4")}
+          {assistant.name}
+        </Tabs.Trigger>
       {/each}
-    </ol>
+    </Tabs.List>
   </div>
-  {#if selected.note}
-    <footer class="bg-muted/40 text-muted-foreground border-t px-5 py-3 text-xs leading-5">
-      <p><GuideText parts={selected.note} /></p>
-    </footer>
-  {/if}
-</section>
+  {#each assistants as assistant (assistant.id)}
+    <Tabs.Content value={assistant.id} class="mt-5">
+      {#if assistant.id === selected.id}
+        <section
+          aria-labelledby="assistant-guide-heading"
+          class="overflow-hidden rounded-xl border"
+        >
+          <header class="flex flex-wrap items-center gap-3 border-b px-5 py-4">
+            <span class="bg-background grid size-9 shrink-0 place-items-center rounded-lg border">
+              {@render logo(selected, "size-5")}
+            </span>
+            <div class="min-w-0 flex-1 basis-40">
+              <h2 id="assistant-guide-heading" class="text-sm font-semibold">
+                Add Widefleet to {target}
+              </h2>
+              <p class="text-muted-foreground text-xs">{selected.method}</p>
+            </div>
+            {#if selected.link}
+              <Button
+                href={selected.link.href}
+                target={selected.link.href.startsWith("https:") ? "_blank" : undefined}
+                rel="noreferrer"
+                variant="outline"
+                size="sm"
+              >
+                {selected.link.label}<ArrowUpRight />
+              </Button>
+            {/if}
+          </header>
+          <div class="space-y-4 px-5 py-5">
+            {#if selected.hosted && setup.local}
+              <Feedback>
+                {selected.name} connects from its own servers and cannot reach this local installation.
+                Use Claude Code, Codex, Cursor or VS Code on this computer.
+              </Feedback>
+            {/if}
+            <ol class="text-muted-foreground space-y-4 text-sm leading-6">
+              {#each selected.steps as step, index (index)}
+                <li class="flex gap-3">
+                  <span
+                    aria-hidden="true"
+                    class="text-foreground grid size-6 shrink-0 place-items-center rounded-full border text-xs tabular-nums"
+                  >
+                    {index + 1}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <p><GuideText parts={step.text} /></p>
+                    {#if step.copy}
+                      <div class="mt-2">
+                        <CopyValue value={step.copy.value} label={step.copy.label} />
+                      </div>
+                    {/if}
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          </div>
+          {#if selected.note}
+            <footer class="bg-muted/40 text-muted-foreground border-t px-5 py-3 text-xs leading-5">
+              <p><GuideText parts={selected.note} /></p>
+            </footer>
+          {/if}
+        </section>
+      {/if}
+    </Tabs.Content>
+  {/each}
+</Tabs.Root>
 
 <AgentPromptCard
   id="first-app"
   class="mt-5"
   title="Publish your first app"
-  description={`Paste this into ${selected.id === "other" ? "your agent" : selected.name}. It walks you through Widefleet and builds your first app with you.`}
+  description={`Paste this into ${target}. It walks you through Widefleet and builds your first app with you.`}
   {prompt}
 />
 
-<section aria-labelledby="cli-heading" class="mt-10 max-w-2xl">
-  <h2 id="cli-heading" class="text-sm font-semibold">Use the CLI yourself</h2>
-  <p class="text-muted-foreground mt-1 text-sm leading-6">
+<details class="bg-muted/30 mt-10 max-w-2xl rounded-lg border p-4">
+  <summary class="text-sm font-medium">Use the CLI yourself</summary>
+  <p class="text-muted-foreground mt-3 text-sm leading-6">
     Install the Widefleet CLI, then sign in and approve the code in your browser.
   </p>
   <div class="mt-3 space-y-2">
@@ -364,4 +402,4 @@ If a step fails, fix the cause or help me fix it, then continue.`);
     />
     <CopyValue value={setup.cliLogin} label="Copy sign-in command" />
   </div>
-</section>
+</details>

@@ -73,17 +73,17 @@ test.afterEach(async ({ browserName }, info) => {
     await info.attach(`${browserName}-server-log`, { body: logs, contentType: "text/plain" });
 });
 
-test("guides a member to connect an agent to this installation", async ({ browser }) => {
+test("guides a member to connect an AI assistant to this installation", async ({ browser }) => {
   const person = environment.users.createUser({
-    name: "Agent Setup",
-    email: `agent-setup-${crypto.randomUUID()}@example.test`,
+    name: "Assistant Setup",
+    email: `assistant-setup-${crypto.randomUUID()}@example.test`,
   });
 
   await environment.users.saveUser(person);
   const id = crypto.randomUUID();
   await environment.database.db.insert(organization).values({
     id,
-    name: "Agent Setup",
+    name: "Assistant Setup",
     slug: id,
     createdAt: new Date(),
   });
@@ -113,34 +113,46 @@ test("guides a member to connect an agent to this installation", async ({ browse
     const page = await context.newPage();
     await page.goto(`/${id}`);
     await page.waitForLoadState("networkidle");
-    await page.getByRole("complementary").getByRole("link", { name: "Connect your agent" }).click();
-    await expect(page.getByRole("heading", { name: "Connect your agent", level: 1 })).toBeVisible();
+    await page
+      .getByRole("complementary")
+      .getByRole("link", { name: "Connect your AI assistant" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Connect your AI assistant", level: 1 }),
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Add Widefleet to Claude" })).toBeVisible();
 
     // The installation's MCP server, which hosted assistants cannot reach on a local domain.
     const mcpUrl = "https://mcp.apps.localhost/mcp";
     await expect(page.getByText(mcpUrl, { exact: true })).toBeVisible();
     await expect(page.getByText("cannot reach this local installation")).toBeVisible();
-    await expect(
-      page.getByText(`widefleet login --url ${environment.configuration.PLATFORM_URL}`),
-    ).toBeVisible();
+
+    // The CLI stays folded away below the guides.
+    const login = page.getByText(`widefleet login --url ${environment.configuration.PLATFORM_URL}`);
+    await expect(login).toBeHidden();
+    await page.getByText("Use the CLI yourself").click();
+    await expect(login).toBeVisible();
 
     // The Widefleet plugin names Widefleet Cloud, so another installation adds its own server.
-    await page.getByRole("link", { name: "Claude Code" }).click();
-    await expect(page).toHaveURL(/\?agent=claude-code$/);
+    await page.getByRole("tab", { name: "Claude Code" }).click();
+    await expect(page).toHaveURL(/\?assistant=claude-code$/);
     await expect(page.getByRole("heading", { name: "Add Widefleet to Claude Code" })).toBeVisible();
     await expect(
       page.getByText(`claude mcp add --transport http widefleet ${mcpUrl}`),
     ).toBeVisible();
     await expect(page.getByText("cannot reach this local installation")).toBeHidden();
 
-    await page.getByRole("link", { name: "Cursor" }).click();
+    await page.getByRole("tab", { name: "Cursor" }).click();
     const cursor = page.getByRole("link", { name: "Open in Cursor" });
     await expect(cursor).toHaveAttribute(
       "href",
       `cursor://anysphere.cursor-deeplink/mcp/install?name=widefleet&config=${btoa(JSON.stringify({ url: mcpUrl }))}`,
     );
     await expect(page.getByRole("button", { name: "Copy prompt" })).toBeVisible();
+
+    // A shared link opens the same guide.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Add Widefleet to Cursor" })).toBeVisible();
   } finally {
     await context.close();
   }

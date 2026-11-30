@@ -70,10 +70,10 @@
   {#if apps.length === 0}
     <EmptyState
       title="No apps to discover yet"
-      description="Apps appear here once their owners show them on Home. Build the first one with your agent."
+      description="Apps appear here once their owners show them on Home. Build the first one with your AI assistant."
       >{#snippet icon()}<LayoutGrid />{/snippet}
       <div class="flex flex-wrap justify-center gap-2">
-        <Button href={workspace.path("/agent")}>Connect your agent</Button><Button
+        <Button href={workspace.path("/assistant")}>Connect your AI assistant</Button><Button
           href={workspace.path("/apps")}
           variant="outline">Go to Manage</Button
         >

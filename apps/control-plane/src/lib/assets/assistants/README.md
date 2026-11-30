@@ -1,4 +1,4 @@
-# Agent logos
+# AI assistant logos
 
 The logos are downloaded unchanged from their publishers:
 

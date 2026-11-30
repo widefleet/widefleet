@@ -151,8 +151,8 @@
   {/if}
   <AgentPromptCard
     id="setup"
-    title="Set up with your agent"
-    description="Copy the prompt into your agent. It deploys the app to this organization and guides you through configuration."
+    title="Set up with your AI assistant"
+    description="Copy the prompt into your AI assistant. It deploys the app to this organization and guides you through configuration."
     prompt={template.prompt}
     class="mt-8"
   />

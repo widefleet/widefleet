@@ -8,7 +8,7 @@
   import Link2 from "@lucide/svelte/icons/link-2";
   import Users from "@lucide/svelte/icons/users";
   import Settings2 from "@lucide/svelte/icons/settings-2";
-  import Bot from "@lucide/svelte/icons/bot";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Menu from "@lucide/svelte/icons/menu";
@@ -147,8 +147,8 @@
     currentPath === item.href || item.paths.some((prefix) => currentPath.startsWith(prefix));
 
   const section = $derived(
-    currentPath === "/agent"
-      ? "Connect your agent"
+    currentPath === "/assistant"
+      ? "Connect your AI assistant"
       : (navigation.find((item) => active(item))?.label ?? "Workspace"),
   );
 
@@ -338,10 +338,10 @@
     {@render navigationLinks()}
     <div class="mt-auto space-y-3 pt-8">
       <a
-        href={path("/agent")}
-        aria-current={currentPath === "/agent" ? "page" : undefined}
-        class={`hover:text-foreground hover:bg-sidebar-accent flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] ${currentPath === "/agent" ? "bg-sidebar-accent text-foreground font-medium" : "text-muted-foreground"}`}
-        ><Bot class="size-4" />Connect your agent</a
+        href={path("/assistant")}
+        aria-current={currentPath === "/assistant" ? "page" : undefined}
+        class={`hover:text-foreground hover:bg-sidebar-accent flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] ${currentPath === "/assistant" ? "bg-sidebar-accent text-foreground font-medium" : "text-muted-foreground"}`}
+        ><Sparkles class="size-4" />Connect your AI assistant</a
       >
       <div class="border-t pt-3">
         <DropdownMenu.Root>
@@ -399,8 +399,8 @@
             <Button href={path("/account")} variant="ghost" class="w-full justify-start"
               ><Users />Your account</Button
             >
-            <Button href={path("/agent")} variant="ghost" class="w-full justify-start"
-              ><Bot />Connect your agent</Button
+            <Button href={path("/assistant")} variant="ghost" class="w-full justify-start"
+              ><Sparkles />Connect your AI assistant</Button
             ><Button
               variant="ghost"
               class="w-full justify-start"
