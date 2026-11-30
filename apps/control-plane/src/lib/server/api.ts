@@ -27,6 +27,8 @@ const accessGroups = z.object({ groups: z.array(z.string()) });
 
 const workflowAction = z.object({ request: z.object({ action: z.string() }) });
 
+const networkAction = z.object({ action: z.string() });
+
 const apiOperation = async <T>(operation: () => Promise<T>) => {
   try {
     return await operation();
@@ -682,6 +684,13 @@ export const createApi = (runtime: Runtime) => {
       ),
     network: deployRead
       .route({ method: "GET", path: "/apps/{appId}/network" })
+      .meta({
+        mcp: {
+          name: "network",
+          summary:
+            "Show the origins an app may reach from its backend and browser code, the ones its deployment requests, and whether the policy is active.",
+        },
+      })
       .input(contract.appPath)
       .output(contract.networkState)
       .handler(async ({ context, input }) =>
@@ -689,6 +698,18 @@ export const createApi = (runtime: Runtime) => {
       ),
     changeNetwork: manageNetwork
       .route({ method: "PATCH", path: "/apps/{appId}/network" })
+      .meta({
+        mcp: {
+          name: "changeNetwork",
+          network: true,
+          summary:
+            "Allow or remove exact HTTPS origins an app's backend or browser code may reach.",
+          confirm: (input) =>
+            networkAction.safeParse(input).data?.action === "deny"
+              ? "Stop this app from reaching these origins."
+              : "Let this app reach these origins.",
+        },
+      })
       .input(contract.appPath.extend(contract.networkChange.shape))
       .output(contract.networkState)
       .handler(async ({ context, input }) => {
@@ -1067,7 +1088,7 @@ export const createApi = (runtime: Runtime) => {
         mcp: {
           name: "installTemplate",
           summary:
-            "Install a template as a new app. Templates that require secrets are installed in the Widefleet console or CLI.",
+            "Install a template as a new app. Its declared network origins stay requested until changeNetwork allows them. Templates that require secrets are installed in the Widefleet console or CLI.",
           omit: ["secrets"],
         },
       })
@@ -1586,7 +1607,7 @@ export const createApi = (runtime: Runtime) => {
       });
 
     if (method === undefined) {
-      const acting = new Request(request.url, { headers: credential.headers });
+      const acting = new Request(request.url, { headers: await credential.headers(false) });
       principals.set(acting, unwrap(await runtime.identity.authenticate(acting, "platform:read")));
 
       return Response.json((documentation ??= mcpDocumentation(procedures)));
@@ -1615,9 +1636,6 @@ export const createApi = (runtime: Runtime) => {
         message: `${omitted} cannot be sent through MCP`,
       });
 
-    // A retried MCP call is a new request, as a repeated CLI command is.
-    credential.headers.set("idempotency-key", crypto.randomUUID());
-    const acting = new Request(request.url, { method: "POST", headers: credential.headers });
     // Invalid input fails below without asking the person first.
     const valid = entry.inputSchema?.safeParse(input).success ?? true;
     const confirmation = valid ? (entry.method.confirm?.(input ?? null) ?? null) : null;
@@ -1630,11 +1648,19 @@ export const createApi = (runtime: Runtime) => {
 
         // A name helps the person decide; the call itself checks access to the app.
         const app = appId
-          ? await call(router.getApp, { appId }, { context: { request: acting } }).catch(() => null)
+          ? await call(
+              router.getApp,
+              { appId },
+              {
+                context: {
+                  request: new Request(request.url, { headers: await credential.headers(false) }),
+                },
+              },
+            ).catch(() => null)
           : null;
 
         const details = Object.entries(fields)
-          .filter(([name]) => name !== "appId")
+          .filter(([name]) => !app || name !== "appId")
           .map(([name, value]) => `${name}: ${JSON.stringify(value)}`);
 
         const message = [
@@ -1661,6 +1687,14 @@ export const createApi = (runtime: Runtime) => {
           message: "The person did not confirm, so nothing was changed",
         });
     }
+
+    const headers = await credential.headers(
+      confirmation !== null && entry.method.network === true,
+    );
+
+    // A retried MCP call is a new request, as a repeated CLI command is.
+    headers.set("idempotency-key", crypto.randomUUID());
+    const acting = new Request(request.url, { method: "POST", headers });
 
     try {
       return Response.json(

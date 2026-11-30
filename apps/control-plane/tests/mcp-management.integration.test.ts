@@ -1,4 +1,5 @@
 import { mcpManagementAnswer } from "@platform/auth-proxy/mcp-management";
+import * as contract from "@platform/contracts";
 import { serviceDocumentation } from "@platform/contracts";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ const origin = "https://platform.example.test";
 describe("Widefleet management through MCP", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
   let api: ReturnType<typeof createApi>;
+  let runtime: Awaited<ReturnType<ReturnType<typeof createRuntime>>>;
   let issuer: string;
   const ownerObject = crypto.randomUUID();
   const memberObject = crypto.randomUUID();
@@ -26,7 +28,7 @@ describe("Widefleet management through MCP", () => {
     const tenantId = environment.environment.ENTRA_TENANT_ID;
     issuer = `${new URL(environment.environment.ENTRA_AUTHORITY).origin}/${tenantId}/v2.0`;
 
-    const runtime = await createRuntime({
+    runtime = await createRuntime({
       configuration: environment.configuration,
       database: environment.database,
       settings: environment.settings,
@@ -133,14 +135,10 @@ describe("Widefleet management through MCP", () => {
       expect.arrayContaining(["removeApp", "removeMember", "settings", "build"]),
     );
 
-    // Deploying own code, network changes, agent tokens and full settings stay with the CLI.
-    for (const name of [
-      "createApp",
-      "createAgent",
-      "changeNetwork",
-      "updateSettings",
-      "startUpload",
-    ])
+    // Deploying own code, agent tokens and full settings stay with the CLI.
+    expect(names).toContain("changeNetwork");
+
+    for (const name of ["createApp", "createAgent", "updateSettings", "startUpload"])
       expect(names).not.toContain(name);
 
     const remove = entrypoint?.methods.find((method) => method.name === "removeApp");
@@ -250,6 +248,55 @@ describe("Widefleet management through MCP", () => {
     const accepted = await answered(ownerObject, "setRole", change, "accept");
     expect(accepted.status, await accepted.clone().text()).toBe(200);
     expect(await role()).toBe("member");
+  });
+
+  it("changes network access only in calls the person confirmed", async () => {
+    const credential = await runtime.mcpManagement.credential(await statement(ownerObject));
+
+    if (credential === "invalid" || credential === "unknown") throw new Error(credential);
+
+    const acting = (confirmed: boolean) =>
+      credential.headers(confirmed).then((headers) => new Request(origin, { headers }));
+
+    // Only a confirmed call carries the network scope an explicit CLI login asks for.
+    expect(
+      (await runtime.identity.authenticate(await acting(false), "network:manage")).isOk(),
+    ).toBe(false);
+    expect((await runtime.identity.authenticate(await acting(true), "network:manage")).isOk()).toBe(
+      true,
+    );
+
+    const owner = (
+      await runtime.identity.authenticate(await acting(false), "platform:write")
+    ).unwrap();
+
+    const app = (
+      await runtime.apps.create(
+        owner,
+        contract.createAppInput.parse({ slug: "network-fixture", displayName: "Network fixture" }),
+      )
+    ).unwrap();
+
+    const change = {
+      appId: app.id,
+      target: "backend",
+      action: "allow",
+      origins: ["https://api.example.test"],
+    };
+
+    const asked = await management(await statement(ownerObject), "changeNetwork", change);
+    const { message } = question.parse(await asked.json()).inputRequests.confirm;
+    expect(message).toContain("Let this app reach these origins.");
+    expect(message).toContain("App: Network fixture");
+    expect(message).toContain('origins: ["https://api.example.test"]');
+
+    const allowed = await answered(ownerObject, "changeNetwork", change, "accept");
+    expect(allowed.status, await allowed.clone().text()).toBe(200);
+
+    expect(await allowed.json()).toMatchObject({
+      state: "saved",
+      policy: { backend: ["https://api.example.test"] },
+    });
   });
 
   it("explains invalid input", async () => {

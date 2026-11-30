@@ -23,6 +23,8 @@ export interface McpMethod {
    * live, or change how the organization signs in or joins.
    */
   confirm?: (input: McpInput) => string | null;
+  /** Set for a method that changes network access, which it may do only once confirmed. */
+  network?: boolean;
 }
 
 export type McpInput = z.infer<ReturnType<typeof z.json>>;
@@ -229,7 +231,7 @@ export interface McpManagementSettings extends Pick<CliLoginSettings, "resolve">
  * maps it to the account as for `cli_login`. The call then runs with a
  * credential like the one the person's CLI holds, limited to the statement's
  * organization and lifetime, so roles, memberships and app rights apply as for
- * the CLI. It never manages network access.
+ * the CLI.
  */
 export const createMcpManagement = (
   database: DatabaseExecutor,
@@ -237,7 +239,7 @@ export const createMcpManagement = (
   settings: McpManagementSettings,
   auth: Pick<Authentication, "api">,
 ) => ({
-  /** The headers that act as the statement's person and the call they answered, or why not. */
+  /** How to act as the statement's person and the call they answered, or why it cannot. */
   async credential(statement: string) {
     const organizationId = mcpStatementOrganization(statement);
     const verified = organizationId && (await settings.verifyManagement(organizationId, statement));
@@ -246,29 +248,39 @@ export const createMcpManagement = (
     const userId = await mcpAccount(database, configuration, settings, verified);
 
     if (!userId) return "unknown" as const;
-    const issuedAt = Math.floor(Date.now() / 1000);
-
-    const { token } = await auth.api.signJWT({
-      body: {
-        payload: {
-          sub: userId,
-          aud: apiResource(configuration),
-          scope: "platform:read platform:write",
-          // Like an MCP CLI login, the organization is the sign-in's authority.
-          reference_id: authenticationReference(userId, organizationId),
-          iat: issuedAt,
-          exp: Math.floor(verified.expiresAt / 1000),
-          jti: crypto.randomUUID(),
-        },
-      },
-    });
 
     return {
-      headers: new Headers({
-        authorization: `Bearer ${token}`,
-        "x-widefleet-organization": organizationId,
-      }),
       answered: verified.answered,
+      /**
+       * Headers like the person's CLI credential. `network` adds `network:manage`, which
+       * the dispatcher grants only to a network change the person confirmed, as the CLI
+       * grants it only to an explicit network login.
+       */
+      async headers(network: boolean) {
+        const issuedAt = Math.floor(Date.now() / 1000);
+
+        const { token } = await auth.api.signJWT({
+          body: {
+            payload: {
+              sub: userId,
+              aud: apiResource(configuration),
+              scope: network
+                ? "platform:read platform:write network:manage"
+                : "platform:read platform:write",
+              // Like an MCP CLI login, the organization is the sign-in's authority.
+              reference_id: authenticationReference(userId, organizationId),
+              iat: issuedAt,
+              exp: Math.floor(verified.expiresAt / 1000),
+              jti: crypto.randomUUID(),
+            },
+          },
+        });
+
+        return new Headers({
+          authorization: `Bearer ${token}`,
+          "x-widefleet-organization": organizationId,
+        });
+      },
     };
   },
 });
