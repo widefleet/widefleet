@@ -13,6 +13,7 @@ import {
 import { Miniflare, Request, Response } from "miniflare";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -144,47 +145,199 @@ const packages = {
     "src/published.ts":
       "/** A shape from its published source. */\nexport interface Shape {\n  size: number;\n}\n",
   },
+  // Imports a peer dependency and an optional one, which the lockfile resolves.
+  "plugin-host": {
+    "package.json": JSON.stringify({
+      name: "plugin-host",
+      version: "1.0.0",
+      main: "index.js",
+      peerDependencies: { "plugin-peer": "^1.0.0" },
+      optionalDependencies: { "optional-helper": "1.0.0", "native-addon": "1.0.0" },
+    }),
+    "index.js":
+      'import { peer } from "plugin-peer";\nimport { helper } from "optional-helper";\nexport const plugin = () => `${peer} with ${helper}`;\n',
+  },
+  "plugin-peer": {
+    "package.json": JSON.stringify({ name: "plugin-peer", version: "1.0.0", main: "index.js" }),
+    "index.js": 'export const peer = "locked peer";\n',
+  },
+  "optional-helper": {
+    "package.json": JSON.stringify({ name: "optional-helper", version: "1.0.0", main: "index.js" }),
+    "index.js": 'export const helper = "optional helper";\n',
+  },
+  // A native binary for one platform, which the registry fixture does not serve.
+  "native-addon": {
+    "package.json": JSON.stringify({ name: "native-addon", version: "1.0.0", os: ["linux"] }),
+  },
 };
+
+// Published after the lockfile was written. Ranges match them, so only the
+// lockfile keeps builds on the locked releases.
+const newerRuntimeVariant = {
+  ...packages["runtime-variant"],
+  "package.json": packages["runtime-variant"]["package.json"].replace('"1.2.0"', '"1.3.0"'),
+  "workerd.js": 'export const runtime = "unlocked workerd build";\n',
+};
+
+const manifestOf = (files: Readonly<Record<string, string>>) =>
+  z
+    .looseObject({
+      version: z.string(),
+      dependencies: z.record(z.string(), z.string()).optional(),
+      peerDependencies: z.record(z.string(), z.string()).optional(),
+      optionalDependencies: z.record(z.string(), z.string()).optional(),
+      os: z.array(z.string()).optional(),
+    })
+    .parse(JSON.parse(files["package.json"] ?? "{}"));
+
+const releases = new Map<string, Readonly<Record<string, string>>[]>(
+  Object.entries(packages).flatMap(([name, files]) =>
+    name === "native-addon"
+      ? []
+      : [[name, name === "runtime-variant" ? [files, newerRuntimeVariant] : [files]] as const],
+  ),
+);
 
 const packageFiles = new Map<string, Readonly<Record<string, string>>>(Object.entries(packages));
 
-const archives = new Map([...packageFiles].map(([name, files]) => [name, tarball(files)] as const));
+const archives = new Map(
+  [...releases].flatMap(([name, versions]) =>
+    versions.map((files) => [`${name}@${manifestOf(files).version}`, tarball(files)] as const),
+  ),
+);
+
+/**
+ * The pnpm-lock.yaml pnpm writes for a project with these dependencies,
+ * locked to the fixture packages' first releases.
+ */
+const lockfileFor = (
+  dependencies: Record<string, string>,
+  devDependencies: Record<string, string>,
+) => {
+  const locked = (name: string) => {
+    const files = packageFiles.get(name);
+
+    if (!files) throw new Error(`No fixture package ${name}`);
+    const version = manifestOf(files).version;
+    const archive = archives.get(`${name}@${version}`) ?? tarball(files);
+
+    return {
+      files,
+      version,
+      integrity: `sha512-${createHash("sha512").update(archive).digest("base64")}`,
+    };
+  };
+
+  const block = (label: string, entries: string[]) =>
+    entries.length === 0
+      ? ""
+      : `    ${label}:\n${entries.map((entry) => `      ${entry}\n`).join("")}`;
+
+  const importer = (entries: Record<string, string>) =>
+    Object.entries(entries)
+      .map(
+        ([name, specifier]) =>
+          `      ${name}:\n        specifier: ${JSON.stringify(specifier)}\n        version: ${locked(name).version}\n`,
+      )
+      .join("");
+
+  const names = Object.keys(packages);
+
+  return [
+    "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n",
+    `    dependencies:\n${importer(dependencies)}`,
+    `    devDependencies:\n${importer(devDependencies)}`,
+    "\npackages:\n\n",
+    ...names.map((name) => {
+      const { files, version, integrity } = locked(name);
+      const manifest = manifestOf(files);
+
+      return [
+        `  ${name}@${version}:\n    resolution: {integrity: ${integrity}}\n`,
+        block(
+          "peerDependencies",
+          Object.entries(manifest.peerDependencies ?? {}).map(
+            ([peer, range]) => `${peer}: ${JSON.stringify(range)}`,
+          ),
+        ),
+        manifest.os ? `    os: [${manifest.os.join(", ")}]\n` : "",
+        "\n",
+      ].join("");
+    }),
+    "snapshots:\n\n",
+    ...names.map((name) => {
+      const { files, version } = locked(name);
+      const manifest = manifestOf(files);
+
+      // pnpm lists resolved peer dependencies with the dependencies.
+      const resolved = (entries: Record<string, string> | undefined) =>
+        Object.keys(entries ?? {}).map(
+          (dependency) => `${dependency}: ${locked(dependency).version}`,
+        );
+
+      const body =
+        block("dependencies", [
+          ...resolved(manifest.dependencies),
+          ...resolved(manifest.peerDependencies),
+        ]) + block("optionalDependencies", resolved(manifest.optionalDependencies));
+
+      return body === "" ? `  ${name}@${version}: {}\n\n` : `  ${name}@${version}:\n${body}\n`;
+    }),
+  ].join("");
+};
 
 const registryRequests: string[] = [];
+
+// A package whose archive the registry fails to serve, as during an outage.
+let unavailableArchive: string | undefined;
 
 // The registry metadata and tarballs the installer requests.
 const registryResponse = (request: Request) => {
   const url = new URL(request.url);
   registryRequests.push(url.pathname);
-  const [, name, separator] = url.pathname.split("/");
-  const files = name === undefined ? undefined : packageFiles.get(name);
-  const archive = name === undefined ? undefined : archives.get(name);
+  const [, name, separator, file] = url.pathname.split("/");
+  const versions = name === undefined ? undefined : releases.get(name);
 
-  if (url.origin !== registry || !name || !files || !archive)
+  if (url.origin !== registry || !name || !versions)
     return new Response("Not found", { status: 404 });
 
-  if (separator === "-") return new Response(archive);
+  if (separator === "-" && name === unavailableArchive)
+    return new Response("Unavailable", { status: 503 });
+
+  if (separator === "-") {
+    const archive = archives.get(`${name}@${file?.slice(name.length + 1, -".tgz".length)}`);
+
+    return archive ? new Response(archive) : new Response("Not found", { status: 404 });
+  }
 
   // Version metadata repeats the package's manifest, as npm serves it.
-  const manifest = z
-    .looseObject({ version: z.string() })
-    .parse(JSON.parse(files["package.json"] ?? "{}"));
-
-  const { version } = manifest;
+  const manifests = versions.map(manifestOf);
 
   return Response.json({
     name,
-    "dist-tags": { latest: version },
-    versions: {
-      [version]: {
-        ...manifest,
-        name,
-        version,
-        dist: { tarball: `${registry}/${name}/-/${name}-${version}.tgz` },
-      },
-    },
+    "dist-tags": { latest: manifests.at(-1)?.version },
+    versions: Object.fromEntries(
+      manifests.map((manifest) => [
+        manifest.version,
+        {
+          ...manifest,
+          name,
+          dist: { tarball: `${registry}/${name}/-/${name}-${manifest.version}.tgz` },
+        },
+      ]),
+    ),
   });
 };
+
+const dependencies = {
+  greeting: "1.0.0",
+  "runtime-variant": "^1.0.0",
+  "empty-module": "1.0.0",
+  licensed: "1.0.0",
+  "cjs-consumer": "1.0.0",
+};
+
+const devDependencies = { "shape-types": "2.0.0", "source-types": "1.0.0" };
 
 const project = {
   "wrangler.jsonc": `{
@@ -198,18 +351,8 @@ const project = {
   "triggers": { "crons": ["0 * * * *"] },
 }
 `,
-  "package.json": JSON.stringify({
-    name: "fixture",
-    private: true,
-    dependencies: {
-      greeting: "1.0.0",
-      "runtime-variant": "^1.0.0",
-      "empty-module": "1.0.0",
-      licensed: "1.0.0",
-      "cjs-consumer": "1.0.0",
-    },
-    devDependencies: { "shape-types": "2.0.0", "source-types": "1.0.0" },
-  }),
+  "package.json": JSON.stringify({ name: "fixture", private: true, dependencies, devDependencies }),
+  "pnpm-lock.yaml": lockfileFor(dependencies, devDependencies),
   "tsconfig.json": `{
   // TypeScript accepts comments and trailing commas.
   "compilerOptions": {
@@ -334,6 +477,8 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     // nodejs_compat bundles keep built-ins external behind the CLI's require bridge.
     expect(result.worker.startsWith("var require = (specifier) => {")).toBe(true);
     expect(result.worker).toContain("workerd build");
+    // The range admits a newer release; the lockfile keeps the locked one.
+    expect(result.worker).not.toContain("unlocked workerd build");
     expect(result.worker).not.toContain("node build");
     expect(result.worker).toContain('"MIT"');
     // require() selects the dual package's CommonJS entry, as esbuild does.
@@ -433,6 +578,82 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       }),
     ]);
     expect(registryRequests).toEqual(expect.arrayContaining(["/greeting", "/runtime-variant"]));
+  });
+
+  it("installs the peer and optional dependencies the lockfile resolves", async () => {
+    const withPlugin = { ...dependencies, "plugin-host": "1.0.0" };
+
+    registryRequests.length = 0;
+
+    const bundled = await post("/bundle", {
+      files: {
+        ...project,
+        "package.json": JSON.stringify({ dependencies: withPlugin, devDependencies }),
+        "pnpm-lock.yaml": lockfileFor(withPlugin, devDependencies),
+        "src/app.ts": 'import { plugin } from "plugin-host";\nexport default { plugin };\n',
+      },
+    });
+
+    expect(bundled.status, await bundled.clone().text()).toBe(200);
+    const { worker } = bundleResult.parse(await bundled.json());
+
+    expect(worker).toContain("locked peer");
+    expect(worker).toContain("optional helper");
+    // A platform's native package is left out, so the registry is never asked for it.
+    expect(registryRequests.filter((path) => path.startsWith("/native-addon"))).toEqual([]);
+  });
+
+  it("fails instead of resolving again when a locked package is unavailable", async () => {
+    unavailableArchive = "runtime-variant";
+
+    try {
+      const bundled = await post("/bundle", { files: project });
+
+      expect(bundled.status).toBe(500);
+    } finally {
+      unavailableArchive = undefined;
+    }
+
+    // An archive that differs from the lockfile's integrity fails too.
+    const tampered = await post("/bundle", {
+      files: {
+        ...project,
+        "pnpm-lock.yaml": project["pnpm-lock.yaml"].replace(
+          /(greeting@1\.0\.0:\n {4}resolution: \{integrity: sha512-)[^}]+/,
+          `$1${"A".repeat(86)}==`,
+        ),
+      },
+    });
+
+    expect(tampered.status).toBe(500);
+  });
+
+  it("installs only from a lockfile that matches package.json", async () => {
+    const { "pnpm-lock.yaml": _lockfile, ...unlocked } = project;
+
+    const missing = await post("/bundle", { files: unlocked });
+
+    expect(missing.status).toBe(422);
+    expect(await failure(missing)).toBe(
+      "The project has no pnpm-lock.yaml. Run pnpm install and commit the lockfile",
+    );
+
+    const stale = await post("/bundle", {
+      files: {
+        ...project,
+        "package.json": JSON.stringify({
+          name: "fixture",
+          private: true,
+          dependencies: { ...dependencies, greeting: "^1.0.0" },
+          devDependencies,
+        }),
+      },
+    });
+
+    expect(stale.status).toBe(422);
+    expect(await failure(stale)).toBe(
+      "pnpm-lock.yaml does not match package.json. Run pnpm install and commit it",
+    );
   });
 
   it("derives the build ID from the bundle and its source map", async () => {

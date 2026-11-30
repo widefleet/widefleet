@@ -1,8 +1,8 @@
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 53dd55f4cd0292a11050505c4824afe0cac15d33..03ea94bde091ac6821e468b7c59da36dbf5202b2 100644
+index 53dd55f4cd0292a11050505c4824afe0cac15d33..ea954edba12cc17d516fd89d2d913cf4720c9133 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -100,6 +100,10 @@ interface CreateWorkerOptions {
+@@ -100,6 +100,16 @@ interface CreateWorkerOptions {
     * @default false
     */
    sourcemap?: boolean;
@@ -10,10 +10,16 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..03ea94bde091ac6821e468b7c59da36d
 +   * Embed the original sources in the source map (default: true, as esbuild).
 +   */
 +  sourcesContent?: boolean;
++  /**
++   * Install the dependencies package.json declares before bundling (default:
++   * true). Pass false when the file system already holds them, such as after
++   * `installDependencies` with an install plan.
++   */
++  installDependencies?: boolean;
    /**
     * npm registry URL for fetching packages.
     * @default 'https://registry.npmjs.org'
-@@ -507,6 +511,25 @@ interface InstallOptions {
+@@ -507,6 +517,37 @@ interface InstallOptions {
     * Registry URL (default: https://registry.npmjs.org)
     */
    registry?: string;
@@ -36,11 +42,23 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..03ea94bde091ac6821e468b7c59da36d
 +        apply(files: Readonly<Record<string, string>>): Record<string, string>;
 +      }
 +    | undefined;
++  /**
++   * Install exactly these packages, as a lockfile resolves them, instead of
++   * the dependencies package.json declares: each at node_modules/NAME, with
++   * no range resolution and without following its dependencies. An archive
++   * must match its integrity, such as `sha512-…`. Any package that cannot be
++   * installed rejects the install.
++   */
++  plan?: readonly {
++    name: string;
++    version: string;
++    integrity?: string;
++  }[];
  }
  /**
   * Install npm dependencies into a virtual file system.
 diff --git a/dist/index.js b/dist/index.js
-index 4e453e9f6c48c9c7d13c8560ca49be3ae895898f..84a3efc1295fd29c800457caafb39a30098755ac 100644
+index 4e453e9f6c48c9c7d13c8560ca49be3ae895898f..920897944422bd8c2e6ce118e312eab9c5b3e348 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -50,6 +50,10 @@ function resolveRelative(specifier, importer, files, extensions) {
@@ -138,7 +156,17 @@ index 4e453e9f6c48c9c7d13c8560ca49be3ae895898f..84a3efc1295fd29c800457caafb39a30
  	let fileSystem;
  	if (isFileSystem(files)) fileSystem = files;
  	else fileSystem = new InMemoryFileSystem(files);
-@@ -1663,6 +1692,7 @@ async function createWorker(options) {
+@@ -1631,7 +1660,8 @@ async function createWorker(options) {
+ 	const wranglerConfig = parseWranglerConfig(fileSystem);
+ 	const nodejsCompat = hasNodejsCompat(wranglerConfig);
+ 	const installWarnings = [];
+-	if (hasDependencies(fileSystem)) {
++	// A caller that installed the dependencies itself turns this off.
++	if (options.installDependencies !== false && hasDependencies(fileSystem)) {
+ 		const installResult = await installDependencies(fileSystem, { ...registry ? { registry } : {} });
+ 		installWarnings.push(...installResult.warnings);
+ 	}
+@@ -1663,6 +1693,7 @@ async function createWorker(options) {
  			target,
  			minify,
  			sourcemap,
@@ -147,7 +175,7 @@ index 4e453e9f6c48c9c7d13c8560ca49be3ae895898f..84a3efc1295fd29c800457caafb39a30
  			jsx,
  			jsxImportSource,
 diff --git a/dist/installer-Dzd--DQ7.js b/dist/installer-Dzd--DQ7.js
-index b670cbab9fb33d5e7019cc62698c200f96befc06..dd330a4cafb67c46a082dcdd1444a76df04d597f 100644
+index b670cbab9fb33d5e7019cc62698c200f96befc06..8545dd97a34a5924f20c373c7b92b22cf759fd99 100644
 --- a/dist/installer-Dzd--DQ7.js
 +++ b/dist/installer-Dzd--DQ7.js
 @@ -46,6 +46,54 @@ function isTextFile(path) {
@@ -205,18 +233,35 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..dd330a4cafb67c46a082dcdd1444a76d
  * Fetch with a timeout.
  * Throws an error if the request takes longer than the specified timeout.
  */
-@@ -382,7 +430,9 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
+@@ -382,11 +430,26 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
  * @returns Metadata about the installation
  */
  async function installDependencies(fileSystem, options = {}) {
 -	const { dev = false, registry = NPM_REGISTRY } = options;
-+	const { dev = false, registry = NPM_REGISTRY, files: fileFilter = "all", patchPackage } = options;
++	const { dev = false, registry = NPM_REGISTRY, files: fileFilter = "all", patchPackage, plan } = options;
 +	const keep = PACKAGE_FILE_FILTERS[fileFilter];
 +	if (!keep) throw new Error(`Unknown package file filter: ${fileFilter}`);
  	const result = {
  		installed: [],
  		warnings: []
-@@ -408,14 +458,14 @@ async function installDependencies(fileSystem, options = {}) {
+ 	};
++	// An install plan names every package and its exact version, as a lockfile
++	// resolves them: nothing is resolved from ranges or followed through
++	// dependencies, and any package that cannot be installed fails the install.
++	if (plan) {
++		await Promise.all(plan.map(async ({ name, version, integrity }) => {
++			const metadata = await fetchPackageMetadata(name, registry);
++			const versionMetadata = metadata.versions[version];
++			if (!versionMetadata) throw new Error(`Version ${version} not found for ${name}`);
++			result.installed.push(`${name}@${version}`);
++			await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, integrity);
++		}));
++		return result;
++	}
+ 	const packageJsonContent = fileSystem.read("package.json");
+ 	const pyprojectTomlContent = fileSystem.read("pyproject.toml");
+ 	if (packageJsonContent && pyprojectTomlContent) {
+@@ -408,14 +471,33 @@ async function installDependencies(fileSystem, options = {}) {
  		if (Object.keys(depsToInstall).length === 0) return result;
  		const installedPackages = /* @__PURE__ */ new Set();
  		const inProgress = /* @__PURE__ */ new Map();
@@ -226,6 +271,25 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..dd330a4cafb67c46a082dcdd1444a76d
  	return result;
  }
  /**
++* Fetches one package version, applies its patch and writes the kept files
++* under node_modules. With an integrity, the archive must match it.
++*/
++async function writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, integrity) {
++	const packageKeep = keep === isDeclarationInput && hasSourceTypes(versionMetadata) ? isSourceTypeInput : keep;
++	// A patch reads files the filter drops, such as declarations; keep them
++	// until the patch has been applied, then filter the patched package.
++	// The archive's root directory is not known while it streams.
++	const patch = patchPackage?.(name, version);
++	// A patched manifest can name TypeScript sources as the package's types,
++	// so a declarations install keeps them until the patched manifest decides.
++	const manifestPatched = patch?.files.includes("package.json") && keep === isDeclarationInput;
++	const extracted = await extractLimited(() => fetchPackageFiles(name, versionMetadata, (patch ? (path) => packageKeep(path) || (manifestPatched && isSourceTypeInput(path)) || patch.files.some((file) => path.endsWith(`/${file}`)) : packageKeep), integrity));
++	const packageFiles = patch ? patch.apply(extracted) : extracted;
++	// A patched manifest can change whether the package's types are sources.
++	const patchedKeep = patch && keep === isDeclarationInput && packageFiles["package.json"] !== void 0 && hasSourceTypes(JSON.parse(packageFiles["package.json"])) ? isSourceTypeInput : packageKeep;
++	for (const [filePath, content] of Object.entries(packageFiles)) if (!patch || patchedKeep(filePath)) fileSystem.write(`node_modules/${name}/${filePath}`, content);
++}
++/**
  * Install a single package and its dependencies recursively.
  */
 -async function installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry) {
@@ -233,32 +297,20 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..dd330a4cafb67c46a082dcdd1444a76d
  	if (installedPackages.has(name)) return;
  	if (fileSystem.read(`node_modules/${name}/package.json`) !== null) {
  		installedPackages.add(name);
-@@ -438,10 +488,21 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -438,10 +520,9 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  			}
  			installedPackages.add(name);
  			result.installed.push(`${name}@${version}`);
 -			const packageFiles = await fetchPackageFiles(name, versionMetadata);
 -			for (const [filePath, content] of Object.entries(packageFiles)) fileSystem.write(`node_modules/${name}/${filePath}`, content);
-+			const packageKeep = keep === isDeclarationInput && hasSourceTypes(versionMetadata) ? isSourceTypeInput : keep;
-+			// A patch reads files the filter drops, such as declarations; keep them
-+			// until the patch has been applied, then filter the patched package.
-+			// The archive's root directory is not known while it streams.
-+			const patch = patchPackage?.(name, version);
-+			// A patched manifest can name TypeScript sources as the package's types,
-+			// so a declarations install keeps them until the patched manifest decides.
-+			const manifestPatched = patch?.files.includes("package.json") && keep === isDeclarationInput;
-+			const extracted = await extractLimited(() => fetchPackageFiles(name, versionMetadata, patch ? (path) => packageKeep(path) || (manifestPatched && isSourceTypeInput(path)) || patch.files.some((file) => path.endsWith(`/${file}`)) : packageKeep));
-+			const packageFiles = patch ? patch.apply(extracted) : extracted;
-+			// A patched manifest can change whether the package's types are sources.
-+			const patchedKeep = patch && keep === isDeclarationInput && packageFiles["package.json"] !== void 0 && hasSourceTypes(JSON.parse(packageFiles["package.json"])) ? isSourceTypeInput : packageKeep;
-+			for (const [filePath, content] of Object.entries(packageFiles)) if (!patch || patchedKeep(filePath)) fileSystem.write(`node_modules/${name}/${filePath}`, content);
++			await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage);
  			const deps = versionMetadata.dependencies ?? {};
 -			await Promise.all(Object.entries(deps).map(([depName, depVersion]) => installPackage(depName, depVersion, result, fileSystem, installedPackages, inProgress, registry)));
 +			await Promise.all(Object.entries(deps).map(([depName, depVersion]) => installPackage(depName, depVersion, result, fileSystem, installedPackages, inProgress, registry, keep, patchPackage)));
  		} catch (error) {
  			const message = error instanceof Error ? error.message : String(error);
  			result.warnings.push(`Failed to install ${name}: ${message}`);
-@@ -455,6 +516,23 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -455,6 +536,23 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  	}
  }
  /**
@@ -282,12 +334,40 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..dd330a4cafb67c46a082dcdd1444a76d
  * Fetch package metadata from npm registry.
  */
  async function fetchPackageMetadata(name, registry) {
-@@ -479,13 +557,93 @@ function resolveVersion(range, metadata) {
+@@ -476,16 +574,125 @@ function resolveVersion(range, metadata) {
+ 	const versions = Object.keys(metadata.versions);
+ 	return semver.maxSatisfying(versions, range) ?? void 0;
+ }
++const INTEGRITY_ALGORITHMS = {
++	sha1: "SHA-1",
++	sha256: "SHA-256",
++	sha384: "SHA-384",
++	sha512: "SHA-512"
++};
++/**
++* Checks bytes against a Subresource Integrity value, such as npm's
++* `sha512-…`. One matching hash of a supported algorithm passes.
++*/
++async function verifyIntegrity(name, version, bytes, integrity) {
++	const hashes = integrity.trim().split(/\s+/).flatMap((entry) => {
++		const separator = entry.indexOf("-");
++		const algorithm = INTEGRITY_ALGORITHMS[entry.slice(0, separator)];
++		return separator > 0 && algorithm ? [{ algorithm, expected: entry.slice(separator + 1) }] : [];
++	});
++	if (hashes.length === 0) throw new Error(`Unsupported integrity for ${name}@${version}: ${integrity}`);
++	for (const { algorithm, expected } of hashes) {
++		const digest = new Uint8Array(await crypto.subtle.digest(algorithm, bytes));
++		let binary = "";
++		for (const byte of digest) binary += String.fromCharCode(byte);
++		if (btoa(binary) === expected) return;
++	}
++	throw new Error(`Integrity check failed for ${name}@${version}`);
++}
  /**
  * Fetch and extract package files from npm tarball.
  */
 -async function fetchPackageFiles(name, metadata) {
-+async function fetchPackageFiles(name, metadata, keep = isTextFile) {
++async function fetchPackageFiles(name, metadata, keep = isTextFile, integrity) {
  	const tarballUrl = metadata.dist?.tarball;
  	if (!tarballUrl) throw new Error(`Registry metadata for ${name}@${metadata.version} is missing \`dist.tarball\` — the registry response is likely malformed or the version was unpublished.`);
  	const response = await fetchWithTimeout(tarballUrl, {}, DEFAULT_TIMEOUT_MS * 2);
@@ -295,7 +375,11 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..dd330a4cafb67c46a082dcdd1444a76d
 -	const buffer = await response.arrayBuffer();
 -	return extractTarball(new Uint8Array(buffer));
 +	if (response.body === null) throw new Error(`Tarball for ${name}@${metadata.version} has no body (${tarballUrl})`);
-+	return parseTarStream(response.body.pipeThrough(new DecompressionStream("gzip")), keep);
++	if (!integrity) return parseTarStream(response.body.pipeThrough(new DecompressionStream("gzip")), keep);
++	// The archive is checked whole before it is unpacked.
++	const archive = new Uint8Array(await response.arrayBuffer());
++	await verifyIntegrity(name, metadata.version, archive, integrity);
++	return parseTarStream(new Blob([archive]).stream().pipeThrough(new DecompressionStream("gzip")), keep);
 +}
 +/**
 +* Parse a gzip-decompressed tar stream entry by entry. Neither the compressed

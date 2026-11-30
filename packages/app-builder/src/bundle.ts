@@ -7,6 +7,7 @@ import { bundleResult } from "@platform/contracts/builds";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 import { BuildError, readConfiguration, readDeclaration, workerMetadata } from "./configuration.ts";
+import { installPlan, readDependencies } from "./lockfile.ts";
 import { dependencyPatches, projectPatches } from "./patches.ts";
 
 const builtins = [
@@ -131,11 +132,13 @@ export const bundle = async (files: Readonly<Record<string, string>>, registry: 
 
   const patches = dependencyPatches(projectPatches(files));
 
-  // Installs only files a bundle reads; createWorker then finds the packages.
+  // Installs exactly the lockfile's packages, with only the files a bundle
+  // reads; any package that cannot be installed fails the build.
   const installed = await installDependencies(project, {
     files: "build",
     registry,
     patchPackage: patches.patchPackage,
+    plan: installPlan(files, readDependencies(files)),
   });
 
   patches.verify(installed.installed);
@@ -150,6 +153,8 @@ export const bundle = async (files: Readonly<Record<string, string>>, registry: 
 
   const bundled = await bundleProject({
     files: project,
+    // The locked install above is the only one; the bundler must not resolve ranges again.
+    installDependencies: false,
     entryPoint: entry,
     sourcemap: true,
     // Stack traces need positions only; the control plane does not read
@@ -159,7 +164,6 @@ export const bundle = async (files: Readonly<Record<string, string>>, registry: 
     target: "es2022",
     externals,
     conditions: nodeCompat ? ["workerd", "worker", "browser"] : [],
-    registry,
   });
 
   const output = z.string().parse(bundled.modules[bundled.mainModule]);

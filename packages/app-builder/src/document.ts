@@ -7,6 +7,7 @@ import { DocumentationError, documentServices } from "@platform/service-docs";
 import { z } from "zod";
 import serviceDocs from "./service-docs.wasm";
 import { BuildError, parseJson, parseJsonc } from "./configuration.ts";
+import { installPlan } from "./lockfile.ts";
 import { dependencyPatches, projectPatches } from "./patches.ts";
 
 const manifest = z.looseObject({
@@ -90,13 +91,13 @@ const developmentDeclarations = (
 export const document = async (request: z.infer<typeof documentRequest>, registry: string) => {
   const packages = manifest.parse(parseJson(request.files["package.json"] ?? "{}", "package.json"));
 
+  const dependencies = {
+    ...packages.dependencies,
+    ...developmentDeclarations(request.files, packages.devDependencies),
+  };
+
   const declarations = new InMemoryFileSystem({
-    "package.json": JSON.stringify({
-      dependencies: {
-        ...packages.dependencies,
-        ...developmentDeclarations(request.files, packages.devDependencies),
-      },
-    }),
+    "package.json": JSON.stringify({ dependencies }),
   });
 
   const patches = dependencyPatches(projectPatches(request.files));
@@ -105,6 +106,7 @@ export const document = async (request: z.infer<typeof documentRequest>, registr
     files: "declarations",
     registry,
     patchPackage: patches.patchPackage,
+    plan: installPlan(request.files, dependencies),
   });
 
   patches.verify(installed.installed);
