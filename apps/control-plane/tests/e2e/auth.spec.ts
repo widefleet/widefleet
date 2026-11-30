@@ -3691,8 +3691,8 @@ test.describe(`app templates`, () => {
     await expect(page.getByText("Missing", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Required", { exact: true })).toHaveCount(2);
 
-    // A deployed app has the template's name: the install asks for another
-    // name, and the instructions follow it.
+    // A deployed app has the template's name: the page asks for another name
+    // up front, and the instructions follow it.
     const taken = await context.request.post("/api/v1/apps", {
       headers: { origin: environment.configuration.PLATFORM_URL },
       data: { slug: "qonto", displayName: "Qonto" },
@@ -3721,18 +3721,32 @@ test.describe(`app templates`, () => {
       requestId: crypto.randomUUID(),
     });
     await page.goto("/widefleet/catalog/templates/qonto");
-    await expect(page.locator("code", { hasText: "/auth/callback/qonto" })).toHaveText(
-      `https://${takenHost}/auth/callback/qonto`,
-    );
-    await page.getByLabel("QONTO_CLIENT_ID", { exact: true }).fill("synthetic-client-id");
-    await page.getByLabel("QONTO_CLIENT_SECRET", { exact: true }).fill("synthetic-client-secret");
-    await page.getByRole("button", { name: "Install", exact: true }).click();
     const name = page.getByLabel("App name", { exact: true });
+    await expect(name).toBeVisible();
+    await expect(name).toHaveValue("");
+    await expect(page.getByText("An app named qonto already exists.")).toBeVisible();
+    const qontoRedirectUri = page.locator("code", { hasText: "/auth/callback/qonto" });
+    await expect(qontoRedirectUri).toHaveText(
+      `https://${takenHost.replace(/^qonto/u, "<app-name>")}/auth/callback/qonto`,
+    );
+    await shoot("template-install-name-taken");
     await name.fill("qonto-finance");
-    await expect(page.locator("code", { hasText: "/auth/callback/qonto" })).toHaveText(
+    await expect(qontoRedirectUri).toHaveText(
       `https://${takenHost.replace(/^qonto/u, "qonto-finance")}/auth/callback/qonto`,
     );
     await shoot("template-install-renamed");
+
+    // An install that fails anyway keeps what was entered and says why in a toast.
+    await page.getByLabel("QONTO_CLIENT_ID", { exact: true }).fill("synthetic-client-id");
+    await page.getByLabel("QONTO_CLIENT_SECRET", { exact: true }).fill("synthetic-client-secret");
+    await name.fill("qonto");
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page.getByText("Could not install Qonto.", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("An app named qonto already exists. Install the template under another name."),
+    ).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(name).toHaveValue("qonto");
   });
 
   test("keeps Manage and the template list usable while templates are unavailable", async ({

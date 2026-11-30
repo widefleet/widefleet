@@ -46,11 +46,18 @@ const exceeds = (
 // without a configured Git identity.
 const author = { name: "Widefleet", email: "noreply@widefleet.app" };
 
+// Whether an install under an app's name cannot use it: an install continues
+// only an app that never received a deployment. A preview's source is a branch
+// of its parent's repository, which an install never writes. Apps the caller
+// does not see reveal nothing more.
+const taken = (existing: { deployed: boolean; preview: boolean; visible: boolean } | null) =>
+  Boolean(existing && (existing.deployed || existing.preview || !existing.visible));
+
 export const createTemplateInstalls = (
   configuration: Pick<Configuration, "GITHUB_TOKEN">,
   apps: Pick<
     ReturnType<typeof createAppService>,
-    "named" | "create" | "resolve" | "recordTemplateInstall"
+    "named" | "newAppHostname" | "create" | "resolve" | "recordTemplateInstall"
   >,
   uploads: Pick<ReturnType<typeof createUploadService>, "start" | "putAsset" | "publish">,
   network: Pick<ReturnType<typeof createNetworkService>, "change" | "read">,
@@ -66,6 +73,16 @@ export const createTemplateInstalls = (
    * whatever the template declares (`"declared"`). Other installs leave them
    * requested for the app's owner or an administrator.
    */
+  /** The host a new install under this name gets, and whether the name is taken. */
+  newApp: (principal: Principal, name: string) =>
+    Result.gen(async function* () {
+      const hostname = yield* Result.await(apps.newAppHostname(principal, name));
+
+      return Result.ok({
+        hostname,
+        taken: taken(yield* Result.await(apps.named(principal, name))),
+      });
+    }),
   install: (
     principal: Principal,
     input: z.infer<typeof contract.templateInstallInput>,
@@ -106,10 +123,7 @@ export const createTemplateInstalls = (
 
       const existing = yield* Result.await(apps.named(principal, name));
 
-      // A preview's source is a branch of its parent's repository, which an
-      // install never writes. Apps the caller does not see reveal nothing more.
-      if (existing && (existing.deployed || existing.preview || !existing.visible))
-        return yield* nameTaken();
+      if (taken(existing)) return yield* nameTaken();
 
       const template = yield* Result.await(templateSources(configuration, input.templateId));
 

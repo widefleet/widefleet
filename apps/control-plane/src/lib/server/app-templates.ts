@@ -1,5 +1,6 @@
 import {
   appDeclaration,
+  appNamePlaceholder,
   appDescriptionLength,
   appTemplate,
   appTemplateCatalog,
@@ -167,7 +168,8 @@ const appHostPlaceholder = "YOUR-APP-HOST";
 
 /**
  * A template whose instructions name the installed app's host, or the host an
- * install under the template's name gets.
+ * install under the template's name gets. While that name is taken, the host
+ * starts with a placeholder for the name the install uses instead.
  */
 export const readTemplate = (
   principal: Principal,
@@ -175,7 +177,7 @@ export const readTemplate = (
   id: string,
   installable: boolean,
   installed: ReadonlyMap<string, { id: string; hostname: string }>,
-  newAppHostname: string,
+  newApp: { hostname: string; taken: boolean },
 ) =>
   Result.gen(async function* () {
     const template = yield* Result.await(
@@ -201,10 +203,13 @@ export const readTemplate = (
       return yield* new InvalidOperation({ code: "NOT_FOUND", message: "App template not found" });
 
     const install = installed.get(id);
+    const nameTaken = !install && newApp.taken;
 
-    const appHost = new URL(
-      appUrl(install?.hostname ?? newAppHostname, configuration.APP_HTTPS_PORT),
-    ).host;
+    const host = new URL(appUrl(install?.hostname ?? newApp.hostname, configuration.APP_HTTPS_PORT))
+      .host;
+
+    // A host name starts with the app's name.
+    const appHost = nameTaken ? `${appNamePlaceholder}${host.slice(id.length)}` : host;
 
     const withHost = (text: string) => text.replaceAll(appHostPlaceholder, appHost);
 
@@ -218,6 +223,7 @@ export const readTemplate = (
             Object.entries(template.secretHelp).map(([name, help]) => [name, withHost(help)]),
           ),
         appHost,
+        nameTaken,
         prompt: `Set up the ${template.name} app on Widefleet. Read https://widefleet.com/SKILL.md, then run ${cli(principal, configuration)} catalog templates show ${id} and follow its template instructions. Reuse a suitable existing app where possible. Help me finish setup and report its URL and any steps that still need my attention.`,
         installable,
         installedAppId: install?.id ?? null,

@@ -10,7 +10,7 @@ import { createTestEnvironment } from "./environment.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { AuthenticationFailed } from "../src/lib/server/identity.ts";
 import { runtimeConfigurationSchema } from "../src/lib/server/config.ts";
-import { apps } from "../src/lib/server/schema.ts";
+import { apps, artifacts, deployments } from "../src/lib/server/schema.ts";
 
 let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
 
@@ -230,6 +230,7 @@ it("reads a new template from its directory and frontmatter without provider-spe
   ).host;
 
   expect(template.appHost).toBe(host);
+  expect(template.nameTaken).toBe(false);
   expect(template.markdown).toBe(markdown.replace("YOUR-APP-HOST", host));
   expect(template.network).toBeUndefined();
   expect(template.requiredSecrets).toEqual(["BOARD_TOKEN"]);
@@ -240,6 +241,51 @@ it("reads a new template from its directory and frontmatter without provider-spe
   expect(template.prompt).toContain("catalog templates show kanban");
   expect(template.prompt).not.toMatch(/OAuth|personal account/i);
   expect(requests).not.toContainEqual(expect.stringContaining("outside"));
+
+  // While a deployed app has the template's name, the host leaves the name open.
+  const takenId = crypto.randomUUID();
+  const artifactId = crypto.randomUUID();
+
+  await environment.database.db.insert(apps).values({
+    id: takenId,
+    slug: "kanban",
+    displayName: "Kanban",
+    organizationId: environment.application.organizationId,
+    ownerId: environment.owner.id,
+    hostname: `kanban.${environment.configuration.APP_DOMAIN}`,
+    state: "active",
+  });
+  await environment.database.db.insert(artifacts).values({
+    id: artifactId,
+    appId: takenId,
+    metadata: contract.workerMetadata.parse({
+      main_module: "worker.js",
+      compatibility_date: "2026-10-01",
+      assets: { upload_session: artifactId, binding: "ASSETS" },
+    }),
+    manifest: {},
+    modules: [{ name: "worker.js", type: "esm", size: 1, sha256: "a".repeat(64) }],
+  });
+  await environment.database.db.insert(deployments).values({
+    id: crypto.randomUUID(),
+    appId: takenId,
+    artifactId,
+    status: "succeeded",
+    requestId: crypto.randomUUID(),
+  });
+
+  const taken = contract.appTemplate.parse(
+    await (await api(new Request("http://localhost/api/v1/catalog/templates/kanban"))).json(),
+  );
+
+  const namedHost = host.replace(/^kanban/u, "<app-name>");
+
+  expect(taken.nameTaken).toBe(true);
+  expect(taken.appHost).toBe(namedHost);
+  expect(taken.markdown).toBe(markdown.replace("YOUR-APP-HOST", namedHost));
+  expect(taken.secretHelp).toEqual({
+    BOARD_TOKEN: `Open [API settings](https://example.test/settings) for ${namedHost}.`,
+  });
 
   // Once installed under another name, the instructions name that app's host.
   const appId = crypto.randomUUID();
@@ -264,6 +310,7 @@ it("reads a new template from its directory and frontmatter without provider-spe
     .host;
 
   expect(installed.installedAppId).toBe(appId);
+  expect(installed.nameTaken).toBe(false);
   expect(installed.appHost).toBe(installedHost);
   expect(installed.markdown).toBe(markdown.replace("YOUR-APP-HOST", installedHost));
 });
