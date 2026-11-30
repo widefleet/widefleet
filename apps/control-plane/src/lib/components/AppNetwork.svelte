@@ -14,7 +14,7 @@
 
 <script lang="ts">
   import { tick } from "svelte";
-  import { networkChange, networkOrigin } from "@platform/contracts";
+  import { networkChange, networkOriginInput } from "@platform/contracts";
   import type { z } from "zod";
   import { toast } from "@platform/ui/sonner";
   import { Badge } from "@platform/ui/badge";
@@ -236,14 +236,15 @@
 
   const add = (event: SubmitEvent) => {
     event.preventDefault();
-    const origin = draft.trim();
-    const parsed = networkOrigin.safeParse(origin);
+    const parsed = networkOriginInput.safeParse(draft.trim());
 
     if (!parsed.success) {
       draftError = parsed.error.issues[0]?.message ?? "Use an exact HTTPS origin.";
 
       return;
     }
+
+    const origin = parsed.data;
 
     const target = draftTarget;
 
