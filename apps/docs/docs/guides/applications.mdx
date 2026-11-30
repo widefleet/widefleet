@@ -68,11 +68,18 @@ inside the app remain the app author's responsibility.
 Every app has a page that colleagues see before they open it, and that you see as
 its **Overview**. Fill it before you share the app:
 
-| Part        | Where it comes from                                                             |
-| ----------- | ------------------------------------------------------------------------------- |
-| Icon        | `/favicon.svg` among the app's static assets                                    |
-| Description | One sentence of up to 200 characters, set with `widefleet catalog describe`     |
-| Longer text | Optional Markdown of up to 2,000 characters, set with `widefleet catalog about` |
+| Part        | Where it comes from                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Icon        | `/favicon.svg` among the app's static assets                                                                                         |
+| Description | One sentence of up to 200 characters, set with `widefleet catalog describe`                                                          |
+| Longer text | Optional Markdown of up to 2,000 characters, set with `widefleet catalog about`                                                      |
+| Screenshots | Up to three images at `/screenshots/1` to `/screenshots/3` among the static assets, as `.png`, `.jpg` or `.webp`, 2 MiB at most each |
+
+Screenshots ship with a deployment like the icon, so they need no upload. Save
+them in `static/screenshots/` in a SvelteKit app or in `public/screenshots/` in a
+TanStack Start app, for example `static/screenshots/1.png`. Take them from the
+app running locally with `pnpm dev`, so they show demo data instead of real
+records.
 
 Deploy, then set the texts with the app ID that `widefleet apps` shows:
 
@@ -90,7 +97,9 @@ An empty text removes the description or the longer text. Check the page:
 widefleet catalog show APP_UUID
 ```
 
-The result contains `description` and `about`.
+The result contains `description`, `about` and the numbers of the screenshots
+in `screenshots`. Screenshots come from the active deployment: if a number is
+missing, check the file's path, type and size, then deploy again.
 
 ## Make the app discoverable
 

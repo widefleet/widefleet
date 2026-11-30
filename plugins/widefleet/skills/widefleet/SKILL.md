@@ -41,10 +41,12 @@ Start with:
 - Source code from earlier sessions: https://widefleet.com/docs/guides/source-code.md
 - App templates: https://widefleet.com/docs/guides/app-templates.md
 
-A new web app is finished only when its page says what it is for. After
-`widefleet deploy --json`, set one sentence with `widefleet catalog describe APP_UUID "..."`,
-using `deployment.appId` from the result. Then run `widefleet catalog show APP_UUID`
-and check that `description` is set. Details:
+A new web app is finished only when its page says what it is for. Before the first
+deploy, save one screenshot of the app running locally with `pnpm dev` and demo data
+as `screenshots/1.png` among its static assets. After `widefleet deploy --json`, set
+one sentence with `widefleet catalog describe APP_UUID "..."`, using `deployment.appId`
+from the result. Then run `widefleet catalog show APP_UUID`: `description` must be set
+and `screenshots` must not be empty. Fix and redeploy until both hold. Details:
 https://widefleet.com/docs/guides/applications.md#show-what-the-app-is-for
 
 Every app opens only after the organization's sign-in, which Widefleet provides. Do not
