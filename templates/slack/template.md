@@ -15,15 +15,14 @@ Slack account, and apps act as that person.
 ## Set up
 
 1. In [Slack's app settings](https://api.slack.com/apps?new_app=1), choose **From a
-   manifest**, pick your workspace and paste this manifest with your app's URL. You
-   can change the redirect URL once the app is installed and its URL is known.
+   manifest**, pick your workspace and paste this manifest.
 
    ```yaml
    display_information:
      name: Widefleet
    oauth_config:
      redirect_urls:
-       - https://YOUR-APP-URL/auth/callback/slack
+       - https://YOUR-APP-HOST/auth/callback/slack
      scopes:
        user:
          - bookmarks:read
