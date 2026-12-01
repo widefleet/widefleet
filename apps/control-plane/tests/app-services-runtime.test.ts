@@ -150,7 +150,7 @@ export class Reader extends WorkerEntrypoint {
   }
   picture() { return {contentType:'image/png', base64:'A'.repeat(2 * 1024 * 1024)}; }
   download() { return {status:'connected', data:this.picture()}; }
-  async slow() { await this.env.KV.put('started','yes'); while (!await this.env.KV.get('release')) await new Promise(resolve=>setTimeout(resolve,10)); return this.read(); }
+  async slow() { await this.env.KV.put('started','yes'); while (!await this.env.KV.get('release')) await new Promise(resolve=>setTimeout(resolve,100)); return this.read(); }
   fetch() { return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(${JSON.stringify(version)}));controller.close();}})); }
 }
 `;
