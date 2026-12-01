@@ -19,7 +19,7 @@ import type { Environment, Properties } from "./context.ts";
  * `paging.next.after`. Searches take `filterGroups`, `sorts`, `properties`,
  * `limit` and `after`, `"0"` for the first page.
  *
- * Every CRM object has its own methods, such as `searchDeals` and
+ * CRM objects have their own methods, such as `searchDeals` and
  * `createNote`. The `Object` methods, such as `getObject`, take any object
  * type by name or ID, such as `contacts`, `0-3` or a custom object's
  * `2-12345`. `createDefaultAssociation` and `createAssociation` associate two

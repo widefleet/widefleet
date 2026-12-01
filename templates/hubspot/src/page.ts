@@ -33,7 +33,7 @@ ${approvalForm(level)}`;
 
   return page(
     "HubSpot",
-    `${heading("HubSpot", "Work with contacts, companies, deals, tickets and the rest of your CRM, notes, tasks, calls, emails and meetings, properties, pipelines, sequences, email templates and workflows.")}
+    `${heading("HubSpot", "Work with contacts, companies, deals, tickets and the rest of your CRM, notes, tasks, calls, emails and meetings, properties, pipeline stages, reports, sequences and workflows.")}
 ${failed ? '<p class="alert" role="alert">The connection could not be completed. Try again. To switch accounts, disconnect the current account first.</p>' : ""}
 ${missing.length ? setup : ""}
 ${account ? connected(account) : missing.length ? "" : disconnected}`,

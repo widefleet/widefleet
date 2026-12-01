@@ -1,7 +1,7 @@
 import { Request, Response } from "miniflare";
 import { z } from "zod";
 
-type Answer = { status: number; body: object | null; headers: Record<string, string> };
+type Answer = { status: number; body: object | string | null; headers: Record<string, string> };
 
 type State = {
   refreshes: number;
@@ -210,8 +210,8 @@ export const provider = () => {
         const { status, body, headers } = state.answer;
         state.answer = null;
 
-        return body === null
-          ? new Response(null, { status, headers })
+        return body === null || typeof body === "string"
+          ? new Response(body, { status, headers })
           : Response.json(body, { status, headers });
       }
 

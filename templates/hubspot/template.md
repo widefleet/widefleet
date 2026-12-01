@@ -39,9 +39,10 @@ from your own app, connect it from the app's directory:
 widefleet connect hubspot --as HUBSPOT
 ```
 
-Each operation HubSpot offers to apps with user-level access is a method, such
+Each operation HubSpot serves to apps with user-level access is a method, such
 as `searchContacts`, `createNote`, `batchUpsertDeals` and `listProperties`.
 HubSpot's CMS, marketing, files, lists, imports and settings APIs take
-account-level access and are not offered. See [using a template
+account-level access and are not offered, and neither are quote changes and
+the Sensitive Data scopes, which need HubSpot's approval. See [using a template
 app](https://widefleet.com/docs/guides/app-templates#use-from-agents-and-apps) for
 calls, approvals and results.
