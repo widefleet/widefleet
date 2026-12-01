@@ -182,8 +182,10 @@ describe("Mandatory application context", () => {
         externallyManaged: false,
       },
     });
+    // Apps of this organization sign in through Widefleet, so its own teams are its groups.
     const directory = await api(request("/groups?query=Engineering&limit=10"));
-    expect(directory.status).toBe(503);
+    expect(directory.status).toBe(200);
+    expect(await directory.json()).toEqual({ groups: [], cursor: null });
   });
 
   it("allows the same name in separate organizations and scopes administrator, owner and grant access", async () => {
