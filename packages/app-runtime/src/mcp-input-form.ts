@@ -1,4 +1,4 @@
-import { mcpServiceCall, sealedInputRequired } from "@platform/contracts";
+import { inputRequired } from "@platform/contracts";
 import { z } from "zod";
 
 // The form that asks a person for input inside MCP clients that render MCP
@@ -11,9 +11,8 @@ export const inputFormUri = "ui://widefleet/input-form.html";
 export const inputFormMetaKey = "widefleet/input";
 
 export const inputFormQuestion = z.strictObject({
-  call: mcpServiceCall,
-  inputRequests: sealedInputRequired.shape.inputRequests,
-  requestState: sealedInputRequired.shape.requestState,
+  inputRequests: inputRequired.shape.inputRequests,
+  requestState: z.string().min(1).max(4096),
 });
 
 export type InputFormQuestion = z.infer<typeof inputFormQuestion>;

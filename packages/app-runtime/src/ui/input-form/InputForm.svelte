@@ -107,7 +107,7 @@
     try {
       const result = await app.callServerTool({
         name: "answer",
-        arguments: { ...asked.call, requestState: asked.requestState, inputResponses },
+        arguments: { requestState: asked.requestState, inputResponses },
       });
 
       const next = meta.safeParse(result._meta);
@@ -121,18 +121,16 @@
 
       question = undefined;
 
-      const method = asked.call.method;
-
       const summary =
         action === "decline"
-          ? `I declined the form for ${method}.`
+          ? "I declined the form."
           : result.isError
-            ? `I answered the form for ${method}, but the call failed.`
-            : `I answered the form for ${method} and the call ran. Do not call it again; read the current state if you need its result.`;
+            ? "I answered the form, but the request failed."
+            : "I answered the form and the request ran. Do not run it again; read the current state if you need its result.";
 
       const details = result.isError
-        ? `The person answered the form for ${method}, but the call failed: ${message}`
-        : `The person answered the form for ${method}. Result: ${message}`;
+        ? `The person answered the form, but the request failed: ${message}`
+        : `The person answered the form. Result: ${message}`;
 
       status = result.isError ? `The answer was not accepted. ${message}` : "Answer sent.";
 

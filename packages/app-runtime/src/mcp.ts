@@ -3,6 +3,7 @@ import {
   createMcpHandler,
   inputRequired,
   McpServer,
+  type ServerContext,
 } from "@modelcontextprotocol/server";
 import {
   EXTENSION_ID,
@@ -11,10 +12,9 @@ import {
   registerAppTool,
 } from "@modelcontextprotocol/ext-apps/server";
 import {
-  inputAnswer,
+  inputResponse,
   mcpServiceCall,
   mcpScopes,
-  sealedInputRequired,
   serviceDescriptionBudget,
   serviceDescriptionMaxMethods,
   serviceDescriptionMaxTypes,
@@ -26,14 +26,19 @@ import type { ParentEnvironment } from "./types.ts";
 import { mcpAnalytics } from "./mcp-analytics.ts";
 import { mcpCredential } from "./mcp-authorization.ts";
 import { readMcpConfiguration } from "./mcp-organization.ts";
+import { describeMcpMethods, searchMcpMethods } from "./mcp-services.ts";
 import {
-  callMcpService,
-  describeMcpMethods,
-  formMcpInput,
-  searchMcpMethods,
-} from "./mcp-services.ts";
+  answerMcpRun,
+  mcpRunQuestion,
+  nextMcpEvent,
+  openQuestion,
+  sealQuestion,
+  startMcpRun,
+  type McpRunTool,
+  type QuestionChannel,
+  type RunEvent,
+} from "./mcp-runs.ts";
 import { inputFormMeta, inputFormUri } from "./mcp-input-form.ts";
-import { executeMcpCode } from "./mcp-code.ts";
 import { mcpResult } from "./mcp-media.ts";
 import { createMcpCliLogin } from "./mcp-cli-login.ts";
 import { mcpInstructions, mcpSkillCatalog } from "./mcp-skills.ts";
@@ -53,20 +58,15 @@ const envelope = z
   })
   .catch({ [CLIENT_CAPABILITIES_META_KEY]: {} });
 
-const formInput = mcpServiceCall.extend({
-  requestState: sealedInputRequired.shape.requestState,
-});
+// The person's answers, one per question the service asked.
+const answers = z.record(z.string(), inputResponse);
 
 let skillCatalog: ReturnType<typeof mcpSkillCatalog> | undefined;
 
 // The build embeds the plugin's skill so the plugin and the MCP server serve the same file.
 const skills = () => (skillCatalog ??= mcpSkillCatalog({ widefleet: WIDEFLEET_SKILL_SOURCE }));
 
-export const mcpRequest = async (
-  request: Request,
-  environment: ParentEnvironment,
-  context: ExecutionContext,
-) => {
+export const mcpRequest = async (request: Request, environment: ParentEnvironment) => {
   const url = new URL(request.url);
 
   if (!["/mcp", "/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)) return null;
@@ -196,72 +196,120 @@ export const mcpRequest = async (
           );
         },
       );
+
+      // Answers to a run's question come from the person who started it.
+      const person = {
+        organizationId: principal.mcp.organizationId,
+        issuer: principal.mcp.identity.issuer,
+        subject: principal.mcp.identity.subject,
+      };
+
+      const secret = environment.WIDEFLEET_CONTROL_TOKEN;
+
+      // A run either ends, or asks the person a question through the client's dialog or the form.
+      const respond = async (
+        tool: McpRunTool["tool"],
+        id: string,
+        event: RunEvent,
+        declared:
+          | ReturnType<typeof envelope.parse>[typeof CLIENT_CAPABILITIES_META_KEY]
+          | undefined,
+      ) => {
+        if (event.type === "result") return result(event.value);
+
+        if (event.type === "error")
+          return { isError: true, content: [{ type: "text" as const, text: event.message }] };
+
+        const token = (channel: QuestionChannel) =>
+          sealQuestion(secret, { run: id, question: event.id, tool, channel, ...person });
+
+        // An empty elicitation capability means form elicitation.
+        const elicitation = declared?.elicitation;
+
+        if (elicitation && (elicitation.form !== undefined || elicitation.url === undefined))
+          return inputRequired({
+            inputRequests: Object.fromEntries(
+              Object.entries(event.inputRequests).map(([name, request]) => [
+                name,
+                inputRequired.elicit(request),
+              ]),
+            ),
+            requestState: await token("client"),
+          });
+
+        // 2025-era clients get the form unchecked: some render MCP Apps without
+        // declaring them on any request the gateway sees.
+        if (declared && declared.extensions?.[EXTENSION_ID] === undefined)
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text" as const,
+                text: "A service asks the user for input, and this MCP client can show neither input dialogs nor MCP Apps forms.",
+              },
+            ],
+          };
+
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `A service asks the user for input. Call the ask tool with requestState ${JSON.stringify(await token("relay"))}. It shows the user a form; their answer completes this ${tool === "call" ? "call" : "program"}. Do not answer it yourself. If no form appears, this MCP client cannot show it.`,
+            },
+          ],
+        };
+      };
+
+      // A client retries the tool call with the answers to its question.
+      const run = async (tool: McpRunTool, call: ServerContext) => {
+        const state = call.mcpReq.requestState();
+
+        // 2026 clients declare capabilities per request. Stateless 2025-era serving
+        // sees none and has no way back to the client for a dialog.
+        const declared =
+          era === "modern"
+            ? envelope.parse(call.mcpReq.envelope)[CLIENT_CAPABILITIES_META_KEY]
+            : undefined;
+
+        if (state === undefined) {
+          const id = await startMcpRun(
+            environment,
+            tool,
+            credential.token,
+            credential.organizationId,
+            principal,
+          );
+
+          return respond(tool.tool, id, await nextMcpEvent(environment, id), declared);
+        }
+
+        const question = await openQuestion(secret, z.string().parse(state), {
+          channel: "client",
+          ...person,
+        });
+
+        if (question.tool !== tool.tool) throw new Error("Invalid or expired input request state");
+
+        return respond(
+          tool.tool,
+          question.run,
+          await answerMcpRun(
+            environment,
+            question.run,
+            question.question,
+            answers.parse(call.mcpReq.inputResponses ?? {}),
+          ),
+          declared,
+        );
+      };
+
       server.registerTool(
         "call",
         {
           description: "Invoke a permitted app service with positional JSON arguments.",
           inputSchema: mcpServiceCall.shape,
         },
-        async (service, call) => {
-          // A retry of a call that asked for input carries the sealed state and the answers.
-          const state = call.mcpReq.requestState();
-
-          const answer =
-            state === undefined
-              ? undefined
-              : inputAnswer.parse({
-                  inputResponses: call.mcpReq.inputResponses ?? {},
-                  requestState: state,
-                });
-
-          const value = await callMcpService(environment, context, credential, service, answer);
-          const question = sealedInputRequired.safeParse(value);
-
-          if (!question.success) return result(value ?? null);
-
-          // 2026 clients declare capabilities per request. Stateless 2025-era serving
-          // sees none and has no way back to the client for a dialog.
-          const declared =
-            era === "modern"
-              ? envelope.parse(call.mcpReq.envelope)[CLIENT_CAPABILITIES_META_KEY]
-              : undefined;
-
-          // An empty elicitation capability means form elicitation.
-          const elicitation = declared?.elicitation;
-
-          if (elicitation && (elicitation.form !== undefined || elicitation.url === undefined))
-            return inputRequired({
-              inputRequests: Object.fromEntries(
-                Object.entries(question.data.inputRequests).map(([name, request]) => [
-                  name,
-                  inputRequired.elicit(request),
-                ]),
-              ),
-              requestState: question.data.requestState,
-            });
-
-          // 2025-era clients get the form unchecked: some render MCP Apps without
-          // declaring them on any request the gateway sees.
-          if (declared && declared.extensions?.[EXTENSION_ID] === undefined)
-            return {
-              isError: true,
-              content: [
-                {
-                  type: "text" as const,
-                  text: "This method asks the user for input, and this MCP client can show neither input dialogs nor MCP Apps forms.",
-                },
-              ],
-            };
-
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: `This method asks the user for input. Call the ask tool with the same hostname, entrypoint, method and arguments, and requestState ${JSON.stringify(question.data.requestState)}. It shows the user a form; their answer completes this call. Do not answer it yourself. If no form appears, this MCP client cannot show it.`,
-              },
-            ],
-          };
-        },
+        (service, call) => run({ tool: "call", input: service }, call),
       );
       registerAppResource(
         server,
@@ -277,12 +325,19 @@ export const mcpRequest = async (
         "ask",
         {
           description:
-            "Show the user a form for a service call that asks for input. Use it only when call says so; the user's answer completes the call.",
-          inputSchema: formInput,
+            "Show the user a form for a question from a call or program. Use it only when call or execute says so; the user's answer completes it.",
+          inputSchema: { requestState: z.string().min(1).max(4096) },
           _meta: { ui: { resourceUri: inputFormUri } },
         },
-        async ({ requestState, ...service }) => {
-          const question = await formMcpInput(environment, credential, service, requestState);
+        async ({ requestState }) => {
+          const question = await openQuestion(secret, requestState, {
+            channel: "relay",
+            ...person,
+          });
+
+          const inputRequests = await mcpRunQuestion(environment, question.run, question.question);
+
+          if (!inputRequests) throw new Error("This question no longer waits for an answer");
 
           return {
             content: [
@@ -292,9 +347,11 @@ export const mcpRequest = async (
               },
             ],
             _meta: inputFormMeta({
-              call: service,
-              inputRequests: question.inputRequests,
-              requestState: question.requestState,
+              inputRequests,
+              requestState: await sealQuestion(secret, {
+                ...question,
+                channel: "form",
+              }),
             }),
           };
         },
@@ -304,33 +361,39 @@ export const mcpRequest = async (
         "answer",
         {
           description: "Submit the user's answer from the input form. Only the form calls it.",
-          inputSchema: formInput.extend({ inputResponses: inputAnswer.shape.inputResponses }),
+          inputSchema: { requestState: z.string().min(1).max(4096), inputResponses: answers },
           _meta: { ui: { resourceUri: inputFormUri, visibility: ["app"] } },
         },
-        async ({ requestState, inputResponses, ...service }) => {
-          const value = await callMcpService(
+        async ({ requestState, inputResponses }) => {
+          const question = await openQuestion(secret, requestState, {
+            channel: "form",
+            ...person,
+          });
+
+          const event = await answerMcpRun(
             environment,
-            context,
-            credential,
-            service,
-            { requestState, inputResponses },
-            "form",
+            question.run,
+            question.question,
+            inputResponses,
           );
 
-          const question = sealedInputRequired.safeParse(value);
-
           // A follow-up question stays in the form.
-          if (question.success)
+          if (event.type === "question")
             return {
-              content: [{ type: "text" as const, text: "The method asks the user again." }],
+              content: [{ type: "text" as const, text: "A service asks the user again." }],
               _meta: inputFormMeta({
-                call: service,
-                inputRequests: question.data.inputRequests,
-                requestState: question.data.requestState,
+                inputRequests: event.inputRequests,
+                requestState: await sealQuestion(secret, {
+                  run: question.run,
+                  question: event.id,
+                  tool: question.tool,
+                  channel: "form",
+                  ...person,
+                }),
               }),
             };
 
-          return result(value ?? null);
+          return respond(question.tool, question.run, event, undefined);
         },
       );
       server.registerTool(
@@ -340,8 +403,7 @@ export const mcpRequest = async (
             "Run a supported JavaScript subset in a confined interpreter. Use await tools.call({hostname,entrypoint,method,arguments}) and return JSON. To show an image or hand over a file, return it as an MCP block anywhere in the result, with base64 data: {type:'image',mimeType,data} or {type:'resource',resource:{uri,mimeType,blob}}; return text files as text. No network or credentials. Limits: 32 calls, 30 seconds elapsed, 1 MiB JSON plus 5 MiB media. Completed calls survive errors; never replay blindly.",
           inputSchema: { code: z.string().min(1).max(32768) },
         },
-        async ({ code }) =>
-          result(await executeMcpCode(environment, context, credential, code, request.signal)),
+        ({ code }, call) => run({ tool: "execute", code }, call),
       );
       server.registerTool(
         "cli_login",

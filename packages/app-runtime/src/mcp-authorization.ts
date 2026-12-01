@@ -1,6 +1,7 @@
 import { authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { mcpClaims } from "@platform/contracts";
+import type { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import { entraClaims, isEntraToken } from "./mcp-entra.ts";
 import { findMcpOrganization } from "./mcp-organization.ts";
@@ -39,23 +40,45 @@ export const verifyMcpToken = async (environment: ParentEnvironment, token: stri
  * every use so a changed company policy applies at once; an Entra token is checked once per
  * request, since each check exchanges it with Microsoft.
  */
-export const mcpCredential = (environment: ParentEnvironment, request: Request) => {
-  const token = request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "";
-  const organizationId = request.headers.get("x-widefleet-organization");
+export const mcpCredential = (environment: ParentEnvironment, request: Request) =>
+  mcpCredentialFor(
+    environment,
+    request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "",
+    request.headers.get("x-widefleet-organization"),
+  );
 
+/** The same credential from its parts, for a run that outlives the request. */
+export const mcpCredentialFor = (
+  environment: ParentEnvironment,
+  token: string,
+  organizationId: string | null,
+  // Claims a request already verified. A company token is exchanged once per request.
+  claims?: z.infer<typeof mcpClaims>,
+) => {
   if (!organizationId || !isEntraToken(token))
-    return { token, verify: () => verifyMcpToken(environment, token) };
+    return { token, organizationId, verify: () => verifyMcpToken(environment, token) };
 
-  const verified = findMcpOrganization(environment, organizationId).then((configuration) => {
-    if (!configuration) throw new Error("Organization unavailable");
+  const verified = claims
+    ? Promise.resolve(claims)
+    : findMcpOrganization(environment, organizationId).then((configuration) => {
+        if (!configuration) throw new Error("Organization unavailable");
 
-    return entraClaims(configuration, token);
-  });
+        return entraClaims(configuration, token);
+      });
 
-  return { token, verify: () => verified };
+  // A run can outlive the token it started with; every use checks that it is still valid.
+  const verify = async () => {
+    const current = await verified;
+
+    if (current.exp * 1000 <= Date.now()) throw new Error("The Microsoft sign-in expired");
+
+    return current;
+  };
+
+  return { token, organizationId, verify };
 };
 
-export type McpCredential = ReturnType<typeof mcpCredential>;
+export type McpCredential = ReturnType<typeof mcpCredentialFor>;
 
 export const serviceRoute = async (environment: ParentEnvironment, hostname: string) => {
   const stored = await environment.AUTH_CONFIG.get(authRouteKey(hostname));

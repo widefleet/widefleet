@@ -26,6 +26,8 @@
       { "name": "WIDEFLEET_MCP_GRANTS", "class_name": "McpGrants" },
       { "name": "WIDEFLEET_HOSTS", "class_name": "HostAuthority" },
       { "name": "WIDEFLEET_APP_QUESTIONS", "class_name": "AppQuestions" },
+      { "name": "WIDEFLEET_MCP_RUNNERS", "class_name": "McpRunner" },
+      { "name": "WIDEFLEET_MCP_QUESTIONS", "class_name": "McpQuestions" },
     ],
   },
   "migrations": [
@@ -35,6 +37,7 @@
     { "tag": "v4", "new_sqlite_classes": ["McpGrants"] },
     { "tag": "v5", "new_sqlite_classes": ["HostAuthority"] },
     { "tag": "v6", "new_sqlite_classes": ["AppQuestions"] },
+    { "tag": "v7", "new_sqlite_classes": ["McpRunner", "McpQuestions"] },
   ],
   "workflows": [
     {
