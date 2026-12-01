@@ -1,4 +1,5 @@
 import { appAccessSnapshot, appCaller, hasAppAccess } from "@platform/contracts";
+import type { WebSocket as HandshakeSocket } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { companyCookie, createAuthentication, cookiePrefix } from "./authentication.ts";
 import { authConfiguration, type AuthConfiguration } from "./configuration.ts";
@@ -29,6 +30,11 @@ interface Apps {
   fetch: (request: Request, caller: z.infer<typeof appCaller>) => Promise<Response>;
   observe?: (activity: AppUserActivity) => void;
 }
+
+// Workers runtimes carry the socket of a WebSocket handshake on its response.
+const webSocket = z.object({
+  webSocket: z.custom<HandshakeSocket>((value) => value !== null && value !== undefined),
+});
 
 const response = (status: number, message: string) =>
   new Response(message, {
@@ -439,7 +445,12 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
           return response(502, "The app is temporarily unavailable.");
         });
 
-      const outgoing = new Response(result.body, result);
+      // A WebSocket handshake keeps its socket and gets the same cookies as any other response.
+      const handshake = webSocket.safeParse(result);
+
+      const outgoing = handshake.success
+        ? new Response(null, { status: 101, headers: result.headers, ...handshake.data })
+        : new Response(result.body, result);
 
       outgoing.headers.delete("set-cookie");
 

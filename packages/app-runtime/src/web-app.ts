@@ -1,5 +1,6 @@
 import { appIconSource, appPngIcons } from "@platform/contracts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
+import { questionsScriptPath } from "./app-questions.ts";
 
 export const manifestPath = "/manifest.webmanifest";
 
@@ -41,17 +42,31 @@ const publicAsset = async (
   });
 };
 
-export const linksManifest = (app: PublishedApp, contentType: string | null) =>
-  Boolean(app.displayName) && contentType?.startsWith("text/html") === true;
+const isPage = (contentType: string | null) => contentType?.startsWith("text/html") === true;
+
+const linksManifest = (app: PublishedApp, contentType: string | null) =>
+  Boolean(app.displayName) && isPage(contentType);
+
+/**
+ * Pages the runtime serves differ from the uploaded file: they load the script that shows the
+ * person questions from services the app calls, and link a manifest when the app has a name.
+ * Browsers must not reuse a copy cached without them.
+ */
+export const pageTag = (app: PublishedApp, contentType: string | null, hash: string) =>
+  isPage(contentType)
+    ? `${hash}${linksManifest(app, contentType) ? "-manifest" : ""}-questions`
+    : hash;
+
+const questionsScript = `<script src="${questionsScriptPath}" defer></script>`;
 
 // Browsers offer to install a page that links a manifest. A link of the app's own takes precedence.
-export const linkManifest = (app: PublishedApp, response: Response) => {
-  if (
-    response.status !== 200 ||
-    !response.body ||
-    !linksManifest(app, response.headers.get("content-type"))
-  )
-    return response;
+// Only whole documents load the questions script: fragments that a page fetches and inserts,
+// such as partial updates, would otherwise load it again.
+export const preparePage = (app: PublishedApp, response: Response) => {
+  const contentType = response.headers.get("content-type");
+
+  if (response.status !== 200 || !response.body || !isPage(contentType)) return response;
+  const manifest = linksManifest(app, contentType);
   let linked = false;
 
   const rewritten = new HTMLRewriter()
@@ -63,7 +78,9 @@ export const linkManifest = (app: PublishedApp, response: Response) => {
     .on("head", {
       element: (head) => {
         head.onEndTag((end) => {
-          if (!linked) end.before(manifestLink, { html: true });
+          end.before(`${manifest && !linked ? manifestLink : ""}${questionsScript}`, {
+            html: true,
+          });
         });
       },
     })

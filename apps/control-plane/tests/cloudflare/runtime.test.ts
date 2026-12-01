@@ -536,9 +536,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect(recovered.status, await recovered.text()).toBe(200);
   });
 
-  it("links pages to the web app manifest named after the app", async () => {
+  it("links pages to the web app manifest named after the app and the questions script", async () => {
     expect(await (await fetchApp("/page")).text()).toBe(
-      '<html><head><title>Page</title><link rel="manifest" href="/manifest.webmanifest"></head></html>',
+      '<html><head><title>Page</title><link rel="manifest" href="/manifest.webmanifest"><script src="/.widefleet/questions.js" defer></script></head></html>',
     );
 
     // Install prompts on other sites fetch the manifest without cookies.

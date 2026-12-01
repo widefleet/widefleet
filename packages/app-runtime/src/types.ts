@@ -22,6 +22,7 @@ export type ParentEnvironment = {
   >;
   WIDEFLEET_WORKFLOWS: Workflow<import("./workflow-protocol.ts").Start>;
   WIDEFLEET_MCP_GRANTS?: DurableObjectNamespace<import("./mcp-grants.ts").McpGrants>;
+  WIDEFLEET_APP_QUESTIONS: DurableObjectNamespace<import("./app-questions.ts").AppQuestions>;
   // Hosted installations decide what serves each hostname in a Durable Object.
   // Without it, the runtime reads the `hosts/` records the agent publishes.
   WIDEFLEET_HOSTS?: DurableObjectNamespace<import("./host-authority.ts").HostAuthority>;
@@ -46,6 +47,7 @@ export type ParentEnvironment = {
     | Workflow<import("./workflow-protocol.ts").Start>
     | DurableObjectNamespace<import("./workflow-catalog.ts").WorkflowCatalog>
     | DurableObjectNamespace<import("./mcp-grants.ts").McpGrants>
+    | DurableObjectNamespace<import("./app-questions.ts").AppQuestions>
     | DurableObjectNamespace<import("./host-authority.ts").HostAuthority>;
 };
 

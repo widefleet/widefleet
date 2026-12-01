@@ -1,0 +1,17 @@
+/* Only scan the dialog's and the form fields' sources. */
+@import "@platform/ui/styles.css" source(none);
+@source "./";
+@source "../input-form/";
+
+/* The dialog follows the device setting; the app's own theme cannot reach its shadow root. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:host {
+  all: initial;
+  color-scheme: light;
+  font-family: var(--font-sans, inherit);
+}
+
+.dark {
+  color-scheme: dark;
+}

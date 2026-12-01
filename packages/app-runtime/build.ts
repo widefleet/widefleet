@@ -4,12 +4,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { runtimeVersion } from "@platform/contracts";
-import { buildInputForm, buildMcpUi } from "./build-ui.ts";
+import { buildInputForm, buildMcpUi, buildQuestionsScript } from "./build-ui.ts";
 import { mcpSkillCatalog } from "./src/mcp-skills.ts";
 
 await buildMcpUi();
 
 await buildInputForm();
+
+await buildQuestionsScript();
 
 const license = [
   await readFile(new URL("../../LICENSE", import.meta.url), "utf8"),

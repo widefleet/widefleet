@@ -1,5 +1,9 @@
 import { manageUserConnection } from "./user-connections.ts";
-import { accountConnectionPath, userConnectionControlPath } from "@platform/contracts";
+import {
+  accountConnectionPath,
+  appQuestionsPath,
+  userConnectionControlPath,
+} from "@platform/contracts";
 import { connectAccount } from "./account-connection.ts";
 import { workloadDiscovery } from "./workload-identity.ts";
 import { mcpRequest } from "./mcp.ts";
@@ -37,7 +41,9 @@ import { organizationIdentifier, workflowRequest } from "@platform/contracts";
 import { appWorker, workerCode } from "./worker.ts";
 import { browserPolicy } from "./csp.ts";
 import { serveAsset } from "./assets.ts";
-import { linkManifest, publicPaths, servePublic } from "./web-app.ts";
+import { preparePage, publicPaths, servePublic } from "./web-app.ts";
+import { connectPage, questionsDialogPath, questionsScriptPath } from "./app-questions.ts";
+import { questionsDialog, questionsScript } from "#app-questions";
 import { readApp } from "./catalog.ts";
 import { manageHosts, servingApp } from "./hosts.ts";
 import { HostUnavailable } from "./host-lookup.ts";
@@ -67,6 +73,8 @@ export {
 } from "./workflow-catalog.ts";
 
 export { McpGrants } from "./mcp-grants.ts";
+
+export { AppQuestions } from "./app-questions.ts";
 
 export { HostAuthority } from "./host-authority.ts";
 
@@ -242,12 +250,38 @@ const dispatchApp = async (
       ? connectAccount(request, environment, context, app, authenticated.caller)
       : new Response(null, { status: 404 });
 
+  // Questions from services the app calls as the person appear on the app's open pages.
+  if (url.pathname === questionsScriptPath || url.pathname === questionsDialogPath) {
+    // Signed-out pages have nobody to ask.
+    if (!authenticated)
+      return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+
+    const headers = {
+      "content-type": "text/javascript; charset=utf-8",
+      "cache-control": "private, no-cache",
+      etag: `"${WIDEFLEET_RUNTIME_VERSION}"`,
+      "x-content-type-options": "nosniff",
+    };
+
+    if (request.headers.get("if-none-match") === headers.etag)
+      return new Response(null, { status: 304, headers });
+
+    return new Response(url.pathname === questionsScriptPath ? questionsScript : questionsDialog, {
+      headers,
+    });
+  }
+
+  if (url.pathname === appQuestionsPath)
+    return authenticated
+      ? connectPage(request, environment, app.appId, authenticated.caller)
+      : new Response(null, { status: 404 });
+
   if (request.method === "GET" || request.method === "HEAD") {
     const asset = await serveAsset(request, environment, app);
 
     if (asset.status !== 404)
       return browserPolicy(
-        linkManifest(app, asset),
+        preparePage(app, asset),
         app.network.policy.browser,
         authenticated?.frameAncestors,
         authenticated?.allowBrowserWorkers,
@@ -275,7 +309,7 @@ const dispatchApp = async (
   );
 
   return browserPolicy(
-    linkManifest(app, response),
+    preparePage(app, response),
     app.network.policy.browser,
     authenticated?.frameAncestors,
     authenticated?.allowBrowserWorkers,

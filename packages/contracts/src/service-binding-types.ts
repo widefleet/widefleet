@@ -198,8 +198,7 @@ export type ServiceBindingTypesOptions = {
  * TypeScript declarations for a caller's binding to an app API, generated from the API's
  * documentation. The binding is a plain interface with the entrypoint's methods, so recursive
  * types stay within the compiler's instantiation limits. Results are what callers receive:
- * a question's `requestState` arrives sealed as a string, and `withInput` retries a call with
- * answers. References the documentation does not declare become `unknown` with the original text
+ * Widefleet asks the person a method's questions, so a question is never a result. References the documentation does not declare become `unknown` with the original text
  * in a comment and are listed in the header. Returns why when the entrypoint is not documented or
  * a name the declarations need is taken.
  */
@@ -324,27 +323,17 @@ export const serviceBindingTypes = (
           "  /** Sends an HTTP request to the app's entrypoint. */\n  fetch: typeof globalThis.fetch;\n",
         ]
       : []),
-    `  /** Calls a method again with the answers to the questions its result asked. */\n  withInput(answer: ${binding}.Answer): ${binding}.Methods;\n`,
   ];
 
   const declarations = `${[
     header.join("\n"),
     `${docComment(commentLines(entry), "")}export interface ${binding} {\n${members.join("\n")}}`,
     `export declare namespace ${binding} {
-  /** The binding's methods, as \`withInput\` returns them. */
-  type Methods = { [K in keyof ${binding} as K extends "fetch" | "withInput" ? never : K]: ${binding}[K] };
-
   /**
-   * The answers to a question, by request name, and the \`requestState\` its result carried. An
-   * answer is JSON, usually in the shape of an MCP elicitation result, such as
-   * \`{ action: "accept", content: { note: "…" } }\`.
+   * A method's result as the caller receives it. Widefleet shows the method's questions to the
+   * person and calls it again with the answers, so the caller receives the result after that.
    */
-  type Answer = { inputResponses: { [request: string]: unknown }; requestState: string };
-
-  /** A method's result as the caller receives it: a question's state arrives sealed. */
-  type Result<R> = R extends { resultType: "input_required" }
-    ? { [K in keyof R as K extends "requestState" ? never : K]: R[K] } & { requestState: string }
-    : R;
+  type Result<R> = R extends { resultType: "input_required" } ? never : R;
 }`,
     ...types,
   ].join("\n\n")}`;

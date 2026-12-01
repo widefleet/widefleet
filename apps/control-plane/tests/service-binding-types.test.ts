@@ -178,26 +178,16 @@ export const run = async () => {
   // @ts-expect-error Types the documentation does not declare are unknown.
   void token.value;
 
+  // Widefleet asks the person and calls again, so the caller receives the answered result.
   const sent = await items.send("item-1");
-
-  if (sent.resultType === "input_required") {
-    const state: string = sent.requestState;
-    const message: string | undefined = sent.inputRequests.confirm?.message;
-    const answered = await items
-      .withInput({ inputResponses: { confirm: { action: "accept" } }, requestState: state })
-      .send("item-1");
-    // @ts-expect-error withInput returns the methods only.
-    void items.withInput({ inputResponses: {}, requestState: state }).fetch;
-    // @ts-expect-error Callers pass the sealed state back unchanged.
-    void items.withInput({ inputResponses: {}, requestState: { text: "item-1" } });
-    void [message, answered];
-  } else {
-    const done: boolean = sent.sent;
-    void done;
-  }
+  const done: boolean = sent.sent;
+  // @ts-expect-error A question never reaches the caller.
+  void sent.resultType;
+  // @ts-expect-error Bindings have no way to answer for the person.
+  void items.withInput;
 
   const response = await items.fetch("https://items.example.test/");
-  void [name, next, defaulted, child, json, a, b, response];
+  void [name, next, defaulted, child, json, a, b, done, response];
 };
 `;
 
