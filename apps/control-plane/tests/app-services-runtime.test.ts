@@ -122,6 +122,7 @@ export default class Source extends WorkerEntrypoint {
   fetch(request) { return this.env.TARGET.fetch(request); }
   secret() { return this.env.WIDEFLEET_SECRETS.get('TOKEN'); }
   ask() { return this.env.TARGET.ask('offer-42'); }
+  async askAfterBump() { await this.env.TARGET.bump(); return this.env.TARGET.ask('offer-42'); }
   root() { return this.env.WIDEFLEET_SECRETS_KEYS ?? null; }
   async keys() { const keys=this.env.WIDEFLEET_KEYS; const sealed=await keys.encrypt('tokens','provider-access'); const signature=await keys.sign('cookies','session'); return {prefix:sealed.slice(0,3), opened:new TextDecoder().decode(await keys.decrypt('tokens',sealed)), verified:await keys.verify('cookies','session',signature), forged:await keys.verify('cookies','other',signature), foreign:await this.env.TARGET.open(sealed)}; }
   async identity() { return {own: await this.env.WIDEFLEET_IDENTITY.getToken('data-api', {appId: '${targetId}', organizationId: 'forged'}), target: await this.env.TARGET.identity(), key: this.env.WIDEFLEET_CONTROL_TOKEN ?? null}; }
@@ -132,6 +133,7 @@ export class Reader extends WorkerEntrypoint {
   identity() { return this.env.WIDEFLEET_IDENTITY.getToken('other-api'); }
   async open(sealed) { try { await this.env.WIDEFLEET_KEYS.decrypt('tokens', sealed); return 'opened'; } catch { return 'rejected'; } }
   async read() { return {version:${JSON.stringify(version)}, secret:await this.env.WIDEFLEET_SECRETS.get('TOKEN')}; }
+  async bump() { await this.env.KV.put('bumps', String(Number((await this.env.KV.get('bumps')) ?? 0) + 1)); }
   ask(offerId) {
     const input=this.ctx.props.input;
     if(!input) return {resultType:'input_required',inputRequests:{confirm:{message:'Send '+offerId+'?',requestedSchema:{type:'object',properties:{note:{type:'string'}},required:['note']}}},requestState:{seen:'private-offer-text'}};
@@ -302,14 +304,15 @@ import * as workers from 'cloudflare:workers';
 import {mcpFixture} from './mcp-fixture.js';
 import runtime, {AppService as Service, WorkloadIdentity as Identity} from './runtime.js'; export * from './runtime.js';
 const originalFetch = globalThis.fetch;
-// The control plane's management service, which records what the MCP server sends it.
-const managementRequests = [];
+// The control plane's management service, which records what the MCP server sends it. Runs can
+// call it from another isolate, so the record lives in KV.
+let recorded = 0;
 const managementDocumentation = {format:3,entrypoints:[{name:'default',summary:'Manage this Widefleet organization',remarks:'',examples:[],http:false,methods:[{name:'apps',summary:'List the apps you can see',remarks:'',examples:[],throws:[],signatures:[{parameters:[],returns:{type:'{ id: string }[]',description:''},uses:[]}]}]}],types:[]};
 const management = async (request, url) => {
-  managementRequests.push({method:request.method,path:url.pathname,authorization:request.headers.get('authorization'),body:request.method === 'POST' ? await request.json() : null});
+  const body = request.method === 'POST' ? await request.json() : null;
+  await workers.env.STATE.put('management/'+String(Date.now()).padStart(16,'0')+'-'+String(recorded++).padStart(6,'0')+'-'+crypto.randomUUID(), JSON.stringify({method:request.method,path:url.pathname,authorization:request.headers.get('authorization'),body}));
   if (url.pathname === '/api/v1/mcp') return Response.json(managementDocumentation);
   if (url.pathname === '/api/v1/mcp/apps') return Response.json([{id:'managed-app'}]);
-  const {body} = managementRequests.at(-1);
   if (url.pathname === '/api/v1/mcp/removeApp') return Response.json(body.answers ? {accepted:true,answers:body.answers} : {resultType:'input_required',inputRequests:{confirm:{message:'Delete this app permanently?'}}});
   return Response.json({code:'FORBIDDEN',message:'Only organization owners and admins can manage members.'},{status:403});
 };
@@ -345,7 +348,7 @@ export default { async fetch(request, env, ctx) {
       return runtime.fetch(new Request('https://mcp.apps.example.test'+url.pathname,request),{...env,WIDEFLEET_LOADER:loader,AUTH_CONFIG:routes},ctx);
     }
     if(url.pathname === '/publish-during-next-scan') { publishDuringScan=await request.json(); return Response.json(true); }
-    if(url.pathname === '/management-requests') return Response.json(managementRequests.splice(0));
+    if(url.pathname === '/management-requests') { const listed=[]; for(const {name} of (await env.STATE.list({prefix:'management/'})).keys) { listed.push(JSON.parse(await env.STATE.get(name))); await env.STATE.delete(name); } return Response.json(listed); }
     if(url.pathname === '/drop-workers') { droppedApp=(await request.json()).app; return Response.json(true); }
     if(url.pathname === '/drop-index') { await env.WIDEFLEET_PACKAGES.delete('service-index/widefleet.json'); return Response.json(true); }
     if(url.pathname === '/expire-index') { const object=await env.WIDEFLEET_PACKAGES.get('service-index/widefleet.json'); await env.WIDEFLEET_PACKAGES.put('service-index/widefleet.json',JSON.stringify({...await object.json(),builtAt:1})); return Response.json(true); }
@@ -387,6 +390,7 @@ export default { async fetch(request, env, ctx) {
     if(url.pathname === '/ready') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://${identitySourceId}.apps.example.test/.well-known/widefleet/ready'));
     if(url.pathname === '/signal') { const input=await request.json(); await env.STATE.put(input.key,'yes'); return Response.json(true); }
     if(url.pathname === '/started') return Response.json(await env.STATE.get('started'));
+    if(url.pathname === '/kv') return Response.json(await env.STATE.get(url.searchParams.get('key')));
     if(url.pathname === '/stored-keys') {const result=[];for(const object of (await env.WIDEFLEET_PACKAGES.list({prefix:'app-keys/'})).objects) result.push({key:object.key,value:await (await env.WIDEFLEET_PACKAGES.get(object.key)).json()}); return Response.json(result);}
     if(url.pathname === '/stored') {const result=[];for(const object of (await env.WIDEFLEET_PACKAGES.list({prefix:'app-secrets/'})).objects) result.push(await (await env.WIDEFLEET_PACKAGES.get(object.key)).text()); return Response.json(result);}
     if(url.pathname === '/web') {const headers=new Headers({cookie:${JSON.stringify(identity.cookie)}}); return runtime.fetch(new Request('https://${targetId}.apps.example.test/',{headers}),env,ctx);}
@@ -445,9 +449,15 @@ export default { async fetch(request, env, ctx) {
             { binding: "STATE", id: "state" },
           ],
           durable_objects: {
-            bindings: [{ name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" }],
+            bindings: [
+              { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
+              { name: "WIDEFLEET_MCP_RUNNERS", class_name: "McpRunner" },
+              { name: "WIDEFLEET_MCP_QUESTIONS", class_name: "McpQuestions" },
+            ],
           },
-          migrations: [{ tag: "v1", new_sqlite_classes: ["AppQuestions"] }],
+          migrations: [
+            { tag: "v1", new_sqlite_classes: ["AppQuestions", "McpRunner", "McpQuestions"] },
+          ],
         }),
       );
 
@@ -977,6 +987,8 @@ export default { async fetch(request, env, ctx) {
       const ask = { ...service, method: "ask", arguments: ["offer-42"] };
 
       const modern = async (
+        name: "call" | "execute",
+        args: z.infer<ReturnType<typeof z.json>>,
         retry: { requestState?: string; inputResponses?: z.infer<ReturnType<typeof z.json>> },
         bearer = accessToken,
         capabilities: z.infer<ReturnType<typeof z.json>> = { elicitation: { form: {} } },
@@ -989,15 +1001,15 @@ export default { async fetch(request, env, ctx) {
             accept: "application/json, text/event-stream",
             "mcp-protocol-version": "2026-07-28",
             "mcp-method": "tools/call",
-            "mcp-name": "call",
+            "mcp-name": name,
           },
           body: JSON.stringify({
             jsonrpc: "2.0",
             id: 1,
             method: "tools/call",
             params: {
-              name: "call",
-              arguments: ask,
+              name,
+              arguments: args,
               ...retry,
               _meta: {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -1014,54 +1026,135 @@ export default { async fetch(request, env, ctx) {
         return z.json().parse(JSON.parse(line ? line.slice(6) : body));
       };
 
-      const elicited = z
-        .object({
-          result: z.object({
-            resultType: z.literal("input_required"),
-            inputRequests: z.object({
-              confirm: z.object({
-                method: z.literal("elicitation/create"),
-                params: z.object({ message: z.string() }).loose(),
+      const elicited = async (asked: Promise<z.infer<ReturnType<typeof z.json>>>) =>
+        z
+          .object({
+            result: z.object({
+              resultType: z.literal("input_required"),
+              inputRequests: z.object({
+                confirm: z.object({
+                  method: z.literal("elicitation/create"),
+                  params: z.object({ message: z.string() }).loose(),
+                }),
               }),
+              requestState: z.string(),
             }),
-            requestState: z.string(),
-          }),
-        })
-        .parse(await modern({})).result;
+          })
+          .parse(await asked).result;
 
-      expect(elicited.inputRequests.confirm.params.message).toBe("Send offer-42?");
-      expect(elicited.requestState).not.toContain("private-offer-text");
+      const completed = async (call: Promise<z.infer<ReturnType<typeof z.json>>>) =>
+        z
+          .json()
+          .parse(
+            JSON.parse(
+              z
+                .object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) })
+                .parse(await call).result.content[0]?.text ?? "null",
+            ),
+          );
 
-      const confirmed = z
-        .object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) })
-        .parse(
-          await modern({
-            requestState: elicited.requestState,
-            inputResponses: { confirm: { action: "accept", content: { note: "ok" } } },
-          }),
-        ).result;
+      const note = { confirm: { action: "accept", content: { note: "ok" } } };
 
-      expect(JSON.parse(confirmed.content[0]?.text ?? "null")).toEqual({
+      const answeredOffer = {
         offerId: "offer-42",
-        input: {
-          inputResponses: { confirm: { action: "accept", content: { note: "ok" } } },
-          requestState: { seen: "private-offer-text" },
-        },
+        input: { inputResponses: note, requestState: { seen: "private-offer-text" } },
         caller: "alice",
-      });
+      };
 
-      // State minted for alice does not answer for bob.
+      const question = await elicited(modern("call", ask, {}));
+      expect(question.inputRequests.confirm.params.message).toBe("Send offer-42?");
+      expect(question.requestState).not.toContain("private-offer-text");
+
+      // A question asked for alice does not take bob's answer.
       expect(
         JSON.stringify(
           await modern(
-            {
-              requestState: elicited.requestState,
-              inputResponses: { confirm: { action: "accept", content: { note: "ok" } } },
-            },
+            "call",
+            ask,
+            { requestState: question.requestState, inputResponses: note },
             await issue("bob", ["readers"]),
           ),
         ),
       ).toContain("Invalid or expired input request state");
+
+      expect(
+        await completed(
+          modern("call", ask, { requestState: question.requestState, inputResponses: note }),
+        ),
+      ).toEqual(answeredOffer);
+
+      // An answered question takes no second answer.
+      expect(
+        JSON.stringify(
+          await modern("call", ask, { requestState: question.requestState, inputResponses: note }),
+        ),
+      ).toContain("no longer waits");
+
+      // An agent calls an app that calls the provider: the question reaches the agent's client,
+      // and the app continues with the answer without running again.
+      await request("/mcp-setup", {
+        hostname: `${sourceId}.apps.example.test`,
+        appId: sourceId,
+        access,
+      });
+
+      const chained = {
+        hostname: `${sourceId}.apps.example.test`,
+        entrypoint: "default",
+        method: "askAfterBump",
+        arguments: [],
+      };
+
+      const bumps = async () =>
+        Number(
+          z
+            .string()
+            .nullable()
+            .parse(await (await request("/kv?key=bumps")).json()) ?? 0,
+        );
+
+      const bumped = await bumps();
+      const chainedQuestion = await elicited(modern("call", chained, {}));
+      expect(chainedQuestion.inputRequests.confirm.params.message).toBe("Send offer-42?");
+      expect(await bumps()).toBe(bumped + 1);
+
+      expect(
+        await completed(
+          modern("call", chained, {
+            requestState: chainedQuestion.requestState,
+            inputResponses: note,
+          }),
+        ),
+      ).toEqual(answeredOffer);
+      expect(await bumps()).toBe(bumped + 1);
+
+      // The same through a program, which waits for the answer without running again.
+      const program = {
+        code: `const offer = await tools.call(${JSON.stringify(chained)}); return offer.offerId;`,
+      };
+
+      const programQuestion = await elicited(modern("execute", program, {}));
+      expect(await bumps()).toBe(bumped + 2);
+
+      // A question from a program does not answer through a call.
+      expect(
+        JSON.stringify(
+          await modern("call", chained, {
+            requestState: programQuestion.requestState,
+            inputResponses: note,
+          }),
+        ),
+      ).toContain("Invalid or expired input request state");
+
+      expect(
+        await completed(
+          modern("execute", program, {
+            requestState: programQuestion.requestState,
+            inputResponses: note,
+          }),
+        ),
+      ).toBe("offer-42");
+      expect(await bumps()).toBe(bumped + 2);
 
       // Clients without their own dialog get a form through the ask tool.
       const relayed = await rpc("call", ask);
@@ -1077,8 +1170,10 @@ export default { async fetch(request, env, ctx) {
         extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
       };
 
-      expect(JSON.stringify(await modern({}, accessToken, apps))).toContain("Call the ask tool");
-      expect(JSON.stringify(await modern({}, accessToken, {}))).toContain(
+      expect(JSON.stringify(await modern("call", ask, {}, accessToken, apps))).toContain(
+        "Call the ask tool",
+      );
+      expect(JSON.stringify(await modern("call", ask, {}, accessToken, {}))).toContain(
         "can show neither input dialogs nor MCP Apps forms",
       );
 
@@ -1115,7 +1210,6 @@ export default { async fetch(request, env, ctx) {
               _meta: z
                 .object({
                   "widefleet/input": z.object({
-                    call: z.json(),
                     inputRequests: z.object({ confirm: z.object({ message: z.string() }) }),
                     requestState: z.string(),
                   }),
@@ -1125,34 +1219,26 @@ export default { async fetch(request, env, ctx) {
           })
           .parse(await send("tools/call", { name, arguments: args })).result;
 
-      const form = (await tool("ask", { ...ask, requestState: relayedState }))._meta?.[
-        "widefleet/input"
-      ];
+      const form = (await tool("ask", { requestState: relayedState }))._meta?.["widefleet/input"];
 
-      expect(form?.call).toEqual(ask);
       expect(form?.inputRequests.confirm.message).toBe("Send offer-42?");
-      expect(form?.requestState).not.toContain("private-offer-text");
+      expect(form?.requestState).not.toBe(relayedState);
 
-      const inputResponses = { confirm: { action: "accept", content: { note: "ok" } } };
+      const inputResponses = note;
+
+      // The state an agent sees in the call result does not answer through the form.
+      const forged = await rpc("answer", { requestState: relayedState, inputResponses });
+      expect(forged.isError).toBe(true);
+      expect(forged.content[0]?.text).toContain("Invalid or expired input request state");
 
       const answered = await tool("answer", {
-        ...ask,
         requestState: form?.requestState ?? "",
         inputResponses,
       });
 
-      expect(JSON.parse(answered.content[0]?.text ?? "null")).toEqual({
-        offerId: "offer-42",
-        input: { inputResponses, requestState: { seen: "private-offer-text" } },
-        caller: "alice",
-      });
+      expect(JSON.parse(answered.content[0]?.text ?? "null")).toEqual(answeredOffer);
 
-      // The state an agent sees in the call result does not answer through the form.
-      const forged = await rpc("answer", { ...ask, requestState: relayedState, inputResponses });
-      expect(forged.isError).toBe(true);
-      expect(forged.content[0]?.text).toContain("Invalid or expired input request state");
-
-      // Management asks through the same form, and names the answered call in its statement.
+      // Management asks through the same form.
       const removal = {
         hostname: "platform.example.test",
         entrypoint: "default",
@@ -1169,7 +1255,7 @@ export default { async fetch(request, env, ctx) {
           ),
         );
 
-      const removalForm = (await tool("ask", { ...removal, requestState: removalState }))._meta?.[
+      const removalForm = (await tool("ask", { requestState: removalState }))._meta?.[
         "widefleet/input"
       ];
 
@@ -1178,7 +1264,6 @@ export default { async fetch(request, env, ctx) {
       const confirmation = { confirm: { action: "accept", content: {} } };
 
       const managedRemoval = await tool("answer", {
-        ...removal,
         requestState: removalForm?.requestState ?? "",
         inputResponses: confirmation,
       });
@@ -1188,15 +1273,15 @@ export default { async fetch(request, env, ctx) {
         answers: confirmation,
       });
 
-      // An answer for one app does not remove another; the MCP server never forwards it.
-      const misdirected = await tool("answer", {
-        ...removal,
-        arguments: [{ appId: "another-app" }],
-        requestState: removalForm?.requestState ?? "",
-        inputResponses: confirmation,
-      });
-
-      expect(misdirected.isError).toBe(true);
+      // The answer completed the removal; it does not remove again.
+      expect(
+        (
+          await tool("answer", {
+            requestState: removalForm?.requestState ?? "",
+            inputResponses: confirmation,
+          })
+        ).isError,
+      ).toBe(true);
 
       const removals = z
         .array(z.object({ path: z.string(), authorization: z.string(), body: z.json() }))

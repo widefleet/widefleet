@@ -7,6 +7,9 @@ const assertion = z.strictObject({
   organizationId: organizationIdentifier,
   caller: appCaller,
   expiresAt: z.number().int(),
+  // The agent's MCP run that started the call, which receives its questions. Absent for
+  // calls a person makes from an app's page, whose questions appear on that page.
+  run: z.uuid().optional(),
 });
 
 const encode = (bytes: Uint8Array) =>
@@ -37,6 +40,7 @@ export const signAppCaller = async (
   organizationId: string,
   caller: z.infer<typeof appCaller>,
   expiresAt = Date.now() + 300_000,
+  run?: string,
 ) => {
   const value = new TextEncoder().encode(
     JSON.stringify(
@@ -46,6 +50,7 @@ export const signAppCaller = async (
         organizationId,
         caller,
         expiresAt,
+        ...(run && { run }),
       }),
     ),
   );

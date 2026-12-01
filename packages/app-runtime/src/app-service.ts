@@ -10,6 +10,7 @@ import type { ParentEnvironment } from "./types.ts";
 import { signAppCaller, verifyAppCaller } from "./app-caller.ts";
 import { answeredInput, requestedInput } from "./service-input.ts";
 import { askPerson } from "./app-questions.ts";
+import { askMcpRun } from "./mcp-runs.ts";
 
 // A result that links to a page, keeping its other fields.
 const linked = z.looseObject({ connectUrl: z.url() });
@@ -70,6 +71,7 @@ export class AppService extends WorkerEntrypoint<
             organizationId,
             assertion.caller,
             assertion.expiresAt,
+            assertion.run,
           )
         : undefined,
     };
@@ -102,19 +104,21 @@ export class AppService extends WorkerEntrypoint<
 
       if (cancelled) throw new Error("The app API asked again after its questions were cancelled");
 
-      // Questions are for the person, never for the calling app: Widefleet shows them on the
-      // person's open pages of that app and calls the method again with their answers. Without
-      // a person, an open page or an answer in time, the method learns the questions were
-      // cancelled and returns its own result for that.
-      const responses = assertion
-        ? await askPerson(
-            this.env,
-            sourceAppId,
-            assertion.caller,
-            question.inputRequests,
-            assertion.expiresAt,
-          )
-        : null;
+      // Questions are for the person, never for the calling app: Widefleet asks them where the
+      // person started the call, in their agent's client or on their open pages of that app,
+      // and calls the method again with their answers. Without a person or an answer in time,
+      // the method learns the questions were cancelled and returns its own result for that.
+      const responses = !assertion
+        ? null
+        : assertion.run
+          ? await askMcpRun(this.env, assertion.run, question.inputRequests, assertion.expiresAt)
+          : await askPerson(
+              this.env,
+              sourceAppId,
+              assertion.caller,
+              question.inputRequests,
+              assertion.expiresAt,
+            );
 
       // Dismissing the dialog cancels as well, so a method cannot reopen it by asking again.
       cancelled =

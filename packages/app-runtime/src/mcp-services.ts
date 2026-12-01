@@ -3,7 +3,8 @@ import {
   mcpServiceCall,
   hasAppAccess,
   selectServiceMethods,
-  type InputAnswer,
+  type InputRequest,
+  type InputResponse,
   type mcpClaims,
 } from "@platform/contracts";
 import type { z } from "zod";
@@ -11,7 +12,7 @@ import { readServiceDocumentation } from "./catalog.ts";
 import { serviceRoute, type McpCredential } from "./mcp-authorization.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp } from "./app-rpc.ts";
-import { openInput, rebindInput, requestedInput, sealInput } from "./service-input.ts";
+import { answeredInput, requestedInput } from "./service-input.ts";
 import { signAppCaller } from "./app-caller.ts";
 import { executionOptions } from "./execution-limits.ts";
 import {
@@ -189,15 +190,6 @@ export const describeMcpMethods = async (
   };
 };
 
-// A question is answered either through the MCP client's own dialog or through
-// the form the gateway shows in the client. State minted for one channel never
-// answers through the other, so the agent cannot use the form's answer path
-// with state it relays from a call result.
-export type McpInputChannel = "client" | "form";
-
-// Management answers to the same channels as app services, under its own target.
-const managementTarget = "widefleet-management";
-
 const authorizeCall = async (
   environment: ParentEnvironment,
   credential: McpCredential,
@@ -223,104 +215,86 @@ const authorizeCall = async (
     name: claims.mcp.identity.name,
   };
 
-  return {
-    claims,
-    app,
-    caller,
-    // Answers belong to the signed-in person and to this exact call.
-    binding: (channel: McpInputChannel) =>
-      JSON.stringify([
-        channel === "client" ? "mcp" : "mcp-form",
-        claims.mcp.organizationId,
-        caller.issuer,
-        caller.subject,
-      ]),
-    call: {
-      appId: app?.appId ?? managementTarget,
-      entrypoint: input.entrypoint,
-      method: input.method,
-      args: input.arguments,
-    },
-  };
+  return { claims, app, caller };
 };
 
-// `answer` carries the responses when a call that asked for input is retried.
-export const callMcpService = async (
+/** The agent's run a call belongs to, which shows its questions in the agent's client. */
+export type McpCallRun = {
+  id: string;
+  ask: (
+    inputRequests: Record<string, InputRequest>,
+  ) => Promise<Record<string, InputResponse> | null>;
+};
+
+/**
+ * Calls a service for the agent. A question goes to the person through the agent's client, and
+ * the service is called again with their answers; services the call reaches ask the same way.
+ */
+export const runMcpService = async (
   environment: ParentEnvironment,
   context: ExecutionContext,
   credential: McpCredential,
   input: z.infer<typeof mcpServiceCall>,
-  answer?: InputAnswer,
-  channel: McpInputChannel = "client",
+  run: McpCallRun,
 ) => {
-  const { claims, app, caller, binding, call } = await authorizeCall(
-    environment,
-    credential,
-    input,
-  );
+  const { claims, app, caller } = await authorizeCall(environment, credential, input);
 
-  const secret = environment.WIDEFLEET_CONTROL_TOKEN;
+  const proof = app
+    ? await signAppCaller(
+        environment.WIDEFLEET_CONTROL_TOKEN,
+        app.appId,
+        claims.mcp.organizationId,
+        caller,
+        claims.exp * 1000,
+        run.id,
+      )
+    : undefined;
 
-  if (!app) {
-    // Management checks the answers itself; the statement ties them to this call.
-    const answers =
-      answer === undefined
-        ? undefined
-        : (await openInput(secret, binding(channel), call, answer)).inputResponses;
+  const call = async (input_?: ReturnType<typeof answeredInput>) => {
+    if (!app)
+      return callManagement(
+        environment,
+        claims,
+        input.method,
+        input.arguments,
+        input_?.inputResponses,
+      );
 
-    const value = await callManagement(environment, claims, input.method, input.arguments, answers);
+    const worker = appWorker(app, environment, context);
+
+    return invokeApp(
+      worker.getEntrypoint(input.entrypoint === "default" ? undefined : input.entrypoint, {
+        ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
+        props: input_ ? { caller, appCaller: proof, input: input_ } : { caller, appCaller: proof },
+      }),
+      input.method,
+      input.arguments,
+    );
+  };
+
+  let answered: ReturnType<typeof answeredInput> | undefined;
+  let cancelled = false;
+
+  for (;;) {
+    const value = await call(answered);
     const question = requestedInput(value);
 
-    return question ? sealInput(secret, binding(channel), call, question) : value;
+    if (!question) return value;
+
+    if (cancelled) throw new Error("The service asked again after its questions were cancelled");
+    const responses = await run.ask(question.inputRequests);
+
+    // Dismissing the question cancels it, so a service cannot reopen it by asking again.
+    cancelled =
+      responses === null ||
+      Object.values(responses).every((response) => response.action === "cancel");
+    answered = answeredInput(
+      question.inputRequests,
+      responses ??
+        Object.fromEntries(
+          Object.keys(question.inputRequests).map((name) => [name, { action: "cancel" }]),
+        ),
+      question.requestState,
+    );
   }
-
-  const proof = await signAppCaller(
-    environment.WIDEFLEET_CONTROL_TOKEN,
-    app.appId,
-    claims.mcp.organizationId,
-    caller,
-    claims.exp * 1000,
-  );
-
-  const props =
-    answer === undefined
-      ? { caller, appCaller: proof }
-      : {
-          caller,
-          appCaller: proof,
-          input: await openInput(secret, binding(channel), call, answer),
-        };
-
-  const worker = appWorker(app, environment, context);
-
-  const value = await invokeApp(
-    worker.getEntrypoint(input.entrypoint === "default" ? undefined : input.entrypoint, {
-      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
-      props,
-    }),
-    input.method,
-    input.arguments,
-  );
-
-  const question = requestedInput(value);
-
-  return question ? sealInput(secret, binding(channel), call, question) : value;
-};
-
-// Move a question from a call result to the form, which only the person answers.
-export const formMcpInput = async (
-  environment: ParentEnvironment,
-  credential: McpCredential,
-  input: z.infer<typeof mcpServiceCall>,
-  requestState: string,
-) => {
-  const { binding, call } = await authorizeCall(environment, credential, input);
-
-  return rebindInput(
-    environment.WIDEFLEET_CONTROL_TOKEN,
-    binding("client"),
-    binding("form"),
-    call,
-    requestState,
-  );
 };

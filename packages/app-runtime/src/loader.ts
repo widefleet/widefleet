@@ -76,6 +76,8 @@ export { McpGrants } from "./mcp-grants.ts";
 
 export { AppQuestions } from "./app-questions.ts";
 
+export { McpQuestions, McpRun, McpRunner } from "./mcp-runs.ts";
+
 export { HostAuthority } from "./host-authority.ts";
 
 export { Telemetry } from "./telemetry.ts";
@@ -453,7 +455,7 @@ export default {
     const login = await mcpLoginRequest(request, environment, context);
 
     if (login) return login;
-    const mcp = await mcpRequest(request, environment, context);
+    const mcp = await mcpRequest(request, environment);
 
     if (mcp) return mcp;
     const discovery = await workloadDiscovery(request, environment);

@@ -63,8 +63,8 @@ const requests = z
   .refine((value) => Object.keys(value).length <= 8, "At most 8 input requests")
   .refine((value) => bytes(value) <= 16 * 1024, "Input requests must not exceed 16 KiB");
 
-// What a service method returns to ask its caller for input. The platform
-// seals `requestState` before the caller sees it and returns it with the answers.
+// What a service method returns to ask the person for input. Widefleet keeps `requestState`
+// and returns it to the method with the person's answers.
 export const inputRequired = z.strictObject({
   resultType: z.literal("input_required"),
   inputRequests: requests,
@@ -72,19 +72,6 @@ export const inputRequired = z.strictObject({
     .json()
     .refine((value) => bytes(value) <= 8 * 1024, "Request state must not exceed 8 KiB")
     .optional(),
-});
-
-// Sealed state carries the requests and the provider's state, encrypted and base64 encoded.
-const sealedState = z
-  .string()
-  .min(1)
-  .max(64 * 1024);
-
-// The same result after the platform sealed its state, as callers receive it.
-export const sealedInputRequired = z.strictObject({
-  resultType: z.literal("input_required"),
-  inputRequests: requests,
-  requestState: sealedState,
 });
 
 const content = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
@@ -99,14 +86,6 @@ export const inputResponse = z.discriminatedUnion("action", [
 ]);
 
 export type InputResponse = z.infer<typeof inputResponse>;
-
-// What a caller supplies with its retry.
-export const inputAnswer = z.strictObject({
-  inputResponses: z.record(z.string(), z.json()),
-  requestState: sealedState,
-});
-
-export type InputAnswer = z.infer<typeof inputAnswer>;
 
 /**
  * The path on an app's host where its open pages receive the questions of the services the app

@@ -39,12 +39,21 @@ export const verifyMcpToken = async (environment: ParentEnvironment, token: stri
  * every use so a changed company policy applies at once; an Entra token is checked once per
  * request, since each check exchanges it with Microsoft.
  */
-export const mcpCredential = (environment: ParentEnvironment, request: Request) => {
-  const token = request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "";
-  const organizationId = request.headers.get("x-widefleet-organization");
+export const mcpCredential = (environment: ParentEnvironment, request: Request) =>
+  mcpCredentialFor(
+    environment,
+    request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "",
+    request.headers.get("x-widefleet-organization"),
+  );
 
+/** The same credential from its parts, for a run that outlives the request. */
+export const mcpCredentialFor = (
+  environment: ParentEnvironment,
+  token: string,
+  organizationId: string | null,
+) => {
   if (!organizationId || !isEntraToken(token))
-    return { token, verify: () => verifyMcpToken(environment, token) };
+    return { token, organizationId, verify: () => verifyMcpToken(environment, token) };
 
   const verified = findMcpOrganization(environment, organizationId).then((configuration) => {
     if (!configuration) throw new Error("Organization unavailable");
@@ -52,10 +61,10 @@ export const mcpCredential = (environment: ParentEnvironment, request: Request) 
     return entraClaims(configuration, token);
   });
 
-  return { token, verify: () => verified };
+  return { token, organizationId, verify: () => verified };
 };
 
-export type McpCredential = ReturnType<typeof mcpCredential>;
+export type McpCredential = ReturnType<typeof mcpCredentialFor>;
 
 export const serviceRoute = async (environment: ParentEnvironment, hostname: string) => {
   const stored = await environment.AUTH_CONFIG.get(authRouteKey(hostname));
