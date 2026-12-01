@@ -99,8 +99,6 @@ The platform validates app snapshots before activation. Rejected updates retain 
 
 The starter reports unexpected SvelteKit server errors and browser JavaScript errors automatically. Browser reporting includes client navigation errors, global errors and unhandled promise rejections. Reports go to the authenticated `/_widefleet/errors` endpoint and enter celld through structured `console.error` output. Expected HTTP errors below 500 do not produce error reports. Server requests include their HTTP status, so a plain 5xx response is also visible even without a thrown exception.
 
-When an unexpected error reaches `src/routes/+error.svelte`, the page shows a reference and a button that copies the app, page, time and reference for the person who maintains the app. For a server error the reference is the request ID; for a browser error it is the ID of the browser report, which, like all browser reporting, is best-effort. Find either with `widefleet logs --level error --query REFERENCE --json`.
-
 When catching a technical failure intentionally, report it before returning a fallback:
 
 ```ts
