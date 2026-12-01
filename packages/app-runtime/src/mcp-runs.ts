@@ -8,7 +8,7 @@ import {
   type InputResponse,
 } from "@platform/contracts";
 import { z } from "zod";
-import type { ParentEnvironment } from "./types.ts";
+import type { Json, ParentEnvironment } from "./types.ts";
 import { mcpCredentialFor } from "./mcp-authorization.ts";
 import { runMcpService } from "./mcp-services.ts";
 import { executeMcpCode } from "./mcp-code.ts";
@@ -39,7 +39,7 @@ type RunProps = {
 
 const inputRequests = inputRequired.shape.inputRequests;
 
-export const runEvent = z.discriminatedUnion("type", [
+const runEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("question"), id: z.uuid(), inputRequests }),
   z.strictObject({ type: z.literal("result"), value: z.json() }),
   z.strictObject({ type: z.literal("error"), message: z.string() }),
@@ -91,18 +91,15 @@ export class McpQuestions extends DurableObject<ParentEnvironment> {
     return true;
   }
 
-  /**
-   * The run's next question, or how it ended, as JSON text: Workers RPC types of recursive JSON
-   * values exceed the compiler's depth.
-   */
-  async next(): Promise<string> {
+  /** The run's next question, or how it ended. */
+  async next(): Promise<RunEvent> {
     for (;;) {
       const event = this.#event();
 
-      if (event) return JSON.stringify(event);
+      if (event) return event;
       const wait = this.#deadline - Date.now();
 
-      if (wait <= 0) return JSON.stringify({ type: "error", message: "The run was interrupted" });
+      if (wait <= 0) return { type: "error", message: "The run was interrupted" };
       await new Promise<void>((resolve) => {
         const timeout = setTimeout(resolve, wait);
         this.#listeners.push(() => {
@@ -140,19 +137,16 @@ export class McpQuestions extends DurableObject<ParentEnvironment> {
   }
 
   /** Answers a waiting question and returns what the run does next. */
-  answer(id: string, answers: Record<string, InputResponse>) {
+  answer(id: string, answers: Record<string, InputResponse>): RunEvent | Promise<RunEvent> {
     if (!this.#settle(id, responses.parse(answers)))
-      return JSON.stringify({
-        type: "error",
-        message: "This question no longer waits for an answer",
-      });
+      return { type: "error", message: "This question no longer waits for an answer" };
 
     return this.next();
   }
 
   /** Ends the run: questions still waiting are cancelled and never shown. */
-  end(encoded: string) {
-    this.#ended = runEvent.parse(JSON.parse(encoded));
+  end(event: RunEvent) {
+    this.#ended = event;
 
     for (const id of this.#asked.keys()) this.#settle(id, null);
     this.#changed();
@@ -178,16 +172,15 @@ export class McpRunner extends DurableObject<ParentEnvironment> {
     const channel = questions(this.env, props.id);
 
     void (async () => {
-      let event;
+      let event: RunEvent;
 
       try {
-        // The run returns JSON text, so it is the result's value as it stands.
-        event = `{"type":"result","value":${await this.ctx.exports.McpRun({ props }).run()}}`;
+        event = { type: "result", value: await this.ctx.exports.McpRun({ props }).run() };
       } catch (error) {
-        event = JSON.stringify({
+        event = {
           type: "error",
           message: error instanceof Error ? error.message : "The run failed",
-        });
+        };
       }
 
       await channel.end(event);
@@ -197,8 +190,7 @@ export class McpRunner extends DurableObject<ParentEnvironment> {
 
 /** Runs one MCP tool call; its questions go to the run's question object. */
 export class McpRun extends WorkerEntrypoint<ParentEnvironment, RunProps> {
-  // JSON text: Workers RPC types of recursive JSON values exceed the compiler's depth.
-  async run(): Promise<string> {
+  async run(): Promise<Json> {
     const { run, id, token, organizationId, claims } = this.ctx.props;
     const credential = mcpCredentialFor(this.env, token, organizationId, claims);
     const channel = questions(this.env, id);
@@ -211,17 +203,13 @@ export class McpRun extends WorkerEntrypoint<ParentEnvironment, RunProps> {
       answered: () => channel.answered(),
     };
 
-    const value =
-      run.tool === "call"
-        ? z
-            .json()
-            .parse(
-              (await runMcpService(this.env, this.ctx, credential, run.input, runQuestions)) ??
-                null,
-            )
-        : await executeMcpCode(this.env, this.ctx, credential, run.code, runQuestions);
-
-    return JSON.stringify(value);
+    return run.tool === "call"
+      ? z
+          .json()
+          .parse(
+            (await runMcpService(this.env, this.ctx, credential, run.input, runQuestions)) ?? null,
+          )
+      : executeMcpCode(this.env, this.ctx, credential, run.code, runQuestions);
   }
 }
 
@@ -248,14 +236,14 @@ export const startMcpRun = async (
 
 /** The run's next question, or how it ended. */
 export const nextMcpEvent = async (environment: ParentEnvironment, id: string) =>
-  runEvent.parse(JSON.parse(await questions(environment, id).next()));
+  questions(environment, id).next();
 
 export const answerMcpRun = async (
   environment: ParentEnvironment,
   id: string,
   question: string,
   answers: Record<string, InputResponse>,
-) => runEvent.parse(JSON.parse(await questions(environment, id).answer(question, answers)));
+) => questions(environment, id).answer(question, answers);
 
 export const mcpRunQuestion = async (
   environment: ParentEnvironment,
