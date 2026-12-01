@@ -98,6 +98,9 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       cursor: null,
     });
 
+    const elsewhere = await people.search(organizationId, { query: "grace", limit: 2, cursor });
+    expect(elsewhere.isErr()).toBe(true);
+
     const invalid = await people.search(organizationId, { limit: 2, cursor: "not-a-cursor" });
     expect(invalid.isErr() && invalid.error.message).toBe(
       "The cursor is not valid for this search; search again.",

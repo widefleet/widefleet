@@ -195,7 +195,10 @@ describe("company directory", () => {
     expect((await directory.search(creator, { limit: 1, cursor })).unwrap().cursor).toBeNull();
     expect(requests[1]?.href).toBe("https://graph.microsoft.com/v1.0/groups?$skiptoken=next");
 
-    const users = Buffer.from("https://graph.microsoft.com/v1.0/users").toString("base64url");
+    const users = Buffer.from(
+      JSON.stringify({ query: null, next: "https://graph.microsoft.com/v1.0/users" }),
+    ).toString("base64url");
+
     const rejected = await directory.search(creator, { limit: 1, cursor: users });
     expect(rejected.isErr() && rejected.error.message).toBe(
       "The cursor is not valid for this search; search again.",
@@ -258,7 +261,10 @@ describe("company directory", () => {
             },
           ],
           cursor: Buffer.from(
-            "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
+            JSON.stringify({
+              query: "Einkauf",
+              next: "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
+            }),
           ).toString("base64url"),
         });
     }

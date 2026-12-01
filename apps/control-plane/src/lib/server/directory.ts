@@ -69,20 +69,39 @@ const releaseBody = (response: Response) => {
 const invalidCursor = () =>
   new DirectoryUnavailable({ message: "The cursor is not valid for this search; search again." });
 
-const decodeCursor = (cursor: string) => {
+// A cursor continues one search: it repeats the query it was issued for, and a page of
+// Graph's own list or an offset into Widefleet's records.
+const cursorState = z.strictObject({
+  query: z.string().nullable(),
+  next: z.url().optional(),
+  offset: z.number().int().min(0).optional(),
+});
+
+const writeCursor = (query: string | undefined, page: Omit<z.infer<typeof cursorState>, "query">) =>
+  base64url.encode(JSON.stringify({ query: query ?? null, ...page }));
+
+const readCursor = (cursor: string, query: string | undefined) => {
+  let state: z.infer<typeof cursorState> | undefined;
+
   try {
-    return new TextDecoder().decode(base64url.decode(cursor));
+    state = cursorState.safeParse(
+      JSON.parse(new TextDecoder().decode(base64url.decode(cursor))),
+    ).data;
   } catch {
     throw invalidCursor();
   }
+
+  if (!state || state.query !== (query ?? null)) throw invalidCursor();
+
+  return state;
 };
 
-// A cursor is Graph's own next page, which repeats the query; only that list may be read.
-const nextPage = (cursor: string, list: string) => {
-  const next = z.url().safeParse(decodeCursor(cursor));
+// Only the list the search reads may be continued, so its token never leaves Graph.
+const nextPage = (cursor: string, query: string | undefined, list: string) => {
+  const { next } = readCursor(cursor, query);
 
-  if (!next.success) throw invalidCursor();
-  const url = new URL(next.data);
+  if (!next) throw invalidCursor();
+  const url = new URL(next);
 
   if (
     url.origin !== new URL(list).origin ||
@@ -209,7 +228,7 @@ const createCompanyDirectory = (
       const query = groupSearch.parse(input);
       let url = new URL(graphGroupsUrl);
 
-      if (query.cursor) url = nextPage(query.cursor, graphGroupsUrl);
+      if (query.cursor) url = nextPage(query.cursor, query.query, graphGroupsUrl);
       else {
         url.searchParams.set("$select", "id,displayName,description");
         url.searchParams.set("$top", String(query.limit));
@@ -231,7 +250,7 @@ const createCompanyDirectory = (
           description: group.description ?? null,
           source: provider.label,
         })),
-        cursor: next ? base64url.encode(next) : null,
+        cursor: next ? writeCursor(query.query, { next }) : null,
       });
     });
 
@@ -251,7 +270,7 @@ const createCompanyDirectory = (
         const query = peopleSearch.parse(input);
         let url = new URL(graphUsersUrl);
 
-        if (query.cursor) url = nextPage(query.cursor, graphUsersUrl);
+        if (query.cursor) url = nextPage(query.cursor, query.query, graphUsersUrl);
         else {
           url.searchParams.set("$filter", "accountEnabled eq true");
           url.searchParams.set("$select", graphUserFields);
@@ -272,7 +291,7 @@ const createCompanyDirectory = (
 
         return peopleSearchResult.parse({
           people: result.value.map(person),
-          cursor: next ? base64url.encode(next) : null,
+          cursor: next ? writeCursor(query.query, { next }) : null,
         });
       }),
     lookup: (input: z.infer<typeof peopleLookup>) =>
@@ -303,19 +322,15 @@ const createCompanyDirectory = (
   return { search, people };
 };
 
-const memberCursor = z.object({ offset: z.number().int().min(0) });
-
 // Pages of Widefleet's own records continue at an offset.
-const readOffset = (cursor: string | undefined) => {
+const readOffset = (cursor: string | undefined, query: string | undefined) => {
   if (!cursor) return 0;
-  const offset = memberCursor.safeParse(z.json().safeParse(JSON.parse(decodeCursor(cursor))).data);
+  const { offset } = readCursor(cursor, query);
 
-  if (!offset.success) throw invalidCursor();
+  if (offset === undefined) throw invalidCursor();
 
-  return offset.data.offset;
+  return offset;
 };
-
-const offsetCursor = (offset: number) => base64url.encode(JSON.stringify({ offset }));
 
 // Apps signed in through Widefleet receive the member's teams as groups.
 const searchTeams = (
@@ -326,7 +341,7 @@ const searchTeams = (
   Result.tryPromise({
     try: async () => {
       const query = groupSearch.parse(input);
-      const offset = readOffset(query.cursor);
+      const offset = readOffset(query.cursor, query.query);
       const rows = await members.teams(organizationId, query.query, offset, query.limit);
 
       return groupSearchResult.parse({
@@ -336,17 +351,18 @@ const searchTeams = (
           description: null,
           source: "Widefleet",
         })),
-        cursor: rows.length > query.limit ? offsetCursor(offset + query.limit) : null,
+        cursor:
+          rows.length > query.limit
+            ? writeCursor(query.query, { offset: offset + query.limit })
+            : null,
       });
     },
     catch: (cause) =>
       cause instanceof DirectoryUnavailable
         ? cause
-        : cause instanceof SyntaxError
-          ? invalidCursor()
-          : new DirectoryUnavailable({
-              message: "The organization's teams could not be read. Try again.",
-            }),
+        : new DirectoryUnavailable({
+            message: "The organization's teams could not be read. Try again.",
+          }),
   });
 
 // Apps of organizations without company sign-in receive Widefleet's user IDs.
@@ -355,24 +371,22 @@ const createMemberPeople = (members: MemberDirectory, organizationId: string) =>
     Result.tryPromise({
       try: async () => {
         const query = peopleSearch.parse(input);
-        const offset = readOffset(query.cursor);
+        const offset = readOffset(query.cursor, query.query);
 
         const rows = await members.search(organizationId, query.query, offset, query.limit);
         const more = rows.length > query.limit;
 
         return peopleSearchResult.parse({
           people: rows.slice(0, query.limit),
-          cursor: more ? offsetCursor(offset + query.limit) : null,
+          cursor: more ? writeCursor(query.query, { offset: offset + query.limit }) : null,
         });
       },
       catch: (cause) =>
         cause instanceof DirectoryUnavailable
           ? cause
-          : cause instanceof SyntaxError
-            ? invalidCursor()
-            : new DirectoryUnavailable({
-                message: "The organization's members could not be read. Try again.",
-              }),
+          : new DirectoryUnavailable({
+              message: "The organization's members could not be read. Try again.",
+            }),
     }),
   lookup: (input: z.infer<typeof peopleLookup>) =>
     Result.tryPromise({

@@ -549,7 +549,12 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     ]) {
       const response = await people(
         "",
-        { cursor: Buffer.from(elsewhere).toString("base64url") },
+        {
+          query: "Alice",
+          cursor: Buffer.from(JSON.stringify({ query: "Alice", next: elsewhere })).toString(
+            "base64url",
+          ),
+        },
         statement,
       );
 
@@ -558,6 +563,10 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         message: "The cursor is not valid for this search; search again.",
       });
     }
+
+    // A cursor continues only the search it came from.
+    const switched = await people("", { query: "Bob", cursor: result.cursor ?? "" }, statement);
+    expect(switched.status).toBe(503);
 
     const lookup = await people(
       "/lookup",
