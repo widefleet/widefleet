@@ -439,6 +439,9 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
           return response(502, "The app is temporarily unavailable.");
         });
 
+      // A WebSocket handshake passes through as is: copying the response would drop its socket.
+      if (result.status === 101) return result;
+
       const outgoing = new Response(result.body, result);
 
       outgoing.headers.delete("set-cookie");

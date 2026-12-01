@@ -914,16 +914,16 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       expect((await reads()).filter(code)).toHaveLength(0);
     });
 
-    it("links pages to a web app manifest unless they link their own", async () => {
+    it("links pages to the questions script and to a web app manifest unless they link their own", async () => {
       const page = await fetch(`${origin}/page`);
 
       expect(page.headers.has("content-length")).toBe(false);
-      expect(page.headers.get("etag")).toBe(`"${"7".repeat(32)}-manifest"`);
+      expect(page.headers.get("etag")).toBe(`"${"7".repeat(32)}-manifest-questions"`);
       expect(await page.text()).toBe(
-        '<!doctype html><html><head><title>Page</title><link rel="manifest" href="/manifest.webmanifest"></head><body></body></html>',
+        '<!doctype html><html><head><title>Page</title><link rel="manifest" href="/manifest.webmanifest"><script src="/.widefleet/questions.js" defer></script></head><body></body></html>',
       );
 
-      // A copy cached before pages linked the manifest is replaced, not revalidated.
+      // A copy cached before the runtime changed pages is replaced, not revalidated.
       const cached = await fetch(`${origin}/page`, {
         headers: { "if-none-match": `"${"7".repeat(32)}"` },
       });
@@ -933,16 +933,16 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       expect(
         (
           await fetch(`${origin}/page`, {
-            headers: { "if-none-match": `"${"7".repeat(32)}-manifest"` },
+            headers: { "if-none-match": `"${"7".repeat(32)}-manifest-questions"` },
           })
         ).status,
       ).toBe(304);
       // Header rules can make an extensionless file a page.
       expect((await fetch(`${origin}/plain-page`)).headers.get("etag")).toBe(
-        `"${"b".repeat(32)}-manifest"`,
+        `"${"b".repeat(32)}-manifest-questions"`,
       );
       expect(await (await fetch(`${origin}/own`)).text()).toBe(
-        '<html><head><link rel="manifest" href="/own.webmanifest"></head></html>',
+        '<html><head><link rel="manifest" href="/own.webmanifest"><script src="/.widefleet/questions.js" defer></script></head></html>',
       );
       expect(await (await fetch(`${origin}/asset.txt`)).text()).toBe("fixture asset");
 

@@ -1,5 +1,5 @@
 import { workloadToken } from "@platform/app-runtime/workload";
-import { chromium } from "@playwright/test";
+import { chromium, expect as expectPage } from "@playwright/test";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
@@ -19,6 +19,8 @@ import {
   appAccessSnapshot,
   serviceDocumentation,
   runtimeRekeyInput,
+  appQuestionsPath,
+  pageQuestion,
 } from "@platform/contracts";
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { verifyMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
@@ -104,6 +106,13 @@ export class Identity extends WorkerEntrypoint {
   fetch(request) { return Response.json({caller:this.ctx.props.caller,claimed:request.headers.get('x-auth-request-user'),transported:request.headers.get('x-widefleet-app-caller'),origin:request.headers.get('origin'),site:request.headers.get('sec-fetch-site')}); }
 }`;
 
+// A page whose button calls a service that asks the person before it sends.
+const asker = `export default {async fetch(request, env) {
+  if(new URL(request.url).pathname==='/send') return Response.json(await env.TARGET.ask('offer-42'));
+  if(new URL(request.url).pathname==='/send-long') return Response.json(await env.TARGET.long());
+  return new Response('<!doctype html><html><head><title>Offers</title></head><body><button onclick="fetch(\\'/send\\').then(r=>r.text()).then(t=>{document.querySelector(\\'output\\').textContent=t})">Send offer</button><output></output></body></html>',{headers:{'content-type':'text/html'}});
+}};`;
+
 const token = "app-service-test-management-token-never-deploy";
 
 const source = `import {WorkerEntrypoint} from 'cloudflare:workers';
@@ -113,8 +122,6 @@ export default class Source extends WorkerEntrypoint {
   fetch(request) { return this.env.TARGET.fetch(request); }
   secret() { return this.env.WIDEFLEET_SECRETS.get('TOKEN'); }
   ask() { return this.env.TARGET.ask('offer-42'); }
-  async answer() { const question=await this.env.TARGET.ask('offer-42'); return this.env.TARGET.withInput({inputResponses:{confirm:{action:'accept',content:{note:'ok'}}},requestState:question.requestState}).ask('offer-42'); }
-  async misdirect() { const question=await this.env.TARGET.ask('offer-42'); return this.env.TARGET.withInput({inputResponses:{confirm:{action:'accept',content:{note:'ok'}}},requestState:question.requestState}).ask('offer-43'); }
   root() { return this.env.WIDEFLEET_SECRETS_KEYS ?? null; }
   async keys() { const keys=this.env.WIDEFLEET_KEYS; const sealed=await keys.encrypt('tokens','provider-access'); const signature=await keys.sign('cookies','session'); return {prefix:sealed.slice(0,3), opened:new TextDecoder().decode(await keys.decrypt('tokens',sealed)), verified:await keys.verify('cookies','session',signature), forged:await keys.verify('cookies','other',signature), foreign:await this.env.TARGET.open(sealed)}; }
   async identity() { return {own: await this.env.WIDEFLEET_IDENTITY.getToken('data-api', {appId: '${targetId}', organizationId: 'forged'}), target: await this.env.TARGET.identity(), key: this.env.WIDEFLEET_CONTROL_TOKEN ?? null}; }
@@ -129,6 +136,13 @@ export class Reader extends WorkerEntrypoint {
     const input=this.ctx.props.input;
     if(!input) return {resultType:'input_required',inputRequests:{confirm:{message:'Send '+offerId+'?',requestedSchema:{type:'object',properties:{note:{type:'string'}},required:['note']}}},requestState:{seen:'private-offer-text'}};
     return {offerId,input,caller:this.ctx.props.caller?.subject ?? null};
+  }
+  // Near the 16 KiB limit. A character outside Latin-1 stores each message with two bytes per
+  // character, so the question no longer fits a WebSocket attachment.
+  long() {
+    const input=this.ctx.props.input;
+    if(!input) return {resultType:'input_required',inputRequests:Object.fromEntries(['a','b','c','d'].map(name=>[name,{message:'€'+'x'.repeat(3978)}]))};
+    return Object.keys(input.inputResponses);
   }
   picture() { return {contentType:'image/png', base64:'A'.repeat(2 * 1024 * 1024)}; }
   async slow() { await this.env.KV.put('started','yes'); while (!await this.env.KV.get('release')) await new Promise(resolve=>setTimeout(resolve,10)); return this.read(); }
@@ -381,7 +395,9 @@ export default { async fetch(request, env, ctx) {
       headers.set('cookie',url.searchParams.get('user')==='bob' ? ${JSON.stringify(identity.otherCookie)} : ${JSON.stringify(identity.cookie)});
       headers.set('x-auth-request-user','forged');
       const forwarded=new URL('https://'+(url.searchParams.get('host') ?? '${identitySourceId}.apps.example.test')+'/'+url.pathname.slice('/identity/'.length));
-      for(const [name,value] of url.searchParams) if(name!=='user'&&name!=='host') forwarded.searchParams.append(name,value);
+      for(const [name,value] of url.searchParams) if(name!=='user'&&name!=='host'&&name!=='origin') forwarded.searchParams.append(name,value);
+      // A browser's WebSocket handshake names the page's origin.
+      if(request.headers.get('upgrade')) headers.set('origin',url.searchParams.get('origin') ?? forwarded.origin);
       return await runtime.fetch(new Request(forwarded,{headers,method:request.method}),env,ctx);
     }
     if(url.pathname==='/anonymous') return Response.json(await ctx.exports.AppService({props:{sourceAppId:'${identitySourceId}',organizationId:'widefleet',app:'${relayId}',hostname:'${relayId}.apps.example.test',entrypoint:'Relay'}}).invoke('who',[]));
@@ -428,6 +444,10 @@ export default { async fetch(request, env, ctx) {
             { binding: "AUTH_CONFIG", id: "auth" },
             { binding: "STATE", id: "state" },
           ],
+          durable_objects: {
+            bindings: [{ name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" }],
+          },
+          migrations: [{ tag: "v1", new_sqlite_classes: ["AppQuestions"] }],
         }),
       );
 
@@ -1751,32 +1771,229 @@ export default { async fetch(request, env, ctx) {
       expect(await (await request("/root")).json()).toBeNull();
       expect(await (await request("/stored")).text()).not.toContain("synthetic-one");
     });
-    it("lets a calling app answer a provider's input request with withInput", async () => {
+    it("cancels a provider's questions when nobody can answer them", async () => {
       const asked = await request("/ask");
-      const question = await asked.text();
-      expect(asked.status, question).toBe(200);
-      expect(JSON.parse(question)).toMatchObject({
-        resultType: "input_required",
-        inputRequests: { confirm: { message: "Send offer-42?" } },
-      });
-      // The calling app relays the provider's state without reading it.
-      expect(question).not.toContain("private-offer-text");
-
-      const answered = await request("/answer");
-      expect(answered.status, await answered.clone().text()).toBe(200);
-      expect(await answered.json()).toEqual({
+      expect(asked.status, await asked.clone().text()).toBe(200);
+      // The calling app never receives the question; the provider learns it went unanswered.
+      expect(await asked.json()).toEqual({
         offerId: "offer-42",
         input: {
-          inputResponses: { confirm: { action: "accept", content: { note: "ok" } } },
+          inputResponses: { confirm: { action: "cancel" } },
           requestState: { seen: "private-offer-text" },
         },
         caller: null,
       });
+    });
 
-      // Answers are delivered only to the call that asked.
-      const misdirected = await request("/misdirect");
-      expect(misdirected.status).toBe(409);
-      expect(await misdirected.text()).toContain("Invalid or expired input request state");
+    describe("questions on the app's open pages", () => {
+      const host = `${identitySourceId}.apps.example.test`;
+
+      const questionsSocket = (from?: string) => {
+        const address = new URL(`${origin}/identity${appQuestionsPath}`);
+        address.protocol = "ws:";
+        address.searchParams.set("host", host);
+
+        if (from) address.searchParams.set("origin", from);
+
+        return new WebSocket(address);
+      };
+
+      // Messages a page received, in order.
+      const received = (socket: WebSocket) => {
+        const messages: z.infer<typeof pageQuestion>[] = [];
+        socket.addEventListener("message", (event) =>
+          messages.push(pageQuestion.parse(JSON.parse(z.string().parse(event.data)))),
+        );
+
+        return messages;
+      };
+
+      const opened = (socket: WebSocket) =>
+        new Promise<void>((resolve, reject) => {
+          socket.addEventListener("open", () => resolve());
+          socket.addEventListener("error", () => reject(new Error("WebSocket failed")));
+        });
+
+      beforeAll(async () => {
+        await publish(identitySourceId, asker, "v1", {
+          metadata: {
+            ...snapshot(identitySourceId, asker).metadata,
+            web: true,
+            entrypoints: ["default"],
+          },
+          capabilities: {
+            TARGET: {
+              organizationId: "widefleet",
+              app: targetId,
+              hostname: `${targetId}.apps.example.test`,
+              entrypoint: "Reader",
+            },
+          },
+        });
+      });
+
+      it("adds the questions script to the app's pages", async () => {
+        const response = await request(`/identity/?host=${host}`);
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(await response.text()).toContain(
+          `<script src="${appQuestionsPath}.js" defer></script></head>`,
+        );
+
+        const script = await request(`/identity${appQuestionsPath}.js?host=${host}`);
+        expect(script.status).toBe(200);
+        expect(script.headers.get("content-type")).toContain("text/javascript");
+        expect(await script.text()).toContain("WebSocket");
+        const dialog = await request(`/identity${appQuestionsPath}-dialog.js?host=${host}`);
+        expect(dialog.status).toBe(200);
+      });
+
+      it("asks the person on an open page and continues with their answer", async () => {
+        const socket = questionsSocket();
+        const messages = received(socket);
+        await opened(socket);
+
+        try {
+          const pending = request(`/identity/send?host=${host}`);
+          await vi.waitFor(() => expect(messages).toHaveLength(1));
+          const [question] = messages;
+
+          if (question?.type !== "question") throw new Error("Expected a question");
+          expect(question.inputRequests["confirm"]?.message).toBe("Send offer-42?");
+          // The provider's state stays with Widefleet.
+          expect(JSON.stringify(question)).not.toContain("private-offer-text");
+
+          socket.send(
+            JSON.stringify({
+              type: "answer",
+              id: question.id,
+              inputResponses: { confirm: { action: "accept", content: { note: "ok" } } },
+            }),
+          );
+
+          const answered = await pending;
+          expect(answered.status, await answered.clone().text()).toBe(200);
+          expect(await answered.json()).toEqual({
+            offerId: "offer-42",
+            input: {
+              inputResponses: { confirm: { action: "accept", content: { note: "ok" } } },
+              requestState: { seen: "private-offer-text" },
+            },
+            caller: "pairwise-subject",
+          });
+          await vi.waitFor(() =>
+            expect(messages.at(-1)).toEqual({ type: "settled", id: question.id }),
+          );
+        } finally {
+          socket.close();
+        }
+      });
+
+      it("shows the question in a dialog on the page and continues with the answer", async () => {
+        const browser = await chromium.launch();
+        const relays: WebSocket[] = [];
+
+        try {
+          const page = await browser.newPage();
+          page.setDefaultTimeout(5000);
+
+          // The page and its questions reach the runtime as the signed-in person.
+          await page.route(`https://${host}/**`, async (route) => {
+            const asked = new URL(route.request().url());
+            const response = await request(`/identity${asked.pathname}?host=${host}`);
+
+            await route.fulfill({
+              status: response.status,
+              headers: Object.fromEntries(response.headers),
+              body: Buffer.from(await response.arrayBuffer()),
+            });
+          });
+          await page.routeWebSocket(`wss://${host}${appQuestionsPath}`, (route) => {
+            const runtime = questionsSocket();
+            relays.push(runtime);
+            runtime.addEventListener("message", (event) =>
+              route.send(z.string().parse(event.data)),
+            );
+            route.onMessage((message) => runtime.send(z.string().parse(message)));
+            route.onClose(() => runtime.close());
+          });
+
+          await page.goto(`https://${host}/`);
+          await page.getByRole("button", { name: "Send offer" }).click();
+
+          const dialog = page.getByRole("dialog");
+          await expectPage(dialog.getByText("Send offer-42?")).toBeVisible();
+          await dialog.getByLabel("note").fill("Looks good");
+          await dialog.getByRole("button", { name: "Submit" }).click();
+          await expectPage(dialog).toBeHidden();
+
+          await vi.waitFor(async () =>
+            expect(JSON.parse(await page.locator("output").innerText())).toEqual({
+              offerId: "offer-42",
+              input: {
+                inputResponses: { confirm: { action: "accept", content: { note: "Looks good" } } },
+                requestState: { seen: "private-offer-text" },
+              },
+              caller: "pairwise-subject",
+            }),
+          );
+        } finally {
+          await browser.close();
+
+          for (const relay of relays) relay.close();
+        }
+      }, 20_000);
+
+      it("asks questions up to the size limit", async () => {
+        const socket = questionsSocket();
+        const messages = received(socket);
+        await opened(socket);
+
+        try {
+          const pending = request(`/identity/send-long?host=${host}`);
+          await vi.waitFor(() => expect(messages).toHaveLength(1));
+          const [question] = messages;
+
+          if (question?.type !== "question") throw new Error("Expected a question");
+          expect(Object.keys(question.inputRequests)).toEqual(["a", "b", "c", "d"]);
+
+          socket.send(
+            JSON.stringify({
+              type: "answer",
+              id: question.id,
+              inputResponses: Object.fromEntries(
+                ["a", "b", "c", "d"].map((name) => [name, { action: "accept" }]),
+              ),
+            }),
+          );
+
+          const answered = await pending;
+          expect(answered.status, await answered.clone().text()).toBe(200);
+          expect(await answered.json()).toEqual(["a", "b", "c", "d"]);
+        } finally {
+          socket.close();
+        }
+      });
+
+      it("cancels the questions once the person closes their last page", async () => {
+        const socket = questionsSocket();
+        const messages = received(socket);
+        await opened(socket);
+
+        const pending = request(`/identity/send?host=${host}`);
+        await vi.waitFor(() => expect(messages).toHaveLength(1));
+        socket.close();
+
+        const cancelled = await pending;
+        expect(cancelled.status, await cancelled.clone().text()).toBe(200);
+        expect(await cancelled.json()).toMatchObject({
+          input: { inputResponses: { confirm: { action: "cancel" } } },
+        });
+      });
+
+      it("refuses pages of other sites", async () => {
+        const socket = questionsSocket("https://attacker.example.test");
+        await expect(opened(socket)).rejects.toThrow("WebSocket failed");
+      });
     });
 
     it("pins in-flight code and secrets while new calls switch to the active version", async () => {

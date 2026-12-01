@@ -12,7 +12,6 @@ export const reservedMethods = [
   "then",
   "toString",
   "valueOf",
-  "withInput",
 ];
 
 /**

@@ -25,6 +25,7 @@
       { "name": "WIDEFLEET_WORKFLOW_CATALOG", "class_name": "CloudflareWorkflowCatalog" },
       { "name": "WIDEFLEET_MCP_GRANTS", "class_name": "McpGrants" },
       { "name": "WIDEFLEET_HOSTS", "class_name": "HostAuthority" },
+      { "name": "WIDEFLEET_APP_QUESTIONS", "class_name": "AppQuestions" },
     ],
   },
   "migrations": [
@@ -33,6 +34,7 @@
     { "tag": "v3", "deleted_classes": ["ConnectorCatalog", "ConnectorSupervisor"] },
     { "tag": "v4", "new_sqlite_classes": ["McpGrants"] },
     { "tag": "v5", "new_sqlite_classes": ["HostAuthority"] },
+    { "tag": "v6", "new_sqlite_classes": ["AppQuestions"] },
   ],
   "workflows": [
     {

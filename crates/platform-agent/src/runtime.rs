@@ -97,6 +97,7 @@ pub fn configuration(
         ],
         "services": [],
         "durable_objects": { "bindings": [
+            { "name": "WIDEFLEET_APP_QUESTIONS", "class_name": "AppQuestions" }
         ] },
     });
     if let Some(domain) = app_domain {

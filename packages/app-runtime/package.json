@@ -17,6 +17,10 @@
     "#mcp-input-form": {
       "types": "./src/ui/input-form/resource.d.ts",
       "default": "./dist/mcp-input-form/index.js"
+    },
+    "#app-questions": {
+      "types": "./src/ui/questions/script.d.ts",
+      "default": "./dist/app-questions/index.js"
     }
   },
   "exports": {

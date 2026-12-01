@@ -38,7 +38,7 @@ for (const name of config.capabilities ?? [])
   platformBindings.define(
     name,
     appProxy(
-      (method, args, answer) => service(name).invoke(method, args, currentAppCaller(), answer),
+      (method, args) => service(name).invoke(method, args, currentAppCaller()),
       (request) => {
         const headers = new Headers(request.headers);
         const proof = currentAppCaller();

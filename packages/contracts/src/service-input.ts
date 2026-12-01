@@ -107,3 +107,30 @@ export const inputAnswer = z.strictObject({
 });
 
 export type InputAnswer = z.infer<typeof inputAnswer>;
+
+/**
+ * The path on an app's host where its open pages receive the questions of the services the app
+ * calls as the signed-in person, and send the person's answers. The runtime adds the script that
+ * shows them, served at this path with `.js` appended, to the app's pages.
+ */
+export const appQuestionsPath = "/.widefleet/questions";
+
+const questionId = z.uuid();
+
+// What an open page of the app receives: a question to show, or that a question
+// no longer needs an answer because it was answered, declined or expired.
+export const pageQuestion = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("question"), id: questionId, inputRequests: requests }),
+  z.strictObject({ type: z.literal("settled"), id: questionId }),
+]);
+
+export type PageQuestion = z.infer<typeof pageQuestion>;
+
+// The person's answers to a question, by request name, sent from the page that showed it.
+export const pageAnswer = z.strictObject({
+  type: z.literal("answer"),
+  id: questionId,
+  inputResponses: z.record(z.string(), inputResponse),
+});
+
+export type PageAnswer = z.infer<typeof pageAnswer>;

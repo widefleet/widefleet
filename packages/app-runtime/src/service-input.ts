@@ -332,6 +332,23 @@ const answer = (
     : undefined;
 };
 
+// What the provider receives as `ctx.props.input` when it is called again after its questions.
+export const answeredInput = (
+  requests: Record<string, InputRequest>,
+  responses: InputAnswer["inputResponses"],
+  state: z.infer<typeof json> | undefined,
+) => {
+  const inputResponses: Record<string, InputResponse> = {};
+
+  for (const [name, request] of Object.entries(requests)) {
+    const response = answer(request, responses[name]);
+
+    if (response) inputResponses[name] = response;
+  }
+
+  return { inputResponses, requestState: state ?? null };
+};
+
 // Open sealed state from a retried call and return what the provider receives
 // as `ctx.props.input`.
 export const openInput = async (
@@ -346,13 +363,5 @@ export const openInput = async (
   if (!parsed.success) throw invalid();
   const payload = await unseal(secret, binding, target, parsed.data.requestState);
 
-  const inputResponses: Record<string, InputResponse> = {};
-
-  for (const [name, request] of Object.entries(payload.requests)) {
-    const response = answer(request, parsed.data.inputResponses[name]);
-
-    if (response) inputResponses[name] = response;
-  }
-
-  return { inputResponses, requestState: payload.state ?? null };
+  return answeredInput(payload.requests, parsed.data.inputResponses, payload.state);
 };

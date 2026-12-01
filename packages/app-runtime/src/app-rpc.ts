@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { appRpcMethod, inputAnswer, type InputAnswer } from "@platform/contracts";
+import { appRpcMethod } from "@platform/contracts";
 
 // The common RPC contract is deliberately value based. celld does not transfer
 // callbacks, RPC targets or streams across isolates.
@@ -40,33 +40,18 @@ const rpcMethod = (
 };
 
 export const appProxy = (
-  invoke: (method: string, args: AppValue[], answer?: InputAnswer) => Promise<AppValue>,
+  invoke: (method: string, args: AppValue[]) => Promise<AppValue>,
   fetch: (request: Request) => Promise<Response>,
   properties: { id?: object; name?: string | undefined } = {},
 ) =>
   new Proxy(
     {
       fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(new Request(input, init)),
-      // Retry a call that asked for input; the answers reach the provider as ctx.props.input.
-      withInput: (answer: InputAnswer) => {
-        // App code supplies the answer; reject malformed input before calling.
-        const parsed = inputAnswer.parse(answer);
-
-        return new Proxy(
-          {},
-          {
-            get: (_target, property) =>
-              rpcMethod(property, (method, args) => invoke(method, args, parsed)),
-          },
-        );
-      },
       ...properties,
     },
     {
       get(target, property) {
         if (property === "fetch") return target.fetch;
-
-        if (property === "withInput") return target.withInput;
 
         if (property === "id" && Object.hasOwn(properties, "id")) return target.id;
 

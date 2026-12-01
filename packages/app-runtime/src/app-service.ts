@@ -1,18 +1,15 @@
 import { requireOrganizationAvailability } from "./availability.ts";
 import { executionOptions } from "./execution-limits.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import {
-  userConnectionEntrypoint,
-  type InputAnswer,
-  type publishedCapability,
-} from "@platform/contracts";
+import { userConnectionEntrypoint, type publishedCapability } from "@platform/contracts";
 import { z } from "zod";
 import { servingApp } from "./hosts.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
 import { signAppCaller, verifyAppCaller } from "./app-caller.ts";
-import { openInput, requestedInput, sealInput } from "./service-input.ts";
+import { answeredInput, requestedInput } from "./service-input.ts";
+import { askPerson } from "./app-questions.ts";
 
 // A result that links to a page, keeping its other fields.
 const linked = z.looseObject({ connectUrl: z.url() });
@@ -47,7 +44,7 @@ export class AppService extends WorkerEntrypoint<
 
   async #target(
     assertion: Awaited<ReturnType<typeof verifyAppCaller>> | null,
-    input?: Awaited<ReturnType<typeof openInput>>,
+    input?: ReturnType<typeof answeredInput>,
   ) {
     const { app: appId, hostname, organizationId, entrypoint } = this.ctx.props;
 
@@ -90,31 +87,45 @@ export class AppService extends WorkerEntrypoint<
     return { target, connector };
   }
 
-  // `answer` carries the calling app's responses when it retries with `withInput`.
-  async invoke(method: string, args: AppValue[], proof?: string, answer?: InputAnswer) {
-    const { app: appId, entrypoint, sourceAppId } = this.ctx.props;
+  async invoke(method: string, args: AppValue[], proof?: string) {
+    const { sourceAppId } = this.ctx.props;
     const assertion = await this.#assertion(proof);
-    const secret = this.env.WIDEFLEET_CONTROL_TOKEN;
+    let input: ReturnType<typeof answeredInput> | undefined;
+    let cancelled = false;
 
-    // Answers belong to the calling app and its user, and to this exact call.
-    const binding = JSON.stringify([
-      "app",
-      sourceAppId,
-      assertion?.caller.issuer ?? null,
-      assertion?.caller.subject ?? null,
-    ]);
+    for (;;) {
+      const { target, connector } = await this.#target(assertion, input);
+      const value = await invokeApp(target, method, args);
+      const question = requestedInput(value);
 
-    const call = { appId, entrypoint, method, args };
+      if (!question) return connectInApp(value, connector, this.ctx.props.connectUrl);
 
-    const input = answer === undefined ? undefined : await openInput(secret, binding, call, answer);
+      if (cancelled) throw new Error("The app API asked again after its questions were cancelled");
 
-    const { target, connector } = await this.#target(assertion, input);
-    const value = await invokeApp(target, method, args);
-    const question = requestedInput(value);
+      // Questions are for the person, never for the calling app: Widefleet shows them on the
+      // person's open pages of that app and calls the method again with their answers. Without
+      // a person, an open page or an answer in time, the method learns the questions were
+      // cancelled and returns its own result for that.
+      const responses = assertion
+        ? await askPerson(
+            this.env,
+            sourceAppId,
+            assertion.caller,
+            question.inputRequests,
+            assertion.expiresAt,
+          )
+        : null;
 
-    if (question) return sealInput(secret, binding, call, question);
-
-    return connectInApp(value, connector, this.ctx.props.connectUrl);
+      cancelled = responses === null;
+      input = answeredInput(
+        question.inputRequests,
+        responses ??
+          Object.fromEntries(
+            Object.keys(question.inputRequests).map((name) => [name, { action: "cancel" }]),
+          ),
+        question.requestState,
+      );
+    }
   }
 
   override async fetch(request: Request) {

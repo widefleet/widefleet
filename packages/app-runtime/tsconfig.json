@@ -5,5 +5,5 @@
     "types": ["@cloudflare/workers-types", "node", "svelte", "vite/client"]
   },
   "include": ["src", "fixtures"],
-  "exclude": ["src/ui/input-form"]
+  "exclude": ["src/ui/input-form", "src/ui/questions"]
 }
