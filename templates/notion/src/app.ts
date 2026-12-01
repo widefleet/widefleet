@@ -67,6 +67,10 @@ export type SessionStreamEvent =
  * then carries `additionalData.retry_guidance`, and the new object's ID in
  * `additionalData.committed_resource_id`.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const found = await env.NOTION.search({
@@ -74,6 +78,8 @@ export type SessionStreamEvent =
  * });
  * if (found.status === "connected") {
  *   for (const result of found.data.results) console.log(result.id, result.url);
+ * } else if ("connectUrl" in found) {
+ *   // Show found.connectUrl as a link to connect the account.
  * }
  * ```
  */

@@ -18,6 +18,10 @@ import type { Environment, Properties } from "./context.ts";
  * for a URL-prefix property or `sc-domain:example.com` for a domain property.
  * Pass it as it is; the app encodes it for the request.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const report = await env.SEARCH_CONSOLE.searchanalyticsQuery(
@@ -29,6 +33,8 @@ import type { Environment, Properties } from "./context.ts";
  * );
  * if (report.status === "connected") {
  *   for (const row of report.data.rows ?? []) console.log(row.keys?.[0], row.clicks);
+ * } else if ("connectUrl" in report) {
+ *   // Show report.connectUrl as a link to connect the account.
  * }
  * ```
  */

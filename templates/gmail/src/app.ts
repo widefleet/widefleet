@@ -20,6 +20,10 @@ import type { Environment, Properties } from "./context.ts";
  * mimeType: "message/rfc822", text }`, or `base64` for bytes. Treat email HTML
  * as untrusted content.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const page = await env.GMAIL.messagesList(
@@ -33,6 +37,8 @@ import type { Environment, Properties } from "./context.ts";
  *       { snippet: true, payload: { headers: { name: true, value: true } } },
  *     );
  *   }
+ * } else if ("connectUrl" in page) {
+ *   // Show page.connectUrl as a link to connect the account.
  * }
  * ```
  */

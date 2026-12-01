@@ -15,6 +15,10 @@ import type { Environment, Properties } from "./context.ts";
  * becomes Google's `fields` parameter; the result has exactly those fields.
  * `primary` names the user's own calendar.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const week = await env.CALENDAR.eventsList(
@@ -29,6 +33,8 @@ import type { Environment, Properties } from "./context.ts";
  * );
  * if (week.status === "connected") {
  *   for (const event of week.data.items ?? []) console.log(event.summary, event.start?.dateTime);
+ * } else if ("connectUrl" in week) {
+ *   // Show week.connectUrl as a link to connect the account.
  * }
  * ```
  */

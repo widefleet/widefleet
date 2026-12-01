@@ -20,6 +20,10 @@ import type { Environment, Properties } from "./context.ts";
  * or `{ mimeType, base64 }`, with its `data_type`; `getUpload` reports when
  * Strava has processed it.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const recent = await env.STRAVA.listActivities({ after: 1764547200, per_page: 10 });
@@ -27,6 +31,8 @@ import type { Environment, Properties } from "./context.ts";
  *   for (const activity of recent.data) {
  *     console.log(activity.id_str, activity.name, activity.distance);
  *   }
+ * } else if ("connectUrl" in recent) {
+ *   // Show recent.connectUrl as a link to connect the account.
  * }
  * ```
  */

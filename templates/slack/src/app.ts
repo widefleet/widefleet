@@ -45,12 +45,20 @@ const fileAddress = (address: string, name: string) => {
  * channel when given one. `downloadFile` reads a file's `url_private` or
  * `url_private_download`.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const sent = await env.SLACK.chatPostMessage({
  *   body: { channel: "C0123456789", text: "Deploy finished :tada:" },
  * });
- * if (sent.status === "connected") console.log(sent.data.ts);
+ * if (sent.status === "connected") {
+ *   console.log(sent.data.ts);
+ * } else if ("connectUrl" in sent) {
+ *   // Show sent.connectUrl as a link to connect the account.
+ * }
  * ```
  */
 export default class Slack extends SlackApi {

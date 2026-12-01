@@ -16,6 +16,10 @@ import type { Environment, Properties } from "./context.ts";
  * it as `nextToken` for the next page. Scores are present when `score_state` is
  * `SCORED`.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const cycles = await env.WHOOP.listCycles({ start: "2026-11-01T00:00:00.000Z", limit: 10 });
@@ -23,6 +27,8 @@ import type { Environment, Properties } from "./context.ts";
  *   for (const cycle of cycles.data.records ?? []) {
  *     console.log(cycle.start, cycle.score?.strain);
  *   }
+ * } else if ("connectUrl" in cycles) {
+ *   // Show cycles.connectUrl as a link to connect the account.
  * }
  * ```
  */

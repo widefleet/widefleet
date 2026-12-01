@@ -25,6 +25,10 @@ import type { Environment, Properties } from "./context.ts";
  * and `$orderby`. A list with more items carries `@odata.nextLink`: pass it as
  * `nextLink` to the same method to read the next page.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const teams = await env.TEAMS.listJoinedTeams();
@@ -44,6 +48,8 @@ import type { Environment, Properties } from "./context.ts";
  *       }
  *     }
  *   }
+ * } else if ("connectUrl" in teams) {
+ *   // Show teams.connectUrl as a link to connect the account.
  * }
  * ```
  */

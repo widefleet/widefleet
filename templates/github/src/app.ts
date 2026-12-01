@@ -21,6 +21,10 @@ import type { Environment, Properties } from "./context.ts";
  * with `$args: { expression: "main:README.md" }` and `$on: { Blob: { text: true
  * } }` reads a text file.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const result = await env.GITHUB.repository(
@@ -34,6 +38,8 @@ import type { Environment, Properties } from "./context.ts";
  * );
  * if (result.status === "connected" && result.data) {
  *   for (const issue of result.data.issues.nodes ?? []) console.log(issue?.number, issue?.title);
+ * } else if ("connectUrl" in result) {
+ *   // Show result.connectUrl as a link to connect the account.
  * }
  * ```
  */
