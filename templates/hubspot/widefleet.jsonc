@@ -1,0 +1,8 @@
+{
+  // The provider origin this connector calls: HubSpot's API and its OAuth
+  // endpoints. Deploying requests it; the app's owner or an administrator
+  // allows it.
+  "network": {
+    "backend": ["https://api.hubapi.com"],
+  },
+}
