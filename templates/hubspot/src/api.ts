@@ -30611,20 +30611,6 @@ export type QuotesAssociatedId = {
 /**
  * Defines the type, direction, and details of the relationship between two CRM objects.
  */
-export type QuotesAssociationSpec = {
-  /**
-   * A string representing the category of the association. Valid values include 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', and 'WORK'.
-   */
-  associationCategory: "HUBSPOT_DEFINED" | "INTEGRATOR_DEFINED" | "USER_DEFINED" | "WORK";
-  /**
-   * An integer representing the unique identifier for the type of association.
-   */
-  associationTypeId: number;
-};
-
-/**
- * Defines the type, direction, and details of the relationship between two CRM objects.
- */
 export type QuotesAssociationSpecWithLabel = {
   /**
    * The category of the association, indicating its origin or purpose. Valid values include 'HUBSPOT_DEFINED', 'USER_DEFINED', 'INTEGRATOR_DEFINED', and 'WORK'.
@@ -30646,46 +30632,6 @@ export type QuotesAssociationSpecWithLabel = {
    * An integer representing the unique identifier for the type of association.
    */
   typeId: number;
-};
-
-/**
- * Represents a batch input component used to handle multiple simple public objects in a single API request. This component is typically used when performing batch operations to create, update, or delete multiple records simultaneously.
- */
-export type QuotesBatchInputSimplePublicObjectBatchInput = {
-  /**
-   * An array of SimplePublicObjectBatchInput items, each containing the properties and optional associations for a single object. This is used to specify the data for each object in the batch operation.
-   */
-  inputs: QuotesSimplePublicObjectBatchInput[];
-};
-
-/**
- * Represents a batch input for creating multiple simple public objects in a single request. This component is used to streamline the process of adding new objects to a HubSpot account by allowing multiple entries to be created at once.
- */
-export type QuotesBatchInputSimplePublicObjectBatchInputForCreate = {
-  /**
-   * An array of SimplePublicObjectBatchInputForCreate objects, each containing the properties and associations needed to create a new CRM object.
-   */
-  inputs: QuotesSimplePublicObjectBatchInputForCreate[];
-};
-
-/**
- * Represents a batch input operation for upserting simple public objects in HubSpot. This component is used to process multiple upsert operations in a single request, improving efficiency and performance.
- */
-export type QuotesBatchInputSimplePublicObjectBatchInputUpsert = {
-  /**
-   * An array of objects, each containing the data for a CRM object to be created or updated. Each object must include properties and may include an objectWriteTraceId, id, and idProperty.
-   */
-  inputs: QuotesSimplePublicObjectBatchInputUpsert[];
-};
-
-/**
- * Represents a batch input payload containing a list of simple public object IDs. This component is used when performing batch operations on multiple objects within HubSpot.
- */
-export type QuotesBatchInputSimplePublicObjectId = {
-  /**
-   * An array of SimplePublicObjectId objects, each representing a unique identifier for a CRM object. This property is required and is used to specify the objects involved in the batch operation.
-   */
-  inputs: SimplePublicObjectId[];
 };
 
 /**
@@ -30772,78 +30718,6 @@ export type QuotesBatchResponseSimplePublicObjectWithErrors = {
    * An array of SimplePublicObject items that represent the results of the batch operation.
    */
   results: QuotesSimplePublicObject[];
-  /**
-   * The date and time when the batch operation started, in ISO 8601 format.
-   */
-  startedAt: string;
-  /**
-   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
-   */
-  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
-};
-
-/**
- * Represents the result of a batch upsert operation, including the operation’s status, timestamps, and a list of successfully created or updated objects.
- */
-export type QuotesBatchResponseSimplePublicUpsertObject = {
-  /**
-   * The date and time when the batch operation was completed, in ISO 8601 format.
-   */
-  completedAt: string;
-  /**
-   * A map of link names to associated URIs providing additional information or actions related to the batch operation.
-   */
-  links?: {
-    [key: string]: string;
-  };
-  /**
-   * The date and time when the batch operation was requested, in ISO 8601 format.
-   */
-  requestedAt?: string;
-  /**
-   * An array of SimplePublicUpsertObject items representing the results of the batch upsert operation.
-   */
-  results: QuotesSimplePublicUpsertObject[];
-  /**
-   * The date and time when the batch operation was started, in ISO 8601 format.
-   */
-  startedAt: string;
-  /**
-   * The current status of the batch operation. Valid values include 'PENDING', 'PROCESSING', 'CANCELED', and 'COMPLETE'.
-   */
-  status: "CANCELED" | "COMPLETE" | "PENDING" | "PROCESSING";
-};
-
-/**
- * Represents the response from a batch upsert operation, including the status, timestamps, successfully processed objects, and any errors that occurred during processing.
- */
-export type QuotesBatchResponseSimplePublicUpsertObjectWithErrors = {
-  /**
-   * The date and time when the batch operation was completed, in ISO 8601 format.
-   */
-  completedAt: string;
-  /**
-   * An array of errors encountered during the batch operation. Each error provides detailed information about the issue.
-   */
-  errors?: QuotesStandardError[];
-  /**
-   * A map of link names to associated URIs, providing additional resources or documentation related to the batch operation.
-   */
-  links?: {
-    [key: string]: string;
-  };
-  /**
-   * The total number of errors encountered during the batch operation.
-   */
-  numErrors?: number;
-  /**
-   * The date and time when the batch operation was requested, in ISO 8601 format.
-   */
-  requestedAt?: string;
-  /**
-   * An array of objects representing the results of the batch upsert operation. Each object contains details about the upserted objects.
-   */
-  results: QuotesSimplePublicUpsertObject[];
   /**
    * The date and time when the batch operation started, in ISO 8601 format.
    */
@@ -31009,27 +30883,6 @@ export type QuotesPreviousPage = {
 };
 
 /**
- * Represents the associations for a specific object in HubSpot, detailing the types of associations and the related objects involved.
- */
-export type QuotesPublicAssociationsForObject = {
-  to: QuotesPublicObjectId;
-  /**
-   * An array of association specifications that define the types of relationships between the objects. Each item in the array specifies the association category and type ID.
-   */
-  types: QuotesAssociationSpec[];
-};
-
-/**
- * Contains the Id of a Public Object
- */
-export type QuotesPublicObjectId = {
-  /**
-   * The unique identifier for the public object. It is a string that is required for identifying objects within the CRM system.
-   */
-  id: string;
-};
-
-/**
  * Describes a search request
  */
 export type QuotesPublicObjectSearchRequest = {
@@ -31130,102 +30983,6 @@ export type QuotesSimplePublicObject = {
 };
 
 /**
- * Contains an array of CRM object records to be processed in a batch operation, each defined by their ID and properties.
- */
-export type QuotesSimplePublicObjectBatchInput = {
-  /**
-   * The id to be updated. This can be the object id, or the unique property value of the idProperty property
-   */
-  id: string;
-  /**
-   * The name of a property whose values are unique for this object
-   */
-  idProperty?: string;
-  /**
-   * A string used to trace the write operations for the object. This is optional and can be used for debugging or tracking purposes.
-   */
-  objectWriteTraceId?: string;
-  /**
-   * An object containing key-value pairs where the key is the property name and the value is the property value. This is used to define the properties of the CRM objects.
-   */
-  properties: {
-    [key: string]: string;
-  };
-};
-
-/**
- * An input object that contains a collection of objects to be created together in a batch.
- */
-export type QuotesSimplePublicObjectBatchInputForCreate = {
-  /**
-   * An array of associations for the objects being created. Each association specifies the relationship between the new object and existing objects in the CRM.
-   */
-  associations: QuotesPublicAssociationsForObject[];
-  /**
-   * A string used to trace the write operation for debugging or logging purposes. This is optional and can be used to track the creation process.
-   */
-  objectWriteTraceId?: string;
-  /**
-   * An object containing key-value pairs where each key is a property name and each value is the property's value. These properties define the attributes of the CRM objects being created.
-   */
-  properties: {
-    [key: string]: string;
-  };
-};
-
-/**
- * Represents an object used in batch upsert operations, containing an object’s unique identifier, its properties, and optionally the unique property name and a write trace ID.
- */
-export type QuotesSimplePublicObjectBatchInputUpsert = {
-  /**
-   * A string representing the unique identifier of the CRM object.
-   */
-  id: string;
-  /**
-   * The name of a property whose values are unique for this object
-   */
-  idProperty?: string;
-  /**
-   * A string used to trace the write operation of the object.
-   */
-  objectWriteTraceId?: string;
-  /**
-   * An object containing key-value pairs representing the properties of the CRM object. Each key is a property name, and each value is the property's value.
-   */
-  properties: {
-    [key: string]: string;
-  };
-};
-
-/**
- * Represents the input required to update a CRM object, containing an object with property names and their corresponding values.
- */
-export type QuotesSimplePublicObjectInput = {
-  /**
-   * An object containing key-value pairs where each key is a property name and each value is the property's value. All properties must be strings.
-   */
-  properties: {
-    [key: string]: string;
-  };
-};
-
-/**
- * Is the input object used to create a new CRM object, containing the properties to be set and optional associations to link the new record with other CRM objects.
- */
-export type QuotesSimplePublicObjectInputForCreate = {
-  /**
-   * An array of associations that link this object to other objects. Each association is defined by a 'PublicAssociationsForObject' schema.
-   */
-  associations: QuotesPublicAssociationsForObject[];
-  /**
-   * An object containing key-value pairs where keys are property names and values are the corresponding property values for the CRM object. Each property value is a string.
-   */
-  properties: {
-    [key: string]: string;
-  };
-};
-
-/**
  * Represents a CRM object along with its properties, timestamps, and a set of associated object IDs grouped by association type.
  */
 export type QuotesSimplePublicObjectWithAssociations = {
@@ -31277,60 +31034,6 @@ export type QuotesSimplePublicObjectWithAssociations = {
   url?: string;
   /**
    * An array of warnings related to this object, each containing a category, message, and context.
-   */
-  warnings?: QuotesPublicObjectWarning[];
-};
-
-/**
- * Represents a CRM object that has either been created or updated (upserted)
- */
-export type QuotesSimplePublicUpsertObject = {
-  /**
-   * Indicates whether the CRM object is archived. A boolean value.
-   */
-  archived: boolean;
-  /**
-   * The date and time when the CRM object was archived, in ISO 8601 format.
-   */
-  archivedAt?: string;
-  /**
-   * The date and time when the CRM object was created, in ISO 8601 format.
-   */
-  createdAt: string;
-  /**
-   * The unique identifier for the CRM object.
-   */
-  id: string;
-  /**
-   * Indicates whether the CRM object is newly created. A boolean value.
-   */
-  new: boolean;
-  /**
-   * An identifier used to trace the write operation for the CRM object.
-   */
-  objectWriteTraceId?: string;
-  /**
-   * A map of property names to their values for the CRM object.
-   */
-  properties: {
-    [key: string]: string;
-  };
-  /**
-   * A map of property names to their values, including the history of previous values, for the CRM object.
-   */
-  propertiesWithHistory?: {
-    [key: string]: QuotesValueWithTimestamp[];
-  };
-  /**
-   * The date and time when the CRM object was last updated, in ISO 8601 format.
-   */
-  updatedAt: string;
-  /**
-   * The URL link to the CRM object.
-   */
-  url?: string;
-  /**
-   * An array of warnings related to the CRM object, each containing a category, message, and context.
    */
   warnings?: QuotesPublicObjectWarning[];
 };
@@ -43253,53 +42956,6 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
   }
 
   /**
-   * Archive
-   *
-   * Move an Object identified by `{quoteId}` to the recycling bin.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async archiveQuote(input: { quoteId: string }): Promise<HubSpotResult<null>> {
-    return run(this.env, this.ctx.props, "archiveQuote", input);
-  }
-
-  /**
-   * Archive a batch of quotes by ID
-   *
-   * Archive multiple quotes by their IDs in a single request, effectively moving them to the recycling bin.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async batchArchiveQuotes(input: {
-    /**
-     * The request body.
-     */
-    body: QuotesBatchInputSimplePublicObjectId;
-  }): Promise<HubSpotResult<null>> {
-    return run(this.env, this.ctx.props, "batchArchiveQuotes", input);
-  }
-
-  /**
-   * Create a batch of quotes
-   *
-   * Create multiple quotes in a single request by providing a batch of quote objects, each with its own properties and optional associations.
-   *
-   * Asks the user first when their approval level is `all_changes`.
-   */
-  async batchCreateQuotes(input: {
-    /**
-     * The request body.
-     */
-    body: QuotesBatchInputSimplePublicObjectBatchInputForCreate;
-  }): Promise<
-    HubSpotResult<
-      QuotesBatchResponseSimplePublicObject | QuotesBatchResponseSimplePublicObjectWithErrors
-    >
-  > {
-    return run(this.env, this.ctx.props, "batchCreateQuotes", input);
-  }
-
-  /**
    * Read a batch of quotes by internal ID, or unique property values
    *
    * Retrieve records by record ID or include the `idProperty` parameter to retrieve records by a custom unique value property.
@@ -43319,63 +42975,6 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     >
   > {
     return run(this.env, this.ctx.props, "batchReadQuotes", input);
-  }
-
-  /**
-   * Update a batch of quotes by internal ID, or unique property values
-   *
-   * Update multiple quotes using their internal IDs or unique property values. This endpoint allows batch processing of quote updates, ensuring efficient management of multiple records in a single request.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async batchUpdateQuotes(input: {
-    /**
-     * The request body.
-     */
-    body: QuotesBatchInputSimplePublicObjectBatchInput;
-  }): Promise<
-    HubSpotResult<
-      QuotesBatchResponseSimplePublicObject | QuotesBatchResponseSimplePublicObjectWithErrors
-    >
-  > {
-    return run(this.env, this.ctx.props, "batchUpdateQuotes", input);
-  }
-
-  /**
-   * Create or update a batch of quotes by unique property values
-   *
-   * Create or update records identified by a unique property value as specified by the `idProperty` query param. `idProperty` query param refers to a property whose values are unique for the object.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async batchUpsertQuotes(input: {
-    /**
-     * The request body.
-     */
-    body: QuotesBatchInputSimplePublicObjectBatchInputUpsert;
-  }): Promise<
-    HubSpotResult<
-      | QuotesBatchResponseSimplePublicUpsertObject
-      | QuotesBatchResponseSimplePublicUpsertObjectWithErrors
-    >
-  > {
-    return run(this.env, this.ctx.props, "batchUpsertQuotes", input);
-  }
-
-  /**
-   * Create
-   *
-   * Create a quote with the given properties and return a copy of the object, including the ID. Documentation and examples for creating standard quotes is provided.
-   *
-   * Asks the user first when their approval level is `all_changes`.
-   */
-  async createQuote(input: {
-    /**
-     * The request body.
-     */
-    body: QuotesSimplePublicObjectInputForCreate;
-  }): Promise<HubSpotResult<QuotesSimplePublicObject>> {
-    return run(this.env, this.ctx.props, "createQuote", input);
   }
 
   /**
@@ -43471,22 +43070,6 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
   }
 
   /**
-   * Merge objects
-   *
-   * Merge two CRM objects of the same type in your HubSpot account. This operation combines the properties and associations of the specified objects into a single object. Use this endpoint to streamline duplicate records and maintain data integrity.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async mergeQuotes(input: {
-    /**
-     * The request body.
-     */
-    body: PublicMergeInput;
-  }): Promise<HubSpotResult<QuotesSimplePublicObject>> {
-    return run(this.env, this.ctx.props, "mergeQuotes", input);
-  }
-
-  /**
    * Search for quotes using specified criteria.
    *
    * Execute a search for quotes based on the criteria defined in the request body, such as filters, properties, and sorting options. This endpoint allows for detailed querying of quote records to retrieve specific data sets.
@@ -43498,27 +43081,6 @@ export class HubSpotApi extends WorkerEntrypoint<TemplateEnvironment, HubSpotPro
     body: QuotesPublicObjectSearchRequest;
   }): Promise<HubSpotResult<QuotesCollectionResponseWithTotalSimplePublicObject>> {
     return run(this.env, this.ctx.props, "searchQuotes", input);
-  }
-
-  /**
-   * Update
-   *
-   * Perform a partial update of an Object identified by `{quoteId}`or optionally a unique property value as specified by the `idProperty` query param. `{quoteId}` refers to the internal object ID by default, and the `idProperty` query param refers to a property whose values are unique for the object. Provided property values will be overwritten. Read-only and non-existent properties will result in an error. Properties values can be cleared by passing an empty string.
-   *
-   * Asks the user first unless their approval level is `none`.
-   */
-  async updateQuote(input: {
-    quoteId: string;
-    /**
-     * The name of a property whose values are unique for this object type
-     */
-    idProperty?: string;
-    /**
-     * The request body.
-     */
-    body: QuotesSimplePublicObjectInput;
-  }): Promise<HubSpotResult<QuotesSimplePublicObject>> {
-    return run(this.env, this.ctx.props, "updateQuote", input);
   }
 
   /**

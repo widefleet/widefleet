@@ -20,8 +20,7 @@ export const connectionPage = (
 <ol class="card steps">
 <li>Install the HubSpot CLI and sign in to your HubSpot account with <code>npm install -g @hubspot/cli</code> and <code>hs account auth</code>.</li>
 <li>Download <a href="/setup/hsproject.json" download>hsproject.json</a> into a new folder and <a href="/setup/app-hsmeta.json" download>app-hsmeta.json</a> into its <code>src/app</code> folder. Then run <code>hs project upload</code> in the folder.</li>
-<li>In HubSpot, open <strong>Development</strong>, then the <strong>widefleet-hubspot</strong> project and its <strong>Widefleet</strong> app. On the <strong>Distribution</strong> tab, add your HubSpot account as an approved account.</li>
-<li>On the <strong>Auth</strong> tab, copy the client ID and client secret and set ${secretNames(missing)} on this app's Secrets page in Widefleet.</li>
+<li>In HubSpot, open <strong>Development</strong>, then the <strong>widefleet-hubspot</strong> project and its <strong>Widefleet</strong> app. On the <strong>Auth</strong> tab, copy the client ID and client secret and set ${secretNames(missing)} on this app's Secrets page in Widefleet.</li>
 </ol></section>`;
 
   const connected = (name: string) => `<section><h2>Account</h2>

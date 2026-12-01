@@ -24,9 +24,8 @@ creating your organization's HubSpot app:
 2. Download the two project files from the app's page and run
    `hs project upload`. This creates a privately distributed app with user-level
    access, so each person has only their own HubSpot permissions.
-3. In HubSpot, open **Development** and the app. On the **Distribution** tab,
-   add your HubSpot account as an approved account.
-4. Copy the client ID and client secret from the **Auth** tab and save them as
+3. In HubSpot, open **Development** and the app. Copy the client ID and client
+   secret from the **Auth** tab and save them as
    `HUBSPOT_CLIENT_ID` and `HUBSPOT_CLIENT_SECRET` on the app's **Secrets** page.
 
 Then each person opens the app and connects their HubSpot user.

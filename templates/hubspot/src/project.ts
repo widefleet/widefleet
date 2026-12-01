@@ -26,6 +26,8 @@ export const appConfiguration = (origin: string) => ({
       optionalScopes: [...scopes],
       conditionallyRequiredScopes: [],
     },
+    // HubSpot requires the field; the app makes no calls from inside HubSpot.
+    permittedUrls: { fetch: [], iframe: [], img: [] },
   },
 });
 

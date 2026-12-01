@@ -21,7 +21,9 @@
 //
 // Not offered, because they cannot work with a user-level token: creating and
 // changing custom object schemas, whose scope `crm.schemas.custom.write`
-// user-level apps cannot have; HubSpot's other APIs, such as CMS, marketing,
+// user-level apps cannot have; creating, changing, merging and archiving quotes,
+// whose scope `crm.objects.quotes.write` HubSpot gives an app only after its
+// support approves it; HubSpot's other APIs, such as CMS, marketing,
 // files, lists, CRM imports and exports, settings and conversations, which take an
 // app with account-level access; and the OAuth endpoints, webhooks and app
 // settings, which take the app's own credentials or developer key.
@@ -804,24 +806,13 @@ export const operations = {
   "PATCH /crm/objects/2026-09/projects/{projectId}": { name: "updateProject", change: "update" },
 
   // Quotes
-  "DELETE /crm/objects/2026-09/quotes/{quoteId}": { name: "archiveQuote", change: "delete" },
-  "POST /crm/objects/2026-09/quotes/batch/archive": {
-    name: "batchArchiveQuotes",
-    change: "delete",
-  },
-  "POST /crm/objects/2026-09/quotes/batch/create": { name: "batchCreateQuotes", change: "create" },
   "POST /crm/objects/2026-09/quotes/batch/read": { name: "batchReadQuotes", change: "read" },
-  "POST /crm/objects/2026-09/quotes/batch/update": { name: "batchUpdateQuotes", change: "update" },
-  "POST /crm/objects/2026-09/quotes/batch/upsert": { name: "batchUpsertQuotes", change: "update" },
-  "POST /crm/objects/2026-09/quotes": { name: "createQuote", change: "create" },
   "GET /crm/objects/2026-09/quotes/{quoteId}": { name: "getQuote" },
   "GET /crm/objects/2026-09/quotes/{quoteId}/associations/{toObjectType}": {
     name: "listQuoteAssociations",
   },
   "GET /crm/objects/2026-09/quotes": { name: "listQuotes" },
-  "POST /crm/objects/2026-09/quotes/merge": { name: "mergeQuotes", change: "delete" },
   "POST /crm/objects/2026-09/quotes/search": { name: "searchQuotes", change: "read" },
-  "PATCH /crm/objects/2026-09/quotes/{quoteId}": { name: "updateQuote", change: "update" },
 
   // Services
   "DELETE /crm/objects/2026-09/0-162/{serviceId}": { name: "archiveService", change: "delete" },

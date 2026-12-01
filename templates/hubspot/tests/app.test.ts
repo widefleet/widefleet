@@ -140,21 +140,24 @@ describe("HubSpot personal account app", () => {
           redirectUrls: [`${origin}/auth/callback/hubspot`],
           requiredScopes: ["oauth"],
         },
+        permittedUrls: { fetch: [], iframe: [], img: [] },
       },
     });
     expect((await alice.request("/connect", "POST")).headers.get("location")).toBe("/");
 
     // A link from an app leads to this page, which tells an administrator what to set up.
-    const launch = z.object({ url: z.url() }).parse(
-      await (
-        await alice.request(
-          "/rpc/personal/prepare",
-          "POST",
-          origin,
-          JSON.stringify({ completionUrl: "https://orders.example.test/deals" }),
-        )
-      ).json(),
-    ).url;
+    const launch = z
+      .object({ url: z.url() })
+      .parse(
+        await (
+          await alice.request(
+            "/rpc/personal/prepare",
+            "POST",
+            origin,
+            JSON.stringify({ completionUrl: "https://orders.example.test/deals" }),
+          )
+        ).json(),
+      ).url;
 
     expect((await alice.request(launch)).headers.get("location")).toBe("/");
   });
