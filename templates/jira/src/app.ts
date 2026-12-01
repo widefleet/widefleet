@@ -35,6 +35,10 @@ import type { Environment, Properties } from "./context.ts";
  * `application/json-patch+json`. Operations that start a task answer with the
  * task, whose progress `getTask` reads.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const sites = await env.JIRA.listSites();
@@ -46,6 +50,8 @@ import type { Environment, Properties } from "./context.ts";
  *   });
  *   if (found.status === "connected")
  *     for (const issue of found.data.issues ?? []) console.log(issue.key);
+ * } else if ("connectUrl" in sites) {
+ *   // Show sites.connectUrl as a link to connect the account.
  * }
  * ```
  */

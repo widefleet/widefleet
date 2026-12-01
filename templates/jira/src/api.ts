@@ -33665,6 +33665,10 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
      * EXPERIMENTAL. A query string used to search properties. The query string cannot be specified using a JSON object. For example, to search for the value of `nested` from `{"something":{"nested":1,"other":2}}` use `[thepropertykey].something.nested=1`. Note that the propertyQuery key is enclosed in square brackets to enable searching where the propertyQuery key includes dot (.) or equals (=) characters. Note that `thepropertykey` is only returned when included in `properties`.
      */
     propertyQuery?: string;
+    /**
+     * EXPERIMENTAL. When true, projects without an issue update are sorted last when ordering by `lastIssueUpdatedTime`, in either direction. Ignored for other `orderBy` fields. Requires `expand=insight`, otherwise no project has issue update data to sort by.
+     */
+    nullsLast?: boolean;
   }): Promise<JiraResult<PageBeanProject>> {
     return run(this.env, this.ctx.props, "searchProjects", input);
   }
