@@ -29,6 +29,10 @@ import type { Environment, Properties } from "./context.ts";
  * or `VALIDATION_ERROR`. `MISSING_SCOPES` means the user's HubSpot permissions
  * or the account's subscription do not allow the call.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const found = await env.HUBSPOT.searchContacts({
@@ -44,6 +48,8 @@ import type { Environment, Properties } from "./context.ts";
  *   for (const contact of found.data.results) {
  *     console.log(contact.id, contact.properties["firstname"]);
  *   }
+ * } else if ("connectUrl" in found) {
+ *   // Show found.connectUrl as a link to connect the account.
  * }
  * ```
  */
