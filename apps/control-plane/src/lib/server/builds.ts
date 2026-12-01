@@ -1,8 +1,17 @@
 // Server builds: the app CI runs `widefleet deploy` on a commit from the app's
 // Widefleet Git repository, as on a computer, under the authority of whoever
 // started the build. It deploys with a token that is valid while the build runs.
+// The CI also adds packages to a project's dependency files with pnpm, for
+// agents that edit a project without a computer; that counts as container time.
 import * as contract from "@platform/contracts";
-import { ciBuildRequest, ciBuildResult, ciBuildTimeLimit } from "@platform/contracts/builds";
+import {
+  ciBuildRequest,
+  ciBuildResult,
+  ciBuildTimeLimit,
+  ciLockRequest,
+  ciLockResult,
+  ciLockTimeLimit,
+} from "@platform/contracts/builds";
 import { Result } from "better-result";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -32,6 +41,8 @@ export interface AppCi {
   /** The outcome of a build that ran, waiting for one that is running. */
   result: (id: string) => Promise<z.infer<typeof ciBuildResult> | null>;
   release: (id: string) => Promise<void>;
+  /** Adds packages to a project's dependency files with pnpm, without installing them. */
+  lock: (request: z.infer<typeof ciLockRequest>) => Promise<z.infer<typeof ciLockResult>>;
 }
 
 /** The CI Worker's `AppCi` entrypoint, whose answers are checked like any other input. */
@@ -39,6 +50,7 @@ export const bindingAppCi = (binding: AppCi): AppCi => ({
   build: async (request) => ciBuildResult.parse(await binding.build(ciBuildRequest.parse(request))),
   result: async (id) => ciBuildResult.nullable().parse(await binding.result(id)),
   release: (id) => binding.release(id),
+  lock: async (request) => ciLockResult.parse(await binding.lock(ciLockRequest.parse(request))),
 });
 
 const presentBuild = (record: typeof appBuilds.$inferSelect) =>
@@ -92,6 +104,7 @@ export const createBuildService = (
   source?: SourceBackend,
   workflows?: { start: (id: string) => Promise<void>; ended: (id: string) => Promise<boolean> },
   policy?: BuildPolicy,
+  ci?: Pick<AppCi, "lock">,
 ) => {
   // A build whose workflow ended without finishing it has failed, and its token
   // ends with it. A build that finished meanwhile keeps its outcome.
@@ -211,6 +224,64 @@ export const createBuildService = (
         );
 
         return Result.ok(presentBuild(build));
+      }),
+    /**
+     * Adds packages to the dependency files of a project of the app with the
+     * CI's pnpm. Whoever may build the app may resolve its packages; the
+     * installation admits the container time as for a build.
+     */
+    addDependencies: (
+      principal: Principal,
+      appId: string,
+      input: z.infer<typeof contract.appDependenciesInput>,
+    ) =>
+      Result.gen(async function* () {
+        if (!ci) return yield* unavailable();
+
+        const id = crypto.randomUUID();
+
+        // Like a reservation of the policy, the deadline counts from the admission.
+        const admittedAt = Date.now();
+
+        const admitted = yield* Result.await(
+          transact(database, async (transaction) => {
+            const target = await sourceTarget(transaction, principal, appId);
+
+            if (target.isErr()) return target;
+
+            const seconds = policy
+              ? await policy.admit(transaction, {
+                  id,
+                  organizationId: target.value.app.organizationId,
+                  appId,
+                })
+              : ciLockTimeLimit;
+
+            if (seconds instanceof InvalidOperation) return Result.err(seconds);
+
+            return Result.ok(Math.min(Math.floor(seconds), ciLockTimeLimit));
+          }),
+        );
+
+        // A resolution that ends without the CI's seconds keeps its reservation, as
+        // a build does; its container may run until its deadline.
+        const result = await ci.lock({
+          id,
+          files: input.files,
+          packages: input.packages,
+          deadline: admittedAt + admitted * 1000,
+        });
+
+        await policy?.settle(database, { id, seconds: result.seconds });
+
+        // pnpm's own message, such as an unmet peer dependency, says what to change.
+        if (result.status === "failed")
+          return yield* new InvalidOperation({
+            code: "BAD_REQUEST",
+            message: `${result.message}\n${result.log.slice(-4000)}`,
+          });
+
+        return Result.ok(contract.appDependencies.parse({ files: result.files, log: result.log }));
       }),
     list: (principal: Principal, appId: string) =>
       readOnly(database, (executor) =>

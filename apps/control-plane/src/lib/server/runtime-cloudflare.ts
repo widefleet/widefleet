@@ -20,6 +20,7 @@ import { createCloudflareExecution } from "./cloudflare-execution.ts";
 import { createCloudflareAppSignIn } from "./app-sign-in-cloudflare.ts";
 import { cloudflareAuthRateLimit } from "./auth-rate-limit-cloudflare.ts";
 import { bindingAppBuilder } from "./app-builder.ts";
+import { bindingAppCi } from "./builds.ts";
 
 // Workers forbid I/O on behalf of another request, so each request opens its own database pool
 // and its own analytics and reporting clients. Everything else is built once per isolate.
@@ -139,6 +140,8 @@ const createSharedRuntime = (
   if (sendEmail) options.sendEmail = sendEmail;
 
   const { APP_CI: ci, BUILDS: builds } = bindings;
+
+  if (ci) options.ci = bindingAppCi(ci);
 
   if (ci && builds)
     options.builds = {

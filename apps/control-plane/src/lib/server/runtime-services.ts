@@ -25,7 +25,7 @@ import { createJobService } from "./jobs.ts";
 import { createTemplateInstalls } from "./template-installs.ts";
 import type { AppBuilder } from "./app-builder.ts";
 import { createUploadService } from "./uploads.ts";
-import { createBuildService } from "./builds.ts";
+import { createBuildService, type AppCi } from "./builds.ts";
 import type { BuildPolicy } from "./runtime-extension.ts";
 import type { createCloudflareLogs } from "./cloudflare-logs.ts";
 import { createTelemetry } from "./telemetry.ts";
@@ -69,6 +69,7 @@ export const createRuntime = ({
   builder,
   builds,
   buildPolicy,
+  ci,
   bundledRuntime,
 }: {
   configuration: Configuration & { BETTER_AUTH_SECRET: string };
@@ -96,6 +97,8 @@ export const createRuntime = ({
   buildPolicy?: BuildPolicy;
   /** Starts the workflow of a build, and tells whether it ended. */
   builds?: { start: (id: string) => Promise<void>; ended: (id: string) => Promise<boolean> };
+  /** Resolves packages a project adds; installations without an app CI leave it out. */
+  ci?: Pick<AppCi, "lock">;
   bundledRuntime?: BundledRuntime;
 }) => {
   const publicSignup = Boolean(createOrganization);
@@ -225,7 +228,7 @@ export const createRuntime = ({
     appSecrets,
     releases: createRuntimeReleaseService(database.db, storage, execution),
     uploads,
-    builds: createBuildService(database.db, source, builds, buildPolicy),
+    builds: createBuildService(database.db, source, builds, buildPolicy, ci),
     templates: createTemplateInstalls(
       configuration,
       apps,

@@ -1411,6 +1411,22 @@ export const createApi = (runtime: Runtime) => {
           await runtime.builds.start(context.principal, { ...signIn, reads }, appId, build),
         );
       }),
+    addDependencies: write
+      .route({ method: "POST", path: "/apps/{appId}/dependencies" })
+      .meta({
+        mcp: {
+          name: "addDependencies",
+          summary:
+            "Add npm packages to an app project's package.json and pnpm lockfile, for editing a project without pnpm. Returns both files.",
+        },
+      })
+      .input(contract.appPath.extend(contract.appDependenciesInput.shape))
+      .output(contract.appDependencies)
+      .handler(async ({ context, input }) => {
+        const { appId, ...dependencies } = input;
+
+        return unwrap(await runtime.builds.addDependencies(context.principal, appId, dependencies));
+      }),
     builds: read
       .route({ method: "GET", path: "/apps/{appId}/builds" })
       .meta({
