@@ -122,9 +122,10 @@ their approval level on the app's page:
   such as a draft or a label, runs at once.
 - **Never ask**
 
-MCP clients show the question to the person. When an app calls the template as
-the person, Widefleet shows the question in a dialog on the app's open page, and
-the app receives the method's result once the person answered, as described in
+MCP clients show the question to the person, also when an agent calls an app that
+calls the template. When a person works in an app that calls the template,
+Widefleet shows the question in a dialog on the app's open page. Either way the
+app receives the method's result once the person answered, as described in
 [Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
 
 ## Customize a template

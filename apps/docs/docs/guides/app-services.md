@@ -242,17 +242,18 @@ the answers and the `requestState` it returned:
 
 - [MCP clients](/guides/mcp) show the question to the person and send the answers
   back on their own. The agent cannot answer in their place.
-- When another app calls the method as the person, Widefleet shows the question in
-  a dialog on that person's open pages of the calling app. The calling app simply
-  awaits the method and receives its result after the person answered:
+- When another app calls the method as the person, Widefleet asks where the person
+  started: in their agent's client when an agent called that app, or in a dialog on
+  their open pages of the calling app. The calling app simply awaits the method and
+  receives its result after the person answered:
 
 ```ts
 const result = await env.OFFERS.send(offerId);
 ```
 
-If the person closes their last page of the calling app, has none open or does not
-answer within five minutes, the method is called with every question cancelled
-(`action: "cancel"`) and returns its own result for that case. Questions from app
+If the person does not answer within five minutes, or a question from a page call
+finds none of their pages of the calling app open, the method is called with every
+question cancelled (`action: "cancel"`) and returns its own result for that case. Questions from app
 calls require an app runtime released after 0.7.23.
 
 Widefleet keeps `requestState` private to the service. Answers reach only the same
