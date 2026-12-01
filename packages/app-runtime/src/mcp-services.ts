@@ -224,6 +224,9 @@ export type McpCallRun = {
   ask: (
     inputRequests: Record<string, InputRequest>,
   ) => Promise<Record<string, InputResponse> | null>;
+  // Programs pause while a question waits anywhere in the run.
+  asked: () => Promise<void>;
+  answered: () => Promise<void>;
 };
 
 /**
@@ -276,6 +279,10 @@ export const runMcpService = async (
   let cancelled = false;
 
   for (;;) {
+    // The person may have lost access to the app while they answered.
+    if (answered && (await authorizeCall(environment, credential, input)).app?.appId !== app?.appId)
+      throw new Error("The service is no longer available to answer");
+
     const value = await call(answered);
     const question = requestedInput(value);
 

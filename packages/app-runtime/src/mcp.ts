@@ -30,6 +30,7 @@ import { describeMcpMethods, searchMcpMethods } from "./mcp-services.ts";
 import {
   answerMcpRun,
   mcpRunQuestion,
+  nextMcpEvent,
   openQuestion,
   sealQuestion,
   startMcpRun,
@@ -271,14 +272,15 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
             : undefined;
 
         if (state === undefined) {
-          const started = await startMcpRun(
+          const id = await startMcpRun(
             environment,
             tool,
             credential.token,
             credential.organizationId,
+            principal,
           );
 
-          return respond(tool.tool, started.id, started.event, declared);
+          return respond(tool.tool, id, await nextMcpEvent(environment, id), declared);
         }
 
         const question = await openQuestion(secret, z.string().parse(state), {

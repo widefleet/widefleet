@@ -1,6 +1,7 @@
 import { authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { mcpClaims } from "@platform/contracts";
+import type { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import { entraClaims, isEntraToken } from "./mcp-entra.ts";
 import { findMcpOrganization } from "./mcp-organization.ts";
@@ -51,15 +52,19 @@ export const mcpCredentialFor = (
   environment: ParentEnvironment,
   token: string,
   organizationId: string | null,
+  // Claims a request already verified. A company token is exchanged once per request.
+  claims?: z.infer<typeof mcpClaims>,
 ) => {
   if (!organizationId || !isEntraToken(token))
     return { token, organizationId, verify: () => verifyMcpToken(environment, token) };
 
-  const verified = findMcpOrganization(environment, organizationId).then((configuration) => {
-    if (!configuration) throw new Error("Organization unavailable");
+  const verified = claims
+    ? Promise.resolve(claims)
+    : findMcpOrganization(environment, organizationId).then((configuration) => {
+        if (!configuration) throw new Error("Organization unavailable");
 
-    return entraClaims(configuration, token);
-  });
+        return entraClaims(configuration, token);
+      });
 
   return { token, organizationId, verify: () => verified };
 };

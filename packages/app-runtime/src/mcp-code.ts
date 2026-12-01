@@ -1,6 +1,6 @@
 import { CodeMode, Tool } from "@opencode/codemode";
 import { Effect, Fiber, Schema } from "effect";
-import { mcpServiceCall, type InputRequest } from "@platform/contracts";
+import { mcpServiceCall } from "@platform/contracts";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import type { McpCredential } from "./mcp-authorization.ts";
@@ -34,25 +34,6 @@ export const executeMcpCode = async (
 ) => {
   // Service calls outlive a suspended program; it reconnects to them by key when it resumes.
   const calls = new Map<string, Promise<z.infer<ReturnType<typeof z.json>>>>();
-  let open = 0;
-  let changed = () => {};
-
-  const ask = async (inputRequests: Record<string, InputRequest>) => {
-    open += 1;
-    changed();
-
-    try {
-      return await run.ask(inputRequests);
-    } finally {
-      open -= 1;
-      changed();
-    }
-  };
-
-  const nextChange = () =>
-    new Promise<void>((resolve) => {
-      changed = resolve;
-    });
 
   const runtime = CodeMode.make({
     tools: {
@@ -68,7 +49,7 @@ export const executeMcpCode = async (
                 context,
                 credential,
                 mcpServiceCall.parse(serviceInput.parse(input)),
-                { id: run.id, ask },
+                run,
               ).then((value) => serviceResult.parse(value ?? null));
 
               // The program receives the outcome when it waits for the call.
@@ -98,15 +79,15 @@ export const executeMcpCode = async (
 
   for (;;) {
     const current = program;
-    const question = open > 0 ? Promise.resolve() : nextChange();
 
     const outcome = await Effect.runPromise(
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(current.run());
 
+        // A question from the program, or from an app it called, pauses it.
         const asked = yield* Effect.raceFirst(
           Fiber.join(fiber).pipe(Effect.as(false)),
-          Effect.promise(() => question).pipe(Effect.as(true)),
+          Effect.promise(() => run.asked()).pipe(Effect.as(true)),
         );
 
         // A call that is still starting refuses the suspend; the program then keeps running.
@@ -127,8 +108,8 @@ export const executeMcpCode = async (
       return z.json().parse(outcome.value);
     }
 
-    // Resume once the person has answered every open question.
-    while (open > 0) await nextChange();
+    // Resume once the person has answered every waiting question.
+    await run.answered();
     program = runtime.resume(outcome.state);
   }
 };

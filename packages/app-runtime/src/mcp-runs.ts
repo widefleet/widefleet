@@ -2,6 +2,7 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import {
   inputRequired,
   inputResponse,
+  type mcpClaims,
   mcpServiceCall,
   type InputRequest,
   type InputResponse,
@@ -32,6 +33,8 @@ type RunProps = {
   id: string;
   token: string;
   organizationId: string | null;
+  // The claims the request verified. Company tokens are not exchanged again for the run.
+  claims: z.infer<typeof mcpClaims>;
 };
 
 const inputRequests = inputRequired.shape.inputRequests;
@@ -63,6 +66,11 @@ export class McpQuestions extends DurableObject<ParentEnvironment> {
 
   #changed() {
     for (const listener of this.#listeners.splice(0)) listener();
+  }
+
+  // Waits until the condition holds, checking it whenever something changes.
+  async #until(condition: () => boolean) {
+    while (!condition()) await new Promise<void>((resolve) => this.#listeners.push(resolve));
   }
 
   #event(): RunEvent | undefined {
@@ -109,7 +117,8 @@ export class McpQuestions extends DurableObject<ParentEnvironment> {
   ask(requests: Record<string, InputRequest>, expiresAt: number) {
     const wait = Math.min(expiresAt - Date.now(), questionMs);
 
-    if (wait <= 0) return Promise.resolve(null);
+    // A run that ended asks nobody.
+    if (wait <= 0 || this.#ended) return Promise.resolve(null);
     const id = crypto.randomUUID();
 
     return new Promise<Record<string, InputResponse> | null>((resolve) => {
@@ -141,9 +150,22 @@ export class McpQuestions extends DurableObject<ParentEnvironment> {
     return this.next();
   }
 
+  /** Ends the run: questions still waiting are cancelled and never shown. */
   end(encoded: string) {
     this.#ended = runEvent.parse(JSON.parse(encoded));
+
+    for (const id of this.#asked.keys()) this.#settle(id, null);
     this.#changed();
+  }
+
+  /** Resolves once a question waits, from the run itself or from an app it reached. */
+  async asked() {
+    await this.#until(() => this.#asked.size > 0);
+  }
+
+  /** Resolves once no question waits. */
+  async answered() {
+    await this.#until(() => this.#asked.size === 0);
   }
 }
 
@@ -177,31 +199,39 @@ export class McpRunner extends DurableObject<ParentEnvironment> {
 export class McpRun extends WorkerEntrypoint<ParentEnvironment, RunProps> {
   // JSON text: Workers RPC types of recursive JSON values exceed the compiler's depth.
   async run(): Promise<string> {
-    const { run, id, token, organizationId } = this.ctx.props;
-    const credential = mcpCredentialFor(this.env, token, organizationId);
+    const { run, id, token, organizationId, claims } = this.ctx.props;
+    const credential = mcpCredentialFor(this.env, token, organizationId, claims);
     const channel = questions(this.env, id);
-    const expiresAt = (await credential.verify()).exp * 1000;
-    const ask = (requests: Record<string, InputRequest>) => channel.ask(requests, expiresAt);
+    const expiresAt = claims.exp * 1000;
+
+    const runQuestions = {
+      id,
+      ask: (requests: Record<string, InputRequest>) => channel.ask(requests, expiresAt),
+      asked: () => channel.asked(),
+      answered: () => channel.answered(),
+    };
 
     const value =
       run.tool === "call"
         ? z
             .json()
             .parse(
-              (await runMcpService(this.env, this.ctx, credential, run.input, { id, ask })) ?? null,
+              (await runMcpService(this.env, this.ctx, credential, run.input, runQuestions)) ??
+                null,
             )
-        : await executeMcpCode(this.env, this.ctx, credential, run.code, { id, ask });
+        : await executeMcpCode(this.env, this.ctx, credential, run.code, runQuestions);
 
     return JSON.stringify(value);
   }
 }
 
-/** Starts a run and returns its first question, or how it ended. */
+/** Starts a run; its first question, or how it ended, follows from `nextMcpEvent`. */
 export const startMcpRun = async (
   environment: ParentEnvironment,
   run: McpRunTool,
   token: string,
   organizationId: string | null,
+  claims: z.infer<typeof mcpClaims>,
 ) => {
   const id = crypto.randomUUID();
 
@@ -210,10 +240,15 @@ export const startMcpRun = async (
     id,
     token,
     organizationId,
+    claims,
   });
 
-  return { id, event: runEvent.parse(JSON.parse(await questions(environment, id).next())) };
+  return id;
 };
+
+/** The run's next question, or how it ended. */
+export const nextMcpEvent = async (environment: ParentEnvironment, id: string) =>
+  runEvent.parse(JSON.parse(await questions(environment, id).next()));
 
 export const answerMcpRun = async (
   environment: ParentEnvironment,

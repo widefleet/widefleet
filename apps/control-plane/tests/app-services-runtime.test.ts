@@ -1156,6 +1156,45 @@ export default { async fetch(request, env, ctx) {
       ).toBe("offer-42");
       expect(await bumps()).toBe(bumped + 2);
 
+      // The person's time does not count toward the program's 30-second limit, also for a
+      // question from an app the program called.
+      const slowQuestion = await elicited(modern("execute", program, {}));
+      await new Promise((resolve) => setTimeout(resolve, 31_000));
+      expect(
+        await completed(
+          modern("execute", program, {
+            requestState: slowQuestion.requestState,
+            inputResponses: note,
+          }),
+        ),
+      ).toBe("offer-42");
+
+      // A program that ends while a question waits never shows that question.
+      expect(
+        JSON.stringify(
+          await modern(
+            "execute",
+            { code: `tools.call(${JSON.stringify(ask)}).catch(() => null); return "done";` },
+            {},
+          ),
+        ),
+      ).not.toContain("input_required");
+
+      // Someone who lost access while answering cannot complete the call.
+      const revokedQuestion = await elicited(modern("call", ask, {}));
+      access.groups = ["nobody"];
+      await setup();
+      expect(
+        JSON.stringify(
+          await modern("call", ask, {
+            requestState: revokedQuestion.requestState,
+            inputResponses: note,
+          }),
+        ),
+      ).toContain("not permitted");
+      access.groups = ["readers"];
+      await setup();
+
       // Clients without their own dialog get a form through the ask tool.
       const relayed = await rpc("call", ask);
       expect(relayed.isError).not.toBe(true);
@@ -1656,7 +1695,7 @@ export default { async fetch(request, env, ctx) {
       expect(
         (await request("/mcp", undefined, { authorization: `Bearer ${accessToken}` })).status,
       ).toBe(401);
-    }, 60000);
+    }, 120_000);
 
     it("issues app and service tokens with public verification and no control plane, including concurrent cold calls", async () => {
       const results = await Promise.all(
