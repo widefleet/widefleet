@@ -23,6 +23,10 @@ import type { Environment, Properties } from "./context.ts";
  * metadata and content together. The content has its `mimeType` and either
  * `text`, sent as UTF-8, or `base64` for any other bytes.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const found = await env.DRIVE.filesList(
@@ -31,6 +35,8 @@ import type { Environment, Properties } from "./context.ts";
  * );
  * if (found.status === "connected") {
  *   for (const file of found.data.files ?? []) console.log(file.name, file.mimeType);
+ * } else if ("connectUrl" in found) {
+ *   // Show found.connectUrl as a link to connect the account.
  * }
  * ```
  */

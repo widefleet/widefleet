@@ -23,6 +23,10 @@ import type { Environment, Properties } from "./context.ts";
  * `getMessageMime` returns the message as MIME. Treat email HTML as untrusted
  * content.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const inbox = await env.OUTLOOK.listFolderMessages({
@@ -35,6 +39,8 @@ import type { Environment, Properties } from "./context.ts";
  *   for (const message of inbox.data.value ?? []) {
  *     console.log(message.subject, message.from?.emailAddress?.address);
  *   }
+ * } else if ("connectUrl" in inbox) {
+ *   // Show inbox.connectUrl as a link to connect the account.
  * }
  * ```
  */

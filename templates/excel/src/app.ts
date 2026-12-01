@@ -32,6 +32,10 @@ import type { Environment, Properties } from "./context.ts";
  * calls; `refreshSession` keeps one open, and a call in an ended session
  * returns `graph_error` with status 404.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const drive = await env.EXCEL.myDrive();
@@ -51,6 +55,8 @@ import type { Environment, Properties } from "./context.ts";
  *     address: "D2:D3",
  *     body: { formulas: [["=SUM(A2:C2)"], ["=SUM(A3:C3)"]] },
  *   });
+ * } else if ("connectUrl" in drive) {
+ *   // Show drive.connectUrl as a link to connect the account.
  * }
  * ```
  */

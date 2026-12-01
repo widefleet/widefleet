@@ -75,6 +75,10 @@ import type { Environment, Properties } from "./context.ts";
  * of a change set together or not at all. Dataverse search is also offered at
  * its own endpoint as `searchV2Query` and the other `searchV2` methods.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const open = await env.DATAVERSE.listRows({
@@ -86,6 +90,8 @@ import type { Environment, Properties } from "./context.ts";
  * });
  * if (open.status === "connected") {
  *   for (const row of open.data.value ?? []) console.log(row["name"]);
+ * } else if ("connectUrl" in open) {
+ *   // Show open.connectUrl as a link to connect the account.
  * }
  * ```
  */

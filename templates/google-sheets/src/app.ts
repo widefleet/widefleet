@@ -16,6 +16,10 @@ import type { Environment, Properties } from "./context.ts";
  * Ranges use A1 notation, such as `Expenses!A2:C`. Select few fields from
  * `get`: a spreadsheet with `includeGridData` can be large.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const range = await env.SHEETS.valuesGet(
@@ -28,6 +32,8 @@ import type { Environment, Properties } from "./context.ts";
  * );
  * if (range.status === "connected") {
  *   for (const [date, item, amount] of range.data.values ?? []) console.log(date, item, amount);
+ * } else if ("connectUrl" in range) {
+ *   // Show range.connectUrl as a link to connect the account.
  * }
  * ```
  */

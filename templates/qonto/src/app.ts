@@ -27,6 +27,10 @@ import type { Environment, Properties } from "./context.ts";
  * `contentType`; uploads such as `uploadAttachment` take `{ mimeType, base64
  * }`. `revokeAccess` ends the app's access in Qonto and removes the connection.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const transactions = await env.QONTO.listTransactions({
@@ -38,6 +42,8 @@ import type { Environment, Properties } from "./context.ts";
  *   for (const transaction of transactions.data.transactions ?? []) {
  *     console.log(transaction.settled_at, transaction.label, transaction.amount);
  *   }
+ * } else if ("connectUrl" in transactions) {
+ *   // Show transactions.connectUrl as a link to connect the account.
  * }
  * ```
  */

@@ -24,6 +24,10 @@ import type { Environment, Properties } from "./context.ts";
  * `replaceContent` uploads text up to 250 MB; for larger or binary files,
  * `createUploadSession` returns an upload address.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const drive = await env.ONEDRIVE.myDrive();
@@ -37,6 +41,8 @@ import type { Environment, Properties } from "./context.ts";
  *   if (files.status === "connected") {
  *     for (const item of files.data.value ?? []) console.log(item.name, item.size);
  *   }
+ * } else if ("connectUrl" in drive) {
+ *   // Show drive.connectUrl as a link to connect the account.
  * }
  * ```
  */

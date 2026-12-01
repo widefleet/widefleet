@@ -20,6 +20,10 @@ import type { Environment, Properties } from "./context.ts";
  * update, are `initiativeUpdateById` and `projectUpdateById`; the mutations of
  * the same name update an initiative or project.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const result = await env.LINEAR.issues(
@@ -28,6 +32,8 @@ import type { Environment, Properties } from "./context.ts";
  * );
  * if (result.status === "connected") {
  *   for (const issue of result.data.nodes) console.log(issue.identifier, issue.state.name);
+ * } else if ("connectUrl" in result) {
+ *   // Show result.connectUrl as a link to connect the account.
  * }
  * ```
  */

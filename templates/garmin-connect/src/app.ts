@@ -18,6 +18,10 @@ import type { Environment, Properties } from "./context.ts";
  * as a ZIP archive in `base64`. `connectionStatus` tells whether the user saved
  * a key Garmin accepts.
  *
+ * A result with a `connectUrl`, such as `connection_required`, means the user
+ * still has to connect, reconnect or set up their account. Show `connectUrl` as
+ * a link: they connect there and come back to your app.
+ *
  * @example
  * ```ts
  * const runs = await env.GARMIN.searchActivities({
@@ -29,6 +33,8 @@ import type { Environment, Properties } from "./context.ts";
  *   for (const activity of runs.data) {
  *     console.log(activity.activityName, activity.distance);
  *   }
+ * } else if ("connectUrl" in runs) {
+ *   // Show runs.connectUrl as a link to connect the account.
  * }
  * ```
  */
