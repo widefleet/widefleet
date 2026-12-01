@@ -69,7 +69,7 @@ export const authenticationOptions = (
     domainSsoProvider?: (email: string) => Promise<{ providerId: string } | null>;
     tokenClaims?: (
       input: OAuthClaimExtensionInput,
-    ) => Promise<{ reference_id: string; organization_id?: string }>;
+    ) => Promise<{ reference_id: string; organization_id?: string; groups?: string[] }>;
     rateLimit?: BetterAuthOptions["rateLimit"];
     ipAddressHeaders?: string[];
     publicSignup?: boolean;
@@ -349,6 +349,8 @@ export const authenticationOptions = (
       organization({
         allowUserToCreateOrganization: false,
         disableOrganizationDeletion: true,
+        // Apps receive a member's teams as groups.
+        teams: { enabled: true, defaultTeam: { enabled: false } },
         membershipLimit: organizationMemberLimit,
         requireEmailVerificationOnInvitation: true,
         ac: organizationAccess,

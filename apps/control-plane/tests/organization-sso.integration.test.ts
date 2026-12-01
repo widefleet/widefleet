@@ -16,6 +16,8 @@ import {
   organization,
   session,
   ssoProvider,
+  team,
+  teamMember,
   user,
 } from "../src/lib/server/auth-schema.ts";
 import { organizationRuntimes, organizationSettings } from "../src/lib/server/schema.ts";
@@ -1123,6 +1125,43 @@ describe("Organization SSO authority across browser and CLI sessions", () => {
       .delete(member)
       .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
     expect((await renew(current.refresh_token)).status).toBe(403);
+  });
+
+  it("gives apps signed in through Widefleet the member's teams of that organization as groups", async () => {
+    const { organizationId, signIn, renew } = await builtInAppLogin();
+    const other = await builtInAppLogin();
+    expect(decodeJwt((await signIn()).id_token)["groups"]).toEqual([]);
+
+    const [teamId, otherTeamId] = [crypto.randomUUID(), crypto.randomUUID()];
+    await environment.database.db.insert(team).values([
+      { id: teamId, name: "Purchasing", organizationId, createdAt: new Date() },
+      {
+        id: otherTeamId,
+        name: "Elsewhere",
+        organizationId: other.organizationId,
+        createdAt: new Date(),
+      },
+      { id: crypto.randomUUID(), name: "Without the user", organizationId, createdAt: new Date() },
+    ]);
+    await environment.database.db.insert(teamMember).values([
+      { id: crypto.randomUUID(), teamId, userId, createdAt: new Date() },
+      { id: crypto.randomUUID(), teamId: otherTeamId, userId, createdAt: new Date() },
+    ]);
+
+    const grant = await signIn();
+    expect(decodeJwt(grant.id_token)["groups"]).toEqual([teamId]);
+    expect(decodeJwt((await other.signIn()).id_token)["groups"]).toEqual([otherTeamId]);
+
+    // A refresh reads the current teams.
+    await environment.database.db.delete(teamMember).where(eq(teamMember.teamId, teamId));
+    const renewed = await renew(grant.refresh_token);
+    expect(renewed.status, await renewed.clone().text()).toBe(200);
+
+    expect(
+      decodeJwt(
+        tokenResponse.extend({ id_token: z.string() }).parse(await renewed.json()).id_token,
+      )["groups"],
+    ).toEqual([]);
   });
 
   it("ends only the replayed app sign-in and keeps the user's other sign-ins", async () => {

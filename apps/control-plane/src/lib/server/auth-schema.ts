@@ -37,6 +37,7 @@ export const sessionColumns = () => ({
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
   activeOrganizationId: text("active_organization_id"),
+  activeTeamId: text("active_team_id"),
   identityOrganizationId: text("identity_organization_id"),
   recovery: boolean("recovery").notNull().default(false),
   companyConfiguration: text("company_configuration").notNull().default(""),
@@ -103,6 +104,41 @@ export const member = pgTable(
   ],
 );
 
+// Better Auth's organization teams. Apps receive a member's teams as groups.
+export const team = pgTable(
+  "team",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    memberCount: integer("member_count").notNull().default(0),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at"),
+  },
+  (table) => [index("team_organization_idx").on(table.organizationId)],
+);
+
+export const teamMember = pgTable(
+  "team_member",
+  {
+    id: text("id").primaryKey(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    membershipKey: text("membership_key").unique(),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    index("team_member_team_idx").on(table.teamId),
+    index("team_member_user_idx").on(table.userId),
+  ],
+);
+
 export const invitation = pgTable(
   "invitation",
   {
@@ -112,6 +148,7 @@ export const invitation = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     role: text("role"),
+    teamId: text("team_id"),
     status: text("status").notNull().default("pending"),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
