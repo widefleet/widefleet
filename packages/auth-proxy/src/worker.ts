@@ -337,8 +337,7 @@ export const createAuthHandler = (
       const response = await proxy.fetch(request);
       const resolved = await routes.get(url.hostname);
 
-      // A WebSocket handshake's headers are immutable; the agent checks access over plain HTTP.
-      if (resolved && response.status !== 101)
+      if (resolved)
         response.headers.set(
           "x-widefleet-access-revision",
           `${resolved.appId}:${resolved.access.revision}`,

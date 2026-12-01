@@ -18,6 +18,11 @@ const lifetimeMs = 5 * 60 * 1000;
 // Questions one person can have open in one app at once. Further ones are cancelled.
 const maxOpen = 8;
 
+// A page proves the person's sign-in when it connects. A page connected longer ago than an
+// app's caller proof lasts reconnects, through sign-in, before it is shown a question, so a
+// tab left open after signing out does not show the person's questions.
+const signInMs = 5 * 60 * 1000;
+
 // Waiting calls connect here; pages reach the object only through their app's own host.
 const callUrl = "https://app-questions.invalid/call";
 
@@ -37,6 +42,9 @@ const callAnswer = z.strictObject({
 // A waiting call's socket names its question, which survives hibernation in storage:
 // questions can be larger than a socket attachment.
 const asked = z.strictObject({ id: z.uuid() });
+
+// When a page connected, and whether it was asked to reconnect through sign-in.
+const pageState = z.strictObject({ connectedAt: z.number(), renewing: z.boolean() });
 
 // Both ends send JSON text. Anything else reads as null, which no message schema accepts.
 const json = z
@@ -103,6 +111,27 @@ export class AppQuestions extends DurableObject<ParentEnvironment> {
     }
   }
 
+  // Shows a new question on the pages whose sign-in is recent; the others reconnect first and
+  // then receive it with the questions still waiting.
+  #show(question: Omit<Extract<PageQuestion, { type: "question" }>, "type">) {
+    const signedIn = this.#pages().filter((page) => {
+      const state = pageState.safeParse(page.deserializeAttachment());
+
+      if (state.success && Date.now() - state.data.connectedAt < signInMs) return true;
+      page.serializeAttachment({ connectedAt: 0, renewing: true });
+
+      try {
+        page.close(4001, "Sign in again");
+      } catch {
+        // Already closing.
+      }
+
+      return false;
+    });
+
+    this.#send({ type: "question", ...question }, signedIn);
+  }
+
   // Answers a waiting call and tells the pages its question is gone.
   #answer(call: WebSocket, inputResponses: z.infer<typeof callAnswer>["inputResponses"]) {
     this.#settle(call);
@@ -124,6 +153,8 @@ export class AppQuestions extends DurableObject<ParentEnvironment> {
     this.ctx.acceptWebSocket(server, [call ? callTag : pageTag]);
 
     if (!call) {
+      server.serializeAttachment({ connectedAt: Date.now(), renewing: false });
+
       const questions = this.#questions();
 
       // A page that opens while calls wait shows their questions too.
@@ -149,7 +180,7 @@ export class AppQuestions extends DurableObject<ParentEnvironment> {
       this.ctx.storage.kv.put(id, question.data.inputRequests);
       socket.serializeAttachment({ id });
 
-      return this.#send({ type: "question", id, inputRequests: question.data.inputRequests });
+      return this.#show({ id, inputRequests: question.data.inputRequests });
     }
 
     const answer = pageAnswer.safeParse(json.parse(message));
@@ -164,11 +195,15 @@ export class AppQuestions extends DurableObject<ParentEnvironment> {
   // Workers reply to a close frame on their own since compatibility date 2026-04-07;
   // replying here as well is harmless and keeps runtimes without that behavior correct.
   override webSocketClose(socket: WebSocket, code: number, reason: string) {
-    if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code))
-      socket.close(code, reason);
-    else socket.close();
-
-    this.#left(socket);
+    try {
+      if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code))
+        socket.close(code, reason);
+      else socket.close();
+    } catch {
+      // Some runtimes refuse to send codes such as 1001; the page is gone either way.
+    } finally {
+      this.#left(socket);
+    }
   }
 
   override webSocketError(socket: WebSocket) {
@@ -178,6 +213,9 @@ export class AppQuestions extends DurableObject<ParentEnvironment> {
   #left(socket: WebSocket) {
     // A call that stopped waiting, because it timed out or its request ended, takes its question.
     if (this.ctx.getTags(socket).includes(callTag)) return this.#settle(socket);
+
+    // A page asked to sign in again comes back for the waiting questions.
+    if (pageState.safeParse(socket.deserializeAttachment()).data?.renewing) return;
 
     // Once the person's last page of the app closes, nobody can answer its questions.
     if (this.#pages(socket).length === 0)

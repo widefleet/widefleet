@@ -116,7 +116,10 @@ export class AppService extends WorkerEntrypoint<
           )
         : null;
 
-      cancelled = responses === null;
+      // Dismissing the dialog cancels as well, so a method cannot reopen it by asking again.
+      cancelled =
+        responses === null ||
+        Object.values(responses).every((response) => response.action === "cancel");
       input = answeredInput(
         question.inputRequests,
         responses ??

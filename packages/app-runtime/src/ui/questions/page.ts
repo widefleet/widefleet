@@ -46,20 +46,34 @@ if (script instanceof HTMLScriptElement) {
     if (shown || !next) return;
     const current: Shown = { id: next.id };
     shown = current;
-    // SAFETY: The runtime serves this module with the Dialog exports.
-    dialog ??= import(dialogScript) as Promise<Dialog>;
 
-    void dialog.then(({ open }) => {
-      // The question may have been settled while the dialog loaded.
-      if (shown !== current) return;
-      current.close = open(next.inputRequests, (inputResponses) => {
-        const answer: PageAnswer = { type: "answer", id: next.id, inputResponses };
-
-        // An answer that cannot be sent now is lost; the question then expires.
-        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(answer));
-        settle(next.id);
+    if (!dialog) {
+      // SAFETY: The runtime serves this module with the Dialog exports.
+      const loading = import(dialogScript) as Promise<Dialog>;
+      dialog = loading;
+      // The next question tries to load the dialog again.
+      void loading.catch(() => {
+        if (dialog === loading) dialog = undefined;
       });
-    });
+    }
+
+    void dialog.then(
+      ({ open }) => {
+        // The question may have been settled while the dialog loaded.
+        if (shown !== current) return;
+        current.close = open(next.inputRequests, (inputResponses) => {
+          const answer: PageAnswer = { type: "answer", id: next.id, inputResponses };
+
+          // An answer that cannot be sent now is lost; the question then expires.
+          if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(answer));
+          settle(next.id);
+        });
+      },
+      () => {
+        // The question stays queued; the next message shows it once the dialog loads.
+        if (shown === current) shown = undefined;
+      },
+    );
   };
 
   const connect = () => {
@@ -80,8 +94,11 @@ if (script instanceof HTMLScriptElement) {
       }
     });
 
-    // Questions still waiting are sent again after reconnecting.
+    // Questions still waiting are sent again after reconnecting; the rest were settled meanwhile.
     socket.addEventListener("close", () => {
+      waiting.length = 0;
+      shown?.close?.();
+      shown = undefined;
       setTimeout(connect, delay);
       delay = Math.min(delay * 2, 30_000);
     });
