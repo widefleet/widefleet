@@ -440,6 +440,7 @@ describe("Organization login settings", () => {
     expect(credentials?.management.clientSecret).toBeTruthy();
     expect(first.settings).toEqual({
       directory: null,
+      directoryFields: [],
       externallyManaged: false,
       embeddingOrigins: [],
     });
