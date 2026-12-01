@@ -163,17 +163,30 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       groups: [group(purchasing, "Purchasing")],
       cursor: null,
     });
+
+    // Apps search and name the same teams at run time.
+    const groups = directory().groups;
+    expect((await groups.search(organizationId, { query: "sal", limit: 5 })).unwrap()).toEqual({
+      groups: [group(sales, "Sales")],
+      cursor: null,
+    });
+
+    expect(
+      (
+        await groups.lookup(organizationId, { ids: [sales, foreign, "unknown", purchasing] })
+      ).unwrap(),
+    ).toEqual({ groups: [group(sales, "Sales"), group(purchasing, "Purchasing")] });
   });
 
-  it("names the providers whose people apps cannot list yet", async () => {
+  it("names the providers whose people and groups apps cannot list yet", async () => {
     for (const [provider, message] of [
       [
         { type: "google", domain: "example.test" },
-        "The people directory is not available for Google Workspace sign-in yet.",
+        "The directory is not available for Google Workspace sign-in yet.",
       ],
       [
         { type: "oidc", issuer: "https://login.example.test", label: "Login" },
-        "The people directory is not available for this company sign-in provider.",
+        "The directory is not available for this company sign-in provider.",
       ],
     ] as const) {
       const identity = companyIdentity.parse({
@@ -181,12 +194,16 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
         management: { clientId: "login", clientSecret: "synthetic-secret" },
       });
 
-      const result = await createDirectory(
+      const directory = createDirectory(
         async () => identity,
         createMemberDirectory(environment.database.db),
-      ).people.search(organizationId, { limit: 5 });
+      );
 
-      expect(result.isErr() && result.error.message).toBe(message);
+      for (const result of [
+        await directory.people.search(organizationId, { limit: 5 }),
+        await directory.groups.lookup(organizationId, { ids: ["group@example.test"] }),
+      ])
+        expect(result.isErr() && result.error.message).toBe(message);
     }
   });
 });

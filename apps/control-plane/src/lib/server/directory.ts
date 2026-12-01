@@ -1,4 +1,6 @@
 import {
+  groupLookup,
+  groupLookupResult,
   groupSearch,
   groupSearchResult,
   peopleLookup,
@@ -49,6 +51,8 @@ const graphUsers = z.object({
 });
 
 const graphUserFields = "id,displayName,mail,jobTitle,department";
+
+const graphGroupFields = "id,displayName,description";
 
 const graphUsersUrl = "https://graph.microsoft.com/v1.0/users";
 
@@ -120,6 +124,13 @@ const chunks = <T>(values: T[], size: number) =>
     values.slice(index * size, (index + 1) * size),
   );
 
+// Entra IDs are object IDs; other values cannot name a user or group.
+const objectIds = (ids: string[]) =>
+  chunks(
+    ids.filter((id) => z.uuid().safeParse(id).success),
+    lookupChunk,
+  ).map((chunk) => `id in (${chunk.map((id) => `'${id}'`).join(",")})`);
+
 const createCompanyDirectory = (
   identity: z.infer<typeof companyIdentity> | null,
   request: typeof fetch,
@@ -136,8 +147,7 @@ const createCompanyDirectory = (
 
     if (!identity || identity.provider.type !== "entra" || !identity.directory)
       throw new DirectoryUnavailable({
-        message:
-          "Group search is not configured. Ask an administrator to connect the company directory.",
+        message: "The company directory is not connected. Ask an administrator to connect it.",
       });
 
     return { provider: identity.provider, client: identity.directory };
@@ -222,37 +232,66 @@ const createCompanyDirectory = (
             }),
     });
 
-  const search = (input: z.infer<typeof groupSearch>) =>
-    attempt(async () => {
-      const { provider } = credentials();
-      const query = groupSearch.parse(input);
-      let url = new URL(graphGroupsUrl);
-
-      if (query.cursor) url = nextPage(query.cursor, query.query, graphGroupsUrl);
-      else {
-        url.searchParams.set("$select", "id,displayName,description");
-        url.searchParams.set("$top", String(query.limit));
-        url.searchParams.set("$orderby", "displayName");
-        url.searchParams.set("$count", "true");
-
-        if (query.query)
-          // Quote one search expression; the query admits no quotes of its own.
-          url.searchParams.set("$search", `"displayName:${query.query}"`);
-      }
-
-      const result = graphGroups.parse(await graph(url, "GroupMember.Read.All"));
-      const next = result["@odata.nextLink"];
-
-      return groupSearchResult.parse({
-        groups: result.value.map((group) => ({
-          id: group.id,
-          name: group.displayName,
-          description: group.description ?? null,
-          source: provider.label,
-        })),
-        cursor: next ? writeCursor(query.query, { next }) : null,
-      });
+  const group =
+    (source: string) =>
+    ({ id, displayName, description }: z.infer<typeof graphGroups>["value"][number]) => ({
+      id,
+      name: displayName,
+      description: description ?? null,
+      source,
     });
+
+  const groups = {
+    search: (input: z.infer<typeof groupSearch>) =>
+      attempt(async () => {
+        const { provider } = credentials();
+        const query = groupSearch.parse(input);
+        let url = new URL(graphGroupsUrl);
+
+        if (query.cursor) url = nextPage(query.cursor, query.query, graphGroupsUrl);
+        else {
+          url.searchParams.set("$select", graphGroupFields);
+          url.searchParams.set("$top", String(query.limit));
+          url.searchParams.set("$orderby", "displayName");
+          url.searchParams.set("$count", "true");
+
+          if (query.query)
+            // Quote one search expression; the query admits no quotes of its own.
+            url.searchParams.set("$search", `"displayName:${query.query}"`);
+        }
+
+        const result = graphGroups.parse(await graph(url, "GroupMember.Read.All"));
+        const next = result["@odata.nextLink"];
+
+        return groupSearchResult.parse({
+          groups: result.value.map(group(provider.label)),
+          cursor: next ? writeCursor(query.query, { next }) : null,
+        });
+      }),
+    lookup: (input: z.infer<typeof groupLookup>) =>
+      attempt(async () => {
+        const { provider } = credentials();
+        const ids = [...new Set(groupLookup.parse(input).ids)];
+
+        const pages = await Promise.all(
+          objectIds(ids).map(async (filter) => {
+            const url = new URL(graphGroupsUrl);
+            url.searchParams.set("$filter", filter);
+            url.searchParams.set("$select", graphGroupFields);
+
+            return graphGroups.parse(await graph(url, "GroupMember.Read.All")).value;
+          }),
+        );
+
+        const found = new Map(
+          pages.flat().map((entry) => [entry.id.toLowerCase(), group(provider.label)(entry)]),
+        );
+
+        return groupLookupResult.parse({
+          groups: ids.flatMap((id) => found.get(id.toLowerCase()) ?? []),
+        });
+      }),
+  };
 
   const person = (user: z.infer<typeof graphUsers>["value"][number]) => ({
     id: user.id,
@@ -297,14 +336,12 @@ const createCompanyDirectory = (
     lookup: (input: z.infer<typeof peopleLookup>) =>
       attempt(async () => {
         credentials();
-        // Entra user IDs are object IDs; other values cannot name a user.
         const ids = [...new Set(peopleLookup.parse(input).ids)];
-        const valid = ids.filter((id) => z.uuid().safeParse(id).success);
 
         const pages = await Promise.all(
-          chunks(valid, lookupChunk).map(async (chunk) => {
+          objectIds(ids).map(async (filter) => {
             const url = new URL(graphUsersUrl);
-            url.searchParams.set("$filter", `id in (${chunk.map((id) => `'${id}'`).join(",")})`);
+            url.searchParams.set("$filter", filter);
             url.searchParams.set("$select", graphUserFields);
 
             return graphUsers.parse(await graph(url, "User.Read.All")).value;
@@ -319,7 +356,7 @@ const createCompanyDirectory = (
       }),
   };
 
-  return { search, people };
+  return { groups, people };
 };
 
 // Pages of Widefleet's own records continue at an offset.
@@ -332,38 +369,53 @@ const readOffset = (cursor: string | undefined, query: string | undefined) => {
   return offset;
 };
 
-// Apps signed in through Widefleet receive the member's teams as groups.
-const searchTeams = (
-  members: MemberDirectory,
-  organizationId: string,
-  input: z.infer<typeof groupSearch>,
-) =>
-  Result.tryPromise({
-    try: async () => {
-      const query = groupSearch.parse(input);
-      const offset = readOffset(query.cursor, query.query);
-      const rows = await members.teams(organizationId, query.query, offset, query.limit);
-
-      return groupSearchResult.parse({
-        groups: rows.slice(0, query.limit).map((team) => ({
-          id: team.id,
-          name: team.name,
-          description: null,
-          source: "Widefleet",
-        })),
-        cursor:
-          rows.length > query.limit
-            ? writeCursor(query.query, { offset: offset + query.limit })
-            : null,
+const teamsUnavailable = (cause: unknown) =>
+  cause instanceof DirectoryUnavailable
+    ? cause
+    : new DirectoryUnavailable({
+        message: "The organization's teams could not be read. Try again.",
       });
-    },
-    catch: (cause) =>
-      cause instanceof DirectoryUnavailable
-        ? cause
-        : new DirectoryUnavailable({
-            message: "The organization's teams could not be read. Try again.",
-          }),
-  });
+
+const team = ({ id, name }: { id: string; name: string }) => ({
+  id,
+  name,
+  description: null,
+  source: "Widefleet",
+});
+
+// Apps signed in through Widefleet receive the member's teams as groups.
+const createTeamGroups = (members: MemberDirectory, organizationId: string) => ({
+  search: (input: z.infer<typeof groupSearch>) =>
+    Result.tryPromise({
+      try: async () => {
+        const query = groupSearch.parse(input);
+        const offset = readOffset(query.cursor, query.query);
+        const rows = await members.teams(organizationId, query.query, offset, query.limit);
+
+        return groupSearchResult.parse({
+          groups: rows.slice(0, query.limit).map(team),
+          cursor:
+            rows.length > query.limit
+              ? writeCursor(query.query, { offset: offset + query.limit })
+              : null,
+        });
+      },
+      catch: teamsUnavailable,
+    }),
+  lookup: (input: z.infer<typeof groupLookup>) =>
+    Result.tryPromise({
+      try: async () => {
+        const ids = [...new Set(groupLookup.parse(input).ids)];
+
+        const found = new Map(
+          (await members.teamsById(organizationId, ids)).map((row) => [row.id, team(row)]),
+        );
+
+        return groupLookupResult.parse({ groups: ids.flatMap((id) => found.get(id) ?? []) });
+      },
+      catch: teamsUnavailable,
+    }),
+});
 
 // Apps of organizations without company sign-in receive Widefleet's user IDs.
 const createMemberPeople = (members: MemberDirectory, organizationId: string) => ({
@@ -406,10 +458,11 @@ const createMemberPeople = (members: MemberDirectory, organizationId: string) =>
     }),
 });
 
-const unavailablePeople = (message: string) => ({
-  search: () => Promise.resolve(Result.err(new DirectoryUnavailable({ message }))),
-  lookup: () => Promise.resolve(Result.err(new DirectoryUnavailable({ message }))),
-});
+const unavailableSource = (message: string) => {
+  const fail = () => Promise.resolve(Result.err(new DirectoryUnavailable({ message })));
+
+  return { search: fail, lookup: fail };
+};
 
 export const createDirectory = (
   /** The organization's company identity; null when apps sign in through Widefleet. */
@@ -436,20 +489,6 @@ export const createDirectory = (
     return { identity, directory: cached.directory };
   };
 
-  const resolvePeople = async (organizationId: string) => {
-    const { identity, directory } = await companyDirectory(organizationId);
-
-    if (!identity) return createMemberPeople(members, organizationId);
-
-    if (identity.provider.type === "entra") return directory.people;
-
-    return unavailablePeople(
-      identity.provider.type === "google"
-        ? "The people directory is not available for Google Workspace sign-in yet."
-        : "The people directory is not available for this company sign-in provider.",
-    );
-  };
-
   const unavailable = () =>
     new DirectoryUnavailable({
       message: "Company sign-in configuration is unavailable. Try again later.",
@@ -466,6 +505,41 @@ export const createDirectory = (
           }),
         );
 
+  // The people and groups the organization's apps receive.
+  const resolveSources = async (organizationId: string) => {
+    const { identity, directory } = await companyDirectory(organizationId);
+
+    if (!identity)
+      return {
+        people: createMemberPeople(members, organizationId),
+        groups: createTeamGroups(members, organizationId),
+      };
+
+    if (identity.provider.type === "entra") return directory;
+
+    const source = unavailableSource(
+      identity.provider.type === "google"
+        ? "The directory is not available for Google Workspace sign-in yet."
+        : "The directory is not available for this company sign-in provider.",
+    );
+
+    return { people: source, groups: source };
+  };
+
+  const fromSources = <T>(
+    organizationId: string,
+    read: (
+      sources: Awaited<ReturnType<typeof resolveSources>>,
+    ) => Promise<Result<T, DirectoryUnavailable>>,
+  ) =>
+    Result.gen(async function* () {
+      const sources = yield* Result.await(
+        Result.tryPromise({ try: () => resolveSources(organizationId), catch: unavailable }),
+      );
+
+      return Result.ok(yield* Result.await(read(sources)));
+    });
+
   return {
     organizationFor,
     search: (principal: Principal, input: z.infer<typeof groupSearch>) =>
@@ -478,28 +552,25 @@ export const createDirectory = (
 
         return Result.ok(
           yield* Result.await(
-            identity ? directory.search(input) : searchTeams(members, organizationId, input),
+            identity
+              ? directory.groups.search(input)
+              : createTeamGroups(members, organizationId).search(input),
           ),
         );
       }),
     /** The people of the organization, for its published apps. */
     people: {
       search: (organizationId: string, input: z.infer<typeof peopleSearch>) =>
-        Result.gen(async function* () {
-          const people = yield* Result.await(
-            Result.tryPromise({ try: () => resolvePeople(organizationId), catch: unavailable }),
-          );
-
-          return Result.ok(yield* Result.await(people.search(input)));
-        }),
+        fromSources(organizationId, ({ people }) => people.search(input)),
       lookup: (organizationId: string, input: z.infer<typeof peopleLookup>) =>
-        Result.gen(async function* () {
-          const people = yield* Result.await(
-            Result.tryPromise({ try: () => resolvePeople(organizationId), catch: unavailable }),
-          );
-
-          return Result.ok(yield* Result.await(people.lookup(input)));
-        }),
+        fromSources(organizationId, ({ people }) => people.lookup(input)),
+    },
+    /** The groups of the organization, for its published apps. */
+    groups: {
+      search: (organizationId: string, input: z.infer<typeof groupSearch>) =>
+        fromSources(organizationId, ({ groups }) => groups.search(input)),
+      lookup: (organizationId: string, input: z.infer<typeof groupLookup>) =>
+        fromSources(organizationId, ({ groups }) => groups.lookup(input)),
     },
   };
 };

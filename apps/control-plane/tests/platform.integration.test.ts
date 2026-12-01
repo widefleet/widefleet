@@ -598,6 +598,61 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     ]);
   });
 
+  it("answers published apps' group requests from Entra for the app's verified organization", async () => {
+    const groups = (
+      path: "" | "/lookup",
+      body: z.input<typeof contract.groupSearch> | z.input<typeof contract.groupLookup>,
+      statement?: string,
+    ) => {
+      const headers = new Headers({ "content-type": "application/json" });
+
+      if (statement) headers.set("authorization", `Bearer ${statement}`);
+
+      return api(
+        new Request(`${environment.configuration.PLATFORM_URL}/api/v1/directory/groups${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        }),
+      );
+    };
+
+    const statement = await signAppDirectory(directoryKey, {
+      organizationId,
+      appId: crypto.randomUUID(),
+    });
+
+    const before = directoryRequests.length;
+    expect((await groups("", {})).status).toBe(401);
+    expect(directoryRequests).toHaveLength(before);
+
+    const purchasing = {
+      id: "00000000-0000-4000-8000-000000000011",
+      name: "Einkauf International",
+      description: "Procurement",
+      source: "Microsoft",
+    };
+
+    const search = await groups("", { query: "Einkauf" }, statement);
+    expect(search.status, await search.clone().text()).toBe(200);
+    expect(await search.json()).toEqual({ groups: [purchasing], cursor: null });
+    expect(directoryRequests.at(-1)?.pathname).toBe("/v1.0/groups");
+    expect(directoryRequests.at(-1)?.searchParams.get("$search")).toBe('"displayName:Einkauf"');
+
+    const unknown = "00000000-0000-4000-8000-000000000099";
+
+    const lookup = await groups(
+      "/lookup",
+      { ids: [purchasing.id, "group@example.test", unknown] },
+      statement,
+    );
+
+    expect(await lookup.json()).toEqual({ groups: [purchasing] });
+    expect(directoryRequests.at(-1)?.searchParams.get("$filter")).toBe(
+      `id in ('${purchasing.id}','${unknown}')`,
+    );
+  });
+
   it("maps unavailable directory access to HTTP 503 without exposing upstream errors", async () => {
     directoryStatus = 403;
 

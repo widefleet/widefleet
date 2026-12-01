@@ -1796,9 +1796,9 @@ export const createApi = (runtime: Runtime) => {
     }
   };
 
-  // A published app's `WIDEFLEET_DIRECTORY` binding reads its organization's people. The
-  // runtime signs each request for the app; the edge verifies it.
-  const appDirectory = async (request: Request, lookup: boolean) => {
+  // A published app's `WIDEFLEET_DIRECTORY` binding reads its organization's people and
+  // groups. The runtime signs each request for the app; the edge verifies it.
+  const appDirectory = async (request: Request, list: "people" | "groups", lookup: boolean) => {
     const statement = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
     const organizationId = statement ? mcpStatementOrganization(statement) : null;
 
@@ -1828,23 +1828,33 @@ export const createApi = (runtime: Runtime) => {
       return input.data;
     };
 
+    const { people, groups } = runtime.directory;
+
+    if (list === "groups")
+      return Response.json(
+        lookup
+          ? unwrap(await groups.lookup(organizationId, parse(contract.groupLookup)))
+          : unwrap(await groups.search(organizationId, parse(contract.groupSearch))),
+      );
+
     return Response.json(
       lookup
-        ? unwrap(
-            await runtime.directory.people.lookup(organizationId, parse(contract.peopleLookup)),
-          )
-        : unwrap(
-            await runtime.directory.people.search(organizationId, parse(contract.peopleSearch)),
-          ),
+        ? unwrap(await people.lookup(organizationId, parse(contract.peopleLookup)))
+        : unwrap(await people.search(organizationId, parse(contract.peopleSearch))),
     );
   };
 
   const dispatch = async (request: Request) => {
     const url = new URL(request.url);
 
-    const people = /^\/api\/v1\/directory\/people(\/lookup)?$/.exec(url.pathname);
+    const directory = /^\/api\/v1\/directory\/(people|groups)(\/lookup)?$/.exec(url.pathname);
 
-    if (people && request.method === "POST") return appDirectory(request, people[1] !== undefined);
+    if (directory && request.method === "POST")
+      return appDirectory(
+        request,
+        directory[1] === "groups" ? "groups" : "people",
+        directory[2] !== undefined,
+      );
 
     const telemetry = /^\/api\/v1\/telemetry\/([^/]+)\/v1\/(logs|traces)$/.exec(url.pathname);
 

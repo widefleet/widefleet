@@ -52,10 +52,11 @@ ask the user for an identity provider, domain or login setup. Restrict an app to
 groups only when the user asks for it.
 
 Server code receives the signed-in person's ID and group IDs. To let people choose
-colleagues, for example to assign a task, search them with `WIDEFLEET_DIRECTORY` and store
-each person's `id`. To reserve parts of an app for a group, find the group's ID with
-`widefleet groups search`, then check the person's groups in server code for every
-protected action, not only by hiding pages. Details:
+colleagues or groups in the app, for example to assign a task or share a view with a
+team, search them with `WIDEFLEET_DIRECTORY` and store each `id`. When the user names the
+group for part of the app, find its ID with `widefleet groups search` and put it in the
+code. Either way, check the person's groups in server code for every protected action,
+not only by hiding pages. Details:
 https://widefleet.com/docs/guides/app-development.md#people-and-groups
 
 Every app is a web app that colleagues can also install on iPhone, iPad, Android, Mac

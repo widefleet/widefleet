@@ -78,6 +78,11 @@ export const createMemberDirectory = (database: Database) => ({
   },
   teams: async (organizationId: string, query: string | undefined, offset: number, limit: number) =>
     findTeams(database, organizationId, query, offset, limit),
+  teamsById: async (organizationId: string, ids: string[]) =>
+    database
+      .select({ id: team.id, name: team.name })
+      .from(team)
+      .where(and(eq(team.organizationId, organizationId), inArray(team.id, ids))),
   lookup: async (organizationId: string, ids: string[]) => {
     const rows = await database
       .select(person)

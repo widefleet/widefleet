@@ -9,6 +9,7 @@ import { companyIdentity } from "../src/lib/server/company-identity.ts";
 const noMembers = {
   search: async () => [],
   teams: async () => [],
+  teamsById: async () => [],
   lookup: async () => [],
 };
 
