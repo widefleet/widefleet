@@ -17,6 +17,8 @@ import { managedOAuth } from "./oauth.ts";
 
 export { WorkloadIdentity } from "./workload-identity.ts";
 
+export { AppDirectory } from "./app-directory.ts";
+
 export { AppOAuth } from "./app-oauth.ts";
 
 import { signAppCaller } from "./app-caller.ts";

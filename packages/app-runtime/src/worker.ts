@@ -65,13 +65,21 @@ const appBindings = (
   const input = definition(app);
   const bindings = new Map(Object.entries(workerBindings(input, environment, context)));
 
-  if (app.organizationId)
+  if (app.organizationId) {
     bindings.set(
       "WIDEFLEET_IDENTITY",
       context.exports.WorkloadIdentity({
         props: { appId: app.appId, organizationId: app.organizationId, hostname: app.hostname },
       }),
     );
+    bindings.set(
+      "WIDEFLEET_DIRECTORY",
+      context.exports.AppDirectory({
+        props: { appId: app.appId, organizationId: app.organizationId, hostname: app.hostname },
+      }),
+    );
+  }
+
   bindings.set("WIDEFLEET_DEPLOYMENT_ID", app.deploymentId);
   bindings.set("WIDEFLEET_ORIGIN", app.origin ?? `https://${app.hostname}`);
 

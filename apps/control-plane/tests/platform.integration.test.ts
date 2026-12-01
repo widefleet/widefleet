@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRuntimeReleaseService } from "../src/lib/server/runtime-releases.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
+import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
 import {
   CreateBucketCommand,
   DeleteBucketCommand,
@@ -33,6 +34,7 @@ import { organization, user } from "../src/lib/server/auth-schema.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
 import { createMcpManagement } from "../src/lib/server/mcp-service.ts";
+import { signAppDirectory, verifyAppDirectory } from "@platform/auth-proxy/app-directory";
 import { createJobService } from "../src/lib/server/jobs.ts";
 import {
   agents,
@@ -65,6 +67,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
   const directoryRequests: URL[] = [];
   const reportedOperations: z.infer<typeof contract.reportingOperation>[] = [];
   let directoryStatus = 200;
+  const directoryKey = "local-app-directory-key-never-deploy";
 
   beforeAll(async () => {
     environment = await createTestEnvironment();
@@ -84,6 +87,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     api = createApi({
       directory: createDirectory(
         async () => ({ ...configuration.IDENTITY, directory: configuration.IDENTITY.management }),
+        createMemberDirectory(environment.database.db),
         async (input, init) => {
           const request = new Request(input, init);
 
@@ -93,6 +97,31 @@ describe("Platform API with PostgreSQL and RustFS", () => {
 
           if (directoryStatus !== 200)
             return new Response("sensitive upstream error", { status: directoryStatus });
+
+          if (new URL(request.url).pathname === "/v1.0/users") {
+            const page = {
+              value: [
+                {
+                  id: "00000000-0000-4000-8000-000000000021",
+                  displayName: "Alice Einkauf",
+                  mail: "alice@example.test",
+                  jobTitle: "Buyer",
+                  department: null,
+                },
+              ],
+            };
+
+            // The first page links the next one.
+            return Response.json(
+              new URL(request.url).searchParams.has("$skiptoken")
+                ? page
+                : {
+                    ...page,
+                    "@odata.nextLink":
+                      "https://graph.microsoft.com/v1.0/users?$top=1&$skiptoken=next-page",
+                  },
+            );
+          }
 
           return Response.json({
             value: [
@@ -106,6 +135,12 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         },
       ),
       ...environment,
+      // The edge verifies app directory statements with the key the runtime signs them with.
+      settings: {
+        ...environment.settings,
+        verifyDirectory: (_organizationId: string, statement: string) =>
+          verifyAppDirectory(directoryKey, statement),
+      },
       storage,
       identity: createIdentityService(environment.auth, environment.database.db, configuration),
       mcpManagement: createMcpManagement(
@@ -440,6 +475,100 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(directoryRequests).toHaveLength(1);
   });
 
+  it("answers published apps' people requests from Entra for the app's verified organization", async () => {
+    const people = (
+      path: "" | "/lookup",
+      body: z.input<typeof contract.peopleSearch> | z.input<typeof contract.peopleLookup>,
+      statement?: string,
+    ) => {
+      const headers = new Headers({ "content-type": "application/json" });
+
+      if (statement) headers.set("authorization", `Bearer ${statement}`);
+
+      return api(
+        new Request(`${environment.configuration.PLATFORM_URL}/api/v1/directory/people${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        }),
+      );
+    };
+
+    const statement = await signAppDirectory(directoryKey, {
+      organizationId,
+      appId: crypto.randomUUID(),
+    });
+
+    const forged = await signAppDirectory("another-local-key-that-is-long-enough", {
+      organizationId,
+      appId: crypto.randomUUID(),
+    });
+
+    const before = directoryRequests.length;
+    expect((await people("", {})).status).toBe(401);
+    expect((await people("", {}, forged)).status).toBe(401);
+    expect(directoryRequests).toHaveLength(before);
+
+    const alice = {
+      id: "00000000-0000-4000-8000-000000000021",
+      name: "Alice Einkauf",
+      email: "alice@example.test",
+      jobTitle: "Buyer",
+      department: null,
+    };
+
+    const first = await people("", { query: 'Alice "x"', limit: 1 }, statement);
+    expect(first.status).toBe(400);
+
+    const page = await people("", { query: "Alice", limit: 1 }, statement);
+    expect(page.status, await page.clone().text()).toBe(200);
+    const result = contract.peopleSearchResult.parse(await page.json());
+    expect(result.people).toEqual([alice]);
+    expect(result.cursor).not.toBeNull();
+
+    const searched = directoryRequests.at(-1);
+    expect(searched?.searchParams.get("$search")).toBe('"displayName:Alice" OR "mail:Alice"');
+    expect(searched?.searchParams.get("$filter")).toBe("accountEnabled eq true");
+    expect(searched?.searchParams.get("$top")).toBe("1");
+
+    const next = await people(
+      "",
+      { query: "Alice", limit: 1, cursor: result.cursor ?? "" },
+      statement,
+    );
+    expect(await next.json()).toEqual({ people: [alice], cursor: null });
+    expect(directoryRequests.at(-1)?.searchParams.get("$skiptoken")).toBe("next-page");
+
+    // A cursor never sends the directory's token anywhere but Graph's user list.
+    for (const elsewhere of [
+      "https://attacker.example.test/v1.0/users",
+      "https://graph.microsoft.com/v1.0/groups",
+      "not a url",
+    ]) {
+      const response = await people(
+        "",
+        { cursor: Buffer.from(elsewhere).toString("base64url") },
+        statement,
+      );
+
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        message: "The cursor is not valid for this search; search again.",
+      });
+    }
+
+    const lookup = await people(
+      "/lookup",
+      { ids: [alice.id, "not-an-object-id", "00000000-0000-4000-8000-000000000099"] },
+      statement,
+    );
+
+    expect(await lookup.json()).toEqual({ people: [alice] });
+    expect(directoryRequests.at(-1)?.searchParams.get("$filter")).toBe(
+      `id in ('${alice.id}','00000000-0000-4000-8000-000000000099')`,
+    );
+  });
+
   it("maps unavailable directory access to HTTP 503 without exposing upstream errors", async () => {
     directoryStatus = 403;
 
@@ -449,7 +578,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       expect(await response.json()).toMatchObject({
         code: "SERVICE_UNAVAILABLE",
         message:
-          "Directory access has not been granted. Ask an administrator to approve the group read permission.",
+          "Directory access has not been granted. Ask an administrator to approve the GroupMember.Read.All application permission.",
       });
     } finally {
       directoryStatus = 200;

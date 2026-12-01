@@ -25,6 +25,7 @@ import {
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { verifyMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpManagementAnswer, verifyMcpManagement } from "@platform/auth-proxy/mcp-management";
+import { verifyAppDirectory } from "@platform/auth-proxy/app-directory";
 import { runtimeIdentity } from "./runtime-identity.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import { z } from "zod";
@@ -125,6 +126,7 @@ export default class Source extends WorkerEntrypoint {
   async askAfterBump() { await this.env.TARGET.bump(); return this.env.TARGET.ask('offer-42'); }
   root() { return this.env.WIDEFLEET_SECRETS_KEYS ?? null; }
   async keys() { const keys=this.env.WIDEFLEET_KEYS; const sealed=await keys.encrypt('tokens','provider-access'); const signature=await keys.sign('cookies','session'); return {prefix:sealed.slice(0,3), opened:new TextDecoder().decode(await keys.decrypt('tokens',sealed)), verified:await keys.verify('cookies','session',signature), forged:await keys.verify('cookies','other',signature), foreign:await this.env.TARGET.open(sealed)}; }
+  async directory() { const directory=this.env.WIDEFLEET_DIRECTORY; return {search: await directory.searchPeople({query:'Ali',limit:2}), people: await directory.getPeople(['person-1','unknown'])}; }
   async identity() { return {own: await this.env.WIDEFLEET_IDENTITY.getToken('data-api', {appId: '${targetId}', organizationId: 'forged'}), target: await this.env.TARGET.identity(), key: this.env.WIDEFLEET_CONTROL_TOKEN ?? null}; }
 }`;
 
@@ -316,11 +318,21 @@ const management = async (request, url) => {
   if (url.pathname === '/api/v1/mcp/removeApp') return Response.json(body.answers ? {accepted:true,answers:body.answers} : {resultType:'input_required',inputRequests:{confirm:{message:'Delete this app permanently?'}}});
   return Response.json({code:'FORBIDDEN',message:'Only organization owners and admins can manage members.'},{status:403});
 };
+// The control plane's directory, which records what the runtime sends it for apps.
+const alice = {id:'person-1',name:'Alice Example',email:'alice@example.test',jobTitle:'Engineer',department:null};
+const directory = async (request, url) => {
+  const body = await request.json();
+  await workers.env.STATE.put('directory/'+String(Date.now()).padStart(16,'0')+'-'+crypto.randomUUID(), JSON.stringify({path:url.pathname,authorization:request.headers.get('authorization'),body}));
+  if (url.pathname === '/api/v1/directory/people') return Response.json({people:[alice],cursor:'next-page'});
+  if (url.pathname === '/api/v1/directory/people/lookup') return Response.json({people:[alice]});
+  return Response.json({code:'ROUTE_NOT_FOUND',message:'Not found'},{status:404});
+};
 globalThis.fetch = (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
   if (url.origin === 'https://platform.example.test' && url.pathname === '/healthz') return Promise.resolve(new Response(null, {status: 200}));
   if (url.origin === 'https://platform.example.test' && url.pathname.startsWith('/api/v1/mcp')) return management(request, url);
+  if (url.origin === 'https://platform.example.test' && url.pathname.startsWith('/api/v1/directory/')) return directory(request, url);
   if (url.origin === 'https://login.microsoftonline.com') return Promise.resolve(Response.json({error: 'invalid_tenant'}, {status: 400}));
   return originalFetch(url.origin === 'https://eu.i.posthog.com' ? new Request('http://127.0.0.1:${analyticsPort}'+url.pathname, request) : request);
 };
@@ -348,6 +360,7 @@ export default { async fetch(request, env, ctx) {
       return runtime.fetch(new Request('https://mcp.apps.example.test'+url.pathname,request),{...env,WIDEFLEET_LOADER:loader,AUTH_CONFIG:routes},ctx);
     }
     if(url.pathname === '/publish-during-next-scan') { publishDuringScan=await request.json(); return Response.json(true); }
+    if(url.pathname === '/directory-requests') { const listed=[]; for(const {name} of (await env.STATE.list({prefix:'directory/'})).keys) { listed.push(JSON.parse(await env.STATE.get(name))); await env.STATE.delete(name); } return Response.json(listed); }
     if(url.pathname === '/management-requests') { const listed=[]; for(const {name} of (await env.STATE.list({prefix:'management/'})).keys) { listed.push(JSON.parse(await env.STATE.get(name))); await env.STATE.delete(name); } return Response.json(listed); }
     if(url.pathname === '/drop-workers') { droppedApp=(await request.json()).app; return Response.json(true); }
     if(url.pathname === '/drop-index') { await env.WIDEFLEET_PACKAGES.delete('service-index/widefleet.json'); return Response.json(true); }
@@ -1696,6 +1709,39 @@ export default { async fetch(request, env, ctx) {
         (await request("/mcp", undefined, { authorization: `Bearer ${accessToken}` })).status,
       ).toBe(401);
     }, 120_000);
+
+    it("answers an app's directory requests from the control plane, vouching for the app", async () => {
+      expect((await request("/platform-setup")).status).toBe(200);
+      const response = await request("/directory");
+      expect(response.status, await response.clone().text()).toBe(200);
+
+      const alice = {
+        id: "person-1",
+        name: "Alice Example",
+        email: "alice@example.test",
+        jobTitle: "Engineer",
+        department: null,
+      };
+
+      expect(await response.json()).toEqual({
+        search: { people: [alice], cursor: "next-page" },
+        people: [alice],
+      });
+
+      const sent = z
+        .array(z.object({ path: z.string(), authorization: z.string(), body: z.json() }))
+        .parse(await (await request("/directory-requests")).json());
+
+      expect(sent.map(({ path, body }) => ({ path, body }))).toEqual([
+        { path: "/api/v1/directory/people", body: { query: "Ali", limit: 2 } },
+        { path: "/api/v1/directory/people/lookup", body: { ids: ["person-1", "unknown"] } },
+      ]);
+
+      for (const { authorization } of sent)
+        expect(
+          await verifyAppDirectory(token, authorization.replace(/^Bearer /u, "")),
+        ).toMatchObject({ organizationId: "widefleet", appId: sourceId });
+    });
 
     it("issues app and service tokens with public verification and no control plane, including concurrent cold calls", async () => {
       const results = await Promise.all(

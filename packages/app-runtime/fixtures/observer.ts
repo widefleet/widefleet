@@ -22,6 +22,8 @@ export { AppSecrets } from "../src/app-secrets.ts";
 
 export { WorkloadIdentity } from "../src/workload-identity.ts";
 
+export { AppDirectory } from "../src/app-directory.ts";
+
 export { Assets } from "../src/assets.ts";
 
 export { Gateway } from "../src/egress.ts";

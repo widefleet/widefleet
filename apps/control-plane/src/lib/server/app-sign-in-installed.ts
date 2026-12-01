@@ -3,6 +3,7 @@ import { authConfigurationKey, configurationRevision } from "@platform/auth-prox
 import { mcpLoginConfiguration } from "@platform/auth-proxy/mcp-login";
 import { mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpManagement } from "@platform/auth-proxy/mcp-management";
+import { appDirectory } from "@platform/auth-proxy/app-directory";
 import { z } from "zod";
 import { activationStatus } from "@platform/contracts";
 import type { AppSignIn } from "./app-sign-in.ts";
@@ -115,5 +116,13 @@ export const createInstalledAppSignIn = (
             await (await request("/mcp/management", "POST", JSON.stringify({ statement }))).text(),
           ),
         ).management,
+    verifyDirectory: async (statement) =>
+      z
+        .object({ directory: appDirectory.nullable() })
+        .parse(
+          JSON.parse(
+            await (await request("/apps/directory", "POST", JSON.stringify({ statement }))).text(),
+          ),
+        ).directory,
   };
 };

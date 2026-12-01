@@ -20,6 +20,7 @@ import { findAppScreenshot } from "./app-screenshots.ts";
 import { changeMemberRole, listMembers, removeMember } from "./members.ts";
 import { readCompanyAccount } from "./settings-account.ts";
 import { mcpManagementAnswer } from "@platform/auth-proxy/mcp-management";
+import { mcpStatementOrganization } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpDocumentation, mcpProcedures, type McpMeta } from "./mcp-service.ts";
 
 // The inputs that decide which MCP calls the person confirms first.
@@ -1754,8 +1755,55 @@ export const createApi = (runtime: Runtime) => {
     }
   };
 
+  // A published app's `WIDEFLEET_DIRECTORY` binding reads its organization's people. The
+  // runtime signs each request for the app; the edge verifies it.
+  const appDirectory = async (request: Request, lookup: boolean) => {
+    const statement = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    const organizationId = statement ? mcpStatementOrganization(statement) : null;
+
+    const verified =
+      statement && organizationId
+        ? await runtime.settings.verifyDirectory(organizationId, statement)
+        : null;
+
+    if (!verified || !organizationId || verified.organizationId !== organizationId)
+      throw new ORPCError("UNAUTHORIZED", {
+        message: "The app's directory request is invalid or expired",
+      });
+
+    const body: unknown = JSON.parse(
+      new TextDecoder().decode(unwrap(await readBody(request, 64 * 1024))),
+    );
+
+    const parse = <T extends z.ZodType>(schema: T) => {
+      const input = schema.safeParse(body);
+
+      if (!input.success)
+        throw new ORPCError("INVALID_REQUEST", {
+          status: 400,
+          message: explainIssues(input.error.issues),
+        });
+
+      return input.data;
+    };
+
+    return Response.json(
+      lookup
+        ? unwrap(
+            await runtime.directory.people.lookup(organizationId, parse(contract.peopleLookup)),
+          )
+        : unwrap(
+            await runtime.directory.people.search(organizationId, parse(contract.peopleSearch)),
+          ),
+    );
+  };
+
   const dispatch = async (request: Request) => {
     const url = new URL(request.url);
+
+    const people = /^\/api\/v1\/directory\/people(\/lookup)?$/.exec(url.pathname);
+
+    if (people && request.method === "POST") return appDirectory(request, people[1] !== undefined);
 
     const telemetry = /^\/api\/v1\/telemetry\/([^/]+)\/v1\/(logs|traces)$/.exec(url.pathname);
 

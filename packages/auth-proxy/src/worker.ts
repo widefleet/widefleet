@@ -21,6 +21,7 @@ import {
 } from "./mcp-login.ts";
 import { verifyMcpCliLogin } from "./mcp-cli-login.ts";
 import { verifyMcpManagement } from "./mcp-management.ts";
+import { verifyAppDirectory } from "./app-directory.ts";
 
 export interface AuthEnvironment {
   AUTH_CONFIG: KVNamespace;
@@ -102,6 +103,15 @@ const control = async (request: Request, environment: AuthEnvironment) => {
 
     return Response.json(
       { login: await verifyMcpCliLogin(environment.WIDEFLEET_CONTROL_TOKEN, code) },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  if (path === "/apps/directory" && request.method === "POST") {
+    const { statement } = z.object({ statement: z.string() }).parse(await request.json());
+
+    return Response.json(
+      { directory: await verifyAppDirectory(environment.WIDEFLEET_CONTROL_TOKEN, statement) },
       { headers: { "cache-control": "no-store" } },
     );
   }

@@ -30,6 +30,7 @@ import type { BuildPolicy } from "./runtime-extension.ts";
 import type { createCloudflareLogs } from "./cloudflare-logs.ts";
 import { createTelemetry } from "./telemetry.ts";
 import { createDirectory } from "./directory.ts";
+import { createMemberDirectory } from "./member-directory.ts";
 import type { Configuration } from "./config.ts";
 import type { createDatabase } from "./database.ts";
 import type { createReporting } from "./reporting.ts";
@@ -187,9 +188,14 @@ export const createRuntime = ({
       settings,
     ),
     mcpManagement: createMcpManagement(database.db, configuration, settings, auth),
-    directory: createDirectory(
-      async (organizationId) => (await settings.resolve(organizationId)).identity,
-    ),
+    directory: createDirectory(async (organizationId) => {
+      const current = await settings.resolve(organizationId);
+
+      // Without a usable configuration, apps neither sign in nor know whose IDs they receive.
+      if (current.errors.length) throw new Error("Company sign-in configuration is unavailable");
+
+      return current.identity;
+    }, createMemberDirectory(database.db)),
     configuration,
     database,
     settings,

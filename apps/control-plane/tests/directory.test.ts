@@ -5,6 +5,9 @@ import { installationSettings } from "./installation/settings.ts";
 import { companyAccountProvider } from "../src/lib/server/company-identity.ts";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 
+// Apps of these organizations sign in through their company directory, not Widefleet.
+const noMembers = { search: async () => [], lookup: async () => [] };
+
 const creator = {
   id: "fixture-user",
   name: "Creator",
@@ -42,6 +45,7 @@ describe("company directory", () => {
           provider: { type: "google", domain: "example.test" },
           management: { clientId: "login", clientSecret: "synthetic-secret" },
         }),
+      noMembers,
       async () => {
         throw new Error("Unexpected directory request");
       },
@@ -75,6 +79,7 @@ describe("company directory", () => {
 
     const directory = createDirectory(
       async (id) => identities.get(id) ?? null,
+      noMembers,
       async (input, init) => {
         const request = new Request(input, init);
 
@@ -124,6 +129,7 @@ describe("company directory", () => {
 
     const directory = createDirectory(
       async (id) => (id === "widefleet" ? configuration.IDENTITY : null),
+      noMembers,
       async () => {
         calls++;
 
@@ -153,6 +159,7 @@ describe("company directory", () => {
 
     const directory = createDirectory(
       async (id) => (id === "widefleet" ? configuration.IDENTITY : null),
+      noMembers,
       async (input, init) => {
         const request = new Request(input, init);
         requests.push(request);
@@ -217,6 +224,7 @@ describe("company directory", () => {
 
     const directory = createDirectory(
       async (id) => (id === "widefleet" ? configuration.IDENTITY : null),
+      noMembers,
       transport,
     );
 
@@ -230,6 +238,7 @@ describe("company directory", () => {
 
     const disabled = createDirectory(
       async () => ({ ...configuration.IDENTITY, directory: null }),
+      noMembers,
       transport,
     );
 
@@ -250,6 +259,7 @@ describe("company directory", () => {
 
     const directory = createDirectory(
       async () => configuration.IDENTITY,
+      noMembers,
       async (input, init) => {
         const request = new Request(input, init);
 
