@@ -66,7 +66,16 @@ export const mcpCredentialFor = (
         return entraClaims(configuration, token);
       });
 
-  return { token, organizationId, verify: () => verified };
+  // A run can outlive the token it started with; every use checks that it is still valid.
+  const verify = async () => {
+    const current = await verified;
+
+    if (current.exp * 1000 <= Date.now()) throw new Error("The Microsoft sign-in expired");
+
+    return current;
+  };
+
+  return { token, organizationId, verify };
 };
 
 export type McpCredential = ReturnType<typeof mcpCredentialFor>;
