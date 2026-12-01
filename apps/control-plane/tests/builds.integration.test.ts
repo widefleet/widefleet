@@ -944,6 +944,24 @@ it("adds packages with the CI's pnpm and settles the container time it used", as
   expect(started).toEqual([]);
 });
 
+it("returns the workspace settings pnpm changed with the other files", async () => {
+  const app = await createApp("catalog-dependencies");
+
+  // With a catalog mode, pnpm records the version in the workspace settings.
+  const resolved = {
+    "package.json": JSON.stringify({ dependencies: { "date-fns": "catalog:" } }),
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+    "pnpm-workspace.yaml": "catalogMode: strict\ncatalog:\n  date-fns: 4.1.0\n",
+  };
+
+  resolution = async () => ({ status: "succeeded", files: resolved, log: "", seconds: 3 });
+
+  const response = await addDependencies(app.id, { files, packages: ["date-fns"] });
+
+  expect(response.status).toBe(200);
+  expect(contract.appDependencies.parse(await response.json()).files).toEqual(resolved);
+});
+
 it("returns pnpm's message when it cannot add the packages", async () => {
   const app = await createApp("unmet-peer");
 

@@ -10,6 +10,7 @@
 // container reaches only the npm registry and receives no credentials.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { sourceCredential } from "@platform/contracts";
+import { dependencyFileLimits, type dependencyFiles } from "@platform/contracts";
 import {
   ciBuildRequest,
   ciBuildResult,
@@ -24,9 +25,6 @@ const source = "/build/source";
 
 // Where a resolution writes the project files it was given.
 const project = "/build/project";
-
-// A lockfile a resolution returns is at most this large, as one it takes.
-const fileLimit = 8 * 1024 * 1024;
 
 // Intercepted HTTPS is signed with the Containers CA. Commands do not inherit
 // the environment of start(), so each command receives it.
@@ -315,18 +313,21 @@ export class BuildSandbox extends DurableObject<Env> {
       });
     };
 
-    // A file pnpm wrote, whole; one past the limit is refused rather than cut.
-    const read = async (name: string) => {
+    // A file pnpm wrote, whole, within the size the result allows for it; a larger
+    // one is refused rather than cut.
+    const read = async (name: keyof typeof dependencyFileLimits) => {
+      const limit = dependencyFileLimits[name];
+
       const { text, exitCode } = await this.#exec(["cat", `${project}/${name}`], {
         cwd: project,
         env: environment,
         signal: deadline.signal,
-        limit: fileLimit + 1,
+        limit: limit + 1,
       });
 
       if (exitCode !== 0) throw new Error(`pnpm did not write ${name}`);
 
-      if (text.length > fileLimit) throw new Error(`${name} exceeds ${fileLimit} characters`);
+      if (text.length > limit) throw new Error(`${name} exceeds ${limit} characters`);
 
       return text;
     };
@@ -389,14 +390,20 @@ export class BuildSandbox extends DurableObject<Env> {
         // pnpm can write the lockfile before it fails, so only a success returns files.
         if (add.exitCode !== 0) return failed(`pnpm add failed with exit code ${add.exitCode}`);
 
-        return {
-          status: "succeeded" as const,
-          files: {
-            "package.json": await read("package.json"),
-            "pnpm-lock.yaml": await read("pnpm-lock.yaml"),
-          },
-          log,
+        const files: z.infer<typeof dependencyFiles> = {
+          "package.json": await read("package.json"),
+          "pnpm-lock.yaml": await read("pnpm-lock.yaml"),
         };
+
+        // Settings such as lockfileDir can make pnpm write its lockfile elsewhere.
+        if (files["pnpm-lock.yaml"] === request.files["pnpm-lock.yaml"])
+          return failed("pnpm did not update pnpm-lock.yaml in the project directory");
+
+        // With a catalog mode, pnpm records the added versions in the workspace settings.
+        if (request.files["pnpm-workspace.yaml"] !== undefined)
+          files["pnpm-workspace.yaml"] = await read("pnpm-workspace.yaml");
+
+        return { status: "succeeded" as const, files, log };
       } catch (error) {
         return failed(
           `The resolution stopped: ${error instanceof Error ? error.message : String(error)}`,

@@ -184,20 +184,18 @@ export const registryPackage = z
     "Name a package of the npm registry, optionally with @version",
   );
 
+/** The largest dependency files, in characters. */
+export const dependencyFileLimits = {
+  "package.json": 1024 * 1024,
+  "pnpm-lock.yaml": 8 * 1024 * 1024,
+  "pnpm-workspace.yaml": 1024 * 1024,
+} as const;
+
 /** The files pnpm resolves a project's dependencies from. */
 export const dependencyFiles = z.strictObject({
-  "package.json": z
-    .string()
-    .min(1)
-    .max(1024 * 1024),
-  "pnpm-lock.yaml": z
-    .string()
-    .min(1)
-    .max(8 * 1024 * 1024),
-  "pnpm-workspace.yaml": z
-    .string()
-    .max(1024 * 1024)
-    .optional(),
+  "package.json": z.string().min(1).max(dependencyFileLimits["package.json"]),
+  "pnpm-lock.yaml": z.string().min(1).max(dependencyFileLimits["pnpm-lock.yaml"]),
+  "pnpm-workspace.yaml": z.string().max(dependencyFileLimits["pnpm-workspace.yaml"]).optional(),
 });
 
 /** Packages to add to a project, with the project's dependency files. */
@@ -206,11 +204,12 @@ export const appDependenciesInput = z.strictObject({
   packages: z.array(registryPackage).min(1).max(20),
 });
 
-/** The project's package.json and lockfile with the added packages, and pnpm's output. */
-export const appDependencies = z.strictObject({
-  files: dependencyFiles.pick({ "package.json": true, "pnpm-lock.yaml": true }),
-  log: z.string(),
-});
+/**
+ * The project's dependency files with the added packages, and pnpm's output. The
+ * workspace settings return when the project has them: with a catalog mode, pnpm
+ * records the added versions there.
+ */
+export const appDependencies = z.strictObject({ files: dependencyFiles, log: z.string() });
 
 export const deploymentEvent = z.strictObject({
   id: z.number().int(),
