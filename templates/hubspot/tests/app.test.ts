@@ -596,6 +596,12 @@ describe("HubSpot personal account app", () => {
       status: "hubspot_error",
       error: { category: "MISSING_SCOPES", correlationId: "c-4", status: 403 },
     });
+    // A record that does not exist is answered with an HTML page.
+    upstream.state.answer = { status: 404, body: null, headers: {} };
+    expect(await (await alice.request("/rpc/deal")).json()).toEqual({
+      status: "hubspot_error",
+      error: { status: 404 },
+    });
     // Larger responses are not read.
     upstream.state.answer = {
       status: 200,

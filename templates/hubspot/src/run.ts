@@ -95,6 +95,10 @@ export const run = async <T>(
     // generated signature types as T.
     return { status: "connected", data: (operation.response === "json" ? body : null) as T };
 
+  // HubSpot answers a record that does not exist with an HTML page, not its JSON error.
+  if (body === null && response.status < 500)
+    return { status: "hubspot_error", error: { status: response.status } };
+
   const error = hubspotError.safeParse(body);
 
   if (!error.success) throw new Error(`HubSpot request failed (HTTP ${response.status})`);

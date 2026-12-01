@@ -3,11 +3,11 @@
 // access, so each call has the person's own HubSpot permissions. It offers the
 // operations HubSpot marks as supporting user-level access
 // (`x-hubspot-user-level-auth`): CRM records and activities, associations,
-// properties, custom object schemas, owners, pipelines, reporting, sequences,
-// email templates, workflows and the meetings scheduler. HubSpot names the
-// supported APIs at
+// properties, custom object schemas, owners, pipeline stages, reporting,
+// sequences, workflows and the meetings scheduler. HubSpot names the supported
+// APIs at
 // https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/user-level-apps.
-// The pipeline operations HubSpot lists there as supported, which its
+// The pipeline stage reads HubSpot lists there as supported, which its
 // descriptions do not mark, are offered too.
 //
 // This file lists the offered operations by method and path, with their method
@@ -23,7 +23,11 @@
 // changing custom object schemas, whose scope `crm.schemas.custom.write`
 // user-level apps cannot have; creating, changing, merging and archiving quotes,
 // whose scope `crm.objects.quotes.write` HubSpot gives an app only after its
-// support approves it; HubSpot's other APIs, such as CMS, marketing,
+// support approves it; communications, postal mail, users, pipelines and the
+// pipeline audits, which HubSpot answers with "User level OAuth token is not
+// allowed for this endpoint" although some are marked or listed as supported;
+// email templates, whose scope HubSpot calls not available for public use;
+// HubSpot's other APIs, such as CMS, marketing,
 // files, lists, CRM imports and exports, settings and conversations, which take an
 // app with account-level access; and the OAuth endpoints, webhooks and app
 // settings, which take the app's own credentials or developer key.
@@ -125,50 +129,6 @@ export const operations = {
   },
   "PATCH /crm/objects/2026-09/commerce_payments/{commercePaymentId}": {
     name: "updateCommercePayment",
-    change: "update",
-  },
-
-  // Communications
-  "DELETE /crm/objects/2026-09/communications/{communicationId}": {
-    name: "archiveCommunication",
-    change: "delete",
-  },
-  "POST /crm/objects/2026-09/communications/batch/archive": {
-    name: "batchArchiveCommunications",
-    change: "delete",
-  },
-  "POST /crm/objects/2026-09/communications/batch/create": {
-    name: "batchCreateCommunications",
-    change: "create",
-  },
-  "POST /crm/objects/2026-09/communications/batch/read": {
-    name: "batchReadCommunications",
-    change: "read",
-  },
-  "POST /crm/objects/2026-09/communications/batch/update": {
-    name: "batchUpdateCommunications",
-    change: "update",
-  },
-  "POST /crm/objects/2026-09/communications/batch/upsert": {
-    name: "batchUpsertCommunications",
-    change: "update",
-  },
-  "POST /crm/objects/2026-09/communications": { name: "createCommunication", change: "create" },
-  "GET /crm/objects/2026-09/communications/{communicationId}": { name: "getCommunication" },
-  "GET /crm/objects/2026-09/communications/{communicationId}/associations/{toObjectType}": {
-    name: "listCommunicationAssociations",
-  },
-  "GET /crm/objects/2026-09/communications": { name: "listCommunications" },
-  "POST /crm/objects/2026-09/communications/merge": {
-    name: "mergeCommunications",
-    change: "delete",
-  },
-  "POST /crm/objects/2026-09/communications/search": {
-    name: "searchCommunications",
-    change: "read",
-  },
-  "PATCH /crm/objects/2026-09/communications/{communicationId}": {
-    name: "updateCommunication",
     change: "update",
   },
 
@@ -709,44 +669,6 @@ export const operations = {
     change: "update",
   },
 
-  // Postal mail
-  "DELETE /crm/objects/2026-09/postal_mail/{postalMailId}": {
-    name: "archivePostalMail",
-    change: "delete",
-  },
-  "POST /crm/objects/2026-09/postal_mail/batch/archive": {
-    name: "batchArchivePostalMail",
-    change: "delete",
-  },
-  "POST /crm/objects/2026-09/postal_mail/batch/create": {
-    name: "batchCreatePostalMail",
-    change: "create",
-  },
-  "POST /crm/objects/2026-09/postal_mail/batch/read": {
-    name: "batchReadPostalMail",
-    change: "read",
-  },
-  "POST /crm/objects/2026-09/postal_mail/batch/update": {
-    name: "batchUpdatePostalMail",
-    change: "update",
-  },
-  "POST /crm/objects/2026-09/postal_mail/batch/upsert": {
-    name: "batchUpsertPostalMail",
-    change: "update",
-  },
-  "POST /crm/objects/2026-09/postal_mail": { name: "createPostalMail", change: "create" },
-  "GET /crm/objects/2026-09/postal_mail/{postalMailId}": { name: "getPostalMail" },
-  "GET /crm/objects/2026-09/postal_mail": { name: "listPostalMail" },
-  "GET /crm/objects/2026-09/postal_mail/{postalMailId}/associations/{toObjectType}": {
-    name: "listPostalMailAssociations",
-  },
-  "POST /crm/objects/2026-09/postal_mail/merge": { name: "mergePostalMail", change: "delete" },
-  "POST /crm/objects/2026-09/postal_mail/search": { name: "searchPostalMail", change: "read" },
-  "PATCH /crm/objects/2026-09/postal_mail/{postalMailId}": {
-    name: "updatePostalMail",
-    change: "update",
-  },
-
   // Products
   "DELETE /crm/objects/2026-09/products/{productId}": { name: "archiveProduct", change: "delete" },
   "POST /crm/objects/2026-09/products/batch/archive": {
@@ -935,23 +857,6 @@ export const operations = {
   "POST /crm/objects/2026-09/tickets/search": { name: "searchTickets", change: "read" },
   "PATCH /crm/objects/2026-09/tickets/{ticketId}": { name: "updateTicket", change: "update" },
 
-  // Users
-  "DELETE /crm/objects/2026-09/users/{userId}": { name: "archiveUser", change: "delete" },
-  "POST /crm/objects/2026-09/users/batch/archive": { name: "batchArchiveUsers", change: "delete" },
-  "POST /crm/objects/2026-09/users/batch/create": { name: "batchCreateUsers", change: "create" },
-  "POST /crm/objects/2026-09/users/batch/read": { name: "batchReadUsers", change: "read" },
-  "POST /crm/objects/2026-09/users/batch/update": { name: "batchUpdateUsers", change: "update" },
-  "POST /crm/objects/2026-09/users/batch/upsert": { name: "batchUpsertUsers", change: "update" },
-  "POST /crm/objects/2026-09/users": { name: "createUser", change: "create" },
-  "GET /crm/objects/2026-09/users/{userId}": { name: "getUser" },
-  "GET /crm/objects/2026-09/users/{userId}/associations/{toObjectType}": {
-    name: "listUserAssociations",
-  },
-  "GET /crm/objects/2026-09/users": { name: "listUsers" },
-  "POST /crm/objects/2026-09/users/merge": { name: "mergeUsers", change: "delete" },
-  "POST /crm/objects/2026-09/users/search": { name: "searchUsers", change: "read" },
-  "PATCH /crm/objects/2026-09/users/{userId}": { name: "updateUser", change: "update" },
-
   // Account and owners
   "GET /account-info/2026-09/details": { name: "getAccountDetails" },
   "GET /crm/owners/2026-09": { name: "listOwners" },
@@ -1002,16 +907,6 @@ export const operations = {
   "GET /crm-object-schemas/2026-09/schemas/{objectType}": { name: "getSchema" },
   "GET /crm-object-schemas/2026-09/schemas": { name: "listSchemas" },
 
-  // Email templates
-  "POST /automation/email-templates/2026-09": { name: "createEmailTemplate", change: "create" },
-  "GET /automation/email-templates/2026-09/{templateId}": { name: "getEmailTemplate" },
-  "GET /automation/email-templates/2026-09/folders": { name: "listEmailTemplateFolders" },
-  "GET /automation/email-templates/2026-09": { name: "listEmailTemplates" },
-  "PATCH /automation/email-templates/2026-09/{templateId}": {
-    name: "updateEmailTemplate",
-    change: "update",
-  },
-
   // Meetings scheduler
   "POST /scheduler/2026-09/meetings/meeting-links/book": { name: "bookMeeting", change: "send" },
   "POST /scheduler/2026-09/meetings/calendar": { name: "createCalendarMeeting", change: "send" },
@@ -1023,17 +918,11 @@ export const operations = {
   },
   "GET /scheduler/2026-09/meetings/meeting-links": { name: "listMeetingLinks" },
 
-  // Pipelines and their stages
-  "GET /crm/pipelines/2026-09/{objectType}/{pipelineId}": { name: "getPipeline" },
-  "GET /crm/pipelines/2026-09/{objectType}/{pipelineId}/audit": { name: "getPipelineAudit" },
+  // Pipeline stages
   "GET /crm/pipelines/2026-09/{objectType}/{pipelineId}/stages/{stageId}": {
     name: "getPipelineStage",
   },
-  "GET /crm/pipelines/2026-09/{objectType}/{pipelineId}/stages/{stageId}/audit": {
-    name: "getPipelineStageAudit",
-  },
   "GET /crm/pipelines/2026-09/{objectType}/{pipelineId}/stages": { name: "listPipelineStages" },
-  "GET /crm/pipelines/2026-09/{objectType}": { name: "listPipelines" },
 
   // Properties and property groups
   "POST /crm/properties/2026-09/{objectType}/batch/create": {

@@ -1,6 +1,6 @@
 ---
 name: HubSpot
-description: Work with HubSpot contacts, companies, deals, tickets, activities, properties, pipelines, reports, sequences and workflows with each person's own HubSpot permissions, with typed results.
+description: Work with HubSpot contacts, companies, deals, tickets, activities, properties, pipeline stages, reports, sequences and workflows with each person's own HubSpot permissions, with typed results.
 secretHelp:
   HUBSPOT_CLIENT_ID: >-
     In HubSpot, open Development, your project and its app, and copy the Client ID from the app's Auth tab.
@@ -9,9 +9,9 @@ secretHelp:
 ---
 
 Work with contacts, companies, deals, tickets and the rest of your CRM, notes,
-tasks, calls, emails and meetings, properties, pipelines, dashboards and
-reports, sequences, email templates and workflows from your agents and apps. Each person connects their
-own HubSpot user and acts with their HubSpot permissions.
+tasks, calls, emails and meetings, properties, pipeline stages, dashboards and
+reports, sequences and workflows from your agents and apps. Each person
+connects their own HubSpot user and acts with their HubSpot permissions.
 
 ## Set up
 

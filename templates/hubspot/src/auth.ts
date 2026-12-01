@@ -15,8 +15,6 @@ import { ensureUser } from "./database.ts";
  * approves it, and refuses to deploy an app that requests them otherwise.
  */
 export const scopes = [
-  "automation.email_templates.read",
-  "automation.email_templates.write",
   "automation.sequences.create",
   "automation.sequences.delete",
   "automation.sequences.edit",
