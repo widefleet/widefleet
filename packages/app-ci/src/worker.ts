@@ -4,14 +4,29 @@
 // reads of its app's repository and the control plane calls of `widefleet
 // deploy` for its app, which the Outbound entrypoint authorizes. Only the
 // control plane reaches the CI, through a service binding to `AppCi`.
+//
+// It also adds packages to a project's package.json and lockfile with the pnpm
+// of the build image, for agents that edit a project without a computer. That
+// container reaches only the npm registry and receives no credentials.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { sourceCredential } from "@platform/contracts";
-import { ciBuildRequest, ciBuildResult } from "@platform/contracts/builds";
+import {
+  ciBuildRequest,
+  ciBuildResult,
+  ciLockRequest,
+  ciLockResult,
+} from "@platform/contracts/builds";
 import { z } from "zod";
 
 const registry = "registry.npmjs.org";
 
 const source = "/build/source";
+
+// Where a resolution writes the project files it was given.
+const project = "/build/project";
+
+// A lockfile a resolution returns is at most this large, as one it takes.
+const fileLimit = 8 * 1024 * 1024;
 
 // Intercepted HTTPS is signed with the Containers CA. Commands do not inherit
 // the environment of start(), so each command receives it.
@@ -42,7 +57,10 @@ interface OutboundProps {
 }
 
 interface BuildSandboxState extends DurableObjectState {
-  readonly exports: { Outbound: (options: { props: OutboundProps }) => Fetcher };
+  readonly exports: {
+    Outbound: (options: { props: OutboundProps }) => Fetcher;
+    RegistryOutbound: (options: { props: Record<string, never> }) => Fetcher;
+  };
 }
 
 const denied = (request: Request) =>
@@ -147,7 +165,19 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
   }
 }
 
-/** One build, named by its ID, and the container it runs in. */
+/** The HTTP and HTTPS requests of a resolution: the npm registry only. */
+export class RegistryOutbound extends WorkerEntrypoint<Env, Record<string, never>> {
+  override async fetch(request: Request) {
+    const url = new URL(request.url);
+
+    if (url.protocol === "https:" && url.hostname === registry)
+      return fetch(request, { redirect: "manual" });
+
+    return denied(request);
+  }
+}
+
+/** One build or resolution, named by its ID, and the container it runs in. */
 export class BuildSandbox extends DurableObject<Env> {
   readonly #container: Container;
 
@@ -183,6 +213,208 @@ export class BuildSandbox extends DurableObject<Env> {
   /** The outcome of a build that ran, waiting for one that is running. */
   result() {
     return this.#current ?? this.#recorded();
+  }
+
+  #locking: Promise<z.infer<typeof ciLockResult>> | undefined;
+
+  /** Adds packages to a project's dependency files; a repeated call joins the run in progress. */
+  lock(request: z.infer<typeof ciLockRequest>) {
+    this.#locking ??= this.#lock(request).finally(() => {
+      this.#locking = undefined;
+    });
+
+    return this.#locking;
+  }
+
+  /**
+   * Runs a command in the container. Only the end of its output is kept, however
+   * much it prints; `output` receives all of it.
+   */
+  async #exec(
+    argv: string[],
+    options: {
+      cwd: string;
+      env: Record<string, string>;
+      signal: AbortSignal;
+      stdin?: ReadableStream | undefined;
+      limit?: number;
+      output?: ((chunk: string) => void) | undefined;
+    },
+  ) {
+    const { cwd, env, signal, stdin, limit = logLimit, output } = options;
+
+    const execution: ContainerExecOptions = {
+      cwd,
+      env,
+      stdout: "pipe",
+      stderr: "combined",
+      signal,
+    };
+
+    if (stdin) execution.stdin = stdin;
+
+    const process = await this.#container.exec(argv, execution);
+
+    let text = "";
+
+    if (process.stdout)
+      for await (const chunk of process.stdout.pipeThrough(new TextDecoderStream())) {
+        text = `${text}${chunk}`.slice(-limit);
+        output?.(chunk);
+      }
+
+    return { text, exitCode: await process.exitCode };
+  }
+
+  // The container gets the project's dependency files and nothing else. pnpm adds
+  // the packages to package.json and resolves the lockfile without installing
+  // them, so no package code runs.
+  async #lock(request: z.infer<typeof ciLockRequest>) {
+    if (this.#container.running) await this.#container.destroy();
+
+    const image = this.#container.images["build"];
+
+    if (!image) throw new Error("The build image is not configured");
+
+    const environment = {
+      CI: "true",
+      NODE_EXTRA_CA_CERTS: certificates,
+      SSL_CERT_FILE: certificates,
+    };
+
+    let log = "";
+
+    const deadlineAt = request.deadline;
+
+    // The alarm stops the container at the deadline even if this object restarts.
+    this.ctx.storage.kv.put("deadline", deadlineAt);
+    await this.ctx.storage.setAlarm(deadlineAt);
+
+    const deadline = new AbortController();
+
+    const timer = setTimeout(
+      () => {
+        deadline.abort();
+        void this.#container.destroy();
+      },
+      Math.max(0, deadlineAt - Date.now()),
+    );
+
+    let started: number | undefined;
+
+    const run = (argv: string[]) => {
+      log += `$ ${argv.join(" ")}\n`;
+
+      return this.#exec(argv, {
+        cwd: project,
+        env: environment,
+        signal: deadline.signal,
+        output: (chunk) => {
+          log = `${log}${chunk}`.slice(-logLimit);
+        },
+      });
+    };
+
+    // A file pnpm wrote, whole; one past the limit is refused rather than cut.
+    const read = async (name: string) => {
+      const { text, exitCode } = await this.#exec(["cat", `${project}/${name}`], {
+        cwd: project,
+        env: environment,
+        signal: deadline.signal,
+        limit: fileLimit + 1,
+      });
+
+      if (exitCode !== 0) throw new Error(`pnpm did not write ${name}`);
+
+      if (text.length > fileLimit) throw new Error(`${name} exceeds ${fileLimit} characters`);
+
+      return text;
+    };
+
+    const failed = (message: string) => ({
+      status: "failed" as const,
+      message:
+        deadline.signal.aborted || Date.now() >= deadlineAt
+          ? "The resolution did not finish in time"
+          : message,
+      log,
+    });
+
+    const result = await (async () => {
+      try {
+        if (Date.now() >= deadlineAt) return failed("");
+
+        const outbound = this.#exports.RegistryOutbound({ props: {} });
+
+        await this.#container.interceptOutboundHttps("*", outbound);
+        await this.#container.interceptAllOutboundHttp(outbound);
+
+        started = Date.now();
+        this.#container.start({ image, instance: "standard-2", enableInternet: false });
+
+        if (
+          (
+            await this.#exec(["mkdir", "-p", project], {
+              cwd: "/build",
+              env: environment,
+              signal: deadline.signal,
+            })
+          ).exitCode !== 0
+        )
+          return failed("The project directory could not be created");
+
+        for (const [name, content] of Object.entries(request.files)) {
+          if (content === undefined) continue;
+
+          const written = await this.#exec(["dd", `of=${project}/${name}`, "status=none"], {
+            cwd: project,
+            env: environment,
+            signal: deadline.signal,
+            stdin: new Blob([content]).stream(),
+          });
+
+          if (written.exitCode !== 0) return failed(`${name} could not be written`);
+        }
+
+        const add = await run([
+          "pnpm",
+          "add",
+          "--save-exact",
+          "--lockfile-only",
+          "--ignore-scripts",
+          "--",
+          ...request.packages,
+        ]);
+
+        // pnpm can write the lockfile before it fails, so only a success returns files.
+        if (add.exitCode !== 0) return failed(`pnpm add failed with exit code ${add.exitCode}`);
+
+        return {
+          status: "succeeded" as const,
+          files: {
+            "package.json": await read("package.json"),
+            "pnpm-lock.yaml": await read("pnpm-lock.yaml"),
+          },
+          log,
+        };
+      } catch (error) {
+        return failed(
+          `The resolution stopped: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      } finally {
+        clearTimeout(timer);
+
+        if (this.#container.running) await this.#container.destroy();
+      }
+    })();
+
+    await this.ctx.storage.deleteAlarm();
+    this.ctx.storage.kv.delete("deadline");
+
+    return ciLockResult.parse({
+      ...result,
+      seconds: started === undefined ? 0 : (Date.now() - started) / 1000,
+    });
   }
 
   // Intercepts last as long as the container, so each run registers them.
@@ -266,25 +498,16 @@ export class BuildSandbox extends DurableObject<Env> {
     const run = async (argv: string[], cwd: string, logged = true) => {
       if (logged) log += `$ ${argv.join(" ")}\n`;
 
-      const process = await this.#container.exec(argv, {
+      return this.#exec(argv, {
         cwd,
         env: environment,
-        stdout: "pipe",
-        stderr: "combined",
         signal: deadline.signal,
+        output: logged
+          ? (chunk) => {
+              log = `${log}${chunk}`.slice(-logLimit);
+            }
+          : undefined,
       });
-
-      // Only the end of the output is kept, however much a command prints.
-      let text = "";
-
-      if (process.stdout)
-        for await (const chunk of process.stdout.pipeThrough(new TextDecoderStream())) {
-          text = `${text}${chunk}`.slice(-logLimit);
-
-          if (logged) log = `${log}${chunk}`.slice(-logLimit);
-        }
-
-      return { text, exitCode: await process.exitCode };
     };
 
     // A command ended by the deadline fails like any other.
@@ -456,6 +679,12 @@ export class AppCi extends WorkerEntrypoint<Env> {
 
   result(id: string) {
     return this.env.BUILDS.getByName(id).result();
+  }
+
+  lock(input: z.input<typeof ciLockRequest>) {
+    const request = ciLockRequest.parse(input);
+
+    return this.env.BUILDS.getByName(request.id).lock(request);
   }
 
   release(id: string) {

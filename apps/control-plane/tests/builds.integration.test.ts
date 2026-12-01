@@ -1,5 +1,12 @@
 import * as contract from "@platform/contracts";
-import { ciBuildResult, ciBuildTimeLimit, type ciBuildRequest } from "@platform/contracts/builds";
+import {
+  ciBuildResult,
+  ciBuildTimeLimit,
+  ciLockTimeLimit,
+  type ciBuildRequest,
+  type ciLockRequest,
+  type ciLockResult,
+} from "@platform/contracts/builds";
 import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -180,7 +187,44 @@ const ci = (result: (request: z.infer<typeof ciBuildRequest>) => Promise<Outcome
 
     if (outcome) outcomes.set(id, { ...outcome, log: "" });
   },
+  lock: (request) => resolve(request),
 });
+
+const lockRequests: z.infer<typeof ciLockRequest>[] = [];
+
+/** The CI's pnpm: what it returns for packages a project adds. */
+const defaultResolution = async (
+  request: z.infer<typeof ciLockRequest>,
+): Promise<z.infer<typeof ciLockResult>> => ({
+  status: "succeeded",
+  files: {
+    "package.json": JSON.stringify({ dependencies: { "date-fns": "4.1.0" } }),
+    "pnpm-lock.yaml": `lockfileVersion: '9.0'\n# ${request.packages.join(" ")}\n`,
+  },
+  log: "+ date-fns 4.1.0\n",
+  seconds: 12,
+});
+
+let resolution = defaultResolution;
+
+const resolve = async (request: z.infer<typeof ciLockRequest>) => {
+  lockRequests.push(request);
+
+  return resolution(request);
+};
+
+const files = {
+  "package.json": JSON.stringify({ dependencies: {} }),
+  "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+  "pnpm-workspace.yaml": "strictPeerDependencies: true\n",
+};
+
+const addDependencies = (appId: string, body: z.input<typeof contract.appDependenciesInput>) =>
+  api(`/apps/${appId}/dependencies`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 const succeeded = ci(async (request) => {
   expect((await deploy(request)).status).toBe(200);
@@ -232,6 +276,7 @@ beforeAll(async () => {
     encryption: environment.encryption,
     source,
     buildPolicy: policy,
+    ci: { lock: resolve },
     builds: {
       start: async (id) => {
         started.push(id);
@@ -283,6 +328,8 @@ beforeEach(async () => {
   admitted.length = 0;
   settled.length = 0;
   admission = () => ciBuildTimeLimit;
+  lockRequests.length = 0;
+  resolution = defaultResolution;
 });
 
 afterAll(async () => environment?.close());
@@ -865,4 +912,103 @@ it("keeps the reservation of builds that end without the CI's time", async () =>
         .where(eq(appBuilds.appId, app.id))
     ).map(({ status }) => status),
   ).toEqual(["failed", "failed"]);
+});
+
+it("adds packages with the CI's pnpm and settles the container time it used", async () => {
+  const app = await createApp("add-dependencies");
+  const before = Date.now();
+
+  const response = await addDependencies(app.id, { files, packages: ["date-fns", "dayjs@^1"] });
+
+  expect(response.status).toBe(200);
+  expect(contract.appDependencies.parse(await response.json())).toEqual({
+    files: {
+      "package.json": JSON.stringify({ dependencies: { "date-fns": "4.1.0" } }),
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n# date-fns dayjs@^1\n",
+    },
+    log: "+ date-fns 4.1.0\n",
+  });
+
+  const [request] = lockRequests;
+
+  expect(request?.files).toEqual(files);
+  expect(request?.packages).toEqual(["date-fns", "dayjs@^1"]);
+  // A resolution runs at most its own time limit, however much the installation admits.
+  expect(request?.deadline).toBeGreaterThanOrEqual(before + ciLockTimeLimit * 1000);
+  expect(request?.deadline).toBeLessThanOrEqual(Date.now() + ciLockTimeLimit * 1000);
+  expect(admitted).toEqual([
+    { id: request?.id, organizationId: environment.application.organizationId, appId: app.id },
+  ]);
+  expect(settled).toEqual([{ id: request?.id, seconds: 12 }]);
+  // Resolving packages starts no build.
+  expect(started).toEqual([]);
+});
+
+it("returns pnpm's message when it cannot add the packages", async () => {
+  const app = await createApp("unmet-peer");
+
+  resolution = async () => ({
+    status: "failed",
+    message: "pnpm add failed with exit code 1",
+    log: "[ERR_PNPM_PEER_DEP_ISSUES] Unmet peer dependencies\n✕ unmet peer svelte\n",
+    seconds: 9,
+  });
+
+  const response = await addDependencies(app.id, { files, packages: ["vaul-svelte"] });
+
+  expect(response.status).toBe(400);
+  expect(await response.text()).toMatch(/unmet peer svelte/);
+  expect(settled).toEqual([{ id: lockRequests[0]?.id, seconds: 9 }]);
+});
+
+it("resolves only packages the installation admits time for", async () => {
+  const app = await createApp("refused-dependencies");
+
+  admission = () => new InvalidOperation({ code: "FORBIDDEN", message: "Builds are not enabled" });
+
+  const refused = await addDependencies(app.id, { files, packages: ["date-fns"] });
+
+  expect(refused.status).toBe(403);
+  expect(lockRequests).toEqual([]);
+
+  // Less admitted time than the limit stops the resolution earlier.
+  admission = () => 90;
+
+  const before = Date.now();
+
+  expect((await addDependencies(app.id, { files, packages: ["date-fns"] })).status).toBe(200);
+  expect(lockRequests[0]?.deadline).toBeGreaterThanOrEqual(before + 90 * 1000);
+  expect(lockRequests[0]?.deadline).toBeLessThanOrEqual(Date.now() + 90 * 1000);
+});
+
+it("keeps the reservation of a resolution that ends without the CI's time", async () => {
+  const app = await createApp("lost-resolution");
+
+  resolution = async () => {
+    throw new Error("The CI restarted");
+  };
+
+  expect((await addDependencies(app.id, { files, packages: ["date-fns"] })).status).toBe(500);
+  expect(admitted).toHaveLength(1);
+  expect(settled).toEqual([]);
+});
+
+it("adds only packages of the npm registry, to apps the caller may build", async () => {
+  const app = await createApp("registry-packages");
+
+  for (const packages of [
+    ["git+https://example.test/package.git"],
+    ["file:../package"],
+    ["package@npm:other"],
+    ["--registry=https://example.test"],
+    ["https://example.test/package.tgz"],
+    [],
+  ])
+    expect((await addDependencies(app.id, { files, packages })).status).toBe(400);
+
+  expect(
+    (await addDependencies(crypto.randomUUID(), { files, packages: ["date-fns"] })).status,
+  ).toBe(404);
+  expect(lockRequests).toEqual([]);
+  expect(admitted).toEqual([]);
 });

@@ -172,6 +172,46 @@ export const appBuildInput = z.strictObject({
   directory: sourceRevision.shape.directory.optional(),
 });
 
+/**
+ * A package from the npm registry, optionally with a version, range or tag, as
+ * `pnpm add` takes it. Protocols, URLs and paths are not packages of the registry.
+ */
+export const registryPackage = z
+  .string()
+  .max(256)
+  .regex(
+    /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@[a-zA-Z0-9.^~<>=|*+ -]+)?$/,
+    "Name a package of the npm registry, optionally with @version",
+  );
+
+/** The files pnpm resolves a project's dependencies from. */
+export const dependencyFiles = z.strictObject({
+  "package.json": z
+    .string()
+    .min(1)
+    .max(1024 * 1024),
+  "pnpm-lock.yaml": z
+    .string()
+    .min(1)
+    .max(8 * 1024 * 1024),
+  "pnpm-workspace.yaml": z
+    .string()
+    .max(1024 * 1024)
+    .optional(),
+});
+
+/** Packages to add to a project, with the project's dependency files. */
+export const appDependenciesInput = z.strictObject({
+  files: dependencyFiles,
+  packages: z.array(registryPackage).min(1).max(20),
+});
+
+/** The project's package.json and lockfile with the added packages, and pnpm's output. */
+export const appDependencies = z.strictObject({
+  files: dependencyFiles.pick({ "package.json": true, "pnpm-lock.yaml": true }),
+  log: z.string(),
+});
+
 export const deploymentEvent = z.strictObject({
   id: z.number().int(),
   deploymentId: identifier,

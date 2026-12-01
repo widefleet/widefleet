@@ -1,10 +1,13 @@
 // The builders' APIs. The app builder receives an app project's source files
 // and returns the Worker module, its source map and its metadata, as
 // `widefleet deploy` would upload them. The app CI runs `widefleet deploy` on a
-// commit from Widefleet Git.
+// commit from Widefleet Git, and resolves the packages a project adds with pnpm.
 import { z } from "zod";
 import {
+  appDependencies,
+  appDependenciesInput,
   appIconSource,
+  dependencyFiles,
   identifier,
   sourceCredential,
   sourceRevision,
@@ -128,5 +131,30 @@ const seconds = z.number().nonnegative();
 
 export const ciBuildResult = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("succeeded"), log: z.string(), seconds }),
+  z.strictObject({ status: z.literal("failed"), message: z.string(), log: z.string(), seconds }),
+]);
+
+/** The longest a dependency resolution runs, in seconds, counted from when it starts. */
+export const ciLockTimeLimit = 5 * 60;
+
+/**
+ * Packages for the app CI to add to a project with `pnpm add --lockfile-only`,
+ * without installing them or running their scripts.
+ */
+export const ciLockRequest = z.strictObject({
+  id: z.uuid(),
+  files: dependencyFiles,
+  packages: appDependenciesInput.shape.packages,
+  /** When the resolution stops in milliseconds since the epoch. */
+  deadline: z.int().positive(),
+});
+
+export const ciLockResult = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("succeeded"),
+    files: appDependencies.shape.files,
+    log: z.string(),
+    seconds,
+  }),
   z.strictObject({ status: z.literal("failed"), message: z.string(), log: z.string(), seconds }),
 ]);
