@@ -1,7 +1,7 @@
 ---
 title: Company sign-in settings
 description: Configure company sign-in through the CLI or API, manage credentials and check OpenID Connect requirements.
-lastModified: 2026-11-15
+lastModified: 2026-12-01
 ---
 
 For setup through the browser, follow [Set up company sign-in](/guides/company-sign-in).
@@ -89,7 +89,7 @@ subject claims.
 
 ### Directory credentials
 
-For optional Entra group search, set the exported `directory` field to:
+For the optional Entra directory connection, set the exported `directory` field to:
 
 ```json
 {
@@ -99,14 +99,31 @@ For optional Entra group search, set the exported `directory` field to:
 ```
 
 The registration must be in the same tenant and have the Microsoft Graph
-`GroupMember.Read.All` application permission with administrator consent.
+`User.Read.All` and `GroupMember.Read.All` application permissions with
+administrator consent.
 App membership checks use the sign-in registration's delegated `User.Read`
 permission independently of this search connection.
 
-This Entra connection supports `widefleet groups search "Finance" --json` and
-`GET /api/v1/groups?query=Finance`. Results contain `id`, `name`, `description`,
-`source` and a `hasMore` flag. Narrow the query when `hasMore` is true.
-API access requires `platform:read`.
+This Entra connection supports `widefleet people search "Ana" --json`,
+`widefleet groups search "Finance" --json`, `GET /api/v1/people?query=Ana` and
+`GET /api/v1/groups?query=Finance`. Without a query, they list everyone or every
+group. Results contain a `cursor`; pass it with `--cursor` or `cursor=` and the same
+query to read the next page, until it is `null`. `POST /api/v1/people/lookup` and
+`POST /api/v1/groups/lookup` take `{ "ids": [...] }`. API access requires
+`platform:read`.
+
+Person fields that apps receive from the directory are set in `directoryFields`:
+
+```json
+[
+  { "name": "personnelNumber", "source": "employeeId" },
+  { "name": "costCenter", "source": "employeeOrgData.costCenter" }
+]
+```
+
+`source` is a Microsoft Graph user property that Graph returns when it lists users,
+or one value inside it after a dot. A settings file without `directoryFields` keeps
+the saved fields.
 
 ### Optional Google group access
 

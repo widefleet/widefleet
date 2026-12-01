@@ -1,7 +1,7 @@
 ---
 title: Set up company sign-in
 description: Connect Microsoft Entra, Google Workspace or another identity provider, then check that colleagues can sign in and open the right apps.
-lastModified: 2026-11-15
+lastModified: 2026-12-01
 ---
 
 Connect your company's login so colleagues can use their work accounts for
@@ -62,17 +62,32 @@ Microsoft's [assignment guide](https://learn.microsoft.com/en-us/entra/identity/
 People admitted by this application can join your Widefleet organization as
 Members. You will choose who may open each published app separately.
 
-### Enable searching for groups by name
+### Connect the directory
 
-This is optional. Without it, app owners can enter group IDs from Entra when
-setting app access.
+This is optional. With it, apps can list your colleagues, for example to assign
+tasks, and app owners find groups by name. Without it, app owners enter group IDs
+from Entra when setting app access.
 
 1. Choose an app registration in the same tenant; you can use the Widefleet
-   registration above. Add Microsoft Graph's **GroupMember.Read.All** application
-   permission and grant administrator consent.
+   registration above. Add Microsoft Graph's **User.Read.All** and
+   **GroupMember.Read.All** application permissions and grant administrator consent.
 2. Create a client secret for that registration.
-3. In Widefleet, expand **Directory search** and enable **Connect Microsoft Graph**.
+3. In Widefleet, open **Advanced settings**, find **Directory** and enable **Connect Microsoft Graph**.
 4. Enter its **Directory client ID** and **Directory client secret**, then **Save**.
+
+### Give apps more person fields
+
+Apps receive each person's name, email address, job title and department. To add
+more, such as a personnel number, open **Person fields** on the Company sign-in
+page and choose **Add field**:
+
+- **Name in apps** is the name app code uses, such as `personnelNumber`.
+- **Entra property** is the Microsoft Graph user property it comes from, such as
+  `employeeId`, a directory extension such as `extension_APPID_badgeNumber`, or a
+  value inside a property such as `onPremisesExtensionAttributes.extensionAttribute1`.
+
+Apps receive the values in each person's `fields`. Agents see them in the results of
+`widefleet people search --json`.
 
 Continue with [verify and activate](#verify-and-activate).
 

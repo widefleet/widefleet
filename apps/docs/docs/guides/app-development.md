@@ -1,7 +1,7 @@
 ---
 title: App development
 description: Develop an independent app with identity, storage and platform integrations.
-lastModified: 2026-11-29
+lastModified: 2026-12-01
 ---
 
 Start with an [installed CLI and a generated app](/getting-started/installation). SvelteKit is the default; the [CLI template option](/reference/cli#create-a-project) also supports TanStack Start for React. Both starters are independent projects with no workspace dependencies and include D1 notes, private R2 photos and platform error reporting.
@@ -21,6 +21,34 @@ For example, a TanStack Start server function can return the current user:
 import { createServerFn } from "@tanstack/react-start";
 
 export const getCurrentUser = createServerFn().handler(({ context }) => context.user);
+```
+
+## People and groups
+
+The verified identity carries the person's `id` and the IDs of their `groups`. To let people choose colleagues, for example to assign a task, search the organization's people with the `WIDEFLEET_DIRECTORY` binding in server code. Every deployed app has it; do not declare it in `wrangler.jsonc`.
+
+```ts
+const { people, cursor } = await env.WIDEFLEET_DIRECTORY.searchPeople({ query: "Ali", limit: 25 });
+const { people: assignees } = await env.WIDEFLEET_DIRECTORY.getPeople({ ids: ["PERSON_ID"] });
+```
+
+Each person has `id`, `name`, `email`, `jobTitle`, `department`, `picture` and the [person fields](/guides/company-sign-in#give-apps-more-person-fields) your administrators set up. `picture` is a path on the app's own host for an `<img>`; show initials when it does not load. Store the `id`: it is the `id` the same person has when they open the app. Without `query`, `searchPeople` lists everyone; pass the returned `cursor` with the same query to read the next page. `getPeople` returns current names for stored IDs. With Microsoft Entra, people come from the [directory connection](/guides/company-sign-in#connect-the-directory); with Widefleet sign-in, they are the organization's members. Cron jobs, queues and workflows can use the binding too.
+
+Apps can let people choose groups the same way, for example to share a view with a team. `searchGroups` lists or searches the organization's groups a page at a time, and `getGroups` returns current names for stored group IDs:
+
+```ts
+const { groups, cursor } = await env.WIDEFLEET_DIRECTORY.searchGroups({ query: "Purch" });
+const { groups: sharedWith } = await env.WIDEFLEET_DIRECTORY.getGroups({ ids: ["GROUP_ID"] });
+```
+
+Each group has `id`, `name`, `description` and `source`. Store the `id`: members of the group carry it in their `groups`. With Microsoft Entra, groups come from the [directory connection](/guides/company-sign-in#connect-the-directory).
+
+Agents use the same directory while they build: `widefleet people search --json` and `widefleet groups search --json` in the CLI, and `searchPeople`, `getPeople`, `searchGroups` and `getGroups` on the Widefleet MCP server, return exactly what the app receives.
+
+When the app itself decides which group may use a part, list the organization's groups and their IDs with `widefleet groups search`, or add a name to narrow the list, and put the ID in the code. Either way, check the group in server code for every protected action, not only by hiding pages:
+
+```ts
+if (!locals.user.groups.includes("GROUP_ID")) error(403, "Only purchasing can approve orders");
 ```
 
 Preserve the generated authentication and error hooks. In TanStack Start, keep the CSRF middleware in `src/start.ts`; the verified identity comes from `src/server.ts`. App SSO strips request cookies and response `Set-Cookie` headers, so apps cannot use their own server-side cookie sessions.
