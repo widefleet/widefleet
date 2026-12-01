@@ -265,6 +265,8 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
       const app = { ...snapshot(appId, code, version), ...changes };
       const response = await request("/seed", { app, source: code, assets, documentation });
       expect(response.status, await response.clone().text()).toBe(200);
+      // HTTP requests reuse a hostname's publication for up to one second.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
 
       return app;
     };
