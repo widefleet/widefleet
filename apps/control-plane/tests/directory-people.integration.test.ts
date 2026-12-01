@@ -171,6 +171,13 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       cursor: null,
     });
 
+    // A cursor continues only the list it came from.
+    const page = (await directory().people.search(organizationId, { limit: 1 })).unwrap();
+    const crossed = await groups.search(organizationId, { limit: 1, cursor: page.cursor ?? "" });
+    expect(crossed.isErr() && crossed.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
+
     expect(
       (
         await groups.lookup(organizationId, { ids: [sales, foreign, "unknown", purchasing] })

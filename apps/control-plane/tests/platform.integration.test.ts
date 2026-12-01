@@ -551,9 +551,9 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         "",
         {
           query: "Alice",
-          cursor: Buffer.from(JSON.stringify({ query: "Alice", next: elsewhere })).toString(
-            "base64url",
-          ),
+          cursor: Buffer.from(
+            JSON.stringify({ list: "people", query: "Alice", next: elsewhere }),
+          ).toString("base64url"),
         },
         statement,
       );

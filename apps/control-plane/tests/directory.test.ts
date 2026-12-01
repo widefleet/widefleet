@@ -197,7 +197,11 @@ describe("company directory", () => {
     expect(requests[1]?.href).toBe("https://graph.microsoft.com/v1.0/groups?$skiptoken=next");
 
     const users = Buffer.from(
-      JSON.stringify({ query: null, next: "https://graph.microsoft.com/v1.0/users" }),
+      JSON.stringify({
+        list: "groups",
+        query: null,
+        next: "https://graph.microsoft.com/v1.0/users",
+      }),
     ).toString("base64url");
 
     const rejected = await directory.search(creator, { limit: 1, cursor: users });
@@ -227,6 +231,8 @@ describe("company directory", () => {
 
         expect(request.headers.get("authorization")).toBe("Bearer fixture-token");
         expect(new URL(request.url).searchParams.get("$search")).toBe('"displayName:Einkauf"');
+        // Graph v1.0 finds names with "&" only with the current search behavior.
+        expect(request.headers.get("prefer")).toBe("legacySearch=false");
 
         expect(new URL(request.url).searchParams.get("$top")).toBe("1");
 
@@ -263,6 +269,7 @@ describe("company directory", () => {
           ],
           cursor: Buffer.from(
             JSON.stringify({
+              list: "groups",
               query: "Einkauf",
               next: "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
             }),

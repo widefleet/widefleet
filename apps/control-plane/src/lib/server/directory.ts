@@ -73,18 +73,24 @@ const releaseBody = (response: Response) => {
 const invalidCursor = () =>
   new DirectoryUnavailable({ message: "The cursor is not valid for this search; search again." });
 
-// A cursor continues one search: it repeats the query it was issued for, and a page of
-// Graph's own list or an offset into Widefleet's records.
+// A cursor continues one search: it repeats the list and query it was issued for, and a
+// page of Graph's own list or an offset into Widefleet's records.
 const cursorState = z.strictObject({
+  list: z.enum(["people", "groups"]),
   query: z.string().nullable(),
   next: z.url().optional(),
   offset: z.number().int().min(0).optional(),
 });
 
-const writeCursor = (query: string | undefined, page: Omit<z.infer<typeof cursorState>, "query">) =>
-  base64url.encode(JSON.stringify({ query: query ?? null, ...page }));
+type List = z.infer<typeof cursorState>["list"];
 
-const readCursor = (cursor: string, query: string | undefined) => {
+const writeCursor = (
+  list: List,
+  query: string | undefined,
+  page: Omit<z.infer<typeof cursorState>, "list" | "query">,
+) => base64url.encode(JSON.stringify({ list, query: query ?? null, ...page }));
+
+const readCursor = (cursor: string, list: List, query: string | undefined) => {
   let state: z.infer<typeof cursorState> | undefined;
 
   try {
@@ -95,28 +101,28 @@ const readCursor = (cursor: string, query: string | undefined) => {
     throw invalidCursor();
   }
 
-  if (!state || state.query !== (query ?? null)) throw invalidCursor();
+  if (!state || state.list !== list || state.query !== (query ?? null)) throw invalidCursor();
 
   return state;
 };
 
 // Only the list the search reads may be continued, so its token never leaves Graph.
-const nextPage = (cursor: string, query: string | undefined, list: string) => {
-  const { next } = readCursor(cursor, query);
+const nextPage = (cursor: string, list: List, query: string | undefined, url: string) => {
+  const { next } = readCursor(cursor, list, query);
 
   if (!next) throw invalidCursor();
-  const url = new URL(next);
+  const page = new URL(next);
 
   if (
-    url.origin !== new URL(list).origin ||
-    url.pathname !== new URL(list).pathname ||
-    url.username ||
-    url.password ||
-    url.hash
+    page.origin !== new URL(url).origin ||
+    page.pathname !== new URL(url).pathname ||
+    page.username ||
+    page.password ||
+    page.hash
   )
     throw invalidCursor();
 
-  return url;
+  return page;
 };
 
 const chunks = <T>(values: T[], size: number) =>
@@ -197,10 +203,15 @@ const createCompanyDirectory = (
     }
   };
 
-  // Advanced queries ($search, or $filter with $orderby) need eventual consistency.
+  // Advanced queries ($search, or $filter with $orderby) need eventual consistency. Graph
+  // v1.0 searches for names with "&" only with the current search behavior.
   const graph = async (url: URL, permission: string) => {
     const response = await request(url, {
-      headers: { authorization: `Bearer ${await accessToken()}`, ConsistencyLevel: "eventual" },
+      headers: {
+        authorization: `Bearer ${await accessToken()}`,
+        ConsistencyLevel: "eventual",
+        Prefer: "legacySearch=false",
+      },
       redirect: noRedirect,
       signal: AbortSignal.timeout(10_000),
     });
@@ -248,7 +259,7 @@ const createCompanyDirectory = (
         const query = groupSearch.parse(input);
         let url = new URL(graphGroupsUrl);
 
-        if (query.cursor) url = nextPage(query.cursor, query.query, graphGroupsUrl);
+        if (query.cursor) url = nextPage(query.cursor, "groups", query.query, graphGroupsUrl);
         else {
           url.searchParams.set("$select", graphGroupFields);
           url.searchParams.set("$top", String(query.limit));
@@ -265,7 +276,7 @@ const createCompanyDirectory = (
 
         return groupSearchResult.parse({
           groups: result.value.map(group(provider.label)),
-          cursor: next ? writeCursor(query.query, { next }) : null,
+          cursor: next ? writeCursor("groups", query.query, { next }) : null,
         });
       }),
     lookup: (input: z.infer<typeof groupLookup>) =>
@@ -309,7 +320,7 @@ const createCompanyDirectory = (
         const query = peopleSearch.parse(input);
         let url = new URL(graphUsersUrl);
 
-        if (query.cursor) url = nextPage(query.cursor, query.query, graphUsersUrl);
+        if (query.cursor) url = nextPage(query.cursor, "people", query.query, graphUsersUrl);
         else {
           url.searchParams.set("$filter", "accountEnabled eq true");
           url.searchParams.set("$select", graphUserFields);
@@ -330,7 +341,7 @@ const createCompanyDirectory = (
 
         return peopleSearchResult.parse({
           people: result.value.map(person),
-          cursor: next ? writeCursor(query.query, { next }) : null,
+          cursor: next ? writeCursor("people", query.query, { next }) : null,
         });
       }),
     lookup: (input: z.infer<typeof peopleLookup>) =>
@@ -360,9 +371,9 @@ const createCompanyDirectory = (
 };
 
 // Pages of Widefleet's own records continue at an offset.
-const readOffset = (cursor: string | undefined, query: string | undefined) => {
+const readOffset = (cursor: string | undefined, list: List, query: string | undefined) => {
   if (!cursor) return 0;
-  const { offset } = readCursor(cursor, query);
+  const { offset } = readCursor(cursor, list, query);
 
   if (offset === undefined) throw invalidCursor();
 
@@ -389,14 +400,14 @@ const createTeamGroups = (members: MemberDirectory, organizationId: string) => (
     Result.tryPromise({
       try: async () => {
         const query = groupSearch.parse(input);
-        const offset = readOffset(query.cursor, query.query);
+        const offset = readOffset(query.cursor, "groups", query.query);
         const rows = await members.teams(organizationId, query.query, offset, query.limit);
 
         return groupSearchResult.parse({
           groups: rows.slice(0, query.limit).map(team),
           cursor:
             rows.length > query.limit
-              ? writeCursor(query.query, { offset: offset + query.limit })
+              ? writeCursor("groups", query.query, { offset: offset + query.limit })
               : null,
         });
       },
@@ -423,14 +434,16 @@ const createMemberPeople = (members: MemberDirectory, organizationId: string) =>
     Result.tryPromise({
       try: async () => {
         const query = peopleSearch.parse(input);
-        const offset = readOffset(query.cursor, query.query);
+        const offset = readOffset(query.cursor, "people", query.query);
 
         const rows = await members.search(organizationId, query.query, offset, query.limit);
         const more = rows.length > query.limit;
 
         return peopleSearchResult.parse({
           people: rows.slice(0, query.limit),
-          cursor: more ? writeCursor(query.query, { offset: offset + query.limit }) : null,
+          cursor: more
+            ? writeCursor("people", query.query, { offset: offset + query.limit })
+            : null,
         });
       },
       catch: (cause) =>
