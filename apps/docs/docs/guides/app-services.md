@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: Expose app APIs, connect callers and keep provider secrets private.
-lastModified: 2026-11-27
+lastModified: 2026-12-01
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
@@ -242,29 +242,28 @@ the answers and the `requestState` it returned:
 
 - [MCP clients](/guides/mcp) show the question to the person and send the answers
   back on their own. The agent cannot answer in their place.
-- A calling app receives the question as the method's result, shows it in its own
-  interface and sends the answers with `withInput`:
+- When another app calls the method as the person, Widefleet shows the question in
+  a dialog on that person's open pages of the calling app. The calling app simply
+  awaits the method and receives its result after the person answered:
 
 ```ts
 const result = await env.OFFERS.send(offerId);
-
-if (result.resultType === "input_required") {
-  // Show result.inputRequests, then call again with the answers:
-  return env.OFFERS.withInput({ inputResponses, requestState: result.requestState }).send(offerId);
-}
 ```
 
-The calling app passes `requestState` back unchanged; Widefleet keeps its contents
-private to the service. Answers reach only the same method with the same
-arguments, for the same caller, within 24 hours, and accepted content matches the
-requested form. Make the confirmed action idempotent, for example by recording
+If the person closes their last page of the calling app, has none open or does not
+answer within five minutes, the method is called with every question cancelled
+(`action: "cancel"`) and returns its own result for that case. Questions from app
+calls require an app runtime released after 0.7.23.
+
+Widefleet keeps `requestState` private to the service. Answers reach only the same
+method with the same arguments, for the same caller, and accepted content matches
+the requested form. Make the confirmed action idempotent, for example by recording
 that the offer was sent, so a repeated answer has no second effect.
 
 - A call asks up to 8 questions. Each form has up to 32 `string`, `number`,
   `integer` or `boolean` fields, the primitive subset of MCP form elicitation.
   Strings support `enum`, `format`, length limits and defaults.
 - Questions take up to 16 KiB and `requestState` up to 8 KiB of JSON.
-- `withInput` is reserved on app bindings, so it cannot be a service method name.
 
 ## API availability and connection requests
 

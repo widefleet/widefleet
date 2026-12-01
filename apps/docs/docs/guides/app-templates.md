@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-11-27
+lastModified: 2026-12-01
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -122,9 +122,10 @@ their approval level on the app's page:
   such as a draft or a label, runs at once.
 - **Never ask**
 
-A method that asks returns `input_required`. MCP clients show the question to the
-person. A calling app shows it itself and answers with `withInput`, as described
-in [Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
+MCP clients show the question to the person. When an app calls the template as
+the person, Widefleet shows the question in a dialog on the app's open page, and
+the app receives the method's result once the person answered, as described in
+[Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
 
 ## Customize a template
 
