@@ -133,21 +133,6 @@ export const embeddingOrigins = z
 
 export const maxDirectoryFields = 20;
 
-// Microsoft Graph returns these user properties only for a single user, never in a list.
-const singleUserProperties = new Set([
-  "aboutMe",
-  "birthday",
-  "hireDate",
-  "interests",
-  "mailboxSettings",
-  "mySite",
-  "pastProjects",
-  "preferredName",
-  "responsibilities",
-  "schools",
-  "skills",
-]);
-
 /** A company directory property that apps receive with each person, under its own name. */
 export const directoryField = z.strictObject({
   name: z
@@ -166,10 +151,6 @@ export const directoryField = z.strictObject({
     .regex(
       /^[A-Za-z][A-Za-z0-9_]{0,255}(?:\.[A-Za-z][A-Za-z0-9_]{0,127})?$/,
       "Use a Microsoft Graph user property, such as employeeId",
-    )
-    .refine(
-      (source) => !singleUserProperties.has(source.split(".")[0] ?? ""),
-      "Microsoft Graph returns this property only for one user at a time, so apps cannot list it",
     ),
 });
 

@@ -297,7 +297,6 @@ describe("Platform setup and managed settings", () => {
     for (const invalid of [
       [{ name: "personnel number", source: "employeeId" }],
       [{ name: "personnelNumber", source: "https://graph.microsoft.com" }],
-      [{ name: "started", source: "hireDate" }],
       [
         { name: "same", source: "employeeId" },
         { name: "same", source: "jobTitle" },
