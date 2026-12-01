@@ -28,6 +28,7 @@
   import RestartDialog from "./RestartDialog.svelte";
   import SsoConnectionFields from "./SsoConnectionFields.svelte";
   import EmbeddingOrigins from "./EmbeddingOrigins.svelte";
+  import PersonFields from "./PersonFields.svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
 
   const workspace = getWorkspaceContext();
@@ -272,6 +273,7 @@
 
     {#if view.sso.appIdentityType === "entra"}
       <EmbeddingOrigins {view} {organizationId} {readonly} />
+      {#if view.settings.directory}<PersonFields {view} {organizationId} {readonly} />{/if}
     {/if}
 
     <section class="space-y-4 rounded-xl border p-6" aria-labelledby="test-title">

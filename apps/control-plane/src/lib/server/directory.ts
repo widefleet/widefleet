@@ -39,7 +39,8 @@ const graphGroups = z.object({
 
 const graphUsers = z.object({
   value: z.array(
-    z.object({
+    // Configured person fields add properties of their own.
+    z.looseObject({
       id: z.uuid(),
       displayName: z.string().max(512).nullable().optional(),
       mail: z.string().max(320).nullable().optional(),
@@ -50,7 +51,19 @@ const graphUsers = z.object({
   "@odata.nextLink": z.string().optional(),
 });
 
-const graphUserFields = "id,displayName,mail,jobTitle,department";
+const graphUserFields = ["id", "displayName", "mail", "jobTitle", "department"];
+
+// Apps receive scalar values as text and structured values as JSON.
+const fieldValue = z
+  .union([
+    z.string(),
+    z.number().transform(String),
+    z.boolean().transform(String),
+    z.json().transform((value) => JSON.stringify(value)),
+  ])
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
 
 const graphGroupFields = "id,displayName,description";
 
@@ -214,6 +227,16 @@ const createCompanyDirectory = (
       releaseBody(response);
 
       if (response.status === 401) token = undefined;
+
+      // Graph rejects a person field it cannot select in a list.
+      if (
+        (response.status === 400 || response.status === 501) &&
+        url.pathname === new URL(graphUsersUrl).pathname
+      )
+        throw new DirectoryUnavailable({
+          message:
+            "Microsoft Graph rejected the person fields. Check them in the company sign-in settings.",
+        });
       throw new DirectoryUnavailable({
         message:
           response.status === 403
@@ -298,6 +321,14 @@ const createCompanyDirectory = (
       }),
   };
 
+  // A configured field names a property, or one value inside it, such as an extension attribute.
+  const fields = () => credentials().client.fields;
+
+  const select = () =>
+    [...new Set([...graphUserFields, ...fields().map(({ source }) => source.split(".")[0])])].join(
+      ",",
+    );
+
   const person = (user: z.infer<typeof graphUsers>["value"][number]) => ({
     id: user.id,
     name: user.displayName ?? user.mail ?? "",
@@ -305,6 +336,21 @@ const createCompanyDirectory = (
     jobTitle: user.jobTitle ?? null,
     department: user.department ?? null,
     picture: picturePath(user.id),
+    fields: Object.fromEntries(
+      fields().map(({ name, source }) => {
+        const [property = "", inner] = source.split(".");
+        const value = user[property];
+
+        return [
+          name,
+          fieldValue.parse(
+            inner === undefined
+              ? value
+              : z.record(z.string(), z.json()).safeParse(value).data?.[inner],
+          ),
+        ];
+      }),
+    ),
   });
 
   const people = {
@@ -317,7 +363,7 @@ const createCompanyDirectory = (
         if (query.cursor) url = nextPage(query.cursor, "people", query.query, graphUsersUrl);
         else {
           url.searchParams.set("$filter", "accountEnabled eq true");
-          url.searchParams.set("$select", graphUserFields);
+          url.searchParams.set("$select", select());
           url.searchParams.set("$top", String(query.limit));
           url.searchParams.set("$orderby", "displayName");
           url.searchParams.set("$count", "true");
@@ -347,7 +393,7 @@ const createCompanyDirectory = (
           objectIds(ids).map(async (filter) => {
             const url = new URL(graphUsersUrl);
             url.searchParams.set("$filter", filter);
-            url.searchParams.set("$select", graphUserFields);
+            url.searchParams.set("$select", select());
 
             return graphUsers.parse(await graph(url, "User.Read.All")).value;
           }),

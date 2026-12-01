@@ -64,6 +64,8 @@ export const directoryPerson = z.strictObject({
   department: z.string().max(512).nullable(),
   /** The person's picture, which answers 404 while there is none to show. */
   picture: z.string().max(1024),
+  /** The directory fields an administrator set up, by their names. */
+  fields: z.record(z.string(), z.string().max(4096).nullable()),
 });
 
 export const peopleSearch = z.strictObject({

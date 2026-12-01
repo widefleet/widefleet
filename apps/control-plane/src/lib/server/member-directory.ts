@@ -48,6 +48,7 @@ const listed = (row: { id: string; name: string; email: string }) => ({
   jobTitle: null,
   department: null,
   picture: picturePath(row.id),
+  fields: {},
 });
 
 /**

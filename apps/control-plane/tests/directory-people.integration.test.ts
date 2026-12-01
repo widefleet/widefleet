@@ -74,6 +74,7 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     jobTitle: null,
     department: null,
     picture: `/oauth2/pictures/${people[key]}`,
+    fields: {},
   });
 
   it("lists verified members under the user IDs apps receive, a page at a time", async () => {

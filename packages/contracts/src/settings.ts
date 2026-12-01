@@ -131,17 +131,70 @@ export const embeddingOrigins = z
   .max(maxEmbeddingOrigins)
   .refine((origins) => new Set(origins).size === origins.length, "Enter each origin once");
 
+export const maxDirectoryFields = 20;
+
+// Microsoft Graph returns these user properties only for a single user, never in a list.
+const singleUserProperties = new Set([
+  "aboutMe",
+  "birthday",
+  "hireDate",
+  "interests",
+  "mailboxSettings",
+  "mySite",
+  "pastProjects",
+  "preferredName",
+  "responsibilities",
+  "schools",
+  "skills",
+]);
+
+/** A company directory property that apps receive with each person, under its own name. */
+export const directoryField = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .regex(
+      /^[A-Za-z][A-Za-z0-9_]{0,63}$/,
+      "Start the name with a letter and use only letters, digits and underscores",
+    ),
+  // A Microsoft Graph user property, such as a directory extension
+  // extension_APPID_name, or one value of a property such as
+  // onPremisesExtensionAttributes.extensionAttribute1.
+  source: z
+    .string()
+    .trim()
+    .regex(
+      /^[A-Za-z][A-Za-z0-9_]{0,255}(?:\.[A-Za-z][A-Za-z0-9_]{0,127})?$/,
+      "Use a Microsoft Graph user property, such as employeeId",
+    )
+    .refine(
+      (source) => !singleUserProperties.has(source.split(".")[0] ?? ""),
+      "Microsoft Graph returns this property only for one user at a time, so apps cannot list it",
+    ),
+});
+
+export const directoryFields = z
+  .array(directoryField)
+  .max(maxDirectoryFields)
+  .refine(
+    (fields) => new Set(fields.map(({ name }) => name)).size === fields.length,
+    "Use each field name once",
+  );
+
 export const installationSettings = z.strictObject({
   directory: client.nullable().default(null),
   externallyManaged: z.boolean().default(false),
   allowBrowserWorkers: z.boolean().optional(),
   embeddingOrigins: embeddingOrigins.default([]),
+  directoryFields: directoryFields.default([]),
 });
 
 export const settingsInput = installationSettings.extend({
   directory: clientInput.nullable().default(null),
   // An omitted list preserves the saved origins, so older settings files keep them.
   embeddingOrigins: embeddingOrigins.optional(),
+  // An omitted list preserves the saved fields, as for embedding origins.
+  directoryFields: directoryFields.optional(),
   sso: oidcProviderInput.nullable(),
 });
 

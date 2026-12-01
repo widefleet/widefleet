@@ -272,6 +272,43 @@ describe("Platform setup and managed settings", () => {
     expect((await input()).embeddingOrigins).toEqual([]);
   });
 
+  it("keeps directory person fields when a settings file omits them and hands them to the directory", async () => {
+    const update = async (directoryFields?: { name: string; source: string }[]) => {
+      const { directoryFields: _, ...current } = await input();
+
+      return environment.settings.update(
+        principal(),
+        { ...current, directoryFields, acknowledgeRestart: false },
+        true,
+        await organizationCredential(environment, principal()),
+      );
+    };
+
+    const fields = [
+      { name: "personnelNumber", source: "employeeId" },
+      { name: "costCenter", source: "employeeOrgData.costCenter" },
+      { name: "badge", source: "extension_0123456789abcdef0123456789abcdef_badgeNumber" },
+    ];
+
+    await expect(update(fields)).resolves.toMatchObject({ settings: { directoryFields: fields } });
+    await update();
+    expect((await input()).directoryFields).toEqual(fields);
+
+    for (const invalid of [
+      [{ name: "personnel number", source: "employeeId" }],
+      [{ name: "personnelNumber", source: "https://graph.microsoft.com" }],
+      [{ name: "started", source: "hireDate" }],
+      [
+        { name: "same", source: "employeeId" },
+        { name: "same", source: "jobTitle" },
+      ],
+    ])
+      await expect(update(invalid)).rejects.toThrow();
+
+    await update([]);
+    expect((await input()).directoryFields).toEqual([]);
+  });
+
   it("reads installed status without publishing and reports unavailable or unapplied settings", async () => {
     const current = await input();
     const before = environment.authControl.read().publications;

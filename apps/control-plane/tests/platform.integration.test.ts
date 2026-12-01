@@ -86,7 +86,16 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     storage = createStorage(configuration);
     api = createApi({
       directory: createDirectory(
-        async () => ({ ...configuration.IDENTITY, directory: configuration.IDENTITY.management }),
+        async () => ({
+          ...configuration.IDENTITY,
+          directory: {
+            ...configuration.IDENTITY.management,
+            fields: [
+              { name: "personnelNumber", source: "employeeId" },
+              { name: "costCenter", source: "employeeOrgData.costCenter" },
+            ],
+          },
+        }),
         createMemberDirectory(environment.database.db),
         async (input, init) => {
           const request = new Request(input, init);
@@ -107,6 +116,8 @@ describe("Platform API with PostgreSQL and RustFS", () => {
                   mail: "alice@example.test",
                   jobTitle: "Buyer",
                   department: null,
+                  employeeId: "4711",
+                  employeeOrgData: { costCenter: "CC-9", division: null },
                 },
               ],
             };
@@ -516,6 +527,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       jobTitle: "Buyer",
       department: null,
       picture: "/oauth2/pictures/00000000-0000-4000-8000-000000000021",
+      fields: { personnelNumber: "4711", costCenter: "CC-9" },
     };
 
     const first = await people("", { query: 'Alice "x"', limit: 1 }, statement);
@@ -531,6 +543,9 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(searched?.searchParams.get("$search")).toBe('"displayName:Alice" OR "mail:Alice"');
     expect(searched?.searchParams.get("$filter")).toBe("accountEnabled eq true");
     expect(searched?.searchParams.get("$top")).toBe("1");
+    expect(searched?.searchParams.get("$select")).toBe(
+      "id,displayName,mail,jobTitle,department,employeeId,employeeOrgData",
+    );
 
     const next = await people(
       "",
@@ -659,6 +674,15 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(directoryRequests.at(-1)?.searchParams.get("$filter")).toBe(
       `id in ('${purchasing.id}','${unknown}')`,
     );
+  });
+
+  it("shows agents the person fields apps receive", async () => {
+    const response = await json("/people?query=Alice", "GET", undefined, outsiderHeaders);
+
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(contract.peopleSearchResult.parse(await response.json()).people).toMatchObject([
+      { fields: { personnelNumber: "4711", costCenter: "CC-9" } },
+    ]);
   });
 
   it("maps unavailable directory access to HTTP 503 without exposing upstream errors", async () => {
