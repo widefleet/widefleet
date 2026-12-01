@@ -464,13 +464,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
           source: "Microsoft",
         },
       ],
-      hasMore: false,
+      cursor: null,
     });
     expect(directoryRequests).toHaveLength(1);
     expect(directoryRequests[0]?.searchParams.get("$search")).toBe(
       '"displayName:Einkauf International"',
     );
-    expect(directoryRequests[0]?.searchParams.get("$top")).toBe("3");
+    expect(directoryRequests[0]?.searchParams.get("$top")).toBe("2");
     expect((await json("/groups?query=Einkauf&limit=0", "GET")).status).toBe(400);
     expect(directoryRequests).toHaveLength(1);
   });

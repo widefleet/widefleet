@@ -1024,7 +1024,8 @@ export const createApi = (runtime: Runtime) => {
       .meta({
         mcp: {
           name: "groups",
-          summary: "Search the company directory's groups, which app access can name.",
+          summary:
+            "List or search the organization's groups. App access and app code name groups by these IDs.",
         },
       })
       .input(contract.groupSearch)

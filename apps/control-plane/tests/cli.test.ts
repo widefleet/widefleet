@@ -566,7 +566,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
             groups: [
               { id: "native-group-id", name: "Einkauf", description: null, source: "Company" },
             ],
-            hasMore: true,
+            cursor: "next-page",
           }),
         );
 
@@ -1285,7 +1285,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
 
       expect(JSON.parse(result.stdout)).toEqual({
         groups: [{ id: "native-group-id", name: "Einkauf", description: null, source: "Company" }],
-        hasMore: true,
+        cursor: "next-page",
       });
       expect(result.stderr).toBe("");
     });

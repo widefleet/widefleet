@@ -1,6 +1,6 @@
 import { picturePath } from "@platform/contracts";
 import { and, asc, eq, ilike, inArray, or } from "drizzle-orm";
-import { member, user } from "./auth-schema.ts";
+import { member, team, user } from "./auth-schema.ts";
 import type { Database } from "./database.ts";
 import type { Transaction } from "./transactions.ts";
 
@@ -76,6 +76,8 @@ export const createMemberDirectory = (database: Database) => ({
 
     return rows.map(listed);
   },
+  teams: async (organizationId: string, query: string | undefined, offset: number, limit: number) =>
+    findTeams(database, organizationId, query, offset, limit),
   lookup: async (organizationId: string, ids: string[]) => {
     const rows = await database
       .select(person)
@@ -88,3 +90,24 @@ export const createMemberDirectory = (database: Database) => ({
 });
 
 export type MemberDirectory = ReturnType<typeof createMemberDirectory>;
+
+/** The organization's teams, which apps signed in through Widefleet receive as groups. */
+export const findTeams = (
+  database: Database,
+  organizationId: string,
+  query: string | undefined,
+  offset: number,
+  limit: number,
+) => {
+  const pattern = query ? `%${query.replaceAll(/[%_\\]/g, "\\$&")}%` : null;
+
+  return database
+    .select({ id: team.id, name: team.name })
+    .from(team)
+    .where(
+      and(eq(team.organizationId, organizationId), pattern ? ilike(team.name, pattern) : undefined),
+    )
+    .orderBy(asc(team.name), asc(team.id))
+    .limit(limit + 1)
+    .offset(offset);
+};

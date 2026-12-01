@@ -52,6 +52,8 @@ const graphUserFields = "id,displayName,mail,jobTitle,department";
 
 const graphUsersUrl = "https://graph.microsoft.com/v1.0/users";
 
+const graphGroupsUrl = "https://graph.microsoft.com/v1.0/groups";
+
 // Graph accepts at most 15 values in one `in` expression.
 const lookupChunk = 15;
 
@@ -73,6 +75,25 @@ const decodeCursor = (cursor: string) => {
   } catch {
     throw invalidCursor();
   }
+};
+
+// A cursor is Graph's own next page, which repeats the query; only that list may be read.
+const nextPage = (cursor: string, list: string) => {
+  const next = z.url().safeParse(decodeCursor(cursor));
+
+  if (!next.success) throw invalidCursor();
+  const url = new URL(next.data);
+
+  if (
+    url.origin !== new URL(list).origin ||
+    url.pathname !== new URL(list).pathname ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    throw invalidCursor();
+
+  return url;
 };
 
 const chunks = <T>(values: T[], size: number) =>
@@ -186,27 +207,31 @@ const createCompanyDirectory = (
     attempt(async () => {
       const { provider } = credentials();
       const query = groupSearch.parse(input);
-      const url = new URL("https://graph.microsoft.com/v1.0/groups");
-      // Quote one search expression; user text must not introduce additional search clauses.
-      const term = query.query.replace(/["\\]/g, " ").trim();
+      let url = new URL(graphGroupsUrl);
 
-      if (!term) throw new DirectoryUnavailable({ message: "Enter a group name to search." });
-      url.searchParams.set("$search", `"displayName:${term}"`);
-      url.searchParams.set("$select", "id,displayName,description");
-      url.searchParams.set("$top", String(query.limit + 1));
-      url.searchParams.set("$orderby", "displayName");
-      url.searchParams.set("$count", "true");
+      if (query.cursor) url = nextPage(query.cursor, graphGroupsUrl);
+      else {
+        url.searchParams.set("$select", "id,displayName,description");
+        url.searchParams.set("$top", String(query.limit));
+        url.searchParams.set("$orderby", "displayName");
+        url.searchParams.set("$count", "true");
+
+        if (query.query)
+          // Quote one search expression; the query admits no quotes of its own.
+          url.searchParams.set("$search", `"displayName:${query.query}"`);
+      }
 
       const result = graphGroups.parse(await graph(url, "GroupMember.Read.All"));
+      const next = result["@odata.nextLink"];
 
       return groupSearchResult.parse({
-        groups: result.value.slice(0, query.limit).map((group) => ({
+        groups: result.value.map((group) => ({
           id: group.id,
           name: group.displayName,
           description: group.description ?? null,
           source: provider.label,
         })),
-        hasMore: result.value.length > query.limit || Boolean(result["@odata.nextLink"]),
+        cursor: next ? base64url.encode(next) : null,
       });
     });
 
@@ -226,33 +251,20 @@ const createCompanyDirectory = (
         const query = peopleSearch.parse(input);
         let url = new URL(graphUsersUrl);
 
-        if (query.cursor) {
-          // A cursor is Graph's own next page, which repeats the query; only it may be read.
-          const next = z.url().safeParse(decodeCursor(query.cursor));
-
-          if (!next.success) throw invalidCursor();
-          url = new URL(next.data);
-
-          if (
-            url.origin !== new URL(graphUsersUrl).origin ||
-            url.pathname !== new URL(graphUsersUrl).pathname ||
-            url.username ||
-            url.password ||
-            url.hash
-          )
-            throw invalidCursor();
-        } else {
+        if (query.cursor) url = nextPage(query.cursor, graphUsersUrl);
+        else {
           url.searchParams.set("$filter", "accountEnabled eq true");
           url.searchParams.set("$select", graphUserFields);
           url.searchParams.set("$top", String(query.limit));
           url.searchParams.set("$orderby", "displayName");
           url.searchParams.set("$count", "true");
 
-          if (query.query) {
-            // Quoted expressions; user text must not introduce additional search clauses.
-            const term = query.query.replace(/["\\]/g, " ").trim();
-            url.searchParams.set("$search", `"displayName:${term}" OR "mail:${term}"`);
-          }
+          if (query.query)
+            // Quoted expressions; the query admits no quotes of its own.
+            url.searchParams.set(
+              "$search",
+              `"displayName:${query.query}" OR "mail:${query.query}"`,
+            );
         }
 
         const result = graphUsers.parse(await graph(url, "User.Read.All"));
@@ -293,29 +305,64 @@ const createCompanyDirectory = (
 
 const memberCursor = z.object({ offset: z.number().int().min(0) });
 
+// Pages of Widefleet's own records continue at an offset.
+const readOffset = (cursor: string | undefined) => {
+  if (!cursor) return 0;
+  const offset = memberCursor.safeParse(z.json().safeParse(JSON.parse(decodeCursor(cursor))).data);
+
+  if (!offset.success) throw invalidCursor();
+
+  return offset.data.offset;
+};
+
+const offsetCursor = (offset: number) => base64url.encode(JSON.stringify({ offset }));
+
+// Apps signed in through Widefleet receive the member's teams as groups.
+const searchTeams = (
+  members: MemberDirectory,
+  organizationId: string,
+  input: z.infer<typeof groupSearch>,
+) =>
+  Result.tryPromise({
+    try: async () => {
+      const query = groupSearch.parse(input);
+      const offset = readOffset(query.cursor);
+      const rows = await members.teams(organizationId, query.query, offset, query.limit);
+
+      return groupSearchResult.parse({
+        groups: rows.slice(0, query.limit).map((team) => ({
+          id: team.id,
+          name: team.name,
+          description: null,
+          source: "Widefleet",
+        })),
+        cursor: rows.length > query.limit ? offsetCursor(offset + query.limit) : null,
+      });
+    },
+    catch: (cause) =>
+      cause instanceof DirectoryUnavailable
+        ? cause
+        : cause instanceof SyntaxError
+          ? invalidCursor()
+          : new DirectoryUnavailable({
+              message: "The organization's teams could not be read. Try again.",
+            }),
+  });
+
 // Apps of organizations without company sign-in receive Widefleet's user IDs.
 const createMemberPeople = (members: MemberDirectory, organizationId: string) => ({
   search: (input: z.infer<typeof peopleSearch>) =>
     Result.tryPromise({
       try: async () => {
         const query = peopleSearch.parse(input);
-        let offset = 0;
-
-        if (query.cursor) {
-          const cursor = memberCursor.safeParse(
-            z.json().safeParse(JSON.parse(decodeCursor(query.cursor))).data,
-          );
-
-          if (!cursor.success) throw invalidCursor();
-          offset = cursor.data.offset;
-        }
+        const offset = readOffset(query.cursor);
 
         const rows = await members.search(organizationId, query.query, offset, query.limit);
         const more = rows.length > query.limit;
 
         return peopleSearchResult.parse({
           people: rows.slice(0, query.limit),
-          cursor: more ? base64url.encode(JSON.stringify({ offset: offset + query.limit })) : null,
+          cursor: more ? offsetCursor(offset + query.limit) : null,
         });
       },
       catch: (cause) =>
@@ -411,11 +458,15 @@ export const createDirectory = (
       Result.gen(async function* () {
         const organizationId = yield* organizationFor(principal);
 
-        const { directory } = yield* Result.await(
+        const { identity, directory } = yield* Result.await(
           Result.tryPromise({ try: () => companyDirectory(organizationId), catch: unavailable }),
         );
 
-        return Result.ok(yield* Result.await(directory.search(input)));
+        return Result.ok(
+          yield* Result.await(
+            identity ? directory.search(input) : searchTeams(members, organizationId, input),
+          ),
+        );
       }),
     /** The people of the organization, for its published apps. */
     people: {

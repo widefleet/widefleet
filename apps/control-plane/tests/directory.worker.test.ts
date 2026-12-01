@@ -31,7 +31,7 @@ beforeAll(async () => {
         const creator = { id: 'creator', name: 'Creator', email: 'creator@example.test', role: 'member', admin: false, creator: true, application: { organizationId: 'widefleet', admin: false } };
         export default { async fetch() {
           // A new directory per request starts without a cached token.
-          const result = await createDirectory(async () => identity, { search: async () => [], lookup: async () => [] }).search(creator, { query: 'Finance', limit: 10 });
+          const result = await createDirectory(async () => identity, { search: async () => [], teams: async () => [], lookup: async () => [] }).search(creator, { query: 'Finance', limit: 10 });
           return Response.json(result.isOk() ? { groups: result.value.groups } : { error: result.error.message });
         } };`,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),

@@ -25,13 +25,17 @@ const searchTerm = (subject: string) =>
     );
 
 export const groupSearch = z.strictObject({
-  query: searchTerm("a group name"),
+  /** Finds groups by name; without it, every group is listed. */
+  query: searchTerm("a group name").optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  /** The `cursor` of the previous page, with the same query. */
+  cursor: z.string().min(1).max(8192).optional(),
 });
 
 export const groupSearchResult = z.strictObject({
   groups: z.array(directoryGroup),
-  hasMore: z.boolean(),
+  /** Pass it to read the next page; `null` on the last page. */
+  cursor: z.string().nullable(),
 });
 
 /**

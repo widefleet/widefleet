@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnvironment } from "./environment.ts";
-import { member, organization } from "../src/lib/server/auth-schema.ts";
+import { member, organization, team } from "../src/lib/server/auth-schema.ts";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
@@ -111,6 +111,54 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
 
     expect(found.unwrap()).toEqual({
       people: [person("grace", "Grace Hopper"), person("ada", "Ada Lovelace")],
+    });
+  });
+
+  it("lists the organization's teams as groups for app access and app code", async () => {
+    const [purchasing, sales, foreign] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ];
+
+    await environment.database.db.insert(team).values([
+      { id: purchasing, name: "Purchasing", organizationId, createdAt: new Date() },
+      { id: sales, name: "Sales", organizationId, createdAt: new Date() },
+      {
+        id: foreign,
+        name: "Purchasing elsewhere",
+        organizationId: otherOrganizationId,
+        createdAt: new Date(),
+      },
+    ]);
+
+    const creator = {
+      id: people.ada,
+      name: "Ada Lovelace",
+      email: `ada-${organizationId}@example.test`,
+      role: "member" as const,
+      admin: false,
+      creator: true,
+      application: { organizationId, admin: false },
+    };
+
+    const group = (id: string, name: string) => ({
+      id,
+      name,
+      description: null,
+      source: "Widefleet",
+    });
+
+    const first = (await directory().search(creator, { limit: 1 })).unwrap();
+    expect(first.groups).toEqual([group(purchasing, "Purchasing")]);
+
+    expect(
+      (await directory().search(creator, { limit: 1, cursor: first.cursor ?? "" })).unwrap(),
+    ).toEqual({ groups: [group(sales, "Sales")], cursor: null });
+
+    expect((await directory().search(creator, { query: "purch", limit: 5 })).unwrap()).toEqual({
+      groups: [group(purchasing, "Purchasing")],
+      cursor: null,
     });
   });
 

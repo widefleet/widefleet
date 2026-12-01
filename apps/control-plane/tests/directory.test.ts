@@ -6,7 +6,11 @@ import { companyAccountProvider } from "../src/lib/server/company-identity.ts";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 
 // Apps of these organizations sign in through their company directory, not Widefleet.
-const noMembers = { search: async () => [], lookup: async () => [] };
+const noMembers = {
+  search: async () => [],
+  teams: async () => [],
+  lookup: async () => [],
+};
 
 const creator = {
   id: "fixture-user",
@@ -124,7 +128,7 @@ describe("company directory", () => {
     ]);
   });
 
-  it("does not use installation directory credentials for another organization", async () => {
+  it("answers another organization from its own teams, never with the installation's directory", async () => {
     let calls = 0;
 
     const directory = createDirectory(
@@ -150,8 +154,53 @@ describe("company directory", () => {
       { query: "Engineering", limit: 10 },
     );
 
-    expect(result).toMatchObject({ error: { _tag: "DirectoryUnavailable" } });
+    expect(result.unwrap()).toEqual({ groups: [], cursor: null });
     expect(calls).toBe(0);
+  });
+
+  it("lists every group a page at a time and reads only Graph's group list with a cursor", async () => {
+    const requests: URL[] = [];
+
+    const directory = createDirectory(
+      async () => configuration.IDENTITY,
+      noMembers,
+      async (input, init) => {
+        const request = new Request(input, init);
+
+        if (request.url.endsWith("/token"))
+          return Response.json({ access_token: "fixture-token", expires_in: 3600 });
+        requests.push(new URL(request.url));
+
+        const page = {
+          value: [{ id: "00000000-0000-4000-8000-000000000011", displayName: "Einkauf" }],
+        };
+
+        // The first page links the next one.
+        return Response.json(
+          new URL(request.url).searchParams.has("$skiptoken")
+            ? page
+            : {
+                ...page,
+                "@odata.nextLink": "https://graph.microsoft.com/v1.0/groups?$skiptoken=next",
+              },
+        );
+      },
+    );
+
+    const first = (await directory.search(creator, { limit: 1 })).unwrap();
+    expect(requests[0]?.searchParams.has("$search")).toBe(false);
+    expect(requests[0]?.searchParams.get("$orderby")).toBe("displayName");
+
+    const cursor = first.cursor ?? "";
+    expect((await directory.search(creator, { limit: 1, cursor })).unwrap().cursor).toBeNull();
+    expect(requests[1]?.href).toBe("https://graph.microsoft.com/v1.0/groups?$skiptoken=next");
+
+    const users = Buffer.from("https://graph.microsoft.com/v1.0/users").toString("base64url");
+    const rejected = await directory.search(creator, { limit: 1, cursor: users });
+    expect(rejected.isErr() && rejected.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
+    expect(requests).toHaveLength(2);
   });
 
   it("returns native group IDs and names through one search contract and reuses the application token", async () => {
@@ -175,6 +224,8 @@ describe("company directory", () => {
         expect(request.headers.get("authorization")).toBe("Bearer fixture-token");
         expect(new URL(request.url).searchParams.get("$search")).toBe('"displayName:Einkauf"');
 
+        expect(new URL(request.url).searchParams.get("$top")).toBe("1");
+
         return Response.json({
           value: [
             {
@@ -182,8 +233,8 @@ describe("company directory", () => {
               displayName: "Einkauf",
               description: "Procurement",
             },
-            { id: "00000000-0000-4000-8000-000000000012", displayName: "Einkauf International" },
           ],
+          "@odata.nextLink": "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
         });
       },
     );
@@ -206,7 +257,9 @@ describe("company directory", () => {
               source: "Microsoft",
             },
           ],
-          hasMore: true,
+          cursor: Buffer.from(
+            "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
+          ).toString("base64url"),
         });
     }
 
