@@ -56,12 +56,6 @@ Previews have independent app resources within the same organization. Long-runni
 
 Backend network enforcement lives in the trusted loader outside app code, while browser restrictions depend on response CSP. See [backend egress](../packages/app-runtime/src/egress.ts), [browser policy](../packages/app-runtime/src/csp.ts) and the public [network guide](https://widefleet.com/docs/guides/network).
 
-## Each hosted hostname has one publication authority
-
-Every app request, service call, event and Workflow start first asks which version serves the hostname. On Cloudflare, one [Durable Object per hostname](../packages/app-runtime/src/host-authority.ts) answers, and the control plane commits through the runtime's management entrypoint with the generation it read. celld installations keep the agent's `hosts/` records; both sit behind one [lookup](../packages/app-runtime/src/host-lookup.ts). On Cloudflare, an authority without a record [imports](../packages/app-runtime/src/host-import.ts) the hostname's earlier `hosts/` record once and never reads it again. A lookup of a hostname without one stores nothing.
-
-The record keeps the deployment sequence and, after removal, its owner, so an older or delayed publication cannot replace newer code or revive a removed app. A lookup failure is an availability error, never an unpublished app. The runtime caches parsed `versions/` snapshots per isolate, so a snapshot must never change after activation: a change to published content needs a new version.
-
 The JavaScript runtime and agent share the product version. Runtime activation can happen independently, but the package protocol and celld version must match the agent's supported contract. Contract changes require a matching agent release. Before upgrading celld, review the [native runtime pitfalls](runtime-implementation.md).
 
 ## MCP search reads a derived index

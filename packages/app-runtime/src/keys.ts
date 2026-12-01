@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { open, seal } from "./secrets.ts";
 import type { ParentEnvironment } from "./types.ts";
-import { servingAppId, type HostEnvironment } from "./host-lookup.ts";
 
 // Apps use these keys through the binding and never receive key material. Each
 // named key is 32 random bytes, stored only sealed with the runtime keyring and
@@ -12,7 +11,7 @@ export const appKeyName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "Key names use 1–63 lowercase letters, digits and hyphens");
 
-type Environment = HostEnvironment & Pick<ParentEnvironment, "WIDEFLEET_SECRETS_KEYS">;
+type Environment = Pick<ParentEnvironment, "WIDEFLEET_PACKAGES" | "WIDEFLEET_SECRETS_KEYS">;
 
 export type KeyData = string | Uint8Array<ArrayBuffer>;
 
@@ -53,10 +52,18 @@ export const sealAppKey = async (environment: Environment, path: string, key: Ui
 
 export type KeyOwner = { appId: string; hostname: string };
 
+const publishedHost = z.union([
+  z.looseObject({ deleted: z.literal(true) }),
+  z.looseObject({ appId: z.string() }),
+]);
+
 // Removal unpublishes an app before it deletes its keys. A request still running
 // then must not create a key that the finished removal would leave behind.
 const requirePublished = async (environment: Environment, owner: KeyOwner) => {
-  if ((await servingAppId(environment, owner.hostname)) !== owner.appId)
+  const host = await environment.WIDEFLEET_PACKAGES.get(`hosts/${owner.hostname}.json`);
+  const entry = host ? publishedHost.parse(await host.json()) : null;
+
+  if (!entry || "deleted" in entry || entry.appId !== owner.appId)
     throw new Error("The app is not published");
 };
 

@@ -1,10 +1,9 @@
 import { readApp } from "./catalog.ts";
-import { servingApp } from "./hosts.ts";
 import type { ParentEnvironment } from "./types.ts";
 import type { Start } from "./workflow-protocol.ts";
 
 export const workflowApp = async (start: Start, environment: ParentEnvironment) => {
-  const current = await servingApp(environment, start.hostname, {
+  const current = await readApp(environment, `hosts/${start.hostname}.json`, {
     appId: start.appId,
   });
 

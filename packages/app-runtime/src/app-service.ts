@@ -3,7 +3,7 @@ import { executionOptions } from "./execution-limits.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { userConnectionEntrypoint, type publishedCapability } from "@platform/contracts";
 import { z } from "zod";
-import { servingApp } from "./hosts.ts";
+import { readApp } from "./catalog.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
@@ -50,7 +50,7 @@ export class AppService extends WorkerEntrypoint<
     const { app: appId, hostname, organizationId, entrypoint } = this.ctx.props;
 
     await requireOrganizationAvailability(this.env, organizationId);
-    const app = await servingApp(this.env, hostname, { appId, organizationId });
+    const app = await readApp(this.env, `hosts/${hostname}.json`, { appId, organizationId });
 
     if (!app || app.appId !== appId || app.organizationId !== organizationId)
       throw new Error("App service is not available");
