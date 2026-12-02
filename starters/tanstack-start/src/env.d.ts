@@ -26,7 +26,7 @@ declare namespace Cloudflare {
   interface WidefleetDirectory {
     searchPeople(input?: {
       query?: string;
-      /** Only the people app access admits for this group (in Entra also members of nested groups). */
+      /** Only the people app access admits for this group (in Entra also members of nested groups); Google Workspace lists them without `query`. */
       group?: string;
       limit?: number;
       cursor?: string;

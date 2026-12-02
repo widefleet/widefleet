@@ -475,6 +475,12 @@ export const createGoogleDirectory = (
   // Sign-in reports the groups a person belongs to directly, so only direct members get access.
   // Cloud Identity names each member by email address, which the Admin SDK resolves to the user.
   const members = async (query: z.infer<typeof peopleSearch> & { group: string }) => {
+    // Google lists a group's members a page at a time and cannot search them.
+    if (query.query !== undefined)
+      throw new DirectoryError(
+        "Google Workspace lists a group's members without a search. Leave out the query.",
+      );
+
     const name = await groupName(query.group);
 
     if (name === null) return peopleSearchResult.parse({ people: [], total: null, cursor: null });
@@ -513,26 +519,10 @@ export const createGoogleDirectory = (
       ),
     );
 
-    // Memberships cannot be searched, so a page keeps the members whose name or email address
-    // starts with every word of the query, as the people search matches them.
-    const words =
-      query.query
-        ?.toLowerCase()
-        .split(/[\s:]+/)
-        .filter(Boolean) ?? [];
-
-    const matches = (entry: ReturnType<typeof person>) => {
-      const parts = [...entry.name.split(/\s+/), entry.email ?? ""].map((part) =>
-        part.toLowerCase(),
-      );
-
-      return words.every((word) => parts.some((part) => part.startsWith(word)));
-    };
-
     const next = result.nextPageToken;
 
     return peopleSearchResult.parse({
-      people: users.flat().filter(matches),
+      people: users.flat(),
       total: null,
       cursor: next ? writeCursor("people", query, { token: next }) : null,
     });

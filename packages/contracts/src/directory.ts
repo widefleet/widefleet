@@ -73,7 +73,7 @@ export const peopleSearch = z.strictObject({
   query: searchTerm("a name or email address").optional(),
   /**
    * Lists only the people app access admits for this group: its members, and in Entra also the
-   * members of the groups nested in it.
+   * members of the groups nested in it. Google Workspace lists them without a `query`.
    */
   group: directoryGroup.shape.id.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),

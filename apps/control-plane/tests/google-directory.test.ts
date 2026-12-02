@@ -271,18 +271,16 @@ describe("Google Workspace directory", () => {
       cursor: null,
     });
 
-    // Memberships cannot be searched, so each page keeps the members that match.
-    expect(
-      (
-        await directory.people.search(organizationId, {
-          group: "finance@example.test",
-          query: "lovel",
-          limit: 4,
-        })
-      )
-        .unwrap()
-        .people.map(({ name }) => name),
-    ).toEqual(["Ada Lovelace"]);
+    // Google cannot search a group's members.
+    const searched = await directory.people.search(organizationId, {
+      group: "finance@example.test",
+      query: "lovel",
+      limit: 4,
+    });
+
+    expect(searched.isErr() && searched.error.message).toBe(
+      "Google Workspace lists a group's members without a search. Leave out the query.",
+    );
 
     expect(
       (
