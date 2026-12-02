@@ -187,6 +187,12 @@ test("configures self-hosted SSO without a company domain or DNS proof", async (
     await page.setViewportSize({ width: 1280, height: 960 });
     await page.getByRole("button", { name: "Activate company SSO", exact: true }).focus();
     await page.keyboard.press("Enter");
+    // Activation replaces the browser's email session with a company sign-in.
+    await page.waitForURL(
+      (url) =>
+        url.origin === environment.environment.ENTRA_AUTHORITY &&
+        url.pathname === "/oauth2/v2.0/authorize",
+    );
     await expect
       .poll(
         async () =>
