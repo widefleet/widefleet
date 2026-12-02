@@ -18,7 +18,7 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Info from "@lucide/svelte/icons/info";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
   import { getWorkspace } from "#lib/workspace.remote";
   import type { PageProps } from "./$types";
@@ -58,9 +58,13 @@
     ),
   );
 
-  // The apps are already here, so the lists follow each keystroke. The address keeps the search,
-  // so a reload or a shared link shows the same apps; opening Home again starts without one.
-  let term = $derived(page.url.searchParams.get("q") ?? "");
+  // The apps are already here, so the lists follow each keystroke. The address keeps the search
+  // as typed, so a reload, a shared link or going back shows the same apps; opening Home again
+  // starts without one. Going back restores the typed address as the shallow one. Only a real
+  // navigation resets the field, so a slower address update cannot undo newer keystrokes.
+  const addressSearch = () => (page.shallow?.url ?? page.url).searchParams.get("q") ?? "";
+
+  let term = $derived(page.url && untrack(addressSearch));
 
   const search = $derived(term.trim().slice(0, 200));
 
@@ -68,7 +72,7 @@
     term = value;
     const url = new URL(page.url.href);
 
-    if (search) url.searchParams.set("q", search);
+    if (value.trim()) url.searchParams.set("q", value.slice(0, 200));
     else url.searchParams.delete("q");
     void goto(url, { shallow: true, replace: true });
   };
@@ -242,6 +246,7 @@
       class="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
     /><Input
       type="search"
+      name="q"
       value={term}
       oninput={(event) => searchFor(event.currentTarget.value)}
       maxlength={200}

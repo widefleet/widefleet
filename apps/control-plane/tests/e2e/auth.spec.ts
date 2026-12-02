@@ -2708,6 +2708,18 @@ test.describe(`app catalog`, () => {
       await expect(page).toHaveURL(/\/widefleet\?q=nothing-matches$/u);
       await page.reload();
       await expect(page.getByRole("heading", { name: "No matching apps" })).toBeVisible();
+      // Going back from an app's page returns to the search the address shows.
+      await searchField.fill("catalog");
+      await expect(page).toHaveURL(/\/widefleet\?q=catalog$/u);
+      await unlisted.getByRole("link", { name: record.displayName, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/widefleet/apps/${record.id}$`, "u"));
+      await page.goBack();
+      await expect(page).toHaveURL(/\/widefleet\?q=catalog$/u);
+      await expect(searchField).toHaveValue("catalog");
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      await searchField.fill("nothing-matches");
       await page.getByRole("button", { name: "Reset search", exact: true }).click();
       await expect(
         unlisted.getByRole("link", { name: record.displayName, exact: true }),
