@@ -38,6 +38,13 @@ declare global {
     getGroups(input: { ids: string[] }): Promise<{ groups: WidefleetGroup[] }>;
   }
 
+  // Apps read their bindings from `cloudflare:workers`; the runtime injects this one.
+  namespace Cloudflare {
+    interface Env {
+      WIDEFLEET_DIRECTORY: WidefleetDirectory;
+    }
+  }
+
   namespace App {
     interface Locals {
       user: AppUser;
@@ -46,10 +53,7 @@ declare global {
     }
 
     interface Platform {
-      env: Cloudflare.Env & {
-        WIDEFLEET_DEPLOYMENT_ID?: string;
-        WIDEFLEET_DIRECTORY: WidefleetDirectory;
-      };
+      env: Cloudflare.Env & { WIDEFLEET_DEPLOYMENT_ID?: string };
     }
   }
 }
