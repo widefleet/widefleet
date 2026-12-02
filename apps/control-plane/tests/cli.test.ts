@@ -1304,6 +1304,23 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       expect(result.stdout).toBe("person-1\tAlice Example\t\n");
     });
 
+    it("writes the types of the bindings Widefleet adds to apps without a login", async () => {
+      const project = join(state, "types-project");
+      await mkdir(join(project, "src"), { recursive: true });
+
+      const run = () =>
+        execute(join(state, "installation", executableName), ["types"], {
+          cwd: project,
+          env: { ...process.env, PLATFORM_ACCESS_TOKEN: "" },
+        });
+
+      expect((await run()).stdout).toContain("Wrote");
+      expect(await readFile(join(project, "src/widefleet-env.d.ts"), "utf8")).toBe(
+        await readFile(join(root, "starters/sveltekit/src/widefleet-env.d.ts"), "utf8"),
+      );
+      expect((await run()).stdout).toContain("is up to date");
+    });
+
     it("returns provider-independent group discovery as JSON", async () => {
       const result = await execute(
         join(state, "installation", executableName),

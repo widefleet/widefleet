@@ -1,4 +1,5 @@
-import { version } from "$app/env";
+import { env } from "cloudflare:workers";
+import { building, version } from "$app/env";
 import type { RequestEvent } from "@sveltejs/kit";
 import { describeError } from "../errors.ts";
 
@@ -11,7 +12,7 @@ export const captureError = (cause: unknown, event: RequestEvent) => {
         kind: "error",
         source: "server",
         buildId: version,
-        deploymentId: event.platform?.env.WIDEFLEET_DEPLOYMENT_ID ?? null,
+        deploymentId: building ? null : (env.WIDEFLEET_DEPLOYMENT_ID ?? null),
         requestId: event.locals.requestId,
         route: event.route.id ?? event.url.pathname,
         ...describeError(cause),

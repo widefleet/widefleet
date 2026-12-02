@@ -5,6 +5,9 @@ Use the installed `widefleet` CLI for deployment, previews, history and rollback
 ## App API
 
 Agents and other apps use the app through the methods in `src/service.ts`; Widefleet publishes them with their TSDoc comments. Give every action a person can take in the app a documented method there. Call the same server code as the pages, with the same validation and permission checks. Methods take and return JSON values. `this.ctx.props.caller` identifies the person behind a call; reject calls without one when the result depends on the person. See https://widefleet.com/docs/guides/app-services.md#user-identity.
+
+Widefleet adds bindings such as `WIDEFLEET_DIRECTORY`, `WIDEFLEET_SECRETS` and `WIDEFLEET_IDENTITY` to every deployed app; `src/widefleet-env.d.ts` describes their methods. Read them with `import { env } from "cloudflare:workers"` in server code. Do not declare them in `wrangler.jsonc` or edit that file; `widefleet types` updates it when a binding is missing.
+
 `src/server.ts` is the Worker entry: it serves the app and exports the API.
 
 ## Interface

@@ -69,8 +69,10 @@ export class AppSecrets extends WorkerEntrypoint<
     const values =
       this.ctx.props.revision > 0 ? await revisionValues(this.env, this.ctx.props) : null;
 
-    if (!values || !Object.hasOwn(values, name)) throw new Error("App secret is not configured");
+    const value = values && Object.hasOwn(values, name) ? values[name] : undefined;
 
-    return values[name];
+    if (value === undefined) throw new Error("App secret is not configured");
+
+    return value;
   }
 }

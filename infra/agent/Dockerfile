@@ -5,6 +5,8 @@ FROM toolchain AS build
 WORKDIR /source
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates
+# The CLI embeds the app runtime's binding types.
+COPY packages/app-runtime/types ./packages/app-runtime/types
 RUN cargo build --locked --release --package platform-agent --package platform-cli
 
 FROM ${RUNTIME_IMAGE}

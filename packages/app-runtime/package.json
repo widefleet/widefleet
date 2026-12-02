@@ -34,7 +34,7 @@
     "./runtime-extension": "./src/runtime-extension.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.ui.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.types.json && svelte-check --tsconfig ./tsconfig.ui.json",
     "build": "node build.ts"
   },
   "dependencies": {

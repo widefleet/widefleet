@@ -22,6 +22,7 @@ mod service_docs;
 mod services;
 mod settings;
 mod source;
+mod types;
 mod update;
 mod upload;
 mod user_connections;
@@ -73,6 +74,8 @@ enum Command {
         #[arg(long, value_enum, default_value = "sveltekit")]
         template: installation::Template,
     },
+    /// Update src/widefleet-env.d.ts, the types of the bindings Widefleet adds to apps. No login is required.
+    Types,
     Login(auth::LoginOptions),
     Logout,
     Whoami,
@@ -209,6 +212,9 @@ async fn run(args: Arguments) -> Result<()> {
     } = &args.command
     {
         return installation::initialize(directory, *template);
+    }
+    if let Command::Types = args.command {
+        return types::run();
     }
     let domain = match &args.command {
         Command::Login(options) => options.discovery.domain(),
@@ -448,6 +454,7 @@ async fn run(args: Arguments) -> Result<()> {
         Command::Config(_)
         | Command::Telemetry(_)
         | Command::Init { .. }
+        | Command::Types
         | Command::Login(_)
         | Command::Logout
         | Command::UpdateCheck => {
@@ -466,6 +473,7 @@ async fn main() {
         Command::Config(_) => "config",
         Command::Telemetry(_) => "telemetry",
         Command::Init { .. } => "init",
+        Command::Types => "types",
         Command::Login(_) => "login",
         Command::Logout => "logout",
         Command::Whoami => "whoami",

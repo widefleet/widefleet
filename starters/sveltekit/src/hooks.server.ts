@@ -1,4 +1,5 @@
-import { dev, version } from "$app/env";
+import { env } from "cloudflare:workers";
+import { building, dev, version } from "$app/env";
 import { userFromHeaders } from "./lib/server/identity.ts";
 import { error } from "@sveltejs/kit";
 import type { Handle, HandleServerError } from "@sveltejs/kit/hooks";
@@ -32,7 +33,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     kind: "request",
     source: "server",
     buildId: version,
-    deploymentId: event.platform?.env.WIDEFLEET_DEPLOYMENT_ID ?? null,
+    deploymentId: building ? null : (env.WIDEFLEET_DEPLOYMENT_ID ?? null),
     requestId: event.locals.requestId,
     route: event.route.id ?? event.url.pathname,
     method: event.request.method,
