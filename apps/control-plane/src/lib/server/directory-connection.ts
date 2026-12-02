@@ -6,7 +6,7 @@ import {
   googleAccount,
   googleAuthorization,
 } from "@platform/directory";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { base64url, decodeJwt } from "jose";
 import { z } from "zod";
 import type { Configuration } from "./config.ts";
@@ -26,7 +26,6 @@ const stateLifetime = 10 * 60_000;
 
 const pendingConnection = z.strictObject({
   userId: z.string().min(1),
-  clientId: z.string().min(1),
   verifier: z.string().min(43),
   expiresAt: z.number().int(),
 });
@@ -116,7 +115,6 @@ export const createDirectoryConnection = (
         JSON.stringify(
           pendingConnection.parse({
             userId: principal.id,
-            clientId,
             verifier,
             expiresAt: Date.now() + stateLifetime,
           }),
@@ -164,13 +162,6 @@ export const createDirectoryConnection = (
 
       const { domain, ...credentials } = await client(organizationId);
 
-      // Access Google granted to one client cannot serve another one saved since.
-      if (credentials.clientId !== pending.clientId)
-        throw new InvalidOperation({
-          code: "CONFLICT",
-          message: "The directory client changed. Connect the directory again.",
-        });
-
       const tokens = await exchangeGoogleCode(request, credentials, {
         code: input.code,
         verifier: pending.verifier,
@@ -203,23 +194,10 @@ export const createDirectoryConnection = (
         }),
       );
 
-      // A save during the visit to Google may have replaced the client; its grant stays cleared.
-      const [stored] = await database
+      await database
         .update(organizationSettings)
         .set({ directoryGrant: grant })
-        .where(
-          and(
-            eq(organizationSettings.organizationId, organizationId),
-            sql`${organizationSettings.settings} -> 'directory' ->> 'clientId' = ${pending.clientId}`,
-          ),
-        )
-        .returning({ organizationId: organizationSettings.organizationId });
-
-      if (!stored)
-        throw new InvalidOperation({
-          code: "CONFLICT",
-          message: "The directory client changed. Connect the directory again.",
-        });
+        .where(eq(organizationSettings.organizationId, organizationId));
 
       // Apps read the directory with the access the publication carries.
       await publish(organizationId);

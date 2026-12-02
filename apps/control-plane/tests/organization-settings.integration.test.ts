@@ -182,7 +182,6 @@ describe("Organization login settings", () => {
     let tokens = granted;
     const exchanges: URLSearchParams[] = [];
     const published: string[] = [];
-    let duringCompletion: (() => Promise<void>) | undefined;
 
     const connection = createDirectoryConnection(
       environment.configuration,
@@ -203,11 +202,8 @@ describe("Organization login settings", () => {
 
         expect(request.headers.get("authorization")).toBe("Bearer admin-access");
 
-        if (url.pathname === "/admin/directory/v1/users/1001") {
-          await duringCompletion?.();
-
+        if (url.pathname === "/admin/directory/v1/users/1001")
           return Response.json({ customerId: "C0123" });
-        }
 
         if (url.pathname === "/v1/groups:search") {
           expect(url.searchParams.get("query")).toContain("parent == 'customers/C0123'");
@@ -334,30 +330,10 @@ describe("Organization login settings", () => {
       message: "Use a separate OAuth client for the Google Workspace directory",
     });
 
-    // A save while the administrator is at Google keeps the replaced client's access out.
-    const pending = await start();
-    duringCompletion = async () => {
-      duringCompletion = undefined;
-      await save(google("replaced-directory"));
-    };
-
-    await expect(
-      connection.complete(target.principal, { state: pending.state, code: "code" }),
-    ).rejects.toMatchObject({
-      message: "The directory client changed. Connect the directory again.",
-    });
-    expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toBeNull();
     await save(google("another-directory"));
     expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toBeNull();
     await expect(settings.overview(target.principal)).resolves.toMatchObject({
       directoryAccount: null,
-    });
-
-    // A connection started for the earlier client cannot finish for the new one.
-    await expect(
-      connection.complete(target.principal, { state, code: "code" }),
-    ).rejects.toMatchObject({
-      message: "The directory client changed. Connect the directory again.",
     });
   });
 
