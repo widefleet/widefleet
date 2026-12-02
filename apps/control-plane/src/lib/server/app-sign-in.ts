@@ -4,6 +4,7 @@ import type { companyIdentity } from "./company-identity.ts";
 import type { mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import type { mcpManagement } from "@platform/auth-proxy/mcp-management";
 import type { appDirectory } from "@platform/auth-proxy/app-directory";
+import type { directorySource } from "@platform/auth-proxy";
 import type { z } from "zod";
 import { installationOrganizationId } from "../organization.ts";
 
@@ -15,12 +16,14 @@ export interface AppSignIn {
     clientSecret: string,
     organizationName?: string,
     emailDomains?: string[],
+    directory?: z.infer<typeof directorySource>,
   ): Promise<string>;
   revision(
     identity: z.infer<typeof companyIdentity>,
     clientSecret: string,
     organizationName?: string,
     emailDomains?: string[],
+    directory?: z.infer<typeof directorySource>,
   ): Promise<string>;
   status(expectedRevision: string): Promise<z.infer<typeof activationStatus>>;
   plan(identity: z.infer<typeof companyIdentity> | null): Promise<z.infer<typeof settingsPlan>>;

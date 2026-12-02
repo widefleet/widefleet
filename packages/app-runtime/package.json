@@ -45,6 +45,7 @@
     "@opencode/codemode": "2.3.0",
     "@platform/auth-proxy": "workspace:*",
     "@platform/contracts": "workspace:*",
+    "@platform/directory": "workspace:*",
     "@platform/ui": "workspace:*",
     "@posthog/mcp": "1.2.3",
     "effect": "4.1.0",

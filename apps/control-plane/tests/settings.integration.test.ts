@@ -3,6 +3,7 @@ import { EventEmitter, once } from "node:events";
 import { initializeRuntime } from "../src/lib/server/runtime-initialization.ts";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
+import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { editableSettings } from "./settings-input.ts";
@@ -270,6 +271,43 @@ describe("Platform setup and managed settings", () => {
     await update([]);
     expect(environment.authControl.read().configuration).not.toHaveProperty("embeddingOrigins");
     expect((await input()).embeddingOrigins).toEqual([]);
+  });
+
+  it("publishes the connected Entra directory with the sign-in configuration for apps", async () => {
+    const update = async (directory: { clientId: string; clientSecret: string } | null) => {
+      const { directoryFields: _, ...current } = await input();
+
+      return environment.settings.update(
+        principal(),
+        {
+          ...current,
+          directory,
+          directoryFields: [{ name: "personnelNumber", source: "employeeId" }],
+          acknowledgeRestart: false,
+        },
+        true,
+        await organizationCredential(environment, principal()),
+      );
+    };
+
+    const before = environment.authControl.read().configuration;
+    await update({ clientId: "directory-client", clientSecret: "directory-secret" });
+    const after = environment.authControl.read().configuration;
+
+    // Connecting the directory keeps people signed in to apps.
+    expect(before && after && (await sessionVersion(after))).toBe(
+      before && (await sessionVersion(before)),
+    );
+    expect(environment.authControl.read().configuration?.directory).toEqual({
+      source: "entra",
+      clientId: "directory-client",
+      clientSecret: "directory-secret",
+      fields: [{ name: "personnelNumber", source: "employeeId" }],
+    });
+
+    // Without a connection, apps learn from the provider that they cannot list people.
+    await update(null);
+    expect(environment.authControl.read().configuration).not.toHaveProperty("directory");
   });
 
   it("keeps directory person fields when a settings file omits them and hands them to the directory", async () => {

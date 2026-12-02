@@ -25,7 +25,7 @@ beforeAll(async () => {
         const identity = {
           provider: { type: 'entra', tenantId: '${tenant}', authority: 'https://login.example.test', label: 'Microsoft' },
           management: { clientId: 'login', clientSecret: 'synthetic-secret' },
-          directory: { clientId: 'directory', clientSecret: 'directory-secret' },
+          directory: { clientId: 'directory', clientSecret: 'directory-secret', fields: [] },
           embeddingOrigins: [],
         };
         export default { async fetch() {

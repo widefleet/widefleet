@@ -27,6 +27,7 @@ export const createInstalledAppSignIn = (
     clientSecret: string,
     organizationName?: string,
     emailDomains: string[] = [],
+    directory?: Parameters<AppSignIn["publish"]>[4],
   ) =>
     authConfiguration.parse({
       organizationId,
@@ -41,6 +42,7 @@ export const createInstalledAppSignIn = (
       emailDomains: emailDomains.length ? emailDomains : undefined,
       allowBrowserWorkers: identity.allowBrowserWorkers || undefined,
       embeddingOrigins: identity.embeddingOrigins.length ? identity.embeddingOrigins : undefined,
+      directory,
     });
 
   return {
@@ -48,10 +50,12 @@ export const createInstalledAppSignIn = (
     revoke: async () => {
       await request(`/${authConfigurationKey(organizationId)}`, "DELETE");
     },
-    revision: (identity, clientSecret, organizationName, emailDomains) =>
-      configurationRevision(prepare(identity, clientSecret, organizationName, emailDomains)),
-    publish: async (identity, clientSecret, organizationName, emailDomains) => {
-      const input = prepare(identity, clientSecret, organizationName, emailDomains);
+    revision: (identity, clientSecret, organizationName, emailDomains, directory) =>
+      configurationRevision(
+        prepare(identity, clientSecret, organizationName, emailDomains, directory),
+      ),
+    publish: async (identity, clientSecret, organizationName, emailDomains, directory) => {
+      const input = prepare(identity, clientSecret, organizationName, emailDomains, directory);
       const expectedRevision = await configurationRevision(input);
 
       const login = mcpLoginConfiguration.parse({

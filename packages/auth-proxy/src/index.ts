@@ -1,4 +1,4 @@
-export { authConfiguration, type AuthConfiguration } from "./configuration.ts";
+export { authConfiguration, directorySource, type AuthConfiguration } from "./configuration.ts";
 
 export { createAuthProxy, type AppUserActivity } from "./proxy.ts";
 

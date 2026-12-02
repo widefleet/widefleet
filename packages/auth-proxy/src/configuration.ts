@@ -1,6 +1,7 @@
 import {
   companyDomain,
   companyProvider,
+  directoryFields,
   embeddingOrigins,
   googleGroupsScope,
   maxCompanyDomains,
@@ -10,6 +11,21 @@ import { base64url } from "jose";
 import { z } from "zod";
 
 const hostname = z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/);
+
+/**
+ * Where apps' WIDEFLEET_DIRECTORY reads people and groups: Widefleet's members and teams when
+ * apps sign in through Widefleet, or the connected Entra directory, which the runtime asks
+ * itself. Omitted while apps cannot list them.
+ */
+export const directorySource = z.discriminatedUnion("source", [
+  z.strictObject({ source: z.literal("members") }),
+  z.strictObject({
+    source: z.literal("entra"),
+    clientId: z.string().min(1).max(512),
+    clientSecret: z.string().min(1).max(16_384),
+    fields: directoryFields,
+  }),
+]);
 
 export const authConfiguration = z
   .strictObject({
@@ -33,8 +49,16 @@ export const authConfiguration = z
     // Omitted unless configured, so existing publications keep their revision.
     allowBrowserWorkers: z.boolean().optional(),
     embeddingOrigins: embeddingOrigins.min(1).optional(),
+    directory: directorySource.optional(),
   })
   .superRefine((configuration, context) => {
+    if (configuration.directory?.source === "entra" && configuration.provider.type !== "entra")
+      context.addIssue({
+        code: "custom",
+        path: ["directory"],
+        message: "A Microsoft Graph directory requires Microsoft Entra app identity",
+      });
+
     if (configuration.embeddingOrigins && configuration.provider.type !== "entra")
       context.addIssue({
         code: "custom",
