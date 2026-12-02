@@ -173,7 +173,8 @@
       : null,
   );
 
-  const results = $derived(search?.current);
+  // Results belong to the text as typed; while typing pauses, the previous ones are not offered.
+  const results = $derived(term.trim() === query ? search?.current : undefined);
 
   // A pasted ID the directory knows leads the results with its name and members.
   const options = $derived.by(() => {

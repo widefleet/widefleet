@@ -541,6 +541,8 @@ test(`chooses app access groups by name and shows who is in them`, async ({ brow
     await expect(workers).toHaveCount(25);
     await page.getByRole("button", { name: "Show more" }).click();
     await expect(workers).toHaveCount(30);
+    await expect(workers.nth(25)).toContainText("Worker 26");
+    await expect(workers.nth(29)).toContainText("Worker 30");
 
     for (const name of ["Field service", "Night shift"])
       await page.getByRole("button", { name: `Remove ${name}` }).click();

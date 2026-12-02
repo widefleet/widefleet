@@ -24,6 +24,9 @@
 
   const last = $derived(pages.at(-1)?.current);
 
+  // A page whose request failed has no answer of its own.
+  const failed = $derived(Boolean(pages.at(-1)?.error));
+
   const empty = $derived(
     last?.value?.cursor === null && pages.every((page) => !page.current?.value?.people.length),
   );
@@ -47,6 +50,9 @@
     {/each}
   </ul>
   {#if last?.error}<p class="text-muted-foreground text-xs">{last.error}</p>
+  {:else if failed}<p class="text-muted-foreground text-xs">
+      Could not load the members. Check your connection and try again.
+    </p>
   {:else if !last}<p class="text-muted-foreground py-1.5 text-xs">Loading members …</p>
   {:else if empty}<p class="text-muted-foreground py-1.5 text-xs">This group has no members.</p>
   {/if}
