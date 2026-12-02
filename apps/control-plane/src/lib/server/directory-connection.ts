@@ -15,11 +15,8 @@ import { InvalidOperation } from "./errors.ts";
 import type { Principal } from "./identity.ts";
 import { organizationSettings } from "./schema.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
+import { directoryCallbackUrl } from "./settings.ts";
 import { readSsoConfiguration } from "./sso-settings.ts";
-
-/** Where Google returns an administrator who connected the directory. */
-export const directoryCallbackUrl = (configuration: Pick<Configuration, "PLATFORM_URL">) =>
-  `${configuration.PLATFORM_URL}/directory/google`;
 
 // Long enough to sign in and allow access at Google.
 const stateLifetime = 10 * 60_000;

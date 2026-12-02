@@ -111,7 +111,7 @@ describe("Google Workspace directory", () => {
       orderBy: "givenName",
       projection: "basic",
       viewType: "admin_view",
-      query: "isSuspended=false isArchived=false 'Ada*' 'Lo*'",
+      query: "isSuspended=false isArchived=false 'Ada' 'Lo'",
     });
 
     // A cursor continues only its own search.
@@ -198,10 +198,11 @@ describe("Google Workspace directory", () => {
       if (url.pathname === "/v1/groups:search")
         return Response.json({ groups: [finance], nextPageToken: "groups-2" });
 
+      // Cloud Identity answers the lookup of a group that does not exist as forbidden.
       if (url.pathname === "/v1/groups:lookup")
         return url.searchParams.get("groupKey.id") === "Finance@example.test"
           ? Response.json({ name: "groups/abc" })
-          : Response.json({ error: { code: 404 } }, { status: 404 });
+          : Response.json({ error: { code: 403, status: "PERMISSION_DENIED" } }, { status: 403 });
 
       if (url.pathname === "/v1/groups/abc") return Response.json(finance);
 

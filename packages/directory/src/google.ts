@@ -142,12 +142,22 @@ const errorInfo = z.object({
 // Google answers 403 also when a quota is used up, which passes without anyone's help.
 const quotaReasons = new Set(["userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded"]);
 
-/** What a failed Google request means for the administrator who has to fix it. */
-const failureMessage = async (response: Response, account: string, api: "users" | "groups") => {
+const failureReasons = async (response: Response) => {
   const error = errorInfo.safeParse(await response.json().catch(() => null)).data?.error;
-  const reasons = [...(error?.details ?? []), ...(error?.errors ?? [])].map(({ reason }) => reason);
 
-  if (reasons.some((reason) => reason !== undefined && quotaReasons.has(reason)))
+  return [...(error?.details ?? []), ...(error?.errors ?? [])].flatMap(({ reason }) =>
+    reason === undefined ? [] : [reason],
+  );
+};
+
+/** What a failed Google request means for the administrator who has to fix it. */
+const failureMessage = (
+  status: number,
+  reasons: string[],
+  account: string,
+  api: "users" | "groups",
+) => {
+  if (reasons.some((reason) => quotaReasons.has(reason)))
     return "The Google Workspace directory is busy. Try again in a minute.";
 
   if (reasons.includes("SERVICE_DISABLED"))
@@ -155,7 +165,7 @@ const failureMessage = async (response: Response, account: string, api: "users" 
       ? "Enable the Admin SDK API in the Google Cloud project of the directory client."
       : "Enable the Cloud Identity API in the Google Cloud project of the directory client.";
 
-  if (response.status === 403)
+  if (status === 403)
     return `${account} cannot read the ${api} of Google Workspace. Give that account an administrator role that can read users and groups.`;
 
   return "The Google Workspace directory is temporarily unavailable. Try again.";
@@ -259,7 +269,10 @@ export const googleAccount = async (
     signal: AbortSignal.timeout(10_000),
   });
 
-  if (!response.ok) throw new DirectoryError(await failureMessage(response, email, "users"));
+  if (!response.ok)
+    throw new DirectoryError(
+      failureMessage(response.status, await failureReasons(response), email, "users"),
+    );
 
   return z.object({ customerId: z.string().min(1) }).parse(await response.json()).customerId;
 };
@@ -280,7 +293,10 @@ export const checkGoogleGroups = async (
     signal: AbortSignal.timeout(10_000),
   });
 
-  if (!response.ok) throw new DirectoryError(await failureMessage(response, email, "groups"));
+  if (!response.ok)
+    throw new DirectoryError(
+      failureMessage(response.status, await failureReasons(response), email, "groups"),
+    );
   releaseBody(response);
 };
 
@@ -367,7 +383,7 @@ export const createGoogleDirectory = (
     }
   };
 
-  const google = async (url: URL, api: "users" | "groups") => {
+  const google = async (url: URL, api: "users" | "groups", lookup = false) => {
     const response = await request(url, {
       headers: { authorization: `Bearer ${await accessToken()}` },
       redirect: noRedirect,
@@ -382,7 +398,11 @@ export const createGoogleDirectory = (
 
     if (!response.ok) {
       if (response.status === 401) tokens.write(undefined);
-      throw new DirectoryError(await failureMessage(response, directory.account, api));
+      const reasons = await failureReasons(response);
+
+      // Cloud Identity answers the lookup of a group that does not exist as forbidden.
+      if (lookup && response.status === 403 && !reasons.length) return null;
+      throw new DirectoryError(failureMessage(response.status, reasons, directory.account, api));
     }
 
     return z.json().parse(await response.json());
@@ -450,10 +470,11 @@ export const createGoogleDirectory = (
             [
               "isSuspended=false",
               "isArchived=false",
-              // Without a field name, a word matches given names, family names and email
-              // addresses.
-              ...(query.query?.split(/\s+/).map((word) => `'${word.replaceAll("'", "\\'")}*'`) ??
-                []),
+              // Without a field name, each quoted word matches the start of a given name,
+              // family name or email address. Google rejects a colon even when quoted.
+              ...(query.query
+                ?.split(/[\s:]+/)
+                .flatMap((word) => (word ? [`'${word.replaceAll("'", "\\'")}'`] : [])) ?? []),
             ].join(" "),
           );
 
@@ -527,7 +548,7 @@ export const createGoogleDirectory = (
                 const lookup = new URL(`${googleGroupsUrl}:lookup`);
                 lookup.searchParams.set("groupKey.id", id);
 
-                const named = await google(lookup, "groups");
+                const named = await google(lookup, "groups", true);
 
                 if (named === null) return [];
 

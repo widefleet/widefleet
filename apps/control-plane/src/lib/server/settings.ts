@@ -11,7 +11,6 @@ import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { OrganizationCredential } from "./organization-operations.ts";
 import { appCallbackUrl, type AppSignIn } from "./app-sign-in.ts";
-import { directoryCallbackUrl } from "./directory-connection.ts";
 import { companyIdentity, googleDirectoryGrant } from "./company-identity.ts";
 import type { Configuration } from "./config.ts";
 import type { Database, DatabaseExecutor } from "./database.ts";
@@ -36,6 +35,10 @@ import {
 import { appLoginClientId, readAppLogin, registerAppLogin } from "./app-login-client.ts";
 import { organizationSettings } from "./schema.ts";
 import type { Observation } from "./observation.ts";
+
+/** Where Google returns an administrator who connected the directory. */
+export const directoryCallbackUrl = (configuration: Pick<Configuration, "PLATFORM_URL">) =>
+  `${configuration.PLATFORM_URL}/directory/google`;
 
 export const configuredAppSignInOrganizations = (database: Database) =>
   database
