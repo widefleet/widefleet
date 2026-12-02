@@ -234,6 +234,7 @@ const googleUsers = z.object({
 const googleGroup = z.object({
   groupKey: z.object({ id: z.string().min(1).max(256) }),
   parent: z.string().optional(),
+  labels: z.record(z.string(), z.string()).optional(),
   displayName: z.string().max(512).optional(),
   description: z.string().max(4096).optional(),
 });
@@ -269,10 +270,13 @@ const inBatches = async <T, R>(values: T[], size: number, run: (value: T) => Pro
 const userId = /^\d{1,64}$/;
 
 // Group search lists the groups sign-in reports, in the Workspace customer of the connection.
+// Sign-in reports only groups with this label.
+const discussionForum = "cloudidentity.googleapis.com/groups.discussion_forum";
+
 const groupQuery = (customerId: string, extra?: string) =>
   [
     `parent == 'customers/${customerId}'`,
-    "'cloudidentity.googleapis.com/groups.discussion_forum' in labels",
+    `'${discussionForum}' in labels`,
     ...(extra ? [extra] : []),
   ].join(" && ");
 
@@ -469,7 +473,8 @@ export const createGoogleDirectory = (
     };
   };
 
-  // The resource name of the organization's group with this email address, or null.
+  // The organization's group with this email address, or null. Like group search, it counts only
+  // the customer's own discussion groups, the groups sign-in reports.
   const ownGroup = async (email: string) => {
     const lookup = new URL(`${googleGroupsUrl}:lookup`);
     lookup.searchParams.set("groupKey.id", email);
@@ -484,8 +489,12 @@ export const createGoogleDirectory = (
       "groups",
     );
 
-    return entry !== null && googleGroup.parse(entry).parent === `customers/${directory.customerId}`
-      ? name
+    if (entry === null) return null;
+    const found = googleGroup.parse(entry);
+
+    return found.parent === `customers/${directory.customerId}` &&
+      found.labels?.[discussionForum] !== undefined
+      ? { name, group: found }
       : null;
   };
 
@@ -585,7 +594,7 @@ export const createGoogleDirectory = (
           const query = groupMembers.parse(input);
           const empty = peopleSearchResult.parse({ people: [], cursor: null });
           const page = pageToken(query.cursor, "members", query.id);
-          const name = await ownGroup(query.id);
+          const name = (await ownGroup(query.id))?.name ?? null;
 
           if (name === null) return empty;
           const url = new URL(`https://cloudidentity.googleapis.com/v1/${name}/memberships`);
@@ -632,23 +641,9 @@ export const createGoogleDirectory = (
           const found = (
             await Promise.all(
               ids.map(async (id) => {
-                const lookup = new URL(`${googleGroupsUrl}:lookup`);
-                lookup.searchParams.set("groupKey.id", id);
+                const own = await ownGroup(id);
 
-                const named = await google(lookup, "groups", true);
-
-                if (named === null) return [];
-
-                const { name } = z
-                  .object({ name: z.string().regex(/^groups\/[^/]+$/) })
-                  .parse(named);
-
-                const entry = await google(
-                  new URL(`https://cloudidentity.googleapis.com/v1/${name}`),
-                  "groups",
-                );
-
-                return entry === null ? [] : [group(googleGroup.parse(entry))];
+                return own === null ? [] : [group(own.group)];
               }),
             )
           ).flat();

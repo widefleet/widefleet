@@ -47,6 +47,8 @@ const ada = {
 
 const finance = {
   groupKey: { id: "finance@example.test" },
+  parent: "customers/C0123",
+  labels: { "cloudidentity.googleapis.com/groups.discussion_forum": "" },
   displayName: "Finance",
   description: "Pays the bills",
 };
@@ -199,13 +201,31 @@ describe("Google Workspace directory", () => {
       if (url.pathname === "/v1/groups:search")
         return Response.json({ groups: [finance], nextPageToken: "groups-2" });
 
+      const named = {
+        "Finance@example.test": "groups/abc",
+        "partner@other.test": "groups/foreign",
+        "security@example.test": "groups/security",
+      }[url.searchParams.get("groupKey.id") ?? ""];
+
       // Cloud Identity answers the lookup of a group that does not exist as forbidden.
       if (url.pathname === "/v1/groups:lookup")
-        return url.searchParams.get("groupKey.id") === "Finance@example.test"
-          ? Response.json({ name: "groups/abc" })
+        return named
+          ? Response.json({ name: named })
           : Response.json({ error: { code: 403, status: "PERMISSION_DENIED" } }, { status: 403 });
 
       if (url.pathname === "/v1/groups/abc") return Response.json(finance);
+
+      // A group of another customer the administrator can read.
+      if (url.pathname === "/v1/groups/foreign")
+        return Response.json({
+          ...finance,
+          groupKey: { id: "partner@other.test" },
+          parent: "customers/C999",
+        });
+
+      // A security group without discussions, which sign-in does not report.
+      if (url.pathname === "/v1/groups/security")
+        return Response.json({ ...finance, groupKey: { id: "security@example.test" }, labels: {} });
 
       throw new Error(`Unexpected request ${url.href}`);
     });
@@ -231,11 +251,17 @@ describe("Google Workspace directory", () => {
 
     const found = (
       await directory.groups.lookup(organizationId, {
-        ids: ["Finance@example.test", "missing@example.test"],
+        ids: [
+          "Finance@example.test",
+          "missing@example.test",
+          "partner@other.test",
+          "security@example.test",
+        ],
       })
     ).unwrap();
 
-    // Apps keep the address sign-in reported, in any case.
+    // Apps keep the address sign-in reported, in any case; only the customer's own discussion
+    // groups are found, as sign-in reports only those.
     expect(found.groups.map(({ id }) => id)).toEqual(["finance@example.test"]);
   });
 
@@ -258,8 +284,7 @@ describe("Google Workspace directory", () => {
               : "groups/foreign",
         });
 
-      if (url.pathname === "/v1/groups/abc")
-        return Response.json({ ...finance, parent: "customers/C0123" });
+      if (url.pathname === "/v1/groups/abc") return Response.json(finance);
 
       if (url.pathname === "/v1/groups/foreign")
         return Response.json({ ...finance, parent: "customers/C999" });
