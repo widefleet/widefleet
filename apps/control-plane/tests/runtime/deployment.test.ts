@@ -1052,7 +1052,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     ).toHaveLength(0);
   }, 360_000);
 
-  it("bundles and deploys Node ESM imports, CommonJS builtins and Worker package exports with nodejs_compat", async () => {
+  it("bundles and deploys Node ESM imports, CommonJS builtins and Worker package exports with Node.js compatibility", async () => {
     appDirectory = join(state, "node compat app");
     const dependency = join(appDirectory, "node_modules/compat-fixture");
     await mkdir(dependency, { recursive: true });
@@ -1104,19 +1104,20 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
        } };`,
     );
 
-    const configure = (flags: string[]) =>
+    const configure = (flags: string[], date = "2026-10-01") =>
       writeFile(
         join(appDirectory, "wrangler.jsonc"),
         JSON.stringify({
           main: "worker.js",
-          compatibility_date: "2026-10-01",
+          compatibility_date: date,
           compatibility_flags: flags,
           assets: { directory: "public", binding: "ASSETS" },
         }),
       );
 
     const app = await createApp("node-compat");
-    await configure(["nodejs_als"]);
+    // Before 2026-08-04, Node.js compatibility needs the flag, as in Cloudflare Workers.
+    await configure(["nodejs_als"], "2026-08-03");
     await expect(cli("deploy", app.id, "--no-wait")).rejects.toThrow("Worker bundling failed");
     await configure(["unsupported_flag"]);
     await expect(cli("deploy", app.id, "--no-wait")).rejects.toThrow(
@@ -1130,7 +1131,8 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
       z.array(contract.deployment).parse(JSON.parse((await cli("history", app.id)).stdout)),
     ).toHaveLength(0);
 
-    await configure(["nodejs_compat"]);
+    // From 2026-08-04, the compatibility date enables it without the flag.
+    await configure([]);
     await cli("deploy", app.id, "--no-wait");
     await agent();
     expect(
