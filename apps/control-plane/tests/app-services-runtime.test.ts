@@ -149,6 +149,7 @@ export class Reader extends WorkerEntrypoint {
     return Object.keys(input.inputResponses);
   }
   picture() { return {contentType:'image/png', base64:'A'.repeat(2 * 1024 * 1024)}; }
+  download() { return {status:'connected', data:this.picture()}; }
   async slow() { await this.env.KV.put('started','yes'); while (!await this.env.KV.get('release')) await new Promise(resolve=>setTimeout(resolve,10)); return this.read(); }
   fetch() { return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(${JSON.stringify(version)}));controller.close();}})); }
 }
@@ -1455,6 +1456,30 @@ export default { async fetch(request, env, ctx) {
         mimeType: "image/png",
         data: "A".repeat(2 * 1024 * 1024),
       });
+
+      // A template method's image download shows as an image on a direct call; programs keep
+      // its bytes.
+      const download = { ...service, method: "download" };
+      const downloaded = await rpc("call", download);
+
+      expect(downloaded.isError, downloaded.content[0]?.text).not.toBe(true);
+      expect(downloaded.content.slice(0, 2)).toEqual([
+        {
+          type: "text",
+          text: JSON.stringify({
+            status: "connected",
+            data: { contentType: "image/png", contentIndex: 1 },
+          }),
+        },
+        { type: "image", mimeType: "image/png", data: "A".repeat(2 * 1024 * 1024) },
+      ]);
+      expect(
+        (
+          await rpc("execute", {
+            code: `return (await tools.call(${JSON.stringify(download)})).data.base64.length;`,
+          })
+        ).content[0],
+      ).toEqual({ type: "text", text: String(2 * 1024 * 1024) });
 
       const outbound = await rpc("execute", {
         code: "return (await fetch('https://example.invalid/')).status;",

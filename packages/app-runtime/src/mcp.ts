@@ -306,7 +306,8 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
       server.registerTool(
         "call",
         {
-          description: "Invoke a permitted app service with positional JSON arguments.",
+          description:
+            "Invoke a permitted app service with positional JSON arguments. An image a template method downloads arrives as an image block, which contentIndex in the JSON names; if you do not see that image, tell the user this client does not show images instead of guessing what it shows.",
           inputSchema: mcpServiceCall.shape,
         },
         (service, call) => run({ tool: "call", input: service }, call),

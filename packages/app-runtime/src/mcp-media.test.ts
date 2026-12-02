@@ -145,6 +145,68 @@ describe("mcpResult", () => {
     });
   });
 
+  it("shows a template method's image download as an image block", () => {
+    const result = mcpResult({
+      status: "connected",
+      data: { contentType: "image/PNG; name=paste.png", base64: "-_8" },
+      headers: { "OData-EntityId": "x" },
+    });
+
+    expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual({
+      status: "connected",
+      data: { contentType: "image/png", contentIndex: 1 },
+      headers: { "OData-EntityId": "x" },
+    });
+    expect(result.content[1]).toEqual({ type: "image", mimeType: "image/png", data: "+/8=" });
+
+    // Up to the 5 MiB media limit, past the 1 MiB JSON limit.
+    const large = "A".repeat(5 * 1024 * 1024);
+
+    expect(
+      mcpResult({ status: "connected", data: { contentType: "image/jpeg", base64: large } })
+        .content[1],
+    ).toEqual({ type: "image", mimeType: "image/jpeg", data: large });
+  });
+
+  it("lifts media beside a template method's image download", () => {
+    const preview = { type: "image", mimeType: "image/png", data: "A".repeat(2 * 1024 * 1024) };
+
+    const result = mcpResult({
+      status: "connected",
+      data: { contentType: "image/png", base64: png },
+      preview,
+    });
+
+    expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual({
+      status: "connected",
+      data: { contentType: "image/png", contentIndex: 1 },
+      preview: { type: "image", mimeType: "image/png", contentIndex: 2 },
+    });
+    expect(result.content.slice(1)).toEqual([
+      { type: "image", mimeType: "image/png", data: png },
+      preview,
+    ]);
+  });
+
+  it("keeps other downloads and lookalikes as JSON", () => {
+    const values = [
+      { status: "connected", data: { contentType: "application/pdf", base64: pdf } },
+      { status: "connected", data: { contentType: "image/svg+xml", base64: png } },
+      { status: "connected", data: { contentType: "image/png", base64: "not base64!" } },
+      { status: "connected", data: { contentType: "image/png", base64: png, name: "a.png" } },
+      { status: "connected", data: { contentType: "image/png", text: "x" } },
+      { status: "connected", data: { downloadUrl: "https://example.test/a.png" } },
+      { status: "too_large", data: { contentType: "image/png", base64: png } },
+      { result: { status: "connected", data: { contentType: "image/png", base64: png } } },
+      [{ status: "connected", data: { contentType: "image/png", base64: png } }],
+    ];
+
+    for (const value of values)
+      expect(mcpResult(value)).toEqual({
+        content: [{ type: "text", text: JSON.stringify(value) }],
+      });
+  });
+
   it("limits the JSON to 1 MiB and media to 5 MiB", () => {
     expect(() => mcpResult("x".repeat(1024 * 1024))).toThrow("exceeds 1 MiB");
 
