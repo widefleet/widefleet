@@ -19,7 +19,8 @@ enum Command {
     Search {
         /// Part of a name or email address; without it, everyone is listed.
         query: Option<String>,
-        /// Only the members of this group, including members of nested groups.
+        /// Only the people app access admits for this group: its members, in Entra also those of
+        /// nested groups. Google Workspace lists them without a query.
         #[arg(long)]
         group: Option<String>,
         #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u8).range(1..=100))]
