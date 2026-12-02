@@ -297,7 +297,16 @@ let stalledMetadata: string | undefined;
 
 const stalledArchives: (() => void)[] = [];
 
-let archivesDownloading: (() => void) | undefined;
+// A promise with its resolver, so the resolving side may run before the waiting one.
+const signal = () => {
+  let resolve = () => {};
+
+  const promise = new Promise<void>((done) => (resolve = done));
+
+  return { promise, resolve: () => resolve() };
+};
+
+let archivesDownloading = signal();
 
 // The registry metadata and tarballs the installer requests.
 const registryResponse = (request: Request) => {
@@ -318,13 +327,11 @@ const registryResponse = (request: Request) => {
         stalledArchives.push(() => release(new Response("Unavailable", { status: 503 })));
 
         // Three archives download at once.
-        if (stalledArchives.length === 3) archivesDownloading?.();
+        if (stalledArchives.length === 3) archivesDownloading.resolve();
       });
 
     if (name === stalledMetadata)
-      return new Promise<void>((downloading) => (archivesDownloading = downloading)).then(
-        () => new Response("Unavailable", { status: 503 }),
-      );
+      return archivesDownloading.promise.then(() => new Response("Unavailable", { status: 503 }));
   }
 
   if (separator === "-") {
@@ -652,15 +659,17 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
   });
 
   it("keeps building after an install fails while archives download", async () => {
+    archivesDownloading = signal();
     stalledMetadata = "licensed";
 
     try {
       const failed = await post("/bundle", { files: project });
 
       expect(failed.status).toBe(500);
+      // The install failed while three archives were still downloading.
+      expect(stalledArchives).toHaveLength(3);
     } finally {
       stalledMetadata = undefined;
-      archivesDownloading = undefined;
 
       for (const release of stalledArchives.splice(0)) release();
     }
