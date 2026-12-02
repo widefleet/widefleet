@@ -177,6 +177,17 @@ export const operations = {
       "Get a list by its ID or title. `$expand` can add its `columns` and `items(expand=fields)`.",
   },
   "sites.CreateLists": { name: "createList", change: "create" },
+  // Graph's reference leaves these out; Graph serves both.
+  "sites.UpdateLists": {
+    name: "updateList",
+    change: "update",
+    description: "Change a list's name, description or other properties.",
+  },
+  "sites.DeleteLists": {
+    name: "deleteList",
+    change: "delete",
+    description: "Delete a list with its items.",
+  },
   "sites.lists.GetDrive": { name: "getListDrive" },
   "sites.lists.ListOperations": { name: "listListOperations" },
   "sites.lists.GetOperations": { name: "getListOperation" },

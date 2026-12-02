@@ -4404,6 +4404,46 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
   }
 
   /**
+   * Change a list's name, description or other properties.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async updateList(input: {
+    /**
+     * The unique identifier of site
+     */
+    siteId: string;
+    /**
+     * The unique identifier of list
+     */
+    listId: string;
+    /**
+     * New navigation property values
+     */
+    body: List;
+  }): Promise<SharePointResult<List>> {
+    return run(this.env, this.ctx.props, "updateList", input);
+  }
+
+  /**
+   * Delete a list with its items.
+   *
+   * Asks the user first unless their approval level is `none`.
+   */
+  async deleteList(input: {
+    /**
+     * The unique identifier of site
+     */
+    siteId: string;
+    /**
+     * The unique identifier of list
+     */
+    listId: string;
+  }): Promise<SharePointResult<null>> {
+    return run(this.env, this.ctx.props, "deleteList", input);
+  }
+
+  /**
    * Get drive from sites
    *
    * Allows access to the list as a drive resource with driveItems. Only present on document libraries.
