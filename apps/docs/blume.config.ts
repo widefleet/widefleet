@@ -1,8 +1,8 @@
 import { defineConfig } from "blume";
 import { posthog, script } from "blume/analytics";
 import { native } from "blume/consent";
-import { existsSync, readFileSync } from "node:fs";
-import { rename } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { copyFile, rm } from "node:fs/promises";
 
 const websiteUrl = (process.env["DOCS_WEBSITE_URL"]?.trim() || "https://widefleet.com").replace(
   /\/+$/,
@@ -51,6 +51,8 @@ const config = defineConfig({
     ],
   },
   deployment: { site: "https://widefleet.com", base: "/docs" },
+  // The skills about app code, also served by the MCP server.
+  agents: { skills: "../../skills" },
   integrations: [
     {
       name: "widefleet-docs-dev-assets",
@@ -85,15 +87,16 @@ const config = defineConfig({
       },
     },
     {
-      name: "widefleet-skill-filename",
+      name: "widefleet-cli-skill",
       hooks: {
         "astro:build:done": async ({ dir }) => {
-          const generatedSkill = new URL("skill.md", dir);
-
-          // Blume emits this after rendering; isolated builds omit agent artifacts.
-          if (existsSync(generatedSkill)) {
-            await rename(generatedSkill, new URL("SKILL.md", dir));
-          }
+          // /SKILL.md is the CLI workflow the plugin ships, for agents without the plugin.
+          // Blume's own docs skill stays published with the other agent skills.
+          await rm(new URL("skill.md", dir), { force: true });
+          await copyFile(
+            new URL("../../plugins/widefleet/skills/widefleet/SKILL.md", import.meta.url),
+            new URL("SKILL.md", dir),
+          );
         },
       },
     },

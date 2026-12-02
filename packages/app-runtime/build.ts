@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { runtimeVersion } from "@platform/contracts";
@@ -85,13 +85,23 @@ const compile = async (entry: string, define: Record<string, string>) => {
   return output.text;
 };
 
-const skill = await readFile(
-  new URL("../../plugins/widefleet/skills/widefleet/SKILL.md", import.meta.url),
-  "utf8",
+// The MCP server serves the skills about app code; the CLI workflow comes with the plugin.
+const skillDirectory = new URL("../../skills/", import.meta.url);
+
+const skills = Object.fromEntries(
+  await Promise.all(
+    (await readdir(skillDirectory, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .toSorted((left, right) => left.name.localeCompare(right.name))
+      .map(
+        async ({ name }) =>
+          [name, await readFile(new URL(`${name}/SKILL.md`, skillDirectory), "utf8")] as const,
+      ),
+  ),
 );
 
 // Markdown-only changes skip CI, so an invalid skill must fail the build instead of every MCP request.
-await mcpSkillCatalog({ widefleet: skill }).read();
+await mcpSkillCatalog(skills).read();
 
 const source = await compile("loader", {
   WIDEFLEET_BINDINGS_SOURCE: JSON.stringify(await compile("bindings", {})),
@@ -101,7 +111,7 @@ const source = await compile("loader", {
   ),
   WIDEFLEET_EVENTS_SOURCE: JSON.stringify(await compile("events", {})),
   WIDEFLEET_RUNTIME_VERSION: JSON.stringify(version),
-  WIDEFLEET_SKILL_SOURCE: JSON.stringify(skill),
+  WIDEFLEET_SKILLS: JSON.stringify(skills),
 });
 
 await writeFile(new URL("loader.js", directory), source);

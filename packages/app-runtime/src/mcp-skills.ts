@@ -8,8 +8,9 @@ export const mcpInstructions = [
   "Use the APIs of running apps by finding methods with search, reading them with describe, then using call or execute.",
   "Apps are built and deployed with the Widefleet CLI in your shell.",
   "If the CLI has no session, run the command that cli_login returns instead of asking the user to sign in.",
-  "Before building, changing or deploying an app, read the widefleet skill",
-  '(the skills tool with name "widefleet", or skill://widefleet/SKILL.md).',
+  "Follow the CLI workflow at https://widefleet.com/SKILL.md to build, change or deploy an app.",
+  "Before writing an app's code, read the apps and connections skills",
+  "(the skills tool, or skill://apps/SKILL.md and skill://connections/SKILL.md).",
 ].join(" ");
 
 /** Serves skills through the MCP Skills extension and the `skills` tool from one catalog. */

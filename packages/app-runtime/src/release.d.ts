@@ -4,7 +4,8 @@ declare const WIDEFLEET_EVENTS_SOURCE: string;
 
 declare const WIDEFLEET_RUNTIME_VERSION: string;
 
-declare const WIDEFLEET_SKILL_SOURCE: string;
+// The skills the MCP server serves, by name.
+declare const WIDEFLEET_SKILLS: Record<string, string>;
 
 // celld exposes explicit isolate release; workerd manages that lifetime itself.
 interface WorkerStub {

@@ -23,14 +23,14 @@ on:
       - tsconfig*.json
       - vitest.config.ts
       - "!**/*.md"
-      # The app runtime embeds the plugin skill served by its MCP server.
-      - plugins/widefleet/skills/**
+      # The app runtime embeds the skills served by its MCP server.
+      - skills/**
   push:
     branches: [main]
     paths:
       - "**"
       - "!**/*.md"
-      - plugins/widefleet/skills/**
+      - skills/**
       - "!docs/**"
       - "!apps/docs/**"
       # The control-plane deployment reads this workspace package manifest.

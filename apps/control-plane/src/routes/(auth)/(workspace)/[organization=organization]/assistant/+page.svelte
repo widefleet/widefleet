@@ -267,10 +267,10 @@
     $derived(`Use Widefleet, which I connected over MCP at ${setup.mcpUrl}. If you can't use Widefleet's tools yet, help me connect it first: add it as a remote MCP server with OAuth if you can, otherwise show me where to add it in your settings, then guide me through the sign-in and check that the tools work.
 
 Then walk me through Widefleet and publish my first app with me:
-1. Read the widefleet skill and explain in a few lines what Widefleet does.
+1. Read Widefleet's workflow at https://widefleet.com/SKILL.md and explain in a few lines what Widefleet does.
 2. Search Widefleet and show me which app services this connection can use. If there are none, that is normal in a new organization.
 3. Ask me what small tool would help my team and suggest a matching template if there is one.
-4. Build and deploy it as the skill describes. Then give me the app's link and check with me that it works.
+4. Build and deploy it as that workflow describes. Then give me the app's link and check with me that it works.
 
 If a step fails, fix the cause or help me fix it, then continue.`);
 </script>
