@@ -1460,6 +1460,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         .object({ error: z.object({ message: z.string() }) })
         .parse(await (await worker.fetch(`http://fixture/workflow?id=${entry.command.id}`)).json());
 
+      // The app's own error stays with the deployment and never reaches product analytics.
+      expect(status.error.message).toBe("The app did not start");
       expect(reported).toHaveLength(1);
       expect(reported[0]).toMatchObject({
         distinct_id: "user:fixture-owner",

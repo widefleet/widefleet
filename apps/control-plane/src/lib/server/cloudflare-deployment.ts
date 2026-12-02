@@ -684,6 +684,11 @@ export const executeCloudflareDeployment = async (
     await step.do("record-failure", options, () =>
       retryable(() => runner.finish(command, message)),
     );
+
+    // The app's own error can carry its data, so it stays with the deployment; the workflow
+    // and product analytics only learn that the app did not start.
+    if (message.startsWith("The app did not start: ")) throw new Error("The app did not start");
+
     throw error;
   }
 };
