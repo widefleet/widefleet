@@ -1,3 +1,4 @@
+import { waitUntil } from "cloudflare:workers";
 import { connectionLaunch } from "./connection-launch.ts";
 import { oauthCredentials, revokeManagedGrant } from "./oauth.ts";
 import { z } from "zod";
@@ -105,10 +106,15 @@ export const accountConnection = (environment: Environment, properties: Properti
 
     const auth = authentication(environment, identity, id, config.credentials);
 
-    const response = await auth.api.getAccessToken({
+    // Refreshing can spend the stored refresh token. A caller that disconnects cancels this call
+    // at once, so waitUntil gives Better Auth time to save the rotated tokens.
+    const refresh = auth.api.getAccessToken({
       body: { userId: id, accountId: linked.id },
       asResponse: true,
     });
+
+    waitUntil(refresh.catch(() => {}));
+    const response = await refresh;
 
     if (!response.ok) {
       const error = z.object({ code: z.string() }).parse(await response.json());
