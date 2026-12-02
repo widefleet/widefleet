@@ -25,7 +25,7 @@ The deployment target is the combination of the selected platform and `name` in 
 
 The platform assigns the shared fleet. Each app keeps its own identity and resources independently of the deployment executor. Run deployment from this directory, or pass `--config /path/to/wrangler.jsonc`. The CLI runs the project's `build` script, bundles the Worker using its own esbuild executable, uploads it and waits for activation. Failures return a nonzero exit status. `--no-wait` returns after queueing the deployment.
 
-This flow requires CLI and management server 0.1.5 or newer. Explicit `widefleet deploy APP_UUID` remains available for existing scripts and overrides the configured name for that invocation. Use `widefleet apps` to inspect app IDs for history, rollback and administration.
+Explicit `widefleet deploy APP_UUID` remains available for existing scripts and overrides the configured name for that invocation. Use `widefleet apps` to inspect app IDs for history, rollback and administration.
 
 Login uses an unlocked OS credential store by default. In a headless Unix shell, a CLI build with `--session-file` support can instead store the session in an explicitly selected, unencrypted file:
 
@@ -51,7 +51,7 @@ After the parent app exists, run `widefleet preview --name review` to build and 
 
 ## Database migrations
 
-Migration commands require CLI and platform 0.3.0 or newer. Use matching CLI, management and agent versions and an already deployed D1 binding. Add reviewed SQL files such as `migrations/0001_add_tasks.sql`, then run:
+Migrations need an already deployed D1 binding. Add reviewed SQL files such as `migrations/0001_add_tasks.sql`, then run:
 
 ```sh
 widefleet migrations list DB
@@ -68,7 +68,7 @@ Use the normal D1, R2 and KV APIs from `env`. The dynamic runtime's adapters pre
 
 To handle `scheduled(controller, env, ctx)`, export a default object from `src/worker.ts` that adds it to the SvelteKit handler. The platform forwards `waitUntil` and `noRetry`.
 
-App Workflows require CLI and platform 0.3.0 or newer, a matching deployment agent and app runtime 0.2.0 or newer advertising Workflow support. Declare `workflows` entries with `binding`, `name` and `class_name`, and export the corresponding `WorkflowEntrypoint` classes from `src/worker.ts`. Use `widefleet workflows --help` for management commands. User-defined Durable Object namespaces remain outside the dynamic app contract.
+For App Workflows, declare `workflows` entries with `binding`, `name` and `class_name`, and export the corresponding `WorkflowEntrypoint` classes from `src/worker.ts`. Use `widefleet workflows --help` for management commands. User-defined Durable Object namespaces remain outside the dynamic app contract.
 
 Apps run as Dynamic Workers on the shared fleet. Code rollback retains current data. Runtime updates are managed separately by the operator. External network access requires an explicit platform grant; the backend and browser have separate lists.
 
@@ -90,7 +90,7 @@ A browser grant allows connections and resource loading, including scripts/style
 
 ## Node.js compatibility
 
-With `"compatibility_flags": ["nodejs_compat"]`, Widefleet leaves Node builtins such as `node:buffer`, `node:crypto` and bare imports such as `path` for celld to resolve. npm dependencies are bundled locally, Worker package export conditions are enabled, and bundled CommonJS dependencies can require runtime builtins. Existing apps can opt in by changing this flag and redeploying with CLI 0.1.3 or newer against an updated management server.
+With `"compatibility_flags": ["nodejs_compat"]`, Widefleet leaves Node builtins such as `node:buffer`, `node:crypto` and bare imports such as `path` for celld to resolve. npm dependencies are bundled locally, Worker package export conditions are enabled, and bundled CommonJS dependencies can require runtime builtins. Existing apps can opt in by changing this flag and redeploying.
 
 See [Node.js compatibility](https://widefleet.com/docs/reference/runtime-compatibility#nodejs-compatibility) for the supported API surface and runtime differences. The agent deploys the code bundled locally.
 
@@ -116,7 +116,7 @@ captureError(cause);
 
 Adjust relative import paths to your file. Keep the existing authentication hook when extending `hooks.server.ts`. The browser helper deduplicates repeated errors and limits reporting; it does not retry failed delivery. Reporting is best-effort. It omits cookies, headers, request bodies and URL query strings, but exception messages can still contain application data. Avoid putting credentials or sensitive inputs in exception messages.
 
-The build generates source maps for both environments. The CLI uploads `.map` files as private deployment artifacts and excludes them from the public asset manifest. The server map follows esbuild's combined output back through SvelteKit's build maps. Each upload records the SvelteKit build version, which browser reports keep even when an old tab outlives a deployment. Source maps require updated CLI, management server and agent components together; existing builds must enable `build.sourcemap` in Vite to recover original application sources.
+The build generates source maps for both environments. The CLI uploads `.map` files as private deployment artifacts and excludes them from the public asset manifest. The server map follows esbuild's combined output back through SvelteKit's build maps. Each upload records the SvelteKit build version, which browser reports keep even when an old tab outlives a deployment.
 
 Existing apps can adopt the integration by copying `src/hooks.client.ts`, the error helpers in `src/lib`, and the corresponding additions to `hooks.server.ts`, `app.d.ts` and `vite.config.ts`. Merge those hooks with app-specific behavior and deploy a new build.
 
