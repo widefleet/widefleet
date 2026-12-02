@@ -14,6 +14,7 @@ export const reservedOrganizationSlugs = [
   "api",
   "cli-login",
   "device",
+  "directory",
   "healthz",
   "invitations",
   "mcp",

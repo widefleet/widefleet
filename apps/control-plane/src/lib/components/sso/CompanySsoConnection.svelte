@@ -20,7 +20,7 @@
   import { Button } from "@platform/ui/button";
   import { Switch } from "@platform/ui/switch";
   import { toast } from "@platform/ui/sonner";
-  import { getSettings, setDomainSso } from "#lib/settings.remote";
+  import { connectDirectory, getSettings, setDomainSso } from "#lib/settings.remote";
   import CopyValue from "../CopyValue.svelte";
   import Feedback from "../Feedback.svelte";
   import StatusBadge from "../StatusBadge.svelte";
@@ -67,13 +67,46 @@
 
   warnBeforeLeaving(() => editing && JSON.stringify(draft) !== baseline);
 
+  // A newly saved Google directory client continues at Google, where an administrator allows it.
+  let connectAfterSave = false;
+
+  let connecting = $state(false);
+
+  let connectError = $state("");
+
+  const connect = async () => {
+    connecting = true;
+    connectError = "";
+
+    try {
+      const { url } = await connectDirectory({ organizationId });
+      location.assign(url);
+    } catch (cause) {
+      connectError = failureMessage(cause, "Could not open Google. Try again.");
+      connecting = false;
+    }
+  };
+
   const edits = new SettingsWriter(
     () => organizationId,
     async () => {
       baseline = JSON.stringify(draft);
       await goto(workspace.path("/settings/company-sign-in"), { reset: false });
-      saved = true;
+
+      if (connectAfterSave) await connect();
+      else saved = true;
     },
+  );
+
+  const googleDirectory = $derived(
+    view.sso?.appIdentityType === "google" && view.settings.directory !== null,
+  );
+
+  // Google returns the administrator here with the outcome of the connection.
+  const directoryError = $derived(page.url.searchParams.get("directoryError"));
+
+  const directoryConnected = $derived(
+    page.url.searchParams.get("directory") === "connected" && view.directoryAccount !== null,
   );
 
   const removal = new SettingsWriter(
@@ -100,6 +133,12 @@
 
   const save = (event: SubmitEvent) => {
     event.preventDefault();
+    connectAfterSave =
+      draft.sso.appIdentityType === "google" &&
+      draft.directory !== null &&
+      (view.directoryAccount === null ||
+        view.sso?.appIdentityType !== "google" ||
+        draft.directory.clientId !== view.settings.directory?.clientId);
     void edits.save(() => ssoInput(draft, view));
   };
 
@@ -221,7 +260,36 @@
           {/if}
           <dt class="text-muted-foreground">Client ID</dt>
           <dd class="font-mono text-xs leading-5 wrap-anywhere">{view.sso.oidcConfig.clientId}</dd>
+          {#if googleDirectory}
+            <dt class="text-muted-foreground">Directory</dt>
+            <dd class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span class="wrap-anywhere"
+                >{view.directoryAccount
+                  ? `Connected as ${view.directoryAccount}`
+                  : "Not connected"}</span
+              >
+              <Button
+                variant={view.directoryAccount ? "outline" : "default"}
+                size="sm"
+                disabled={connecting}
+                onclick={connect}
+                >{connecting
+                  ? "Opening Google …"
+                  : view.directoryAccount
+                    ? "Connect again"
+                    : "Connect with Google"}</Button
+              >
+            </dd>
+          {/if}
         </dl>
+        {#if connectError || directoryError || directoryConnected}
+          <div class="mt-4">
+            {#if connectError || directoryError}<Feedback kind="error"
+                >{connectError || directoryError}</Feedback
+              >
+            {:else}<Feedback kind="success">Directory connected.</Feedback>{/if}
+          </div>
+        {/if}
         <div class="mt-6 space-y-4">
           <div class="space-y-2">
             <p class="text-xs font-medium">Workspace redirect URI</p>
@@ -231,6 +299,12 @@
             <p class="text-xs font-medium">App redirect URI</p>
             <CopyValue value={view.appCallbackUrl} label="Copy app redirect URI" />
           </div>
+          {#if googleDirectory}
+            <div class="space-y-2">
+              <p class="text-xs font-medium">Directory redirect URI</p>
+              <CopyValue value={view.directoryCallbackUrl} label="Copy directory redirect URI" />
+            </div>
+          {/if}
         </div>
       {/if}
       <p class="text-muted-foreground mt-6 text-xs">{activationMessage}</p>
@@ -274,6 +348,8 @@
     {#if view.sso.appIdentityType === "entra"}
       <EmbeddingOrigins {view} {organizationId} {readonly} />
       {#if view.settings.directory}<PersonFields {view} {organizationId} {readonly} />{/if}
+    {:else if googleDirectory}
+      <PersonFields {view} {organizationId} {readonly} />
     {/if}
 
     <section class="space-y-4 rounded-xl border p-6" aria-labelledby="test-title">

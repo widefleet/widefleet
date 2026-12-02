@@ -30,6 +30,7 @@ import type { BuildPolicy } from "./runtime-extension.ts";
 import type { createCloudflareLogs } from "./cloudflare-logs.ts";
 import { createTelemetry } from "./telemetry.ts";
 import { createDirectory } from "./directory.ts";
+import { createDirectoryConnection } from "./directory-connection.ts";
 import { createMemberDirectory } from "./member-directory.ts";
 import type { Configuration } from "./config.ts";
 import type { createDatabase } from "./database.ts";
@@ -188,6 +189,14 @@ export const createRuntime = ({
       settings,
     ),
     mcpManagement: createMcpManagement(database.db, configuration, settings, auth),
+    directoryConnection: createDirectoryConnection(
+      configuration,
+      database.db,
+      encryption,
+      async (organizationId) => {
+        await settings.publish(organizationId);
+      },
+    ),
     directory: createDirectory(async (organizationId) => {
       const current = await settings.resolve(organizationId);
 

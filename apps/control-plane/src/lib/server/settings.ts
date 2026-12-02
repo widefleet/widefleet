@@ -11,7 +11,8 @@ import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { OrganizationCredential } from "./organization-operations.ts";
 import { appCallbackUrl, type AppSignIn } from "./app-sign-in.ts";
-import { companyIdentity } from "./company-identity.ts";
+import { directoryCallbackUrl } from "./directory-connection.ts";
+import { companyIdentity, googleDirectoryGrant } from "./company-identity.ts";
 import type { Configuration } from "./config.ts";
 import type { Database, DatabaseExecutor } from "./database.ts";
 import type { Principal } from "./identity.ts";
@@ -94,11 +95,23 @@ const createOrganizationSettingsService = (
       .select({
         settings: organizationSettings.settings,
         directorySecret: organizationSettings.directorySecret,
+        directoryGrant: organizationSettings.directoryGrant,
       })
       .from(organizationSettings)
       .where(eq(organizationSettings.organizationId, organizationId));
 
     const state = { settings: installationSettings.parse(stored?.settings ?? {}) };
+
+    const grant = stored?.directoryGrant
+      ? googleDirectoryGrant.parse(
+          JSON.parse(
+            await encryption.decrypt(
+              { kind: "directory-grant", organizationId },
+              stored.directoryGrant,
+            ),
+          ),
+        )
+      : null;
 
     const errors: string[] = [];
     const sso = await readSsoConfiguration(transaction, encryption, organizationId);
@@ -119,6 +132,7 @@ const createOrganizationSettingsService = (
               { kind: "directory-client-secret", organizationId },
               stored?.directorySecret ?? "",
             ),
+            grant,
           };
       }
     } catch (cause) {
@@ -129,7 +143,7 @@ const createOrganizationSettingsService = (
 
     const domains = await readSsoDomains(transaction, organizationId);
 
-    return { state, identity, sso, domains, errors };
+    return { state, identity, sso, domains, errors, directoryAccount: grant?.account ?? null };
   };
 
   const resolve = () =>
@@ -191,7 +205,7 @@ const createOrganizationSettingsService = (
               if (current.state.settings.directory && current.identity && !identity.directory)
                 throw new Error("The directory connection could not be read");
 
-              // Apps read Widefleet's members, or the connected Entra directory themselves.
+              // Apps read Widefleet's members, or the connected directory themselves.
               const directory = !current.identity
                 ? { source: "members" as const }
                 : identity.provider.type === "entra" && identity.directory
@@ -201,7 +215,15 @@ const createOrganizationSettingsService = (
                       clientSecret: identity.directory.clientSecret,
                       fields: identity.directory.fields,
                     }
-                  : undefined;
+                  : identity.provider.type === "google" && identity.directory?.grant
+                    ? {
+                        source: "google" as const,
+                        clientId: identity.directory.clientId,
+                        clientSecret: identity.directory.clientSecret,
+                        ...identity.directory.grant,
+                        fields: identity.directory.fields,
+                      }
+                    : undefined;
 
               expectedRevision = await appSignIn.revision(
                 identity,
@@ -271,6 +293,8 @@ const createOrganizationSettingsService = (
         ? `${configuration.PLATFORM_URL}/api/auth/sso/callback/${sso.providerId}`
         : null,
       appCallbackUrl: appSignIn?.callbackUrl ?? appCallbackUrl(configuration, organizationId),
+      directoryCallbackUrl: directoryCallbackUrl(configuration),
+      directoryAccount: resolved.directoryAccount,
       error: resolved.errors.length ? resolved.errors.join(". ") : null,
       resolved,
     };
@@ -390,10 +414,29 @@ const createOrganizationSettingsService = (
         message: "Google Workspace app identity supports one company email domain",
       });
 
-    if (next.directory && next.sso?.appIdentityType !== "entra")
+    if (
+      next.directory &&
+      next.sso?.appIdentityType !== "entra" &&
+      next.sso?.appIdentityType !== "google"
+    )
       throw new InvalidOperation({
         code: "BAD_REQUEST",
-        message: "Microsoft Graph directory search requires Entra app identity",
+        message: "The directory requires Microsoft Entra or Google Workspace app identity",
+      });
+
+    const fields =
+      next.directoryFields ??
+      (await readOrganizationSettings(database, organizationId)).directoryFields;
+
+    // Graph selects a property and reads at most one value inside it.
+    if (
+      next.directory &&
+      next.sso?.appIdentityType === "entra" &&
+      fields.some(({ source }) => source.split(".").length > 2)
+    )
+      throw new InvalidOperation({
+        code: "BAD_REQUEST",
+        message: "A Microsoft Graph person field names a property and at most one value inside it",
       });
 
     const embedding =
@@ -440,6 +483,7 @@ const createOrganizationSettingsService = (
       const [current] = await transaction
         .select({
           directorySecret: organizationSettings.directorySecret,
+          directoryGrant: organizationSettings.directoryGrant,
           settings: organizationSettings.settings,
         })
         .from(organizationSettings)
@@ -461,10 +505,19 @@ const createOrganizationSettingsService = (
         });
       const directory = next.directory ? { clientId: next.directory.clientId } : null;
 
+      // Google grants access to one client; another client or provider needs a new grant.
+      const directoryGrant =
+        next.sso?.appIdentityType === "google" &&
+        directory?.clientId ===
+          installationSettings.parse(current?.settings ?? {}).directory?.clientId
+          ? (current?.directoryGrant ?? null)
+          : null;
+
       await transaction
         .update(organizationSettings)
         .set({
           directorySecret: directorySecret ?? null,
+          directoryGrant,
           ssoRequired: next.sso ? undefined : false,
           domainSsoRequired: next.sso ? undefined : false,
           settings: installationSettings.parse({

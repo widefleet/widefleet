@@ -67,7 +67,8 @@
     id: keyof typeof ssoProviders,
   ): ReturnType<typeof ssoDraft> => ({
     ...draft,
-    directory: id === "entra" ? draft.directory : null,
+    // Each provider has a directory client of its own.
+    directory: id === draft.sso.appIdentityType ? draft.directory : null,
     sso: {
       ...draft.sso,
       appIdentityType: id,

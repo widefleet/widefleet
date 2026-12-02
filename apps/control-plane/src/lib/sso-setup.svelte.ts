@@ -33,6 +33,7 @@ export const providerConsoles = {
     "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
   googleAuthPlatform: "https://console.developers.google.com/auth/overview",
   googleClients: "https://console.developers.google.com/auth/clients",
+  googleAdminSdkApi: "https://console.cloud.google.com/apis/enableflow;apiid=admin.googleapis.com",
   googleCloudIdentityApi:
     "https://console.cloud.google.com/apis/enableflow;apiid=cloudidentity.googleapis.com",
 };

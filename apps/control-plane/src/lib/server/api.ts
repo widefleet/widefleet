@@ -784,6 +784,12 @@ export const createApi = (runtime: Runtime) => {
           ),
         ),
       ),
+    connectDirectory: write
+      .route({ method: "POST", path: "/settings/directory/connect" })
+      .output(contract.directoryConnectionStart)
+      .handler(({ context }) =>
+        apiOperation(() => runtime.directoryConnection.start(context.principal)),
+      ),
     externalManagement: write
       .route({ method: "PUT", path: "/settings/external-management" })
       .meta({

@@ -340,6 +340,8 @@ export const organizationSettings = pgTable("organization_settings", {
   settings: jsonb().notNull(),
   appClientSecret: text("app_client_secret"),
   directorySecret: text("directory_secret"),
+  // The Google Workspace account access an administrator granted the directory client.
+  directoryGrant: text("directory_grant"),
   ssoRequired: boolean("sso_required").notNull().default(false),
   joinDomains: jsonb("join_domains").notNull().default([]),
   restrictOrganizationCreation: boolean("restrict_organization_creation").notNull().default(false),

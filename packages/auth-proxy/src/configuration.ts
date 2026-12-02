@@ -14,8 +14,8 @@ const hostname = z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{
 
 /**
  * Where apps' WIDEFLEET_DIRECTORY reads people and groups: Widefleet's members and teams when
- * apps sign in through Widefleet, or the connected Entra directory, which the runtime asks
- * itself. Omitted while apps cannot list them.
+ * apps sign in through Widefleet, or the connected Entra or Google Workspace directory, which
+ * the runtime asks itself. Omitted while apps cannot list them.
  */
 export const directorySource = z.discriminatedUnion("source", [
   z.strictObject({ source: z.literal("members") }),
@@ -23,6 +23,16 @@ export const directorySource = z.discriminatedUnion("source", [
     source: z.literal("entra"),
     clientId: z.string().min(1).max(512),
     clientSecret: z.string().min(1).max(16_384),
+    fields: directoryFields,
+  }),
+  // A Google Workspace directory reads with the access an administrator granted its client.
+  z.strictObject({
+    source: z.literal("google"),
+    clientId: z.string().min(1).max(512),
+    clientSecret: z.string().min(1).max(16_384),
+    refreshToken: z.string().min(1).max(4096),
+    account: z.string().min(1).max(320),
+    customerId: z.string().min(1).max(64),
     fields: directoryFields,
   }),
 ]);
@@ -57,6 +67,13 @@ export const authConfiguration = z
         code: "custom",
         path: ["directory"],
         message: "A Microsoft Graph directory requires Microsoft Entra app identity",
+      });
+
+    if (configuration.directory?.source === "google" && configuration.provider.type !== "google")
+      context.addIssue({
+        code: "custom",
+        path: ["directory"],
+        message: "A Google Workspace directory requires Google Workspace app identity",
       });
 
     if (configuration.embeddingOrigins && configuration.provider.type !== "entra")

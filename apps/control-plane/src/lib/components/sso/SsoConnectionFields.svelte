@@ -43,10 +43,9 @@
           );
           if (draft.sso.appIdentityType === "google")
             draft.sso.issuer = "https://accounts.google.com";
-          if (draft.sso.appIdentityType !== "entra") {
-            draft.directory = null;
-            draft.embeddingOrigins = [];
-          } else draft.embeddingOrigins = undefined;
+          // Each provider has a directory client of its own.
+          draft.directory = null;
+          draft.embeddingOrigins = draft.sso.appIdentityType === "entra" ? undefined : [];
         }}
       >
         {#each Object.entries(ssoProviders) as [id, provider] (id)}
@@ -152,7 +151,7 @@
           {/if}
         </div>
       </fieldset>
-      {#if draft.sso.appIdentityType === "entra"}
+      {#if draft.sso.appIdentityType === "entra" || draft.sso.appIdentityType === "google"}
         <fieldset class="space-y-4">
           <legend class="text-sm font-medium">Directory</legend>
           <div class="flex items-center gap-3">
@@ -162,16 +161,32 @@
               onCheckedChange={(enabled) => {
                 draft.directory = enabled ? { clientId: "", clientSecret: "" } : null;
               }}
-            /><Label for="directory">Connect Microsoft Graph</Label>
+            /><Label for="directory"
+              >{draft.sso.appIdentityType === "entra"
+                ? "Connect Microsoft Graph"
+                : "Connect Google Workspace directory"}</Label
+            >
           </div>
           {#if draft.directory}
-            <p class="text-muted-foreground text-xs">
-              Apps and app builders read people and groups with the User.Read.All and
-              GroupMember.Read.All application permissions. Grant both with administrator consent
-              under API permissions in <ConsoleLink
-                href={providerConsoles.entraAppRegistrations}>App registrations</ConsoleLink
-              >.
-            </p>
+            {#if draft.sso.appIdentityType === "entra"}
+              <p class="text-muted-foreground text-xs">
+                Apps and app builders read people and groups with the User.Read.All and
+                GroupMember.Read.All application permissions. Grant both with administrator consent
+                under API permissions in <ConsoleLink
+                  href={providerConsoles.entraAppRegistrations}>App registrations</ConsoleLink
+                >.
+              </p>
+            {:else}
+              <p class="text-muted-foreground text-xs wrap-anywhere">
+                Create a separate Web application client in <ConsoleLink
+                  href={providerConsoles.googleClients}>Google Auth Platform</ConsoleLink
+                > with the redirect URI {view.directoryCallbackUrl}. In the same project, enable the <ConsoleLink
+                  href={providerConsoles.googleAdminSdkApi}>Admin SDK API</ConsoleLink
+                > and the <ConsoleLink href={providerConsoles.googleCloudIdentityApi}
+                  >Cloud Identity API</ConsoleLink
+                >. After saving, connect an account that can read users and groups.
+              </p>
+            {/if}
             <div class="space-y-2">
               <Label for="directory-client">Directory client ID</Label>
               <Input id="directory-client" bind:value={draft.directory.clientId} required />

@@ -200,6 +200,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
     let identityIssuer: string;
     // The organization's publication with a connected Entra directory, which apps read themselves.
     let entraConfiguration: string;
+    let googleConfiguration: string;
     let membersConfiguration: string;
     const analytics: z.infer<typeof analyticsEvent>[] = [];
 
@@ -310,6 +311,24 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
           fields: [{ name: "personnelNumber", source: "employeeId" }],
         },
       });
+      googleConfiguration = await encodeConfiguration(token, {
+        ...identity.configuration,
+        provider: {
+          type: "google",
+          issuer: "https://accounts.google.com",
+          domain: "example.test",
+          label: "Google Workspace",
+        },
+        directory: {
+          source: "google",
+          clientId: "google-directory",
+          clientSecret: "google-directory-secret",
+          refreshToken: "admin-refresh",
+          account: "admin@example.test",
+          customerId: "C0123",
+          fields: [{ name: "personnelNumber", source: "externalIds.organization" }],
+        },
+      });
       await writeFile(
         join(directory, "runtime.js"),
         await readFile(join(root, "packages/app-runtime/dist/loader.js")),
@@ -364,6 +383,15 @@ const graph = async (request, url) => {
   if (url.pathname === '/v1.0/users') return Response.json({value:[{id:'00000000-0000-4000-8000-000000000021',displayName:'Alice Example',mail:'alice@example.test',jobTitle:'Engineer',department:null,employeeId:'4711'}]});
   return Response.json({value:[{id:'00000000-0000-4000-8000-000000000011',displayName:'Einkauf',description:null}]});
 };
+// Google's token endpoint, Admin SDK and Cloud Identity API for a connected Workspace directory.
+const google = async (request, url) => {
+  const body = url.origin === 'https://oauth2.googleapis.com' ? Object.fromEntries(new URLSearchParams(await request.text())) : null;
+  await workers.env.STATE.put('graph/'+String(Date.now()).padStart(16,'0')+'-'+crypto.randomUUID(), JSON.stringify({url:url.href,authorization:request.headers.get('authorization'),body}));
+  if (url.origin === 'https://oauth2.googleapis.com') return Response.json({access_token:'google-token',expires_in:3600});
+  if (url.pathname === '/v1/groups:lookup') return Response.json({error:{code:404}},{status:404});
+  if (url.origin === 'https://admin.googleapis.com') return Response.json({users:[{id:'1001',primaryEmail:'alice@example.test',name:{fullName:'Alice Example'},organizations:[{title:'Engineer',primary:true}],externalIds:[{type:'organization',value:'4711'}]}]});
+  return Response.json({groups:[{groupKey:{id:'einkauf@example.test'},displayName:'Einkauf'}]});
+};
 globalThis.fetch = (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -372,6 +400,7 @@ globalThis.fetch = (input, init) => {
   if (url.origin === 'https://platform.example.test' && url.pathname.startsWith('/api/v1/directory/')) return directory(request, url);
   if (url.origin === 'https://login.microsoftonline.com') return Promise.resolve(Response.json({error: 'invalid_tenant'}, {status: 400}));
   if (url.origin === 'https://login.example.test' || url.origin === 'https://graph.microsoft.com') return graph(request, url);
+  if (['https://oauth2.googleapis.com','https://admin.googleapis.com','https://cloudidentity.googleapis.com'].includes(url.origin)) return google(request, url);
   return originalFetch(url.origin === 'https://eu.i.posthog.com' ? new Request('http://127.0.0.1:${analyticsPort}'+url.pathname, request) : request);
 };
 ${executionRecorder}
@@ -1864,6 +1893,82 @@ export default { async fetch(request, env, ctx) {
           new Set(["Bearer graph-token"]),
         );
         expect(new URL(reads[0]?.url ?? "").searchParams.get("$select")).toContain("employeeId");
+      } finally {
+        await request("/auth-configuration", { configuration: membersConfiguration });
+      }
+    });
+
+    it("reads a connected Google Workspace directory from Google without the control plane", async () => {
+      expect(
+        (await request("/auth-configuration", { configuration: googleConfiguration })).status,
+      ).toBe(200);
+
+      try {
+        const response = await request("/directory");
+        expect(response.status, await response.clone().text()).toBe(200);
+
+        // The app's stored IDs are neither Google account IDs nor known groups.
+        expect(await response.json()).toEqual({
+          search: {
+            people: [
+              {
+                id: "1001",
+                name: "Alice Example",
+                email: "alice@example.test",
+                jobTitle: "Engineer",
+                department: null,
+                picture: "/oauth2/pictures/1001",
+                fields: { personnelNumber: "4711" },
+              },
+            ],
+            cursor: null,
+          },
+          people: { people: [] },
+          groupSearch: {
+            groups: [
+              {
+                id: "einkauf@example.test",
+                name: "Einkauf",
+                description: null,
+                source: "Google Workspace",
+              },
+            ],
+            cursor: null,
+          },
+          groups: { groups: [] },
+        });
+
+        // Nothing reached the control plane.
+        expect(await (await request("/directory-requests")).json()).toEqual([]);
+
+        const sent = z
+          .array(
+            z.object({ url: z.string(), authorization: z.string().nullable(), body: z.json() }),
+          )
+          .parse(await (await request("/graph-requests")).json());
+
+        expect(
+          sent
+            .filter(({ url }) => url.startsWith("https://oauth2.googleapis.com/"))
+            .map(({ body }) => body),
+        ).toEqual([
+          {
+            grant_type: "refresh_token",
+            refresh_token: "admin-refresh",
+            client_id: "google-directory",
+            client_secret: "google-directory-secret",
+          },
+        ]);
+
+        const reads = sent.filter(({ url }) => !url.startsWith("https://oauth2.googleapis.com/"));
+        expect(new Set(reads.map(({ authorization }) => authorization))).toEqual(
+          new Set(["Bearer google-token"]),
+        );
+        expect(
+          reads.some(({ url }) =>
+            url.startsWith("https://cloudidentity.googleapis.com/v1/groups:search"),
+          ),
+        ).toBe(true);
       } finally {
         await request("/auth-configuration", { configuration: membersConfiguration });
       }

@@ -2,7 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { editableSettings } from "./settings-input.ts";
-import { googleGroupsScope, settingsInput } from "@platform/contracts";
+import {
+  googleDirectoryScopes,
+  googleGroupsScope,
+  googleUsersScope,
+  settingsInput,
+} from "@platform/contracts";
+import { base64url } from "jose";
 import {
   account,
   member,
@@ -16,6 +22,7 @@ import { organizationRuntimes, organizationSettings } from "../src/lib/server/sc
 import { parseKeyring } from "@platform/contracts/keyring";
 import { createSecretEncryption, generateKeyring } from "../src/lib/server/secret-encryption.ts";
 import { createSettingsService } from "../src/lib/server/settings.ts";
+import { createDirectoryConnection } from "../src/lib/server/directory-connection.ts";
 import { cliClientId } from "../src/lib/server/auth-options.ts";
 import { readAppLogin, appLoginClientId } from "../src/lib/server/app-login-client.ts";
 import {
@@ -136,6 +143,185 @@ describe("Organization login settings", () => {
       "settings-first-management-secret",
     );
     expect((await settings.resolve(second.organizationId)).identity).toBeNull();
+  });
+
+  it("keeps the Google Workspace access an administrator grants the directory client", async () => {
+    const target = await company("settings-google-directory");
+
+    const google = (clientId: string) =>
+      settingsInput.parse({
+        ...target.input,
+        sso: {
+          ...target.input.sso,
+          appIdentityType: "google",
+          issuer: "https://accounts.google.com",
+        },
+        directory: { clientId, clientSecret: "google-directory-secret" },
+      });
+
+    const save = async (input: z.infer<typeof settingsInput>) =>
+      settings.update(
+        target.principal,
+        { ...input, acknowledgeRestart: false },
+        false,
+        await organizationCredential(environment, target.principal),
+      );
+
+    await save(google("google-directory"));
+
+    const idToken = (claims: { sub: string; email: string; hd: string }) =>
+      `${base64url.encode(JSON.stringify({ alg: "RS256" }))}.${base64url.encode(JSON.stringify(claims))}.signature`;
+
+    const granted = {
+      access_token: "admin-access",
+      refresh_token: "admin-refresh",
+      scope: googleDirectoryScopes.join(" "),
+      id_token: idToken({ sub: "1001", email: "admin@example.test", hd: "example.test" }),
+    };
+
+    let tokens = granted;
+    const exchanges: URLSearchParams[] = [];
+    const published: string[] = [];
+
+    const connection = createDirectoryConnection(
+      environment.configuration,
+      environment.database.db,
+      environment.encryption,
+      async (organizationId) => {
+        published.push(organizationId);
+      },
+      async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+
+        if (url.href === "https://oauth2.googleapis.com/token") {
+          exchanges.push(new URLSearchParams(await request.text()));
+
+          return Response.json(tokens);
+        }
+
+        expect(request.headers.get("authorization")).toBe("Bearer admin-access");
+
+        if (url.pathname === "/admin/directory/v1/users/1001")
+          return Response.json({ customerId: "C0123" });
+
+        if (url.pathname === "/v1/groups:search") {
+          expect(url.searchParams.get("query")).toContain("parent == 'customers/C0123'");
+
+          return Response.json({ groups: [] });
+        }
+
+        throw new Error(`Unexpected request ${request.url}`);
+      },
+    );
+
+    const start = async () => {
+      const url = new URL((await connection.start(target.principal)).url);
+
+      return { url, state: url.searchParams.get("state") ?? "" };
+    };
+
+    const { url, state } = await start();
+    expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      client_id: "google-directory",
+      redirect_uri: `${environment.configuration.PLATFORM_URL}/directory/google`,
+      access_type: "offline",
+      prompt: "consent",
+      hd: "example.test",
+      code_challenge_method: "S256",
+    });
+    expect(url.searchParams.get("scope")?.split(" ")).toEqual(
+      expect.arrayContaining([googleUsersScope, googleGroupsScope]),
+    );
+    expect(connection.organizationOf(state)).toBe(target.organizationId);
+
+    // Only the administrator who started the connection completes it, with its own state.
+    await expect(
+      connection.complete(
+        { ...target.principal, id: "another-administrator" },
+        { state, code: "code" },
+      ),
+    ).rejects.toMatchObject({
+      message: "The connection request expired. Connect the directory again.",
+    });
+    await expect(
+      connection.complete(target.principal, { state: `${state}x`, code: "code" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(exchanges).toEqual([]);
+
+    // Google lets people allow only some of the requested permissions.
+    tokens = { ...granted, scope: `openid email ${googleUsersScope}` };
+    await expect(
+      connection.complete(target.principal, { state, code: "code" }),
+    ).rejects.toMatchObject({
+      message:
+        "Allow Widefleet to see users and groups on your domain when Google asks, then connect again.",
+    });
+
+    tokens = {
+      ...granted,
+      id_token: idToken({ sub: "2002", email: "admin@other.test", hd: "other.test" }),
+    };
+    await expect(
+      connection.complete(target.principal, { state, code: "code" }),
+    ).rejects.toMatchObject({
+      message: "Connect with an administrator account of example.test.",
+    });
+
+    tokens = granted;
+    await expect(connection.complete(target.principal, { state, code: "code" })).resolves.toEqual({
+      account: "admin@example.test",
+    });
+    // Apps receive the directory with the next publication.
+    expect(published).toEqual([target.organizationId]);
+
+    const exchange = Object.fromEntries(exchanges.at(-1) ?? []);
+    expect(exchange).toMatchObject({
+      grant_type: "authorization_code",
+      code: "code",
+      client_id: "google-directory",
+      client_secret: "google-directory-secret",
+      redirect_uri: `${environment.configuration.PLATFORM_URL}/directory/google`,
+    });
+    expect(
+      base64url.encode(
+        new Uint8Array(
+          await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(exchange["code_verifier"]),
+          ),
+        ),
+      ),
+    ).toBe(url.searchParams.get("code_challenge"));
+
+    expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toEqual({
+      refreshToken: "admin-refresh",
+      account: "admin@example.test",
+      customerId: "C0123",
+    });
+    await expect(settings.overview(target.principal)).resolves.toMatchObject({
+      directoryAccount: "admin@example.test",
+      directoryCallbackUrl: `${environment.configuration.PLATFORM_URL}/directory/google`,
+    });
+
+    // Saving the same client keeps the access; another client needs its own.
+    await save(google("google-directory"));
+    expect(
+      (await settings.resolve(target.organizationId)).identity?.directory?.grant?.account,
+    ).toBe("admin@example.test");
+    await save(google("another-directory"));
+    expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toBeNull();
+    await expect(settings.overview(target.principal)).resolves.toMatchObject({
+      directoryAccount: null,
+    });
+
+    // A connection started for the earlier client cannot finish for the new one.
+    await expect(
+      connection.complete(target.principal, { state, code: "code" }),
+    ).rejects.toMatchObject({
+      message: "The directory client changed. Connect the directory again.",
+    });
   });
 
   it("switches from Entra to Google with optional group scope and no directory credentials", async () => {

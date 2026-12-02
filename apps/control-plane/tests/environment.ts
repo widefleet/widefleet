@@ -5,6 +5,7 @@ import { organizationSettings } from "../src/lib/server/schema.ts";
 import { createAuthenticationAdmission } from "../src/lib/server/auth-admission.ts";
 import { discoverPlatform } from "../src/lib/server/platform-discovery.ts";
 import { createCliLogin } from "../src/lib/server/cli-login.ts";
+import { createDirectoryConnection } from "../src/lib/server/directory-connection.ts";
 import { createOnboardingService } from "../src/lib/server/onboarding.ts";
 import { createDomainAccess } from "../src/lib/server/domain-access.ts";
 import { createInvitationService } from "../src/lib/server/members.ts";
@@ -250,6 +251,14 @@ export const createTestEnvironment = async (
       .signInProvider,
     discoverPlatform,
     cliLogin: createCliLogin(database.db, configuration),
+    directoryConnection: createDirectoryConnection(
+      configuration,
+      database.db,
+      encryption,
+      async (organizationId) => {
+        await settings.publish(organizationId);
+      },
+    ),
     reporting: createReporting(configuration, database.db),
     replacementClient,
     settings,

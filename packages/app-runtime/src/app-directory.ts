@@ -15,6 +15,7 @@ import {
 import {
   type AccessToken,
   createEntraDirectory,
+  createGoogleDirectory,
   DirectoryError,
   unavailableReason,
 } from "@platform/directory";
@@ -25,7 +26,7 @@ import type { ParentEnvironment } from "./types.ts";
 
 const failure = z.object({ message: z.string() });
 
-// Graph tokens of connected directories in this isolate, per organization and published
+// Graph and Google tokens of connected directories in this isolate, per organization and published
 // configuration. Only finished tokens are shared, never a request still in flight.
 const tokens = new Map<string, { revision: string; token: AccessToken }>();
 
@@ -37,7 +38,7 @@ type Body =
 
 /**
  * `WIDEFLEET_DIRECTORY`: the people and groups of the app's organization. The runtime reads
- * a connected Entra directory from Microsoft Graph itself, with the connection the
+ * a connected Entra or Google Workspace directory from Microsoft Graph or Google itself, with the connection the
  * organization's sign-in publication carries. Widefleet's own members and teams come from
  * the control plane, which is the identity provider of organizations signing in through
  * Widefleet; this entrypoint vouches for the app there with a statement the edge verifies.
@@ -49,21 +50,23 @@ export class AppDirectory extends WorkerEntrypoint<
   /** People whose name or email address matches `query`, or everyone, a page at a time. */
   async searchPeople(input: z.input<typeof peopleSearch> = {}) {
     const query = peopleSearch.parse(input);
-    const entra = await this.#source("people");
+    const connected = await this.#source();
 
     return peopleSearchResult.parse(
-      entra ? await read(() => entra.people.search(query)) : await this.#remote("/people", query),
+      connected
+        ? await read(() => connected.people.search(query))
+        : await this.#remote("/people", query),
     );
   }
 
   /** The people with these IDs, as apps receive them as user IDs; unknown IDs are left out. */
   async getPeople(input: z.input<typeof peopleLookup>) {
     const query = peopleLookup.parse(input);
-    const entra = await this.#source("people");
+    const connected = await this.#source();
 
     return peopleLookupResult.parse(
-      entra
-        ? await read(() => entra.people.lookup(query))
+      connected
+        ? await read(() => connected.people.lookup(query))
         : await this.#remote("/people/lookup", query),
     );
   }
@@ -71,27 +74,29 @@ export class AppDirectory extends WorkerEntrypoint<
   /** Groups whose name matches `query`, or all groups, a page at a time. */
   async searchGroups(input: z.input<typeof groupSearch> = {}) {
     const query = groupSearch.parse(input);
-    const entra = await this.#source("groups");
+    const connected = await this.#source();
 
     return groupSearchResult.parse(
-      entra ? await read(() => entra.groups.search(query)) : await this.#remote("/groups", query),
+      connected
+        ? await read(() => connected.groups.search(query))
+        : await this.#remote("/groups", query),
     );
   }
 
   /** The groups with these IDs, as apps receive them in `groups`; unknown IDs are left out. */
   async getGroups(input: z.input<typeof groupLookup>) {
     const query = groupLookup.parse(input);
-    const entra = await this.#source("groups");
+    const connected = await this.#source();
 
     return groupLookupResult.parse(
-      entra
-        ? await read(() => entra.groups.lookup(query))
+      connected
+        ? await read(() => connected.groups.lookup(query))
         : await this.#remote("/groups/lookup", query),
     );
   }
 
-  // The connected Entra directory, or null when Widefleet's members answer.
-  async #source(list: "people" | "groups") {
+  // The connected directory, or null when Widefleet's members answer.
+  async #source() {
     const { appId, organizationId, hostname } = this.ctx.props;
     await requireOrganizationAvailability(this.env, organizationId);
 
@@ -108,34 +113,50 @@ export class AppDirectory extends WorkerEntrypoint<
 
     if (directory?.source === "members") return null;
 
-    if (directory?.source !== "entra" || provider.type !== "entra")
-      throw new Error(unavailableReason(provider.type, list));
+    const options = {
+      tokens: {
+        read: () => {
+          const cached = tokens.get(organizationId);
 
-    return createEntraDirectory(
-      {
-        authority: provider.authority,
-        tenantId: provider.tenantId,
-        label: provider.label,
-        clientId: directory.clientId,
-        clientSecret: directory.clientSecret,
-        fields: directory.fields,
-      },
-      {
-        tokens: {
-          read: () => {
-            const cached = tokens.get(organizationId);
-
-            return cached?.revision === revision ? cached.token : undefined;
-          },
-          write: (token) => {
-            if (token) tokens.set(organizationId, { revision, token });
-            // A token rejected under an older configuration leaves a newer one in place.
-            else if (tokens.get(organizationId)?.revision === revision)
-              tokens.delete(organizationId);
-          },
+          return cached?.revision === revision ? cached.token : undefined;
+        },
+        write: (token: AccessToken | undefined) => {
+          if (token) tokens.set(organizationId, { revision, token });
+          // A token rejected under an older configuration leaves a newer one in place.
+          else if (tokens.get(organizationId)?.revision === revision) tokens.delete(organizationId);
         },
       },
-    );
+    };
+
+    if (directory?.source === "entra" && provider.type === "entra")
+      return createEntraDirectory(
+        {
+          authority: provider.authority,
+          tenantId: provider.tenantId,
+          label: provider.label,
+          clientId: directory.clientId,
+          clientSecret: directory.clientSecret,
+          fields: directory.fields,
+        },
+        options,
+      );
+
+    if (directory?.source === "google" && provider.type === "google")
+      return createGoogleDirectory(
+        {
+          domain: provider.domain,
+          label: provider.label,
+          clientId: directory.clientId,
+          clientSecret: directory.clientSecret,
+          refreshToken: directory.refreshToken,
+          account: directory.account,
+          customerId: directory.customerId,
+          fields: directory.fields,
+        },
+        options,
+      );
+
+    throw new Error(unavailableReason(provider.type));
   }
 
   async #remote(path: string, body: Body) {
