@@ -206,7 +206,7 @@
       </form>
     {/key}
     <details class="rounded-xl border p-5 sm:p-6">
-      <summary class="text-sm font-medium">Search the Microsoft Entra directory for groups</summary>
+      <summary class="text-sm font-medium">Search the directory for groups</summary>
       <form {...search} class="mt-5 max-w-lg space-y-3">
         <input {...search.fields.appId.as("hidden", appId)} />
         <OrganizationField field={search.fields.organizationId} />
