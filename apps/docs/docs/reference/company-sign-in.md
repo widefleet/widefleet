@@ -82,7 +82,8 @@ different company provider requires its own company sign-in.
 | `oidc` (default)  | Your provider's issuer URL                         | The ID-token field named by `oidcConfig.mapping.extraFields.groups`   |
 
 `domain` lists the company email domains, separated by commas, without a URL or
-wildcard. For Google, list the domains of your Workspace whose people sign in. For generic OIDC, the default name, email
+wildcard. For Google, list your Workspace's primary domain and each of its domains whose
+people sign in. For generic OIDC, the default name, email
 and group fields are `name`, `email` and `groups`; its mapping is shared by workspace
 and app sign-in. Google app identity uses its standard verified email, name and
 subject claims.

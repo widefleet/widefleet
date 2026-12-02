@@ -92,7 +92,7 @@ connection.
 3. In Widefleet, select **Google Workspace** under **App identity provider**.
    This fills **Issuer URL** with `https://accounts.google.com`.
 4. Enter the OAuth client's **Client ID** and **Client secret**. Set **Company
-   email domain** to your Workspace domain. You can add the Workspace's other
+   email domain** to your Workspace's primary domain. You can add its other
    domains later. Keep **OAuth scopes** at `openid profile email` for sign-in
    only.
 5. Choose **Save**. If all signed-in colleagues should be able to open your apps,
