@@ -316,9 +316,9 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
         provider: {
           type: "google",
           issuer: "https://accounts.google.com",
-          domain: "example.test",
           label: "Google Workspace",
         },
+        emailDomains: ["example.test"],
         directory: {
           source: "google",
           clientId: "google-directory",

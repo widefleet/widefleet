@@ -145,12 +145,6 @@ const planChange = (
       message: `Company SSO supports at most ${maxCompanyDomains} email domains`,
     });
 
-  if (provider.appIdentityType === "google" && count > 1)
-    throw new InvalidOperation({
-      code: "BAD_REQUEST",
-      message: "Google Workspace app identity supports one company email domain",
-    });
-
   if (
     domainVerificationRequired &&
     provider.required &&

@@ -91,7 +91,7 @@ export const ssoRuntimeIdentity = (
       connection.appIdentityType === "entra"
         ? { type: "entra", authority: issuer.origin, tenantId: tenant, label: "Microsoft Entra" }
         : connection.appIdentityType === "google"
-          ? { type: "google", domain: connection.domain }
+          ? { type: "google" }
           : {
               type: "oidc",
               issuer: connection.issuer,

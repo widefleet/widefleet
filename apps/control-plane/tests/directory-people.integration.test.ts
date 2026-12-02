@@ -183,7 +183,7 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
   it("says why a company directory cannot list its people and groups", async () => {
     for (const [provider, people, groups] of [
       [
-        { type: "google", domain: "example.test" },
+        { type: "google" },
         "The company directory is not connected. Ask an administrator to connect it.",
         "The company directory is not connected. Ask an administrator to connect it.",
       ],

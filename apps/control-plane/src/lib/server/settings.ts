@@ -413,13 +413,6 @@ const createOrganizationSettingsService = (
         domainVerificationRequired,
       );
 
-    // Google app sign-in requests one Workspace domain from Google and checks its `hd` claim.
-    if (next.sso?.appIdentityType === "google" && domains.length > 1)
-      throw new InvalidOperation({
-        code: "BAD_REQUEST",
-        message: "Google Workspace app identity supports one company email domain",
-      });
-
     if (
       next.directory &&
       next.sso?.appIdentityType !== "entra" &&

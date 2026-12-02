@@ -82,7 +82,6 @@ export const createDirectoryConnection = (
       });
 
     return {
-      domain: sso.domain ?? "",
       clientId: directory.clientId,
       clientSecret: await encryption.decrypt(
         { kind: "directory-client-secret", organizationId },
@@ -96,7 +95,7 @@ export const createDirectoryConnection = (
     start: async (principal: Principal) => {
       const { organizationId } = principal.application;
       requireAdmin(principal, organizationId);
-      const { clientId, domain } = await client(organizationId);
+      const { clientId } = await client(organizationId);
 
       const verifier = base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
 
@@ -121,7 +120,6 @@ export const createDirectoryConnection = (
         url: googleAuthorization({
           clientId,
           redirectUri,
-          domain,
           state: `${organizationId}.${sealed}`,
           challenge,
         }),

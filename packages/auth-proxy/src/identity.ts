@@ -98,6 +98,8 @@ export const providerIdentity = async (
   idToken: string,
   accessToken: string | undefined,
   organizationId: string,
+  /** The organization's admitted company email domains; Google names one as the user's `hd`. */
+  emailDomains: readonly string[],
   lookupGoogleGroups = false,
 ) => {
   // Called only by Better Auth's getUserInfo, after its signature, issuer,
@@ -113,7 +115,7 @@ export const providerIdentity = async (
 
   if (
     provider.type === "google" &&
-    (claims["hd"] !== provider.domain || claims["email_verified"] !== true)
+    (!emailDomains.some((domain) => domain === claims["hd"]) || claims["email_verified"] !== true)
   )
     throw new APIError("UNAUTHORIZED", {
       message: "The identity is not a verified Workspace account in this domain",

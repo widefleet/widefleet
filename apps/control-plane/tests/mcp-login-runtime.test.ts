@@ -82,7 +82,7 @@ describe("MCP OAuth in the data plane", () => {
       body: JSON.stringify({
         organizationId,
         organizationName: `Example ${organizationId}`,
-        provider: { type: "google", domain },
+        provider: { type: "google" },
         scopes,
         clientId: "app-login",
         clientSecret: "synthetic-client-secret",

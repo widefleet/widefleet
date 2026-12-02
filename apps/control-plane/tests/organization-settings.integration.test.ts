@@ -228,7 +228,7 @@ describe("Organization login settings", () => {
       redirect_uri: `${environment.configuration.PLATFORM_URL}/directory/google`,
       access_type: "offline",
       prompt: "consent",
-      hd: "example.test",
+      hd: "*",
       code_challenge_method: "S256",
     });
     expect(url.searchParams.get("scope")?.split(" ")).toEqual(
@@ -349,19 +349,8 @@ describe("Organization login settings", () => {
       sso: { ...input.sso, domain: `${input.sso?.domain},alias.example.test` },
     });
 
-    await expect(settings.plan(target.principal, multiDomain)).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message: "Google Workspace app identity supports one company email domain",
-    });
-    await expect(
-      settings.plan(
-        target.principal,
-        settingsInput.parse({
-          ...multiDomain,
-          sso: { ...multiDomain.sso, appIdentityType: "oidc" },
-        }),
-      ),
-    ).resolves.toBeDefined();
+    // A Workspace with several domains signs in people of each verified one.
+    await expect(settings.plan(target.principal, multiDomain)).resolves.toBeDefined();
   });
 
   it("requires company SSO for company addresses once SSO is active until administrators allow others", async () => {

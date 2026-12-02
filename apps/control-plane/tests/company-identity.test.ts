@@ -14,7 +14,7 @@ describe("company identity settings", () => {
     "publishes Google sign-in with optional scopes %j and no directory",
     async ({ scopes }) => {
       const identity = companyIdentity.parse({
-        provider: { type: "google", domain: "example.test" },
+        provider: { type: "google" },
         management: client,
         scopes,
       });
@@ -39,13 +39,13 @@ describe("company identity settings", () => {
         "immediate",
       );
 
-      await appSignIn.publish(identity, client.clientSecret);
+      await appSignIn.publish(identity, client.clientSecret, undefined, ["example.test"]);
       expect(published?.scopes).toEqual(scopes);
       expect(published?.provider).toMatchObject({
         type: "google",
         issuer: "https://accounts.google.com",
-        domain: "example.test",
       });
+      expect(published?.emailDomains).toEqual(["example.test"]);
     },
   );
   it("keeps the installation account namespace", () => {

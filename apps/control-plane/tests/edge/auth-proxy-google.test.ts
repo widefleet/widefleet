@@ -40,7 +40,8 @@ describe("Google Workspace app identity", () => {
     idp = await createIdentityProvider();
     configuration = authConfiguration.parse({
       organizationId: "widefleet",
-      provider: { type: "google", domain: "example.test" },
+      provider: { type: "google" },
+      emailDomains: ["example.test"],
       clientId: "app-login",
       clientSecret: "synthetic-client-secret",
       cookieSecret: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url"),
@@ -131,7 +132,10 @@ describe("Google Workspace app identity", () => {
 
     expect(location.searchParams.get("access_type")).toBe("offline");
     expect(location.searchParams.get("prompt")).toBe("consent");
-    expect(location.searchParams.get("hd")).toBe("example.test");
+    // Google's account chooser narrows to the one domain, or to any Workspace account.
+    expect(location.searchParams.get("hd")).toBe(
+      configuration.emailDomains?.length === 1 ? "example.test" : "*",
+    );
     expect(location.searchParams.get("scope")).not.toContain("offline_access");
     expect(location.searchParams.get("scope")?.includes(googleGroupsScope)).toBe(
       configuration.scopes?.includes(googleGroupsScope) ?? false,
@@ -208,6 +212,19 @@ describe("Google Workspace app identity", () => {
       expect(calls).toHaveLength(0);
     },
   );
+
+  it("admits every verified domain of a Workspace with several", async () => {
+    configuration.emailDomains = ["example.test", "second.test"];
+
+    try {
+      workspaceDomain = "second.test";
+      expect((await login()).headers.get("location")).toBe(app);
+      workspaceDomain = "other-company.test";
+      expect((await login()).headers.get("location")).not.toBe(app);
+    } finally {
+      configuration.emailDomains = ["example.test"];
+    }
+  });
 
   it("retains cookies through directory throttling and recovers on the next request", async () => {
     const cookie = cookies(await login());

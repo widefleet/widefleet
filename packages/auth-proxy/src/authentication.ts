@@ -116,7 +116,13 @@ export const createAuthentication = async (
                   prompt: google ? "consent" : undefined,
                   authorizationUrlParams:
                     configuration.provider.type === "google"
-                      ? { hd: configuration.provider.domain }
+                      ? // Google's account chooser narrows to one domain, or to any Workspace.
+                        {
+                          hd:
+                            (configuration.emailDomains?.length === 1 &&
+                              configuration.emailDomains[0]) ||
+                            "*",
+                        }
                       : undefined,
                   scopes: [
                     ...new Set([
@@ -138,6 +144,7 @@ export const createAuthentication = async (
                       tokens.idToken,
                       tokens.accessToken,
                       configuration.organizationId,
+                      configuration.emailDomains ?? [],
                       Boolean(configuration.scopes?.includes(googleGroupsScope)) &&
                         // OAuth omits scope when the granted scopes equal those requested.
                         (!tokens.scopes?.length || tokens.scopes.includes(googleGroupsScope)),

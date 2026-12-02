@@ -14,7 +14,7 @@ const organizationId = "widefleet";
 
 const identity = (fields: { name: string; source: string }[] = []) =>
   companyIdentity.parse({
-    provider: { type: "google", domain: "example.test" },
+    provider: { type: "google" },
     management: { clientId: "login", clientSecret: "login-secret" },
     directory: {
       clientId: "directory",
@@ -106,7 +106,7 @@ describe("Google Workspace directory", () => {
       "https://admin.googleapis.com/admin/directory/v1/users",
     );
     expect(Object.fromEntries(listed?.searchParams ?? [])).toEqual({
-      domain: "example.test",
+      customer: "my_customer",
       maxResults: "1",
       orderBy: "givenName",
       projection: "basic",

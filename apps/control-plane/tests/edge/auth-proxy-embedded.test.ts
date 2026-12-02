@@ -164,7 +164,8 @@ describe("embedded app sign-in", () => {
     expect(
       authConfiguration.safeParse({
         ...configuration,
-        provider: { type: "google", domain: "example.test" },
+        provider: { type: "google" },
+        emailDomains: ["example.test"],
       }).success,
     ).toBe(false);
   });
