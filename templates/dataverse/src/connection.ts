@@ -1,3 +1,4 @@
+import { waitUntil } from "cloudflare:workers";
 import { connectionLaunch } from "./connection-launch.ts";
 import { z } from "zod";
 import { approvals } from "./approval.ts";
@@ -120,10 +121,16 @@ export const accountConnection = (environment: Environment, properties: Properti
       return { status: "permission_required", connectUrl: environment.WIDEFLEET_ORIGIN } as const;
     const auth = authentication(environment, identity, id, config.credentials);
 
-    const response = await auth.api.getAccessToken({
+    // Refreshing spends the stored refresh token before the new tokens are saved. When the
+    // caller disconnects, Cloudflare ends this call at once, so the refresh keeps running until
+    // the rotated tokens are stored; otherwise the connection is left with a spent token.
+    const refresh = auth.api.getAccessToken({
       body: { userId: id, accountId: linked.id },
       asResponse: true,
     });
+
+    waitUntil(refresh);
+    const response = await refresh;
 
     if (!response.ok) {
       const error = z.object({ code: z.string() }).parse(await response.json());
