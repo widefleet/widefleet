@@ -34,6 +34,12 @@ export const groupSearchResult = z.strictObject({
   hasMore: z.boolean(),
 });
 
+/**
+ * Where apps load a person's picture, on their own host: the copy their sign-in keeps of the
+ * picture the person has with the company's identity provider.
+ */
+export const picturePath = (id: string) => `/oauth2/pictures/${encodeURIComponent(id)}`;
+
 /** A person in the organization's directory. */
 export const directoryPerson = z.strictObject({
   /** The ID apps receive as the signed-in user's `id` when this person opens them. */
@@ -42,6 +48,8 @@ export const directoryPerson = z.strictObject({
   email: z.string().max(320).nullable(),
   jobTitle: z.string().max(512).nullable(),
   department: z.string().max(512).nullable(),
+  /** The person's picture, which answers 404 while there is none to show. */
+  picture: z.string().max(1024),
 });
 
 export const peopleSearch = z.strictObject({

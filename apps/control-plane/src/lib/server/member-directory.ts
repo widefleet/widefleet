@@ -1,3 +1,4 @@
+import { picturePath } from "@platform/contracts";
 import { and, asc, eq, ilike, inArray, or } from "drizzle-orm";
 import { member, user } from "./auth-schema.ts";
 import type { Database } from "./database.ts";
@@ -38,6 +39,14 @@ const verifiedMember = (organizationId: string) =>
 
 const person = { id: user.id, name: user.name, email: user.email };
 
+// Members have no job details in Widefleet.
+const listed = (row: { id: string; name: string; email: string }) => ({
+  ...row,
+  jobTitle: null,
+  department: null,
+  picture: picturePath(row.id),
+});
+
 /**
  * The people of an organization whose apps sign in through Widefleet: its members with a
  * verified email, the accounts app sign-in admits, under the user ID apps receive.
@@ -65,7 +74,7 @@ export const createMemberDirectory = (database: Database) => ({
       .limit(limit + 1)
       .offset(offset);
 
-    return rows.map((row) => ({ ...row, jobTitle: null, department: null }));
+    return rows.map(listed);
   },
   lookup: async (organizationId: string, ids: string[]) => {
     const rows = await database
@@ -74,7 +83,7 @@ export const createMemberDirectory = (database: Database) => ({
       .innerJoin(user, eq(user.id, member.userId))
       .where(and(verifiedMember(organizationId), inArray(user.id, ids)));
 
-    return rows.map((row) => ({ ...row, jobTitle: null, department: null }));
+    return rows.map(listed);
   },
 });
 

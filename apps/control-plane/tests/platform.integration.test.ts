@@ -515,6 +515,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       email: "alice@example.test",
       jobTitle: "Buyer",
       department: null,
+      picture: "/oauth2/pictures/00000000-0000-4000-8000-000000000021",
     };
 
     const first = await people("", { query: 'Alice "x"', limit: 1 }, statement);
@@ -536,6 +537,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       { query: "Alice", limit: 1, cursor: result.cursor ?? "" },
       statement,
     );
+
     expect(await next.json()).toEqual({ people: [alice], cursor: null });
     expect(directoryRequests.at(-1)?.searchParams.get("$skiptoken")).toBe("next-page");
 

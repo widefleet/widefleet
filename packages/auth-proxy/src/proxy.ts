@@ -1,4 +1,4 @@
-import { appAccessSnapshot, appCaller, hasAppAccess } from "@platform/contracts";
+import { appAccessSnapshot, appCaller, hasAppAccess, picturePath } from "@platform/contracts";
 import type { WebSocket as HandshakeSocket } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { companyCookie, createAuthentication, cookiePrefix } from "./authentication.ts";
@@ -422,7 +422,7 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
       if (user.data.picture)
         headers.set(
           "x-auth-request-picture",
-          `/oauth2/pictures/${encodeURIComponent(user.data.id)}?v=${user.data.picture}`,
+          `${picturePath(user.data.id)}?v=${user.data.picture}`,
         );
 
       const caller = appCaller.parse({

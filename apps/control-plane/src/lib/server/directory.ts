@@ -5,6 +5,7 @@ import {
   peopleLookupResult,
   peopleSearch,
   peopleSearchResult,
+  picturePath,
 } from "@platform/contracts";
 import { Result, TaggedError } from "better-result";
 import { base64url } from "jose";
@@ -215,6 +216,7 @@ const createCompanyDirectory = (
     email: user.mail ?? null,
     jobTitle: user.jobTitle ?? null,
     department: user.department ?? null,
+    picture: picturePath(user.id),
   });
 
   const people = {

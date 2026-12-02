@@ -73,6 +73,7 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     email: `${key}-${organizationId}@example.test`,
     jobTitle: null,
     department: null,
+    picture: `/oauth2/pictures/${people[key]}`,
   });
 
   it("lists verified members under the user IDs apps receive, a page at a time", async () => {
