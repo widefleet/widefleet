@@ -264,7 +264,14 @@
               })}
               aria-label="About unlisted apps"><Info /></Popover.Trigger
             >
-            <Popover.Content align="start" class="text-muted-foreground text-xs/5">
+            <!-- The text needs no focus, so focus stays on the button and Tab moves on. -->
+            <Popover.Content
+              align="start"
+              trapFocus={false}
+              onOpenAutoFocus={(event) => event.preventDefault()}
+              aria-label="About unlisted apps"
+              class="text-muted-foreground text-xs/5"
+            >
               <p>Unlisted apps open through their link.</p>
               <p>Publish an app to show it on Home for everyone in {organizationName}.</p>
               <p>Either way, app access decides who can open it.</p>

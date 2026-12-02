@@ -2705,6 +2705,14 @@ test.describe(`app catalog`, () => {
 
       // The owner finds the unlisted app on Home and publishes it there.
       await page.goto("/widefleet");
+      // The explanation opens from the keyboard and leaves focus free to move on.
+      const info = page.getByRole("button", { name: "About unlisted apps" });
+      await info.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Unlisted apps open through their link.")).toBeVisible();
+      await expect(info).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(info).not.toBeFocused();
       await expect(
         unlisted.getByRole("link", { name: record.displayName, exact: true }),
       ).toBeVisible();
