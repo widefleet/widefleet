@@ -31,7 +31,7 @@ export const oauthProvider = (kind: "google" | "github" | "microsoft" | "linear"
     google: "openid profile email https://www.googleapis.com/auth/gmail.readonly",
     github: "read:user user:email repo workflow project read:org user",
     microsoft:
-      "openid profile email offline_access User.Read Files.ReadWrite.All Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite MailboxSettings.ReadWrite Chat.ReadWrite ChatMessage.Send Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Read.All ChannelMessage.Send",
+      "openid profile email offline_access User.Read Files.ReadWrite.All Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite MailboxSettings.ReadWrite Chat.ReadWrite ChatMessage.Send Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Read.All ChannelMessage.Send Sites.ReadWrite.All Sites.Manage.All",
     linear: "read write",
     // Notion's integration settings decide its access; it grants no scopes.
     notion: "",
