@@ -497,8 +497,15 @@ export const createGoogleDirectory = (
                 (found) => {
                   const user = found === null ? null : googleUser.parse(found);
 
-                  // Like the people search, the list leaves out people who cannot sign in.
-                  return !user || user.suspended || user.archived ? [] : [person(user)];
+                  // Like the people search, the list keeps only people who can sign in: active
+                  // accounts of the sign-in domain.
+                  return !user ||
+                    user.suspended ||
+                    user.archived ||
+                    user.primaryEmail?.split("@")[1]?.toLowerCase() !==
+                      directory.domain.toLowerCase()
+                    ? []
+                    : [person(user)];
                 },
               ),
             ]

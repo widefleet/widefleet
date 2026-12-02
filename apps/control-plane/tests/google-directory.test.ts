@@ -202,6 +202,9 @@ describe("Google Workspace directory", () => {
 
     const gone = { ...grace, id: "1003", primaryEmail: "gone@example.test", suspended: true };
 
+    // The Workspace's second domain is not the one people sign in with.
+    const branch = { ...grace, id: "1004", primaryEmail: "lin@branch.example.test" };
+
     const service = google((url) => {
       if (url.pathname === "/v1/groups:lookup")
         return url.searchParams.get("groupKey.id") === "finance@example.test"
@@ -219,6 +222,7 @@ describe("Google Workspace directory", () => {
                 { preferredMemberKey: { id: "auditors@example.test" }, type: "GROUP" },
                 { preferredMemberKey: { id: "gone@example.test" }, type: "USER" },
                 { preferredMemberKey: { id: "guest@elsewhere.test" }, type: "USER" },
+                { preferredMemberKey: { id: "lin@branch.example.test" }, type: "USER" },
               ],
               nextPageToken: "members-2",
             });
@@ -227,6 +231,7 @@ describe("Google Workspace directory", () => {
         "ada@example.test": ada,
         "grace@example.test": grace,
         "gone@example.test": gone,
+        "lin@branch.example.test": branch,
       }[decodeURIComponent(url.pathname.split("/").at(-1) ?? "")];
 
       if (url.pathname.startsWith("/admin/directory/v1/users/"))
@@ -241,8 +246,8 @@ describe("Google Workspace directory", () => {
       await directory.people.search(organizationId, { group: "finance@example.test", limit: 4 })
     ).unwrap();
 
-    // Nested groups, suspended people and guests from other domains are left out; Google does
-    // not count the members.
+    // Nested groups, suspended people and people of other domains are left out; Google does not
+    // count the members.
     expect(first.people.map(({ name }) => name)).toEqual(["Ada Lovelace"]);
     expect(first.total).toBeNull();
     expect(
