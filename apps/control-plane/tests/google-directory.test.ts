@@ -202,8 +202,13 @@ describe("Google Workspace directory", () => {
 
     const gone = { ...grace, id: "1003", primaryEmail: "gone@example.test", suspended: true };
 
-    // The Workspace's second domain is not the one people sign in with.
-    const branch = { ...grace, id: "1004", primaryEmail: "lin@branch.example.test" };
+    // People of the Workspace's other domains sign in too.
+    const branch = {
+      ...grace,
+      id: "1004",
+      primaryEmail: "lin@branch.example.test",
+      name: { fullName: "Lin Wei" },
+    };
 
     const service = google((url) => {
       if (url.pathname === "/v1/groups:lookup")
@@ -246,9 +251,9 @@ describe("Google Workspace directory", () => {
       await directory.people.search(organizationId, { group: "finance@example.test", limit: 4 })
     ).unwrap();
 
-    // Nested groups, suspended people and people of other domains are left out; Google does not
-    // count the members.
-    expect(first.people.map(({ name }) => name)).toEqual(["Ada Lovelace"]);
+    // Nested groups, suspended people and guests from outside the Workspace are left out; Google
+    // does not count the members.
+    expect(first.people.map(({ name }) => name)).toEqual(["Ada Lovelace", "Lin Wei"]);
     expect(first.total).toBeNull();
     expect(
       Object.fromEntries(
