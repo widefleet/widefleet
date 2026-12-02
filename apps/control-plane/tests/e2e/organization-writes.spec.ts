@@ -4,7 +4,13 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { member, organization, session } from "../../src/lib/server/auth-schema.ts";
+import {
+  member,
+  organization,
+  session,
+  team,
+  teamMember,
+} from "../../src/lib/server/auth-schema.ts";
 import { apps, artifacts, deployments, organizationRuntimes } from "../../src/lib/server/schema.ts";
 import { hashAsset } from "../../src/lib/server/asset-hash.ts";
 import { workerMetadata } from "@platform/contracts";
@@ -403,6 +409,143 @@ test(`preserves multiline secrets and offers failed disconnection retries`, asyn
       capabilityError: null,
       capabilityRevision: 2,
     });
+  } finally {
+    await context.close();
+  }
+});
+
+test(`chooses app access groups by name and shows who is in them`, async ({ browser }) => {
+  const { person, alpha, context } = await organizationSession(browser);
+
+  try {
+    const people = new Map<string, string>();
+
+    for (const name of ["Anna Schmidt", "Ben Krause", "Clara Vogt", "Dana Meyer"]) {
+      const user = environment.users.createUser({
+        name,
+        email: `${name.split(" ")[0]?.toLowerCase()}-${crypto.randomUUID()}@example.test`,
+        emailVerified: true,
+      });
+
+      await environment.users.saveUser(user);
+      people.set(name, user.id);
+      await environment.database.db.insert(member).values({
+        id: crypto.randomUUID(),
+        userId: user.id,
+        organizationId: alpha,
+        role: "member",
+        createdAt: new Date(),
+      });
+    }
+
+    const [service, dispatch, night] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ];
+
+    await environment.database.db.insert(team).values([
+      { id: service, name: "Field service", organizationId: alpha, createdAt: new Date() },
+      { id: dispatch, name: "Field dispatch", organizationId: alpha, createdAt: new Date() },
+      { id: night, name: "Night shift", organizationId: alpha, createdAt: new Date() },
+    ]);
+
+    // A team larger than one page of members.
+    for (let index = 1; index <= 30; index += 1) {
+      const user = environment.users.createUser({
+        name: `Worker ${String(index).padStart(2, "0")}`,
+        email: `worker-${index}-${crypto.randomUUID()}@example.test`,
+        emailVerified: true,
+      });
+
+      await environment.users.saveUser(user);
+      await environment.database.db.insert(member).values({
+        id: crypto.randomUUID(),
+        userId: user.id,
+        organizationId: alpha,
+        role: "member",
+        createdAt: new Date(),
+      });
+      await environment.database.db.insert(teamMember).values({
+        id: crypto.randomUUID(),
+        teamId: night,
+        userId: user.id,
+        createdAt: new Date(),
+      });
+    }
+
+    await environment.database.db.insert(teamMember).values(
+      [
+        [service, "Anna Schmidt"],
+        [service, "Ben Krause"],
+        [service, "Clara Vogt"],
+        [dispatch, "Dana Meyer"],
+      ].map(([teamId = "", name = ""]) => ({
+        id: crypto.randomUUID(),
+        teamId,
+        userId: people.get(name) ?? "",
+        createdAt: new Date(),
+      })),
+    );
+
+    const id = crypto.randomUUID();
+    await environment.database.db.insert(apps).values({
+      id,
+      organizationId: alpha,
+      ownerId: person.id,
+      slug: "field-reports",
+      displayName: "Field reports",
+      hostname: `field-reports-${alpha}.apps.localhost`,
+    });
+
+    const allowed = async () =>
+      (
+        await environment.database.db
+          .select({ groups: apps.accessGroups })
+          .from(apps)
+          .where(eq(apps.id, id))
+      )[0]?.groups;
+
+    const page = await context.newPage();
+    await page.goto(`/${alpha}/apps/${id}/access`);
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
+
+    await page.getByRole("combobox", { name: "Add a group" }).fill("Field");
+    const option = page.getByRole("option", { name: /^Field service/ });
+    await expect(option).toContainText("Anna Schmidt, Ben Krause and more");
+    await expect(page.getByRole("option", { name: /^Field dispatch/ })).toContainText("Dana Meyer");
+    await option.click();
+
+    const rows = page.getByRole("list", { name: "Allowed groups" });
+    await expect(rows.getByText("Field service", { exact: true })).toBeVisible();
+    await expect.poll(allowed).toEqual([service]);
+
+    // The members are listed in full on request.
+    await rows.getByRole("button", { name: /^Anna Schmidt, Ben Krause and more/ }).click();
+    await expect(
+      page.getByRole("list", { name: "Members of Field service" }).getByRole("listitem"),
+    ).toHaveText([/Anna Schmidt/, /Ben Krause/, /Clara Vogt/]);
+
+    // A large team's members are read a page at a time.
+    await page.getByRole("combobox", { name: "Add a group" }).fill("Night");
+    await page.getByRole("option", { name: /^Night shift/ }).click();
+    await expect.poll(allowed).toEqual([service, night].sort());
+    await rows.getByRole("button", { name: /^Anna Schmidt, Ben Krause and more/ }).click();
+    await rows.getByRole("button", { name: /^Worker 01, Worker 02 and more/ }).click();
+
+    const workers = page
+      .getByRole("list", { name: "Members of Night shift" })
+      .getByRole("listitem");
+
+    await expect(workers).toHaveCount(25);
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect(workers).toHaveCount(30);
+
+    for (const name of ["Field service", "Night shift"])
+      await page.getByRole("button", { name: `Remove ${name}` }).click();
+    await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
+    await expect.poll(allowed).toEqual([]);
   } finally {
     await context.close();
   }

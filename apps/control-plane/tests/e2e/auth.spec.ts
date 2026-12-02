@@ -11,7 +11,7 @@ import {
 import { expect, test, type APIResponse, type Route } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
-import { EventEmitter, once } from "node:events";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -29,6 +29,7 @@ import {
   user,
   ssoProvider,
   session as authSession,
+  team,
 } from "../../src/lib/server/auth-schema.ts";
 import {
   agents,
@@ -3002,62 +3003,98 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    const hydration = new EventEmitter();
-    const ready = once(hydration, "ready");
 
-    await page.route(
-      "**/_app/immutable/entry/start.*.js",
-      async (route) => {
-        await ready;
-        await route.continue();
-      },
-      { times: 1 },
+    const groups = async (id: string) => {
+      const response = await context.request.get(`/api/v1/apps/${id}/access`);
+
+      return z.object({ groups: z.array(z.string()) }).parse(await response.json()).groups;
+    };
+
+    // Organizations that sign in through Widefleet use their teams as groups.
+    const [finance, qa, ops] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+
+    await environment.database.db.insert(team).values(
+      (
+        [
+          [finance, "Finance"],
+          [qa, "QA"],
+          [ops, "Ops"],
+        ] as const
+      ).map(([id, name]) => ({
+        id,
+        name,
+        organizationId: owner.organizationId,
+        createdAt: new Date(),
+      })),
     );
 
-    await page.goto(`/widefleet/apps/${parent.id}/access`, { waitUntil: "domcontentloaded" });
-    await page.getByLabel("Allowed groups for this app", { exact: true }).fill("finance");
-    hydration.emit("ready");
+    const picker = page.getByRole("combobox", { name: "Add a group" });
+    const rows = page.getByRole("list", { name: "Allowed groups" });
 
-    // Finish loading the held client scripts after editing the server-rendered form.
-    await page.waitForLoadState("networkidle");
-    await expect(page.getByLabel("Allowed groups for this app", { exact: true })).toHaveValue(
-      "finance",
-    );
+    await page.goto(`/widefleet/apps/${parent.id}/access`, { waitUntil: "networkidle" });
+    await picker.fill("Fin");
+    await page.getByRole("option", { name: /^Finance/ }).click();
+    await expect(rows.getByRole("listitem")).toHaveText([/Finance/]);
+    await expect.poll(() => groups(parent.id)).toEqual([finance]);
 
-    const submission = new EventEmitter();
-    const resume = once(submission, "resume");
+    // A change made elsewhere is kept: each change adds or removes one group on the current list.
+    const competing = await context.request.patch(`/api/v1/apps/${parent.id}/access`, {
+      headers: { origin: environment.configuration.PLATFORM_URL },
+      data: { groups: [qa], revision: 1 },
+    });
 
-    await page.route(
-      "**/*changeAppAccess*",
-      async (route) => {
-        await resume;
-        await route.continue();
-      },
-      { times: 1 },
-    );
+    expect(competing.status()).toBe(200);
 
-    await page.getByRole("button", { name: "Save app rules", exact: true }).click();
+    // The server keeps group IDs sorted.
+    const both = [qa, ops].sort();
 
-    try {
-      await expect(page.getByLabel("Allowed groups for this app", { exact: true })).toBeDisabled();
-      await expect(page.getByRole("button", { name: "Saving …", exact: true })).toBeDisabled();
-    } finally {
-      submission.emit("resume");
-    }
+    // The rows show exactly these group names.
+    const shown = async (...names: string[]) => {
+      await expect(rows.getByRole("listitem")).toHaveCount(names.length);
 
-    await expect
-      .poll(async () => {
-        const response = await context.request.get(`/api/v1/apps/${parent.id}/access`);
+      for (const name of names) await expect(rows.getByText(name, { exact: true })).toBeVisible();
+    };
 
-        return z.object({ groups: z.array(z.string()) }).parse(await response.json()).groups;
-      })
-      .toEqual(["finance"]);
-    await expect(page.getByLabel("Allowed groups for this app", { exact: true })).toHaveValue(
-      "finance",
-    );
-    await expect(page.getByRole("button", { name: "Save app rules", exact: true })).toBeEnabled();
+    // A pasted group ID finds its group.
+    await picker.fill(ops);
+    await page.getByRole("option", { name: /^Ops/ }).click();
+    await expect.poll(() => groups(parent.id)).toEqual(both);
+    await shown("QA", "Ops");
 
-    await expect(page.getByLabel("Allowed groups for all previews")).toHaveCount(0);
+    // A change the server does not take is undone and reported.
+    await page.route("**/*changeAccessGroup*", (route) => route.abort(), { times: 1 });
+    await picker.fill("Fin");
+
+    // After a failure the page reads the list again.
+    const reloaded = page.waitForResponse((response) => response.url().includes("getAppAccess"));
+
+    await page.getByRole("option", { name: /^Finance/ }).click();
+    await expect(page.getByText("Could not allow Finance.")).toBeVisible();
+    await reloaded;
+    await shown("QA", "Ops");
+    expect(await groups(parent.id)).toEqual(both);
+
+    // Removing a group never opens the app by accident: here another change removed Ops first.
+    const current = z
+      .object({ revision: z.number() })
+      .parse(await (await context.request.get(`/api/v1/apps/${parent.id}/access`)).json());
+
+    const removed = await context.request.patch(`/api/v1/apps/${parent.id}/access`, {
+      headers: { origin: environment.configuration.PLATFORM_URL },
+      data: { groups: [qa], revision: current.revision },
+    });
+
+    expect(removed.status()).toBe(200);
+    await page.getByRole("button", { name: "Remove QA", exact: true }).click();
+    await expect(page.getByText("Could not remove QA.")).toBeVisible();
+    await shown("QA");
+    expect(await groups(parent.id)).toEqual([qa]);
+
+    await picker.fill(ops);
+    await page.getByRole("option", { name: /^Ops/ }).click();
+    await expect.poll(() => groups(parent.id)).toEqual(both);
+    await page.getByRole("button", { name: "Remove QA", exact: true }).click();
+    await expect.poll(() => groups(parent.id)).toEqual([ops]);
 
     const previewResponse = await context.request.post("/api/v1/apps", {
       headers: { origin: environment.configuration.PLATFORM_URL },
@@ -3076,81 +3113,16 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
         "This preview automatically inherits the original app's access rules. You cannot set separate rules.",
       ),
     ).toBeVisible();
-    await expect(page.getByText("Allowed groups: finance", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save app rules", exact: true })).toHaveCount(0);
-    // This phase edits the hydrated form; the first visit covers pre-hydration input.
+    await expect(rows.getByRole("listitem")).toHaveText([/Ops/]);
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove Ops" })).toHaveCount(0);
+
     await page.goto(`/widefleet/apps/${parent.id}/access`, { waitUntil: "networkidle" });
-    await page.getByLabel("Allowed groups for this app", { exact: true }).fill("unsaved-group");
-
-    const competing = await context.request.patch(`/api/v1/apps/${parent.id}/access`, {
-      headers: { origin: environment.configuration.PLATFORM_URL },
-      data: { groups: ["qa"], revision: 1 },
-    });
-
-    expect(competing.status()).toBe(200);
-
-    for (const name of ["Management access", "Overview"]) {
-      const dialog = page.waitForEvent("dialog");
-      const navigation = page.getByRole("link", { name, exact: true }).click();
-      const confirmation = await dialog;
-      expect(confirmation.type()).toBe("confirm");
-      await confirmation.dismiss();
-      await navigation;
-      await expect(page).toHaveURL(new RegExp(`/widefleet/apps/${parent.id}/access$`));
-      await expect(page.getByLabel("Allowed groups for this app", { exact: true })).toHaveValue(
-        "unsaved-group",
-      );
-    }
-
-    const refreshed = page.waitForResponse((response) => response.url().includes("/getAppAccess"));
-
-    await page.getByRole("link", { name: "Refresh status", exact: true }).click();
-    await refreshed;
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const submitted = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" && response.url().includes("changeAppAccess"),
-      );
-
-      await page.getByRole("button", { name: "Save app rules", exact: true }).click();
-      await submitted;
-      await expect(page.getByRole("alert")).toContainText("Access rules have changed");
-      await expect(page.getByLabel("Allowed groups for this app", { exact: true })).toHaveValue(
-        "unsaved-group",
-      );
-      const response = await context.request.get(`/api/v1/apps/${parent.id}/access`);
-      expect(await response.json()).toMatchObject({ groups: ["qa"], revision: 2 });
-    }
-
-    const dialog = page.waitForEvent("dialog");
-
-    const navigation = page.getByRole("link", { name: "Management access", exact: true }).click();
-
-    const confirmation = await dialog;
-    expect(confirmation.type()).toBe("confirm");
-    await confirmation.accept();
-    await navigation;
-    await expect(page.getByRole("heading", { name: "Manage access" })).toBeVisible();
-    await page.getByRole("link", { name: "App usage", exact: true }).click();
-
-    await expect(page.getByLabel("Allowed groups for this app", { exact: true })).toHaveValue("qa");
-
-    await expect(page.locator('input[name^="n:revision/"]')).toHaveValue("2");
-
-    await page.getByLabel("Allowed groups for this app", { exact: true }).fill("");
-    await page.getByRole("button", { name: "Save app rules", exact: true }).click();
-    await expect
-      .poll(async () => {
-        const response = await context.request.get(`/api/v1/apps/${preview.id}/access`);
-
-        return z.object({ groups: z.array(z.string()) }).parse(await response.json()).groups;
-      })
-      .toEqual([]);
+    await page.getByRole("button", { name: "Remove Ops", exact: true }).click();
+    await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
+    await expect.poll(() => groups(preview.id)).toEqual([]);
     await page.goto(`/widefleet/apps/${preview.id}/access`);
-    await expect(
-      page.getByText("Allowed groups: All signed-in users", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();

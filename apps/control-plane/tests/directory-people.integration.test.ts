@@ -210,6 +210,67 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       });
   });
 
+  it("reads a pasted value as the group ID sign-in reports for it", async () => {
+    const operations = crypto.randomUUID();
+
+    await environment.database.db
+      .insert(team)
+      .values({ id: operations, name: "Operations", organizationId, createdAt: new Date() });
+
+    // Organizations signing in through Widefleet name their own teams only.
+    const teams = directory().groups;
+
+    expect((await teams.named(organizationId, operations)).unwrap()).toEqual({
+      id: operations,
+      group: { id: operations, name: "Operations", description: null, source: "Widefleet" },
+    });
+    expect((await teams.named(organizationId, "Operations")).unwrap()).toBeNull();
+
+    // Without a directory, a value counts in the form the provider's sign-in reports.
+    const objectId = "6F9619FF-8B86-4D01-B42D-00CF4FC964FF";
+
+    for (const [provider, cases] of [
+      [
+        {
+          type: "entra",
+          tenantId: "00000000-0000-4000-8000-000000000001",
+          authority: "https://login.example.test",
+          label: "Microsoft",
+        },
+        [
+          [objectId, objectId.toLowerCase()],
+          ["finance@example.test", null],
+        ],
+      ],
+      [
+        { type: "google" },
+        [
+          ["Finance@Example.test", "finance@example.test"],
+          [objectId, null],
+        ],
+      ],
+      [
+        { type: "oidc", issuer: "https://login.example.test", label: "Login" },
+        [["Finance Team/EU", "Finance Team/EU"]],
+      ],
+    ] as const) {
+      const identity = companyIdentity.parse({
+        provider,
+        management: { clientId: "login", clientSecret: "synthetic-secret" },
+      });
+
+      const groups = createDirectory(
+        async () => identity,
+        createMemberDirectory(environment.database.db),
+      ).groups;
+
+      for (const [value, id] of cases)
+        expect((await groups.named(organizationId, value)).unwrap()).toEqual(
+          id === null ? null : { id, group: null },
+        );
+    }
+  });
+
   it("says why a company directory cannot list its people and groups", async () => {
     for (const [provider, people, groups] of [
       [
