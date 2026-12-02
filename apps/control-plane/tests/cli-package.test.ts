@@ -38,6 +38,7 @@ describe.runIf(process.env["RUN_CLI_PACKAGE_TESTS"] === "1")(
 
     let uploads = 0;
     let uploadedEntrypoints: string[] = [];
+    let uploadedMethods: string[] = [];
     let historyReads = 0;
 
     const respond = async (request: IncomingMessage, response: ServerResponse) => {
@@ -78,6 +79,26 @@ describe.runIf(process.env["RUN_CLI_PACKAGE_TESTS"] === "1")(
           uploadedEntrypoints = z
             .object({ entrypoints: z.array(z.string()) })
             .parse(JSON.parse(z.string().parse(form.get("metadata")))).entrypoints;
+          const documentation = form.get("__widefleet_documentation");
+
+          uploadedMethods =
+            documentation instanceof Blob
+              ? z
+                  .object({
+                    entrypoints: z.array(
+                      z.object({
+                        name: z.string(),
+                        methods: z.array(z.object({ name: z.string(), summary: z.string() })),
+                      }),
+                    ),
+                  })
+                  .parse(JSON.parse(await documentation.text()))
+                  .entrypoints.flatMap((entry) =>
+                    entry.methods.map(
+                      (method) => `${entry.name}.${method.name}: ${method.summary}`,
+                    ),
+                  )
+              : [];
           response.end(JSON.stringify(queued));
         } else if (path === `api/v1/apps/${appId}/deployments/${deploymentId}/events`) {
           response.end("[]");
@@ -270,6 +291,7 @@ describe.runIf(process.env["RUN_CLI_PACKAGE_TESTS"] === "1")(
           expect(uploads).toBe(previousUploads + 1);
           // The starter's Worker entry publishes its example API next to the app.
           expect(uploadedEntrypoints).toEqual(expect.arrayContaining(["default", "Notes"]));
+          expect(uploadedMethods).toContain("Notes.list: Lists the 100 newest notes.");
           expect(
             await readFile(
               join(
