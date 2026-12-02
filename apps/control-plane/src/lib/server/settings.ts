@@ -186,6 +186,11 @@ const createOrganizationSettingsService = (
                     .map((entry) => entry.domain)
                 : [];
 
+              // A connection whose secret cannot be read is not published as disconnected;
+              // apps keep the directory they have.
+              if (current.state.settings.directory && current.identity && !identity.directory)
+                throw new Error("The directory connection could not be read");
+
               // Apps read Widefleet's members, or the connected Entra directory themselves.
               const directory = !current.identity
                 ? { source: "members" as const }

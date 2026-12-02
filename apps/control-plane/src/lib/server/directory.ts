@@ -9,6 +9,7 @@ import {
   peopleSearchResult,
 } from "@platform/contracts";
 import {
+  type AccessToken,
   createEntraDirectory,
   DirectoryError,
   readOffset,
@@ -132,13 +133,11 @@ export const createDirectory = (
   members: MemberDirectory,
   request: typeof fetch = fetch,
 ) => {
-  const directories = new Map<
-    string,
-    { fingerprint: string; directory: ReturnType<typeof createEntraDirectory> }
-  >();
+  // Finished Graph tokens per organization and configuration. Each call creates its own
+  // directory, so no call waits on a token request another request started.
+  const tokens = new Map<string, { fingerprint: string; token: AccessToken }>();
 
-  // The organization's connected Entra directory, kept while its configuration stands so
-  // calls share its Graph token.
+  // The organization's connected Entra directory, reusing its Graph token.
   const entraDirectory = (
     organizationId: string,
     identity: z.infer<typeof companyIdentity>,
@@ -147,27 +146,32 @@ export const createDirectory = (
     if (identity.provider.type !== "entra") throw new Error("Only Entra has a directory");
 
     const fingerprint = JSON.stringify(identity);
-    let cached = directories.get(organizationId);
 
-    if (!cached || cached.fingerprint !== fingerprint) {
-      cached = {
-        fingerprint,
-        directory: createEntraDirectory(
-          {
-            authority: identity.provider.authority,
-            tenantId: identity.provider.tenantId,
-            label: identity.provider.label,
-            clientId: client.clientId,
-            clientSecret: client.clientSecret,
-            fields: client.fields,
+    const { people, groups } = createEntraDirectory(
+      {
+        authority: identity.provider.authority,
+        tenantId: identity.provider.tenantId,
+        label: identity.provider.label,
+        clientId: client.clientId,
+        clientSecret: client.clientSecret,
+        fields: client.fields,
+      },
+      {
+        request,
+        tokens: {
+          read: () => {
+            const cached = tokens.get(organizationId);
+
+            return cached?.fingerprint === fingerprint ? cached.token : undefined;
           },
-          { request },
-        ),
-      };
-      directories.set(organizationId, cached);
-    }
-
-    const { people, groups } = cached.directory;
+          write: (token) => {
+            if (token) tokens.set(organizationId, { fingerprint, token });
+            else if (tokens.get(organizationId)?.fingerprint === fingerprint)
+              tokens.delete(organizationId);
+          },
+        },
+      },
+    );
 
     return {
       people: {

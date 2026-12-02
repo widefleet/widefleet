@@ -282,7 +282,15 @@ describe("company directory", () => {
         });
     }
 
-    expect(requests.filter((request) => request.url.endsWith("/token"))).toHaveLength(1);
+    // Concurrent calls never wait on another request's token request; later ones reuse a token.
+    const tokens = () => requests.filter((request) => request.url.endsWith("/token")).length;
+    const concurrent = tokens();
+    expect(concurrent).toBeGreaterThanOrEqual(1);
+    await directory.groups.search(creator.application.organizationId, {
+      query: "Einkauf",
+      limit: 1,
+    });
+    expect(tokens()).toBe(concurrent);
   });
 
   it("distinguishes unavailable, unconfigured and forbidden searches from an empty directory", async () => {

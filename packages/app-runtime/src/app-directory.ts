@@ -129,7 +129,9 @@ export class AppDirectory extends WorkerEntrypoint<
           },
           write: (token) => {
             if (token) tokens.set(organizationId, { revision, token });
-            else tokens.delete(organizationId);
+            // A token rejected under an older configuration leaves a newer one in place.
+            else if (tokens.get(organizationId)?.revision === revision)
+              tokens.delete(organizationId);
           },
         },
       },

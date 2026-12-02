@@ -3,6 +3,7 @@ import { EventEmitter, once } from "node:events";
 import { initializeRuntime } from "../src/lib/server/runtime-initialization.ts";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
+import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { editableSettings } from "./settings-input.ts";
@@ -289,7 +290,14 @@ describe("Platform setup and managed settings", () => {
       );
     };
 
+    const before = environment.authControl.read().configuration;
     await update({ clientId: "directory-client", clientSecret: "directory-secret" });
+    const after = environment.authControl.read().configuration;
+
+    // Connecting the directory keeps people signed in to apps.
+    expect(before && after && (await sessionVersion(after))).toBe(
+      before && (await sessionVersion(before)),
+    );
     expect(environment.authControl.read().configuration?.directory).toEqual({
       source: "entra",
       clientId: "directory-client",
