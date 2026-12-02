@@ -132,10 +132,8 @@ describe("Google Workspace app identity", () => {
 
     expect(location.searchParams.get("access_type")).toBe("offline");
     expect(location.searchParams.get("prompt")).toBe("consent");
-    // Google's account chooser narrows to the one domain, or to any Workspace account.
-    expect(location.searchParams.get("hd")).toBe(
-      configuration.emailDomains?.length === 1 ? configuration.emailDomains[0] : "*",
-    );
+    // Google's account chooser offers only Workspace accounts.
+    expect(location.searchParams.get("hd")).toBe("*");
     expect(location.searchParams.get("scope")).not.toContain("offline_access");
     expect(location.searchParams.get("scope")?.includes(googleGroupsScope)).toBe(
       configuration.scopes?.includes(googleGroupsScope) ?? false,

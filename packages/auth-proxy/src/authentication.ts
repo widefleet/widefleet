@@ -116,13 +116,8 @@ export const createAuthentication = async (
                   prompt: google ? "consent" : undefined,
                   authorizationUrlParams:
                     configuration.provider.type === "google"
-                      ? // Google's account chooser narrows to one domain, or to any Workspace.
-                        {
-                          hd:
-                            (configuration.emailDomains?.length === 1 &&
-                              configuration.emailDomains[0]) ||
-                            "*",
-                        }
+                      ? // Google's account chooser offers only Workspace accounts.
+                        { hd: "*" }
                       : undefined,
                   scopes: [
                     ...new Set([

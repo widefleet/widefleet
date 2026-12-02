@@ -62,14 +62,6 @@ export const authConfiguration = z
     directory: directorySource.optional(),
   })
   .superRefine((configuration, context) => {
-    // Google Workspace admits people whose `hd` claim names one of these domains.
-    if (configuration.provider.type === "google" && !configuration.emailDomains?.length)
-      context.addIssue({
-        code: "custom",
-        path: ["emailDomains"],
-        message: "Google Workspace app identity requires a verified company email domain",
-      });
-
     if (configuration.directory?.source === "entra" && configuration.provider.type !== "entra")
       context.addIssue({
         code: "custom",

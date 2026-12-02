@@ -849,7 +849,7 @@ describe("MCP OAuth in the data plane", () => {
     const provider = new URL(z.string().parse(start.headers.get("location")));
     expect(provider.searchParams.get("client_id")).toBe("app-login");
     expect(provider.searchParams.get("scope")).toContain(googleGroupsScope);
-    expect(provider.searchParams.get("hd")).toBe("example.test");
+    expect(provider.searchParams.get("hd")).toBe("*");
     idp.settings.grantedScopes = `openid email profile ${googleGroupsScope}`;
     const callback = await companyLogin(provider.href);
     expect(callback.status, await callback.clone().text()).toBe(303);

@@ -98,7 +98,7 @@ export const providerIdentity = async (
   idToken: string,
   accessToken: string | undefined,
   organizationId: string,
-  /** The organization's admitted company email domains; Google names one as the user's `hd`. */
+  /** The company email domains the organization admits. */
   emailDomains: readonly string[],
   lookupGoogleGroups = false,
 ) => {
