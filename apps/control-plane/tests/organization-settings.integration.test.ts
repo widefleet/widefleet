@@ -169,14 +169,14 @@ describe("Organization login settings", () => {
 
     await save(google("google-directory"));
 
-    const idToken = (claims: { sub: string; email: string; hd: string }) =>
+    const idToken = (claims: { sub: string; email: string }) =>
       `${base64url.encode(JSON.stringify({ alg: "RS256" }))}.${base64url.encode(JSON.stringify(claims))}.signature`;
 
     const granted = {
       access_token: "admin-access",
       refresh_token: "admin-refresh",
       scope: googleDirectoryScopes.join(" "),
-      id_token: idToken({ sub: "1001", email: "admin@example.test", hd: "example.test" }),
+      id_token: idToken({ sub: "1001", email: "admin@example.test" }),
     };
 
     let tokens = granted;
@@ -259,16 +259,6 @@ describe("Organization login settings", () => {
         "Allow Widefleet to see users and groups on your domain when Google asks, then connect again.",
     });
 
-    tokens = {
-      ...granted,
-      id_token: idToken({ sub: "2002", email: "admin@other.test", hd: "other.test" }),
-    };
-    await expect(
-      connection.complete(target.principal, { state, code: "code" }),
-    ).rejects.toMatchObject({
-      message: "Connect with an administrator account of example.test.",
-    });
-
     tokens = granted;
     await expect(connection.complete(target.principal, { state, code: "code" })).resolves.toEqual({
       account: "admin@example.test",
@@ -299,7 +289,6 @@ describe("Organization login settings", () => {
       refreshToken: "admin-refresh",
       account: "admin@example.test",
       customerId: "C0123",
-      domain: "example.test",
     });
     await expect(settings.overview(target.principal)).resolves.toMatchObject({
       directoryAccount: "admin@example.test",
@@ -311,17 +300,6 @@ describe("Organization login settings", () => {
     expect(
       (await settings.resolve(target.organizationId)).identity?.directory?.grant?.account,
     ).toBe("admin@example.test");
-
-    // Access granted in another Workspace domain never serves this one.
-    const domain = (value: string) =>
-      environment.database.db
-        .update(ssoProvider)
-        .set({ domain: value })
-        .where(eq(ssoProvider.organizationId, target.organizationId));
-
-    await domain("other.test");
-    expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toBeNull();
-    await domain("example.test");
 
     // The sign-in client asks Google for offline access at every sign-in, so it cannot be shared.
     await expect(

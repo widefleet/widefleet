@@ -24,7 +24,6 @@ const identity = (fields: { name: string; source: string }[] = []) =>
         refreshToken: "refresh",
         account: "admin@example.test",
         customerId: "C0123",
-        domain: "example.test",
       },
     },
   });
@@ -141,29 +140,25 @@ describe("Google Workspace directory", () => {
     expect(service.tokens).toEqual(["refresh"]);
   });
 
-  it("looks up people of the sign-in domain by their Google account IDs and leaves out others", async () => {
+  it("looks up people by their Google account IDs and leaves out unknown ones", async () => {
     const service = google((url) =>
       url.pathname.endsWith("/1001")
         ? Response.json(ada)
-        : url.pathname.endsWith("/2002")
-          ? Response.json({ ...ada, id: "2002", primaryEmail: "ada@sibling.test" })
-          : Response.json({ error: { code: 404 } }, { status: 404 }),
+        : Response.json({ error: { code: 404 } }, { status: 404 }),
     );
 
     const directory = createDirectory(async () => identity(), noMembers, service.request);
 
     const result = (
       await directory.people.lookup(organizationId, {
-        ids: ["9999", "not-an-id", "2002", "1001", "1001"],
+        ids: ["9999", "not-an-id", "1001", "1001"],
       })
     ).unwrap();
 
-    // Another domain of the same Workspace stays out, as it does in search.
     expect(result.people.map(({ id }) => id)).toEqual(["1001"]);
     // Only account numbers are asked for, each once.
     expect(service.requests.map((url) => url.pathname)).toEqual([
       "/admin/directory/v1/users/9999",
-      "/admin/directory/v1/users/2002",
       "/admin/directory/v1/users/1001",
     ]);
   });

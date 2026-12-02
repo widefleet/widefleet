@@ -235,18 +235,6 @@ const googleGroups = z.object({
 // Google user IDs are decimal account numbers; other values cannot name a user.
 const userId = /^\d{1,64}$/;
 
-// Lookups ask for each ID on its own, a few at a time.
-const lookupConcurrency = 10;
-
-const eachLimited = async <T, R>(values: T[], run: (value: T) => Promise<R>) => {
-  const results: R[] = [];
-
-  for (let index = 0; index < values.length; index += lookupConcurrency)
-    results.push(...(await Promise.all(values.slice(index, index + lookupConcurrency).map(run))));
-
-  return results;
-};
-
 // Group search lists the groups sign-in reports, in the Workspace customer of the connection.
 const groupQuery = (customerId: string, extra?: string) =>
   [
@@ -483,24 +471,20 @@ export const createGoogleDirectory = (
         attempt(async () => {
           const ids = [...new Set(peopleLookup.parse(input).ids)];
 
-          const found = (
-            await eachLimited(
-              ids.filter((id) => userId.test(id)),
-              async (id) => {
-                const user = await google(userUrl(`/${id}`), "users");
+          // Google looks up one ID at a time; only account numbers can name a user.
+          const found = await Promise.all(
+            ids.flatMap((id) =>
+              userId.test(id)
+                ? [
+                    google(userUrl(`/${id}`), "users").then((user) =>
+                      user === null ? [] : [person(googleUser.parse(user))],
+                    ),
+                  ]
+                : [],
+            ),
+          );
 
-                if (user === null) return [];
-                const parsed = googleUser.parse(user);
-
-                // Like search, a lookup answers only for people of the sign-in domain.
-                return parsed.primaryEmail?.toLowerCase().endsWith(`@${directory.domain}`)
-                  ? [person(parsed)]
-                  : [];
-              },
-            )
-          ).flat();
-
-          const byId = new Map(found.map((entry) => [entry.id, entry]));
+          const byId = new Map(found.flat().map((entry) => [entry.id, entry]));
 
           return peopleLookupResult.parse({ people: ids.flatMap((id) => byId.get(id) ?? []) });
         }),
@@ -538,22 +522,27 @@ export const createGoogleDirectory = (
           const ids = [...new Set(groupLookup.parse(input).ids)];
 
           const found = (
-            await eachLimited(ids, async (id) => {
-              const lookup = new URL(`${googleGroupsUrl}:lookup`);
-              lookup.searchParams.set("groupKey.id", id);
+            await Promise.all(
+              ids.map(async (id) => {
+                const lookup = new URL(`${googleGroupsUrl}:lookup`);
+                lookup.searchParams.set("groupKey.id", id);
 
-              const named = await google(lookup, "groups");
+                const named = await google(lookup, "groups");
 
-              if (named === null) return [];
-              const { name } = z.object({ name: z.string().regex(/^groups\/[^/]+$/) }).parse(named);
+                if (named === null) return [];
 
-              const entry = await google(
-                new URL(`https://cloudidentity.googleapis.com/v1/${name}`),
-                "groups",
-              );
+                const { name } = z
+                  .object({ name: z.string().regex(/^groups\/[^/]+$/) })
+                  .parse(named);
 
-              return entry === null ? [] : [group(googleGroup.parse(entry))];
-            })
+                const entry = await google(
+                  new URL(`https://cloudidentity.googleapis.com/v1/${name}`),
+                  "groups",
+                );
+
+                return entry === null ? [] : [group(googleGroup.parse(entry))];
+              }),
+            )
           ).flat();
 
           // Email addresses ignore case; apps keep the address sign-in reported.

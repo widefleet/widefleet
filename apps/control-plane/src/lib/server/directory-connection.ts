@@ -35,7 +35,6 @@ const connectionState = z.string().regex(/^[a-zA-Z0-9_-]{1,128}\..+$/);
 const idTokenClaims = z.object({
   sub: z.string().min(1),
   email: z.email(),
-  hd: z.string().optional(),
 });
 
 const requireAdmin = (principal: Principal, organizationId: string) => {
@@ -160,22 +159,20 @@ export const createDirectoryConnection = (
           message: "The connection request expired. Connect the directory again.",
         });
 
-      const { domain, ...credentials } = await client(organizationId);
+      const { clientId, clientSecret } = await client(organizationId);
 
-      const tokens = await exchangeGoogleCode(request, credentials, {
-        code: input.code,
-        verifier: pending.verifier,
-        redirectUri,
-      }).catch(failed);
+      const tokens = await exchangeGoogleCode(
+        request,
+        { clientId, clientSecret },
+        {
+          code: input.code,
+          verifier: pending.verifier,
+          redirectUri,
+        },
+      ).catch(failed);
 
       // The ID token comes straight from Google's token endpoint, so its claims need no signature check.
       const claims = idTokenClaims.parse(decodeJwt(tokens.id_token));
-
-      if (claims.hd !== domain)
-        throw new InvalidOperation({
-          code: "BAD_REQUEST",
-          message: `Connect with an administrator account of ${domain}.`,
-        });
 
       const customerId = await googleAccount(request, tokens.access_token, claims).catch(failed);
 
@@ -190,7 +187,6 @@ export const createDirectoryConnection = (
           refreshToken: tokens.refresh_token,
           account: claims.email,
           customerId,
-          domain,
         }),
       );
 

@@ -102,7 +102,7 @@ const createOrganizationSettingsService = (
 
     const state = { settings: installationSettings.parse(stored?.settings ?? {}) };
 
-    const granted = stored?.directoryGrant
+    const grant = stored?.directoryGrant
       ? googleDirectoryGrant.parse(
           JSON.parse(
             await encryption.decrypt(
@@ -115,12 +115,6 @@ const createOrganizationSettingsService = (
 
     const errors: string[] = [];
     const sso = await readSsoConfiguration(transaction, encryption, organizationId);
-
-    // Access granted in another Workspace domain never serves this one.
-    const grant =
-      granted && sso?.appIdentityType === "google" && sso.domain === granted.domain
-        ? granted
-        : null;
 
     let identity: z.infer<typeof companyIdentity> | null = null;
 
