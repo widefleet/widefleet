@@ -6,7 +6,7 @@ import type { AppKeys } from "../src/app-keys.ts";
 import type { AppSecrets } from "../src/app-secrets.ts";
 import type { managedOAuth } from "../src/oauth.ts";
 import type { WorkloadIdentity } from "../src/workload-identity.ts";
-import type { appCaller } from "@platform/contracts";
+import type { appCaller, InputResponse } from "@platform/contracts";
 import type { z } from "zod";
 
 // Calls through a binding are RPC: they always resolve asynchronously.
@@ -58,4 +58,7 @@ export const checked = [
   // The caller apps receive is exactly the runtime's verified caller.
   assignable<WidefleetCaller>()<z.infer<typeof appCaller>>(),
   assignable<z.infer<typeof appCaller>>()<WidefleetCaller>(),
+  // So are the answers a method receives in its props after asking the person.
+  assignable<WidefleetInputResponse>()<InputResponse>(),
+  assignable<InputResponse>()<WidefleetInputResponse>(),
 ];

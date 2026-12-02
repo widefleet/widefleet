@@ -124,9 +124,20 @@ declare global {
     name: string;
   }
 
-  /** `this.ctx.props` of the app's WorkerEntrypoint classes; `caller` is null without a person. */
-  interface WidefleetProps {
+  /** The person's answer to one of a method's questions. */
+  type WidefleetInputResponse =
+    | { action: "accept"; content: Record<string, string | number | boolean> }
+    | { action: "decline" }
+    | { action: "cancel" };
+
+  /**
+   * `this.ctx.props` of the app's WorkerEntrypoint classes. `caller` is null without a person.
+   * `input` is set when Widefleet calls a method again with the answers to the questions it
+   * returned, together with its `requestState`.
+   */
+  interface WidefleetProps<State = null> {
     caller: WidefleetCaller | null;
+    input?: { inputResponses: Record<string, WidefleetInputResponse>; requestState: State };
   }
 
   /** The bindings an app's `env` receives from Widefleet, on top of those in wrangler.jsonc. */
