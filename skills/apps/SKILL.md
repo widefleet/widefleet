@@ -20,8 +20,8 @@ import { env } from "cloudflare:workers";
 const { people, cursor } = await env.WIDEFLEET_DIRECTORY.searchPeople({ query, limit: 25 });
 ```
 
-SvelteKit's Cloudflare adapter passes no `platform` to requests on Widefleet, so never
-read bindings from `platform.env`, even when an older `src/app.d.ts` declares them there.
+SvelteKit's Cloudflare adapter passes no `platform` to requests, so never read bindings
+from `platform.env`, even when an older `src/app.d.ts` declares them there.
 When the app has `src/widefleet-env.d.ts`, it declares their exact types.
 
 - `WIDEFLEET_DIRECTORY`: the organization's people and groups, described below.
