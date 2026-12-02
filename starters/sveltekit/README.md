@@ -36,8 +36,6 @@ widefleet login
 
 Keep this variable set for subsequent commands, including `widefleet logout`. The CLI creates a private directory (`0700`) and file (`0600`), renews tokens automatically and binds the file to the selected platform. Keep the file outside this project and shared artifacts. For externally managed credentials, an operator may supply a short-lived API access token as `PLATFORM_ACCESS_TOKEN`; it takes precedence over the saved session and is not renewed automatically. Never commit credentials. See [CLI authentication](https://widefleet.com/docs/reference/authentication) for session storage and renewal details.
 
-The platform validates app snapshots before activation. Rejected updates retain the serving version; interrupted installations are recovered by the executor before subsequent work.
-
 ## App contract
 
 - Edit `src/routes` to build your app. Read `locals.user` in server loads and handlers, or `getRequestEvent().locals.user` in remote functions; the server hook validates the platform identity headers.
