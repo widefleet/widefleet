@@ -36,7 +36,8 @@ export const searchAccessGroups = query(
     if (!access.canManage) error(403, "Only owners and admins can select access groups.");
 
     const organization = principal.application.organizationId;
-    const search = groupSearch.safeParse({ query });
+    // Each result loads a preview of its members, so the picker asks for a short list.
+    const search = groupSearch.safeParse({ query, limit: 8 });
 
     const [found, named] = await Promise.all([
       search.success
