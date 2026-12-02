@@ -175,7 +175,7 @@ index 4e453e9f6c48c9c7d13c8560ca49be3ae895898f..920897944422bd8c2e6ce118e312eab9
  			jsx,
  			jsxImportSource,
 diff --git a/dist/installer-Dzd--DQ7.js b/dist/installer-Dzd--DQ7.js
-index b670cbab9fb33d5e7019cc62698c200f96befc06..8545dd97a34a5924f20c373c7b92b22cf759fd99 100644
+index b670cbab9fb33d5e7019cc62698c200f96befc06..e3fe7ef0705282ff274fdbcc7567f26e2f8bc9c9 100644
 --- a/dist/installer-Dzd--DQ7.js
 +++ b/dist/installer-Dzd--DQ7.js
 @@ -46,6 +46,54 @@ function isTextFile(path) {
@@ -233,12 +233,13 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..8545dd97a34a5924f20c373c7b92b22c
  * Fetch with a timeout.
  * Throws an error if the request takes longer than the specified timeout.
  */
-@@ -382,11 +430,26 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
+@@ -382,11 +430,27 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
  * @returns Metadata about the installation
  */
  async function installDependencies(fileSystem, options = {}) {
 -	const { dev = false, registry = NPM_REGISTRY } = options;
 +	const { dev = false, registry = NPM_REGISTRY, files: fileFilter = "all", patchPackage, plan } = options;
++	const extractLimited = extractionLimiter();
 +	const keep = PACKAGE_FILE_FILTERS[fileFilter];
 +	if (!keep) throw new Error(`Unknown package file filter: ${fileFilter}`);
  	const result = {
@@ -254,19 +255,19 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..8545dd97a34a5924f20c373c7b92b22c
 +			const versionMetadata = metadata.versions[version];
 +			if (!versionMetadata) throw new Error(`Version ${version} not found for ${name}`);
 +			result.installed.push(`${name}@${version}`);
-+			await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, integrity);
++			await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, extractLimited, integrity);
 +		}));
 +		return result;
 +	}
  	const packageJsonContent = fileSystem.read("package.json");
  	const pyprojectTomlContent = fileSystem.read("pyproject.toml");
  	if (packageJsonContent && pyprojectTomlContent) {
-@@ -408,14 +471,33 @@ async function installDependencies(fileSystem, options = {}) {
+@@ -408,14 +472,33 @@ async function installDependencies(fileSystem, options = {}) {
  		if (Object.keys(depsToInstall).length === 0) return result;
  		const installedPackages = /* @__PURE__ */ new Set();
  		const inProgress = /* @__PURE__ */ new Map();
 -		await Promise.all(Object.entries(depsToInstall).map(([name, versionRange]) => installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry)));
-+		await Promise.all(Object.entries(depsToInstall).map(([name, versionRange]) => installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry, keep, patchPackage)));
++		await Promise.all(Object.entries(depsToInstall).map(([name, versionRange]) => installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry, keep, patchPackage, extractLimited)));
  	} else if (pyprojectTomlContent) return await installDependenciesPython(fileSystem, pyprojectTomlContent);
  	return result;
  }
@@ -274,7 +275,7 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..8545dd97a34a5924f20c373c7b92b22c
 +* Fetches one package version, applies its patch and writes the kept files
 +* under node_modules. With an integrity, the archive must match it.
 +*/
-+async function writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, integrity) {
++async function writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, extractLimited, integrity) {
 +	const packageKeep = keep === isDeclarationInput && hasSourceTypes(versionMetadata) ? isSourceTypeInput : keep;
 +	// A patch reads files the filter drops, such as declarations; keep them
 +	// until the patch has been applied, then filter the patched package.
@@ -293,48 +294,54 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..8545dd97a34a5924f20c373c7b92b22c
  * Install a single package and its dependencies recursively.
  */
 -async function installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry) {
-+async function installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry, keep = isTextFile, patchPackage) {
++async function installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry, keep = isTextFile, patchPackage, extractLimited = extractionLimiter()) {
  	if (installedPackages.has(name)) return;
  	if (fileSystem.read(`node_modules/${name}/package.json`) !== null) {
  		installedPackages.add(name);
-@@ -438,10 +520,9 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -438,10 +521,9 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  			}
  			installedPackages.add(name);
  			result.installed.push(`${name}@${version}`);
 -			const packageFiles = await fetchPackageFiles(name, versionMetadata);
 -			for (const [filePath, content] of Object.entries(packageFiles)) fileSystem.write(`node_modules/${name}/${filePath}`, content);
-+			await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage);
++			await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, extractLimited);
  			const deps = versionMetadata.dependencies ?? {};
 -			await Promise.all(Object.entries(deps).map(([depName, depVersion]) => installPackage(depName, depVersion, result, fileSystem, installedPackages, inProgress, registry)));
-+			await Promise.all(Object.entries(deps).map(([depName, depVersion]) => installPackage(depName, depVersion, result, fileSystem, installedPackages, inProgress, registry, keep, patchPackage)));
++			await Promise.all(Object.entries(deps).map(([depName, depVersion]) => installPackage(depName, depVersion, result, fileSystem, installedPackages, inProgress, registry, keep, patchPackage, extractLimited)));
  		} catch (error) {
  			const message = error instanceof Error ? error.message : String(error);
  			result.warnings.push(`Failed to install ${name}: ${message}`);
-@@ -455,6 +536,23 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -455,6 +537,29 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  	}
  }
  /**
-+* Tarballs unpacked at once. Metadata requests stay parallel; this bounds the
-+* package contents held while archives stream.
++* Tarballs one install unpacks at once. Metadata requests stay parallel; this
++* bounds the package contents a build holds while archives stream. Each install
++* owns its slots: a request that ends while archives stream cannot leave slots
++* taken that later builds in the isolate would wait for.
 +*/
 +const TARBALL_EXTRACT_CONCURRENCY = 3;
-+let activeExtractions = 0;
-+const waitingExtractions = [];
-+async function extractLimited(task) {
-+	if (activeExtractions >= TARBALL_EXTRACT_CONCURRENCY) await new Promise((resolve) => waitingExtractions.push(resolve));
-+	activeExtractions++;
-+	try {
-+		return await task();
-+	} finally {
-+		activeExtractions--;
-+		waitingExtractions.shift()?.();
-+	}
++function extractionLimiter() {
++	let active = 0;
++	const waiting = [];
++	return async (task) => {
++		if (active < TARBALL_EXTRACT_CONCURRENCY) active++;
++		else await new Promise((resolve) => waiting.push(resolve));
++		try {
++			return await task();
++		} finally {
++			// A finished extraction hands its slot directly to the oldest waiter.
++			const next = waiting.shift();
++			if (next) next();
++			else active--;
++		}
++	};
 +}
 +/**
  * Fetch package metadata from npm registry.
  */
  async function fetchPackageMetadata(name, registry) {
-@@ -476,16 +574,125 @@ function resolveVersion(range, metadata) {
+@@ -476,16 +581,125 @@ function resolveVersion(range, metadata) {
  	const versions = Object.keys(metadata.versions);
  	return semver.maxSatisfying(versions, range) ?? void 0;
  }
