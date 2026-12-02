@@ -10,6 +10,8 @@ declare global {
     department: string | null;
     /** A path on the app's own host; it answers 404 while there is no picture to show. */
     picture: string;
+    /** The person fields administrators set up, by their names. */
+    fields: Record<string, string | null>;
   }
 
   /** A group of the organization, under the ID apps receive in `user.groups`. */
