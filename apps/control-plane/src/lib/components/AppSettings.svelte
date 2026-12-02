@@ -21,8 +21,8 @@
     </p>
     <CopyValue value={app.id} label="Copy app ID" />
   </section>
-  <!-- A preview is never listed. -->
-  {#if !app.parentId}<AppHomeListing {data} {search} />{/if}
+  <!-- Home lists apps with a web address; a preview is never listed. -->
+  {#if app.web && !app.parentId}<AppHomeListing {data} {search} />{/if}
   <section class="rounded-xl border border-destructive/25 p-5 sm:p-6">
     <h2 class="text-destructive flex items-center gap-2 text-sm font-semibold">
       <Trash2 class="size-4" />Remove app

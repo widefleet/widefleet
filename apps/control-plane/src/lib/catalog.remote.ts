@@ -95,7 +95,7 @@ const appText = (value: z.ZodType<string, string>) =>
     id: z.string().max(300).optional(),
   });
 
-// The description appears with the app in the catalog, so both views reload.
+// The description appears with the app in the catalog and on its owner's Home, so they reload.
 export const setAppDescription = form(
   appText(appDescription),
   async ({ appId, value, search, organizationId }) => {
@@ -103,6 +103,7 @@ export const setAppDescription = form(
     formValue(await runtime.apps.setDescription(principal, appId, value));
     await getAppDetails({ appId, search, organizationId }).refresh();
     await getCatalog({ organizationId }).refresh();
+    await getOwnedApps({ organizationId }).refresh();
 
     return { saved: true };
   },
@@ -134,6 +135,7 @@ export const renameApp = form(
     await getAppDetails({ appId, search, organizationId }).refresh();
     await getApps({ organizationId }).refresh();
     await getCatalog({ organizationId }).refresh();
+    await getOwnedApps({ organizationId }).refresh();
 
     return { saved: true };
   },

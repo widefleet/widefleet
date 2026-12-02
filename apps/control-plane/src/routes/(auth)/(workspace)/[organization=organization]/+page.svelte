@@ -90,8 +90,9 @@
 
   const shownUnlisted = $derived(expanded ? unlisted : unlisted.slice(0, 3));
 
-  // Saves for one app run in the order they were chosen, so the last choice is the one kept.
-  const listingSaves = new Map<string, Promise<void>>();
+  // Each save returns both lists whole, so saves run one after another in the order they were
+  // chosen. An earlier answer cannot then undo a later choice, also for another app.
+  let listingSaves = Promise.resolve();
 
   // The card moves between the sections at once. A rejected change drops the overrides, so the
   // card returns, and the toast explains why.
@@ -115,7 +116,7 @@
         : others;
     });
 
-    const save = (listingSaves.get(app.id) ?? Promise.resolve()).then(async () => {
+    listingSaves = listingSaves.then(async () => {
       try {
         await setHomeListing({ organizationId, appId: app.id, listed }).updates(
           ownedOverride,
@@ -127,8 +128,6 @@
         });
       }
     });
-
-    listingSaves.set(app.id, save);
   };
 </script>
 
