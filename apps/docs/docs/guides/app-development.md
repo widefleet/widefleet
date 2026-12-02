@@ -41,7 +41,7 @@ const { groups, cursor } = await env.WIDEFLEET_DIRECTORY.searchGroups({ query: "
 const { groups: sharedWith } = await env.WIDEFLEET_DIRECTORY.getGroups({ ids: ["GROUP_ID"] });
 ```
 
-Each group has `id`, `name`, `description` and `source`. Store the `id`: members of the group carry it in their `groups`. To list a group's members, for example to notify a team, pass its `id` as `group` to `searchPeople`. Each `searchPeople` result also has `total`, the number of matches on all pages; with Google Workspace it is `null`. With Microsoft Entra, groups come from the [directory connection](/guides/company-sign-in#connect-the-directory).
+Each group has `id`, `name`, `description` and `source`. Store the `id`: members of the group carry it in their `groups`. To list a group's members, for example to notify a team, pass its `id` to `getGroupMembers`, which returns the people a page at a time. With Microsoft Entra, groups come from the [directory connection](/guides/company-sign-in#connect-the-directory).
 
 Agents use the same directory while they build: `widefleet people search --json` and `widefleet groups search --json` in the CLI, and `searchPeople`, `getPeople`, `searchGroups` and `getGroups` on the Widefleet MCP server, return exactly what the app receives.
 
