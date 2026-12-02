@@ -131,25 +131,26 @@ export const exchangeGoogleCode = async (
   return { ...tokens, refresh_token: tokens.refresh_token };
 };
 
+// Google names a failure's reason in `details`, and the Admin SDK also in `errors`.
 const errorInfo = z.object({
   error: z.object({
-    details: z
-      .array(
-        z.looseObject({
-          reason: z.string().optional(),
-          metadata: z.record(z.string(), z.string()).optional(),
-        }),
-      )
-      .default([]),
+    details: z.array(z.looseObject({ reason: z.string().optional() })).default([]),
+    errors: z.array(z.looseObject({ reason: z.string().optional() })).default([]),
   }),
 });
 
+// Google answers 403 also when a quota is used up, which passes without anyone's help.
+const quotaReasons = new Set(["userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded"]);
+
 /** What a failed Google request means for the administrator who has to fix it. */
 const failureMessage = async (response: Response, account: string, api: "users" | "groups") => {
-  const details =
-    errorInfo.safeParse(await response.json().catch(() => null)).data?.error.details ?? [];
+  const error = errorInfo.safeParse(await response.json().catch(() => null)).data?.error;
+  const reasons = [...(error?.details ?? []), ...(error?.errors ?? [])].map(({ reason }) => reason);
 
-  if (details.some(({ reason }) => reason === "SERVICE_DISABLED"))
+  if (reasons.some((reason) => reason !== undefined && quotaReasons.has(reason)))
+    return "The Google Workspace directory is busy. Try again in a minute.";
+
+  if (reasons.includes("SERVICE_DISABLED"))
     return api === "users"
       ? "Enable the Admin SDK API in the Google Cloud project of the directory client."
       : "Enable the Cloud Identity API in the Google Cloud project of the directory client.";
@@ -164,9 +165,10 @@ const googleUser = z.looseObject({
   id: z.string().min(1),
   primaryEmail: z.string().max(320).optional(),
   name: z.object({ fullName: z.string().max(512).optional() }).optional(),
+  // Person fields read further properties of each organization, such as its cost center.
   organizations: z
     .array(
-      z.object({
+      z.looseObject({
         title: z.string().max(512).optional(),
         department: z.string().max(512).optional(),
         primary: z.boolean().optional(),
@@ -487,7 +489,13 @@ export const createGoogleDirectory = (
               async (id) => {
                 const user = await google(userUrl(`/${id}`), "users");
 
-                return user === null ? [] : [person(googleUser.parse(user))];
+                if (user === null) return [];
+                const parsed = googleUser.parse(user);
+
+                // Like search, a lookup answers only for people of the sign-in domain.
+                return parsed.primaryEmail?.toLowerCase().endsWith(`@${directory.domain}`)
+                  ? [person(parsed)]
+                  : [];
               },
             )
           ).flat();

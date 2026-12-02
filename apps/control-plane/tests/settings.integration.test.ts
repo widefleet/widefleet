@@ -339,6 +339,7 @@ describe("Platform setup and managed settings", () => {
                 refreshToken: "admin-refresh",
                 account: "admin@example.test",
                 customerId: "C0123",
+                domain: "example.test",
               }),
             )
           : null,

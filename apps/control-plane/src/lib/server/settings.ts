@@ -102,7 +102,7 @@ const createOrganizationSettingsService = (
 
     const state = { settings: installationSettings.parse(stored?.settings ?? {}) };
 
-    const grant = stored?.directoryGrant
+    const granted = stored?.directoryGrant
       ? googleDirectoryGrant.parse(
           JSON.parse(
             await encryption.decrypt(
@@ -115,6 +115,13 @@ const createOrganizationSettingsService = (
 
     const errors: string[] = [];
     const sso = await readSsoConfiguration(transaction, encryption, organizationId);
+
+    // Access granted in another Workspace domain never serves this one.
+    const grant =
+      granted && sso?.appIdentityType === "google" && sso.domain === granted.domain
+        ? granted
+        : null;
+
     let identity: z.infer<typeof companyIdentity> | null = null;
 
     try {
@@ -220,7 +227,9 @@ const createOrganizationSettingsService = (
                         source: "google" as const,
                         clientId: identity.directory.clientId,
                         clientSecret: identity.directory.clientSecret,
-                        ...identity.directory.grant,
+                        refreshToken: identity.directory.grant.refreshToken,
+                        account: identity.directory.grant.account,
+                        customerId: identity.directory.grant.customerId,
                         fields: identity.directory.fields,
                       }
                     : undefined;
@@ -422,6 +431,18 @@ const createOrganizationSettingsService = (
       throw new InvalidOperation({
         code: "BAD_REQUEST",
         message: "The directory requires Microsoft Entra or Google Workspace app identity",
+      });
+
+    // Google signs people in with offline access each time, and keeps only so many of an
+    // account's refresh tokens per client, so a shared client would end the directory's access.
+    if (
+      next.directory &&
+      next.sso?.appIdentityType === "google" &&
+      next.directory.clientId === next.sso.oidcConfig.clientId
+    )
+      throw new InvalidOperation({
+        code: "BAD_REQUEST",
+        message: "Use a separate OAuth client for the Google Workspace directory",
       });
 
     const fields =

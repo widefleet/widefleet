@@ -20,7 +20,12 @@ const identity = (fields: { name: string; source: string }[] = []) =>
       clientId: "directory",
       clientSecret: "directory-secret",
       fields,
-      grant: { refreshToken: "refresh", account: "admin@example.test", customerId: "C0123" },
+      grant: {
+        refreshToken: "refresh",
+        account: "admin@example.test",
+        customerId: "C0123",
+        domain: "example.test",
+      },
     },
   });
 
@@ -136,23 +141,29 @@ describe("Google Workspace directory", () => {
     expect(service.tokens).toEqual(["refresh"]);
   });
 
-  it("looks up people by their Google account IDs and leaves out unknown ones", async () => {
+  it("looks up people of the sign-in domain by their Google account IDs and leaves out others", async () => {
     const service = google((url) =>
       url.pathname.endsWith("/1001")
         ? Response.json(ada)
-        : Response.json({ error: { code: 404 } }, { status: 404 }),
+        : url.pathname.endsWith("/2002")
+          ? Response.json({ ...ada, id: "2002", primaryEmail: "ada@sibling.test" })
+          : Response.json({ error: { code: 404 } }, { status: 404 }),
     );
 
     const directory = createDirectory(async () => identity(), noMembers, service.request);
 
     const result = (
-      await directory.people.lookup(organizationId, { ids: ["9999", "not-an-id", "1001", "1001"] })
+      await directory.people.lookup(organizationId, {
+        ids: ["9999", "not-an-id", "2002", "1001", "1001"],
+      })
     ).unwrap();
 
+    // Another domain of the same Workspace stays out, as it does in search.
     expect(result.people.map(({ id }) => id)).toEqual(["1001"]);
     // Only account numbers are asked for, each once.
     expect(service.requests.map((url) => url.pathname)).toEqual([
       "/admin/directory/v1/users/9999",
+      "/admin/directory/v1/users/2002",
       "/admin/directory/v1/users/1001",
     ]);
   });
@@ -175,13 +186,14 @@ describe("Google Workspace directory", () => {
         identity([
           { name: "personnelNumber", source: "externalIds.organization" },
           { name: "hrNumber", source: "customSchemas.HR.number" },
+          { name: "costCenter", source: "organizations.costCenter" },
         ]),
       noMembers,
       service.request,
     );
 
     const [person] = (await directory.people.search(organizationId, { limit: 5 })).unwrap().people;
-    expect(person?.fields).toEqual({ personnelNumber: "P-17", hrNumber: "42" });
+    expect(person?.fields).toEqual({ personnelNumber: "P-17", hrNumber: "42", costCenter: "4711" });
     // Custom schema fields come only with the full projection.
     expect(service.requests[0]?.searchParams.get("projection")).toBe("full");
   });
@@ -271,6 +283,18 @@ describe("Google Workspace directory", () => {
     ).toBe(
       "admin@example.test cannot read the users of Google Workspace. Give that account an administrator role that can read users and groups.",
     );
+
+    // Google also answers 403 when a quota is used up.
+    expect(
+      await failure(
+        () =>
+          Response.json(
+            { error: { code: 403, errors: [{ reason: "userRateLimitExceeded" }] } },
+            { status: 403 },
+          ),
+        "people",
+      ),
+    ).toBe("The Google Workspace directory is busy. Try again in a minute.");
 
     const revoked = createDirectory(
       async () => identity(),

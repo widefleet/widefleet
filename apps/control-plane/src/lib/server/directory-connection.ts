@@ -6,7 +6,7 @@ import {
   googleAccount,
   googleAuthorization,
 } from "@platform/directory";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { base64url, decodeJwt } from "jose";
 import { z } from "zod";
 import type { Configuration } from "./config.ts";
@@ -199,13 +199,27 @@ export const createDirectoryConnection = (
           refreshToken: tokens.refresh_token,
           account: claims.email,
           customerId,
+          domain,
         }),
       );
 
-      await database
+      // A save during the visit to Google may have replaced the client; its grant stays cleared.
+      const [stored] = await database
         .update(organizationSettings)
         .set({ directoryGrant: grant })
-        .where(eq(organizationSettings.organizationId, organizationId));
+        .where(
+          and(
+            eq(organizationSettings.organizationId, organizationId),
+            sql`${organizationSettings.settings} -> 'directory' ->> 'clientId' = ${pending.clientId}`,
+          ),
+        )
+        .returning({ organizationId: organizationSettings.organizationId });
+
+      if (!stored)
+        throw new InvalidOperation({
+          code: "CONFLICT",
+          message: "The directory client changed. Connect the directory again.",
+        });
 
       // Apps read the directory with the access the publication carries.
       await publish(organizationId);

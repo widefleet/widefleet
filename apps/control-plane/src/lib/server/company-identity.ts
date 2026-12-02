@@ -11,6 +11,8 @@ export const googleDirectoryGrant = z.object({
   account: z.string().min(1),
   /** The Workspace customer whose groups the directory lists. */
   customerId: z.string().min(1),
+  /** The sign-in domain the administrator belongs to. */
+  domain: z.string().min(1),
 });
 
 const credentials = z.object({ clientId: z.string().min(1), clientSecret: z.string().min(1) });

@@ -182,6 +182,7 @@ describe("Organization login settings", () => {
     let tokens = granted;
     const exchanges: URLSearchParams[] = [];
     const published: string[] = [];
+    let duringCompletion: (() => Promise<void>) | undefined;
 
     const connection = createDirectoryConnection(
       environment.configuration,
@@ -202,8 +203,11 @@ describe("Organization login settings", () => {
 
         expect(request.headers.get("authorization")).toBe("Bearer admin-access");
 
-        if (url.pathname === "/admin/directory/v1/users/1001")
+        if (url.pathname === "/admin/directory/v1/users/1001") {
+          await duringCompletion?.();
+
           return Response.json({ customerId: "C0123" });
+        }
 
         if (url.pathname === "/v1/groups:search") {
           expect(url.searchParams.get("query")).toContain("parent == 'customers/C0123'");
@@ -299,6 +303,7 @@ describe("Organization login settings", () => {
       refreshToken: "admin-refresh",
       account: "admin@example.test",
       customerId: "C0123",
+      domain: "example.test",
     });
     await expect(settings.overview(target.principal)).resolves.toMatchObject({
       directoryAccount: "admin@example.test",
@@ -310,6 +315,38 @@ describe("Organization login settings", () => {
     expect(
       (await settings.resolve(target.organizationId)).identity?.directory?.grant?.account,
     ).toBe("admin@example.test");
+
+    // Access granted in another Workspace domain never serves this one.
+    const domain = (value: string) =>
+      environment.database.db
+        .update(ssoProvider)
+        .set({ domain: value })
+        .where(eq(ssoProvider.organizationId, target.organizationId));
+
+    await domain("other.test");
+    expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toBeNull();
+    await domain("example.test");
+
+    // The sign-in client asks Google for offline access at every sign-in, so it cannot be shared.
+    await expect(
+      settings.plan(target.principal, google(target.input.sso?.oidcConfig.clientId ?? "")),
+    ).rejects.toMatchObject({
+      message: "Use a separate OAuth client for the Google Workspace directory",
+    });
+
+    // A save while the administrator is at Google keeps the replaced client's access out.
+    const pending = await start();
+    duringCompletion = async () => {
+      duringCompletion = undefined;
+      await save(google("replaced-directory"));
+    };
+
+    await expect(
+      connection.complete(target.principal, { state: pending.state, code: "code" }),
+    ).rejects.toMatchObject({
+      message: "The directory client changed. Connect the directory again.",
+    });
+    expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toBeNull();
     await save(google("another-directory"));
     expect((await settings.resolve(target.organizationId)).identity?.directory?.grant).toBeNull();
     await expect(settings.overview(target.principal)).resolves.toMatchObject({
