@@ -55,7 +55,6 @@ export const companyProvider = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("google"),
     issuer: z.literal("https://accounts.google.com").default("https://accounts.google.com"),
-    domain: companyDomain,
     label: z.string().min(1).max(100).default("Google Workspace"),
   }),
   z.strictObject({

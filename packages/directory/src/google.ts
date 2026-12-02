@@ -40,13 +40,11 @@ type Client = { clientId: string; clientSecret: string };
 export const googleAuthorization = ({
   clientId,
   redirectUri,
-  domain,
   state,
   challenge,
 }: {
   clientId: string;
   redirectUri: string;
-  domain: string;
   state: string;
   challenge: string;
 }) => {
@@ -60,7 +58,8 @@ export const googleAuthorization = ({
     // The directory also answers without anyone signed in, so it keeps a refresh token.
     access_type: "offline",
     prompt: "consent",
-    hd: domain,
+    // Only Workspace accounts can grant access to a Workspace directory.
+    hd: "*",
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -302,8 +301,6 @@ export const checkGoogleGroups = async (
 
 /** A connected Google Workspace directory: the access an administrator granted its client. */
 export type GoogleDirectory = {
-  /** The Workspace domain whose people apps sign in. */
-  domain: string;
   /** The provider name apps receive as each group's source. */
   label: string;
   clientId: string;
@@ -462,7 +459,8 @@ export const createGoogleDirectory = (
           const query = peopleSearch.parse(input);
           const page = pageToken(query.cursor, "people", query.query);
           const url = userUrl();
-          url.searchParams.set("domain", directory.domain);
+          // Every domain of the Workspace, as people of each may sign in.
+          url.searchParams.set("customer", "my_customer");
           url.searchParams.set("maxResults", String(query.limit));
           url.searchParams.set("orderBy", "givenName");
           url.searchParams.set(

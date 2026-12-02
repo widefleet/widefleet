@@ -144,7 +144,6 @@ export class AppDirectory extends WorkerEntrypoint<
     if (directory?.source === "google" && provider.type === "google")
       return createGoogleDirectory(
         {
-          domain: provider.domain,
           label: provider.label,
           clientId: directory.clientId,
           clientSecret: directory.clientSecret,

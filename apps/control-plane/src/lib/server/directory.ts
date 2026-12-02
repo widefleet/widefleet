@@ -180,7 +180,6 @@ export const createDirectory = (
         : provider.type === "google" && client.grant
           ? createGoogleDirectory(
               {
-                domain: provider.domain,
                 label: provider.label,
                 clientId: client.clientId,
                 clientSecret: client.clientSecret,

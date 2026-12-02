@@ -40,7 +40,8 @@ describe("Google Workspace app identity", () => {
     idp = await createIdentityProvider();
     configuration = authConfiguration.parse({
       organizationId: "widefleet",
-      provider: { type: "google", domain: "example.test" },
+      provider: { type: "google" },
+      emailDomains: ["example.test"],
       clientId: "app-login",
       clientSecret: "synthetic-client-secret",
       cookieSecret: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url"),
@@ -131,7 +132,8 @@ describe("Google Workspace app identity", () => {
 
     expect(location.searchParams.get("access_type")).toBe("offline");
     expect(location.searchParams.get("prompt")).toBe("consent");
-    expect(location.searchParams.get("hd")).toBe("example.test");
+    // Google's account chooser offers only Workspace accounts.
+    expect(location.searchParams.get("hd")).toBe("*");
     expect(location.searchParams.get("scope")).not.toContain("offline_access");
     expect(location.searchParams.get("scope")?.includes(googleGroupsScope)).toBe(
       configuration.scopes?.includes(googleGroupsScope) ?? false,
@@ -208,6 +210,25 @@ describe("Google Workspace app identity", () => {
       expect(calls).toHaveLength(0);
     },
   );
+
+  it("admits addresses on each company domain of a Workspace with several", async () => {
+    // Google names the Workspace's primary domain in `hd`, also for a secondary domain's address.
+    idp.settings.email = "user@second.test";
+    configuration.emailDomains = ["example.test", "second.test"];
+
+    try {
+      expect((await login()).headers.get("location")).toBe(app);
+      // A secondary domain that is not, or no longer, a company domain stays out.
+      configuration.emailDomains = ["example.test"];
+      expect((await login()).headers.get("location")).not.toBe(app);
+      // So does the Workspace itself when its primary domain is not a company domain.
+      configuration.emailDomains = ["second.test"];
+      expect((await login()).headers.get("location")).not.toBe(app);
+    } finally {
+      configuration.emailDomains = ["example.test"];
+      idp.settings.email = "user@example.test";
+    }
+  });
 
   it("retains cookies through directory throttling and recovers on the next request", async () => {
     const cookie = cookies(await login());
