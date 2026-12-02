@@ -145,12 +145,6 @@ const createCompanyDirectory = (
   let pendingToken: Promise<string> | undefined;
 
   const credentials = () => {
-    if (identity?.provider.type === "google")
-      throw new DirectoryUnavailable({
-        message:
-          "For Google Workspace, enter the group's email address directly in the app's allowed groups.",
-      });
-
     if (!identity || identity.provider.type !== "entra" || !identity.directory)
       throw new DirectoryUnavailable({
         message: "The company directory is not connected. Ask an administrator to connect it.",
@@ -530,10 +524,16 @@ export const createDirectory = (
 
     if (identity.provider.type === "entra") return directory;
 
+    if (identity.provider.type === "google")
+      return {
+        people: unavailableSource("The directory cannot list Google Workspace people yet."),
+        groups: unavailableSource(
+          "The directory cannot list Google Workspace groups yet. Apps receive each group as its email address, so use that address as the group's ID.",
+        ),
+      };
+
     const source = unavailableSource(
-      identity.provider.type === "google"
-        ? "The directory is not available for Google Workspace sign-in yet."
-        : "The directory is not available for this company sign-in provider.",
+      "The directory is not available for this company sign-in provider.",
     );
 
     return { people: source, groups: source };
@@ -555,30 +555,14 @@ export const createDirectory = (
 
   return {
     organizationFor,
-    search: (principal: Principal, input: z.infer<typeof groupSearch>) =>
-      Result.gen(async function* () {
-        const organizationId = yield* organizationFor(principal);
-
-        const { identity, directory } = yield* Result.await(
-          Result.tryPromise({ try: () => companyDirectory(organizationId), catch: unavailable }),
-        );
-
-        return Result.ok(
-          yield* Result.await(
-            identity
-              ? directory.groups.search(input)
-              : createTeamGroups(members, organizationId).search(input),
-          ),
-        );
-      }),
-    /** The people of the organization, for its published apps. */
+    /** The people of the organization, as its apps and agents receive them. */
     people: {
       search: (organizationId: string, input: z.infer<typeof peopleSearch>) =>
         fromSources(organizationId, ({ people }) => people.search(input)),
       lookup: (organizationId: string, input: z.infer<typeof peopleLookup>) =>
         fromSources(organizationId, ({ people }) => people.lookup(input)),
     },
-    /** The groups of the organization, for its published apps. */
+    /** The groups of the organization, as its apps and agents receive them. */
     groups: {
       search: (organizationId: string, input: z.infer<typeof groupSearch>) =>
         fromSources(organizationId, ({ groups }) => groups.search(input)),

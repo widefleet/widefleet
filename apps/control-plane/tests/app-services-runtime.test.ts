@@ -126,7 +126,7 @@ export default class Source extends WorkerEntrypoint {
   async askAfterBump() { await this.env.TARGET.bump(); return this.env.TARGET.ask('offer-42'); }
   root() { return this.env.WIDEFLEET_SECRETS_KEYS ?? null; }
   async keys() { const keys=this.env.WIDEFLEET_KEYS; const sealed=await keys.encrypt('tokens','provider-access'); const signature=await keys.sign('cookies','session'); return {prefix:sealed.slice(0,3), opened:new TextDecoder().decode(await keys.decrypt('tokens',sealed)), verified:await keys.verify('cookies','session',signature), forged:await keys.verify('cookies','other',signature), foreign:await this.env.TARGET.open(sealed)}; }
-  async directory() { const directory=this.env.WIDEFLEET_DIRECTORY; return {search: await directory.searchPeople({query:'Ali',limit:2}), people: await directory.getPeople({ids:['person-1','unknown']}), groupSearch: await directory.searchGroups({query:'Eink'}), groups: await directory.getGroups(['group-1','unknown'])}; }
+  async directory() { const directory=this.env.WIDEFLEET_DIRECTORY; return {search: await directory.searchPeople({query:'Ali',limit:2}), people: await directory.getPeople({ids:['person-1','unknown']}), groupSearch: await directory.searchGroups({query:'Eink'}), groups: await directory.getGroups({ids:['group-1','unknown']})}; }
   async identity() { return {own: await this.env.WIDEFLEET_IDENTITY.getToken('data-api', {appId: '${targetId}', organizationId: 'forged'}), target: await this.env.TARGET.identity(), key: this.env.WIDEFLEET_CONTROL_TOKEN ?? null}; }
 }`;
 
@@ -1738,7 +1738,7 @@ export default { async fetch(request, env, ctx) {
         search: { people: [alice], cursor: "next-page" },
         people: { people: [alice] },
         groupSearch: { groups: [purchasing], cursor: null },
-        groups: [purchasing],
+        groups: { groups: [purchasing] },
       });
 
       const sent = z

@@ -580,7 +580,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     );
   });
 
-  it("gives agents the people apps receive, through the same directory", async () => {
+  it("gives agents the people and groups apps receive, through the same directory", async () => {
     const alice = "00000000-0000-4000-8000-000000000021";
     expect((await json("/people", "GET", undefined, new Headers())).status).toBe(401);
 
@@ -595,6 +595,14 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(lookup.status, await lookup.clone().text()).toBe(200);
     expect(contract.peopleLookupResult.parse(await lookup.json()).people).toMatchObject([
       { id: alice },
+    ]);
+
+    // Groups answer the same way, by the IDs apps receive in a person's groups.
+    const group = "00000000-0000-4000-8000-000000000011";
+    const groups = await json("/groups/lookup", "POST", { ids: [group] }, outsiderHeaders);
+    expect(groups.status, await groups.clone().text()).toBe(200);
+    expect(contract.groupLookupResult.parse(await groups.json()).groups).toMatchObject([
+      { id: group, name: "Einkauf International" },
     ]);
   });
 

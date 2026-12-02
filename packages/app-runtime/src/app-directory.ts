@@ -45,10 +45,8 @@ export class AppDirectory extends WorkerEntrypoint<
   }
 
   /** The groups with these IDs, as apps receive them in `groups`; unknown IDs are left out. */
-  async getGroups(ids: string[]) {
-    return groupLookupResult.parse(
-      await this.#request("/groups/lookup", groupLookup.parse({ ids })),
-    ).groups;
+  async getGroups(input: z.input<typeof groupLookup>) {
+    return groupLookupResult.parse(await this.#request("/groups/lookup", groupLookup.parse(input)));
   }
 
   async #request(

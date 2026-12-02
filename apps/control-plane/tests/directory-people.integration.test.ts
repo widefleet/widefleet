@@ -135,16 +135,6 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       },
     ]);
 
-    const creator = {
-      id: people.ada,
-      name: "Ada Lovelace",
-      email: `ada-${organizationId}@example.test`,
-      role: "member" as const,
-      admin: false,
-      creator: true,
-      application: { organizationId, admin: false },
-    };
-
     const group = (id: string, name: string) => ({
       id,
       name,
@@ -152,14 +142,18 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       source: "Widefleet",
     });
 
-    const first = (await directory().search(creator, { limit: 1 })).unwrap();
+    const first = (await directory().groups.search(organizationId, { limit: 1 })).unwrap();
     expect(first.groups).toEqual([group(purchasing, "Purchasing")]);
 
     expect(
-      (await directory().search(creator, { limit: 1, cursor: first.cursor ?? "" })).unwrap(),
+      (
+        await directory().groups.search(organizationId, { limit: 1, cursor: first.cursor ?? "" })
+      ).unwrap(),
     ).toEqual({ groups: [group(sales, "Sales")], cursor: null });
 
-    expect((await directory().search(creator, { query: "purch", limit: 5 })).unwrap()).toEqual({
+    expect(
+      (await directory().groups.search(organizationId, { query: "purch", limit: 5 })).unwrap(),
+    ).toEqual({
       groups: [group(purchasing, "Purchasing")],
       cursor: null,
     });
@@ -186,13 +180,15 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
   });
 
   it("names the providers whose people and groups apps cannot list yet", async () => {
-    for (const [provider, message] of [
+    for (const [provider, people, groups] of [
       [
         { type: "google", domain: "example.test" },
-        "The directory is not available for Google Workspace sign-in yet.",
+        "The directory cannot list Google Workspace people yet.",
+        "The directory cannot list Google Workspace groups yet. Apps receive each group as its email address, so use that address as the group's ID.",
       ],
       [
         { type: "oidc", issuer: "https://login.example.test", label: "Login" },
+        "The directory is not available for this company sign-in provider.",
         "The directory is not available for this company sign-in provider.",
       ],
     ] as const) {
@@ -206,11 +202,11 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
         createMemberDirectory(environment.database.db),
       );
 
-      for (const result of [
-        await directory.people.search(organizationId, { limit: 5 }),
-        await directory.groups.lookup(organizationId, { ids: ["group@example.test"] }),
-      ])
-        expect(result.isErr() && result.error.message).toBe(message);
+      const listed = await directory.people.search(organizationId, { limit: 5 });
+      expect(listed.isErr() && listed.error.message).toBe(people);
+
+      const named = await directory.groups.lookup(organizationId, { ids: ["group@example.test"] });
+      expect(named.isErr() && named.error.message).toBe(groups);
     }
   });
 });

@@ -43,7 +43,7 @@ const configuration = {
 };
 
 describe("company directory", () => {
-  it("guides Google administrators to group email addresses without directory credentials", async () => {
+  it("tells Google Workspace organizations to name groups by their email address", async () => {
     const directory = createDirectory(
       async () =>
         companyIdentity.parse({
@@ -56,10 +56,15 @@ describe("company directory", () => {
       },
     );
 
-    const result = await directory.search(creator, { query: "Accounting", limit: 10 });
+    const result = await directory.groups.search(creator.application.organizationId, {
+      query: "Accounting",
+      limit: 10,
+    });
+
     expect(result.isErr()).toBe(true);
 
-    if (result.isErr()) expect(result.error.message).toContain("group's email address");
+    if (result.isErr())
+      expect(result.error.message).toContain("use that address as the group's ID");
   });
   it("separates organization tokens and refreshes credentials after a configuration change", async () => {
     const identities = new Map([
@@ -102,10 +107,7 @@ describe("company directory", () => {
     );
 
     const search = async (id: string) => {
-      const result = await directory.search(
-        { ...creator, application: { organizationId: id, admin: false } },
-        { query: "Team", limit: 10 },
-      );
+      const result = await directory.groups.search(id, { query: "Team", limit: 10 });
 
       expect(result.isOk()).toBe(true);
     };
@@ -142,18 +144,10 @@ describe("company directory", () => {
       },
     );
 
-    const result = await directory.search(
-      {
-        ...creator,
-        role: "admin",
-        application: {
-          ...creator.application,
-          organizationId: "another-organization",
-          admin: true,
-        },
-      },
-      { query: "Engineering", limit: 10 },
-    );
+    const result = await directory.groups.search("another-organization", {
+      query: "Engineering",
+      limit: 10,
+    });
 
     expect(result.unwrap()).toEqual({ groups: [], cursor: null });
     expect(calls).toBe(0);
@@ -188,12 +182,19 @@ describe("company directory", () => {
       },
     );
 
-    const first = (await directory.search(creator, { limit: 1 })).unwrap();
+    const first = (
+      await directory.groups.search(creator.application.organizationId, { limit: 1 })
+    ).unwrap();
+
     expect(requests[0]?.searchParams.has("$search")).toBe(false);
     expect(requests[0]?.searchParams.get("$orderby")).toBe("displayName");
 
     const cursor = first.cursor ?? "";
-    expect((await directory.search(creator, { limit: 1, cursor })).unwrap().cursor).toBeNull();
+    expect(
+      (
+        await directory.groups.search(creator.application.organizationId, { limit: 1, cursor })
+      ).unwrap().cursor,
+    ).toBeNull();
     expect(requests[1]?.href).toBe("https://graph.microsoft.com/v1.0/groups?$skiptoken=next");
 
     const users = Buffer.from(
@@ -204,7 +205,11 @@ describe("company directory", () => {
       }),
     ).toString("base64url");
 
-    const rejected = await directory.search(creator, { limit: 1, cursor: users });
+    const rejected = await directory.groups.search(creator.application.organizationId, {
+      limit: 1,
+      cursor: users,
+    });
+
     expect(rejected.isErr() && rejected.error.message).toBe(
       "The cursor is not valid for this search; search again.",
     );
@@ -250,8 +255,8 @@ describe("company directory", () => {
     );
 
     const results = await Promise.all([
-      directory.search(creator, { query: "Einkauf", limit: 1 }),
-      directory.search(creator, { query: "Einkauf", limit: 1 }),
+      directory.groups.search(creator.application.organizationId, { query: "Einkauf", limit: 1 }),
+      directory.groups.search(creator.application.organizationId, { query: "Einkauf", limit: 1 }),
     ]);
 
     for (const result of results) {
@@ -295,10 +300,8 @@ describe("company directory", () => {
       transport,
     );
 
-    const denied = await directory.search(
-      { ...creator, creator: false },
-      { query: "Einkauf", limit: 10 },
-    );
+    // Only people who may create apps read the directory as agents do.
+    const denied = directory.organizationFor({ ...creator, creator: false });
 
     expect(denied.isErr()).toBe(true);
     expect(calls).toBe(0);
@@ -309,9 +312,21 @@ describe("company directory", () => {
       transport,
     );
 
-    expect((await disabled.search(creator, { query: "Einkauf", limit: 10 })).isErr()).toBe(true);
+    expect(
+      (
+        await disabled.groups.search(creator.application.organizationId, {
+          query: "Einkauf",
+          limit: 10,
+        })
+      ).isErr(),
+    ).toBe(true);
     expect(calls).toBe(0);
-    const failure = await directory.search(creator, { query: "Einkauf", limit: 10 });
+
+    const failure = await directory.groups.search(creator.application.organizationId, {
+      query: "Einkauf",
+      limit: 10,
+    });
+
     expect(failure.isErr()).toBe(true);
 
     if (failure.isErr()) expect(failure.error.message).not.toContain("sensitive upstream");
@@ -349,7 +364,8 @@ describe("company directory", () => {
       },
     );
 
-    const search = () => directory.search(creator, { query: "Einkauf", limit: 10 });
+    const search = () =>
+      directory.groups.search(creator.application.organizationId, { query: "Einkauf", limit: 10 });
 
     // The authentication error stays, even when cleanup fails.
     const unauthenticated = await search();

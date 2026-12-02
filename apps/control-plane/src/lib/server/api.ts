@@ -1023,15 +1023,38 @@ export const createApi = (runtime: Runtime) => {
       .route({ method: "GET", path: "/groups" })
       .meta({
         mcp: {
-          name: "groups",
+          name: "searchGroups",
           summary:
-            "List or search the organization's groups. App access and app code name groups by these IDs.",
+            "List or search the organization's groups exactly as apps receive them. App access and app code name groups by these IDs.",
         },
       })
       .input(contract.groupSearch)
       .output(contract.groupSearchResult)
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.directory.search(context.principal, input)),
+        unwrap(
+          await runtime.directory.groups.search(
+            unwrap(runtime.directory.organizationFor(context.principal)),
+            input,
+          ),
+        ),
+      ),
+    getGroups: read
+      .route({ method: "POST", path: "/groups/lookup" })
+      .meta({
+        mcp: {
+          name: "getGroups",
+          summary: "Read the organization's groups by the IDs apps store for them.",
+        },
+      })
+      .input(contract.groupLookup)
+      .output(contract.groupLookupResult)
+      .handler(async ({ context, input }) =>
+        unwrap(
+          await runtime.directory.groups.lookup(
+            unwrap(runtime.directory.organizationFor(context.principal)),
+            input,
+          ),
+        ),
       ),
     me: read
       .route({ method: "GET", path: "/me" })

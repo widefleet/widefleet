@@ -49,7 +49,11 @@ export const searchAccessGroups = form(
     const access = queryValue(await runtime.appAccess.read(principal, appId));
 
     if (!access.canManage) error(403, "Only owners and admins can select access groups.");
-    const result = await runtime.directory.search(principal, groupSearch.parse({ query }));
+
+    const result = await runtime.directory.groups.search(
+      principal.application.organizationId,
+      groupSearch.parse({ query }),
+    );
 
     if (result.isErr()) invalid(result.error.message);
 
