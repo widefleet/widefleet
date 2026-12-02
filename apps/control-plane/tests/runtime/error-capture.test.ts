@@ -108,7 +108,7 @@ describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("production starter err
       await execute(
         join(root, "node_modules/.bin/esbuild"),
         [
-          "build/worker.js",
+          "src/worker.ts",
           "--bundle",
           "--format=esm",
           "--platform=browser",

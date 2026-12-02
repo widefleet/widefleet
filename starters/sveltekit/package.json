@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "imports": {
+    "#sveltekit": "./build/sveltekit.js"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "types": "node tools/types.ts",

@@ -6,6 +6,9 @@ import { captureError } from "./lib/server/capture-error.ts";
 import { receiveBrowserError } from "./lib/server/browser-errors.ts";
 import type { PlatformContext } from "./lib/server/context.ts";
 
+// The app's API for agents and other apps.
+export { Notes } from "./service.ts";
+
 const handle = createStartHandler((render) => {
   for (const match of render.router.state.matches) {
     if (match.error) captureError(match.error);

@@ -1,0 +1,6 @@
+// Tells adapter-cloudflare where to write the Worker it builds from the SvelteKit app.
+// The app's configuration is ../wrangler.jsonc; its entry src/worker.ts imports this output.
+{
+  "main": "../build/sveltekit.js",
+  "assets": { "directory": "../build/public", "binding": "ASSETS" },
+}

@@ -41,7 +41,8 @@ Keep this variable set for subsequent commands, including `widefleet logout`. Th
 - Edit `src/routes` to build your app. Read `locals.user` in server loads and handlers, or `getRequestEvent().locals.user` in remote functions; the server hook validates the platform identity headers.
 - The notes example reads and saves through the remote functions in `src/lib/notes.remote.ts`. `vite.config.ts` enables SvelteKit's `experimental.remoteFunctions` and Svelte's `experimental.async` for them. A shared note appears at once and is marked until the server confirms it; if it cannot be saved, it returns to the form. The browser reduces photos larger than 1600 pixels to JPEG before uploading them.
 - Declare D1, R2, KV, queue producers/consumers, cron schedules, static assets and plain text variables in `wrangler.jsonc`. Resource names remain stable across deployments. The initial names are isolated per app.
-- Build a single bundled Worker module. The starter enables `nodejs_compat`; existing `nodejs_als` projects remain supported. The CLI validates configuration before uploading.
+- `src/worker.ts` is the Worker entry. It serves the SvelteKit app, which adapter-cloudflare builds to `build/sveltekit.js` as configured in `tools/sveltekit.wrangler.jsonc`, and exports the app's API from `src/service.ts`. The CLI bundles it into a single Worker module. The starter enables `nodejs_compat`; existing `nodejs_als` projects remain supported. The CLI validates configuration before uploading.
+- Agents and other apps call the methods of `Notes` in `src/service.ts`. Widefleet publishes them with their TSDoc comments; see [app services](https://widefleet.com/docs/guides/app-services).
 - Use `locals.user` for the platform's authenticated identity. The platform handles login, strips cookies from app requests and removes `Set-Cookie` from app responses.
 - Database and file contents survive code deployments and rollback. Apply schema migrations explicitly with `widefleet migrations`; deployments do not run them.
 - TypeScript uses strictest; `pnpm check` runs type checking, Oxfmt and type-aware Oxlint with anti-slop. Generated Worker JavaScript is excluded from TypeScript checking.
@@ -65,9 +66,9 @@ Resources are created only when declared in `wrangler.jsonc`. Equal resource nam
 
 Use the normal D1, R2, KV and Queue producer APIs from `env`. The dynamic runtime's adapters preserve D1 prepared statements/batches/sessions, R2 metadata/ranges/multipart operations, and KV text/JSON/bytes/metadata/listing. See [runtime compatibility](https://widefleet.com/docs/reference/runtime-compatibility) for supported methods and streaming behavior.
 
-A custom Worker entry module may export `scheduled(controller, env, ctx)` and `queue(batch, env, ctx)` alongside the generated SvelteKit `fetch` handler. The platform forwards `waitUntil`, `noRetry`, message acknowledgments and retry decisions.
+To handle `scheduled(controller, env, ctx)` or `queue(batch, env, ctx)`, export a default object from `src/worker.ts` that adds them to the SvelteKit handler. The platform forwards `waitUntil`, `noRetry`, message acknowledgments and retry decisions.
 
-App Workflows require CLI and platform 0.3.0 or newer, a matching deployment agent and app runtime 0.2.0 or newer advertising Workflow support. Declare `workflows` entries with `binding`, `name` and `class_name`, and export the corresponding `WorkflowEntrypoint` classes from the main module alongside the generated HTTP handler. Use `widefleet workflows --help` for management commands. User-defined Durable Object namespaces remain outside the dynamic app contract.
+App Workflows require CLI and platform 0.3.0 or newer, a matching deployment agent and app runtime 0.2.0 or newer advertising Workflow support. Declare `workflows` entries with `binding`, `name` and `class_name`, and export the corresponding `WorkflowEntrypoint` classes from `src/worker.ts`. Use `widefleet workflows --help` for management commands. User-defined Durable Object namespaces remain outside the dynamic app contract.
 
 Apps run as Dynamic Workers on the shared fleet. Code rollback retains current data. Runtime updates are managed separately by the operator. External network access requires an explicit platform grant; the backend and browser have separate lists.
 

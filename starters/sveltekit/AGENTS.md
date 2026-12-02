@@ -5,6 +5,11 @@ Use the installed `widefleet` CLI for app creation, deployment, history and roll
 Use `locals.user` for the authenticated company identity, through `getRequestEvent()` in remote functions. Never trust identity headers outside the platform's private ingress.
 Read and change data with remote functions, as `src/lib/notes.remote.ts` does. Show a change in the interface at once, mark it until the server confirms it, and undo it with a message if it fails.
 
+## App API
+
+Agents and other apps use the app through the methods in `src/service.ts`; Widefleet publishes them with their TSDoc comments. Give every action a person can take in the app a documented method there. Call the same server code as the pages, with the same validation and permission checks. Methods take and return JSON values. `this.ctx.props.caller` identifies the person behind a call; reject calls without one when the result depends on the person. See https://widefleet.com/docs/guides/app-services.md#user-identity.
+`src/worker.ts` is the Worker entry: it serves the SvelteKit app and exports the API. `tools/sveltekit.wrangler.jsonc` only tells the adapter where to write the Worker it builds; keep `main` in `wrangler.jsonc` pointed at `src/worker.ts`.
+
 ## Interface
 
 Build the interface from UI SDK components in `@ui-sdk/svelte`. The docs for the installed version are in `node_modules/@ui-sdk/svelte/docs`. `src/app.css` imports their default styles from `@ui-sdk/core/web.css`; restyle components there by overriding its `--ui-*` variables or by targeting their `data-slot` and state attributes.
