@@ -2,6 +2,7 @@
   import { getApps } from "#lib/apps.remote";
   import { getCatalog, getOwnedApps, setHomeListing } from "#lib/catalog.remote";
   import { page } from "$app/state";
+  import { goto } from "$app/navigation";
   import { Button, buttonVariants } from "@platform/ui/button";
   import * as DropdownMenu from "@platform/ui/dropdown-menu";
   import * as Popover from "@platform/ui/popover";
@@ -17,7 +18,7 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Info from "@lucide/svelte/icons/info";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
   import { getWorkspace } from "#lib/workspace.remote";
   import type { PageProps } from "./$types";
@@ -57,7 +58,24 @@
     ),
   );
 
-  const search = $derived((page.url.searchParams.get("q") ?? "").trim().slice(0, 200));
+  // The apps are already here, so the lists follow each keystroke. The address keeps the search
+  // as typed, so a reload, a shared link or going back shows the same apps; opening Home again
+  // starts without one. Going back restores the typed address as the shallow one. Only a real
+  // navigation resets the field, so a slower address update cannot undo newer keystrokes.
+  const addressSearch = () => (page.shallow?.url ?? page.url).searchParams.get("q") ?? "";
+
+  let term = $derived(page.url && untrack(addressSearch));
+
+  const search = $derived(term.trim().slice(0, 200));
+
+  const searchFor = (value: string) => {
+    term = value;
+    const url = new URL(page.url.href);
+
+    if (value.trim()) url.searchParams.set("q", value.slice(0, 200));
+    else url.searchParams.delete("q");
+    void goto(url, { shallow: true, replace: true });
+  };
 
   // One search covers both sections.
   const found = (app: { displayName: string; description: string | null; hostname: string }) =>
@@ -223,24 +241,24 @@
 
 <svelte:head><title>Home · Widefleet</title></svelte:head>
 <PageHeading title="Home">
-  <form method="GET" role="search" class="flex w-full gap-2 sm:w-auto">
-    <Input
+  <form role="search" class="relative w-full sm:w-64" onsubmit={(event) => event.preventDefault()}>
+    <Search
+      class="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
+    /><Input
       type="search"
       name="q"
-      value={search}
+      value={term}
+      oninput={(event) => searchFor(event.currentTarget.value)}
       maxlength={200}
       placeholder="Search apps …"
       aria-label="Search apps"
-      class="sm:w-64"
+      class="pl-8"
     />
-    <Button type="submit" variant="outline"
-      ><Search /><span class="sr-only sm:not-sr-only">Search</span></Button
-    >
   </form>
 </PageHeading>
 {#if search && !matches.length && !unlistedMatches.length}
   <EmptyState title="No matching apps" description="Try another search or show all apps again."
-    >{#snippet icon()}<Search />{/snippet}<Button href={workspace.path("/")} variant="outline"
+    >{#snippet icon()}<Search />{/snippet}<Button variant="outline" onclick={() => searchFor("")}
       >Reset search</Button
     ></EmptyState
   >
