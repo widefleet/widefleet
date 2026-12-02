@@ -394,15 +394,22 @@ export const createDirectory = (
       message: "Company sign-in configuration is unavailable. Try again later.",
     });
 
+  // Agents and administrators read the directory of the organization they build apps for.
+  const organizationFor = (principal: Principal) =>
+    principal.creator || principal.application.admin
+      ? Result.ok(principal.application.organizationId)
+      : Result.err(
+          new InvalidOperation({
+            code: "FORBIDDEN",
+            message: "App creation permission is required to read the organization's directory",
+          }),
+        );
+
   return {
+    organizationFor,
     search: (principal: Principal, input: z.infer<typeof groupSearch>) =>
       Result.gen(async function* () {
-        if (!principal.creator && !principal.application.admin)
-          return yield* new InvalidOperation({
-            code: "FORBIDDEN",
-            message: "App creation permission is required to search company groups",
-          });
-        const organizationId = principal.application.organizationId;
+        const organizationId = yield* organizationFor(principal);
 
         const { directory } = yield* Result.await(
           Result.tryPromise({ try: () => companyDirectory(organizationId), catch: unavailable }),

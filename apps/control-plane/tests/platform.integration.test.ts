@@ -571,6 +571,24 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     );
   });
 
+  it("gives agents the people apps receive, through the same directory", async () => {
+    const alice = "00000000-0000-4000-8000-000000000021";
+    expect((await json("/people", "GET", undefined, new Headers())).status).toBe(401);
+
+    const search = await json("/people?query=Alice&limit=1", "GET", undefined, outsiderHeaders);
+    expect(search.status, await search.clone().text()).toBe(200);
+    expect(contract.peopleSearchResult.parse(await search.json()).people).toMatchObject([
+      { id: alice, name: "Alice Einkauf", picture: `/oauth2/pictures/${alice}` },
+    ]);
+    expect(directoryRequests.at(-1)?.pathname).toBe("/v1.0/users");
+
+    const lookup = await json("/people/lookup", "POST", { ids: [alice] }, outsiderHeaders);
+    expect(lookup.status, await lookup.clone().text()).toBe(200);
+    expect(contract.peopleLookupResult.parse(await lookup.json()).people).toMatchObject([
+      { id: alice },
+    ]);
+  });
+
   it("maps unavailable directory access to HTTP 503 without exposing upstream errors", async () => {
     directoryStatus = 403;
 

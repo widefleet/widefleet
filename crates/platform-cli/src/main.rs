@@ -14,6 +14,7 @@ mod members;
 mod migrations;
 mod network;
 mod organizations;
+mod people;
 mod preview;
 mod reporting;
 mod runtime;
@@ -89,7 +90,9 @@ enum Command {
     Catalog(catalog::Options),
     /// Connect your own accounts to the organization's connectors, as on My connections.
     MyConnections(user_connections::Options),
-    /// Search the connected company directory.
+    /// Search the organization's people as apps receive them.
+    People(people::Options),
+    /// Search the organization's groups and their identifiers.
     Groups(groups::Options),
     /// Configure the selected organization (owner or administrator access required).
     Settings(settings::Options),
@@ -291,6 +294,7 @@ async fn run(args: Arguments) -> Result<()> {
         Command::Connections(options) => connections::run(&api, &credentials, options).await,
         Command::Runtime(options) => runtime::run(&api, &credentials, &token, options).await,
         Command::Settings(options) => settings::run(&api, &token, options).await,
+        Command::People(options) => people::run(&api, &token, options).await,
         Command::Groups(options) => groups::run(&api, &token, options).await,
         Command::Members(options) => members::run(&api, &token, options).await,
         Command::Invitations(options) => members::invitations(&api, &token, options).await,
@@ -472,6 +476,7 @@ async fn main() {
         Command::Apps => "apps",
         Command::Catalog(_) => "catalog",
         Command::MyConnections(_) => "my-connections",
+        Command::People(_) => "people",
         Command::Groups(_) => "groups",
         Command::Settings(_) => "settings",
         Command::Runtime(_) => "runtime",

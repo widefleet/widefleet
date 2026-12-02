@@ -29,10 +29,10 @@ export class AppDirectory extends WorkerEntrypoint<
   }
 
   /** The people with these IDs, as apps receive them as user IDs; unknown IDs are left out. */
-  async getPeople(ids: string[]) {
+  async getPeople(input: z.input<typeof peopleLookup>) {
     return peopleLookupResult.parse(
-      await this.#request("/people/lookup", peopleLookup.parse({ ids })),
-    ).people;
+      await this.#request("/people/lookup", peopleLookup.parse(input)),
+    );
   }
 
   async #request(path: string, body: z.infer<typeof peopleSearch> | z.infer<typeof peopleLookup>) {

@@ -982,6 +982,43 @@ export const createApi = (runtime: Runtime) => {
           runtime.domainAccess.restrictOrganizationCreation(context.principal, input.restricted),
         ),
       ),
+    searchPeople: read
+      .route({ method: "GET", path: "/people" })
+      .meta({
+        mcp: {
+          name: "searchPeople",
+          summary:
+            "List or search the organization's people exactly as apps receive them through WIDEFLEET_DIRECTORY.",
+        },
+      })
+      .input(contract.peopleSearch)
+      .output(contract.peopleSearchResult)
+      .handler(async ({ context, input }) =>
+        unwrap(
+          await runtime.directory.people.search(
+            unwrap(runtime.directory.organizationFor(context.principal)),
+            input,
+          ),
+        ),
+      ),
+    getPeople: read
+      .route({ method: "POST", path: "/people/lookup" })
+      .meta({
+        mcp: {
+          name: "getPeople",
+          summary: "Read the organization's people by the IDs apps store for them.",
+        },
+      })
+      .input(contract.peopleLookup)
+      .output(contract.peopleLookupResult)
+      .handler(async ({ context, input }) =>
+        unwrap(
+          await runtime.directory.people.lookup(
+            unwrap(runtime.directory.organizationFor(context.principal)),
+            input,
+          ),
+        ),
+      ),
     searchGroups: read
       .route({ method: "GET", path: "/groups" })
       .meta({
