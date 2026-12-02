@@ -171,7 +171,7 @@ patchedDependencies:
   '@cloudflare/workers-types@5.20261003.1': 92bfb7f0e4f53ff7a382d971006e5a03da60832bfcdd0e02465fb3d9369bdce2
   '@opencode/codemode@2.3.0': 74a3d62cb776da99648b8b8841dac898697a072918fc2c1b31477eb2273c744a
   better-auth@1.7.27: 25c544d2c5dd6a14bb6a367f67a778bcd4bd50f78fb595b6f3671611131c9cec
-  blume@2.1.1: 2c0ac8744c28a89c517113155d46a029e40470a816a9d26331d8ea4e056e49f2
+  blume@2.1.1: 65f04ccfc29f44d0bdaecd6143b7d766385d52708b6ebe244e0ee3ae175b3ea2
   miniflare@5.20261001.0-alpha: 14a20cb93d5b33de95aab0b33f8ba5c91a75a9c1eb4438753b017be53fb04f73
 
 importers:
@@ -358,7 +358,7 @@ importers:
     dependencies:
       blume:
         specifier: 2.1.1
-        version: 2.1.1(patch_hash=2c0ac8744c28a89c517113155d46a029e40470a816a9d26331d8ea4e056e49f2)(@aws-sdk/credential-provider-web-identity@3.972.78)(@azure/identity@4.13.3(supports-color@10.2.2))(@azure/storage-blob@12.34.0(supports-color@10.2.2))(@emnapi/runtime@1.11.3)(@shikijs/themes@4.5.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(@vercel/functions@3.9.11(@aws-sdk/credential-provider-web-identity@3.972.78)(ws@8.21.0))(csstype@3.2.3)(esbuild@0.28.2)(preact@10.29.8)(prettier@3.9.9)(supports-color@10.2.2)(svelte@5.57.1)(vite@8.3.2(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.21.0)(yaml@2.9.1)
+        version: 2.1.1(patch_hash=65f04ccfc29f44d0bdaecd6143b7d766385d52708b6ebe244e0ee3ae175b3ea2)(@aws-sdk/credential-provider-web-identity@3.972.78)(@azure/identity@4.13.3(supports-color@10.2.2))(@azure/storage-blob@12.34.0(supports-color@10.2.2))(@emnapi/runtime@1.11.3)(@shikijs/themes@4.5.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(@vercel/functions@3.9.11(@aws-sdk/credential-provider-web-identity@3.972.78)(ws@8.21.0))(csstype@3.2.3)(esbuild@0.28.2)(preact@10.29.8)(prettier@3.9.9)(supports-color@10.2.2)(svelte@5.57.1)(vite@8.3.2(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.21.0)(yaml@2.9.1)
     devDependencies:
       fast-xml-parser:
         specifier: 5.11.2
@@ -11195,7 +11195,7 @@ snapshots:
 
   blake3-wasm@2.1.5: {}
 
-  blume@2.1.1(patch_hash=2c0ac8744c28a89c517113155d46a029e40470a816a9d26331d8ea4e056e49f2)(@aws-sdk/credential-provider-web-identity@3.972.78)(@azure/identity@4.13.3(supports-color@10.2.2))(@azure/storage-blob@12.34.0(supports-color@10.2.2))(@emnapi/runtime@1.11.3)(@shikijs/themes@4.5.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(@vercel/functions@3.9.11(@aws-sdk/credential-provider-web-identity@3.972.78)(ws@8.21.0))(csstype@3.2.3)(esbuild@0.28.2)(preact@10.29.8)(prettier@3.9.9)(supports-color@10.2.2)(svelte@5.57.1)(vite@8.3.2(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.21.0)(yaml@2.9.1):
+  blume@2.1.1(patch_hash=65f04ccfc29f44d0bdaecd6143b7d766385d52708b6ebe244e0ee3ae175b3ea2)(@aws-sdk/credential-provider-web-identity@3.972.78)(@azure/identity@4.13.3(supports-color@10.2.2))(@azure/storage-blob@12.34.0(supports-color@10.2.2))(@emnapi/runtime@1.11.3)(@shikijs/themes@4.5.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(@vercel/functions@3.9.11(@aws-sdk/credential-provider-web-identity@3.972.78)(ws@8.21.0))(csstype@3.2.3)(esbuild@0.28.2)(preact@10.29.8)(prettier@3.9.9)(supports-color@10.2.2)(svelte@5.57.1)(vite@8.3.2(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.21.0)(yaml@2.9.1):
     dependencies:
       '@astrojs/check': 0.9.10(@emnapi/runtime@1.11.3)(prettier@3.9.9)(typescript@6.0.3)
       '@astrojs/markdown-satteri': 0.4.2
