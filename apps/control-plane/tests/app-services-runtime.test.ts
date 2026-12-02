@@ -2678,6 +2678,18 @@ export default { async fetch(request, env, ctx) {
 
       expect(missing.status).not.toBe(200);
       expect(await missing.text()).toContain('no value for the named export "Notes"');
+
+      // The readiness check, which turns into the deployment's failure, names it too.
+      const page = "export default {fetch(){return new Response('page');}};";
+      await publish(identitySourceId, page, "v1", {
+        metadata: { ...metadata, web: true, entrypoints: ["default", "Notes"] },
+      });
+      const ready = await request("/ready");
+
+      expect(ready.status).toBe(422);
+      expect(z.object({ error: z.string() }).parse(await ready.json()).error).toContain(
+        'no value for the named export "Notes"',
+      );
     });
     it("connects the person's account in a bound connector and returns to the calling app", async () => {
       const metadata = snapshot(connectorId, connector).metadata;
