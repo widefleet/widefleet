@@ -176,7 +176,7 @@ describe("Widefleet management through MCP", () => {
   });
 
   it("calls directory searches without an argument, as apps do", async () => {
-    for (const method of ["searchPeople"]) {
+    for (const method of ["searchPeople", "searchGroups"]) {
       const response = await management(await statement(ownerObject), method);
 
       // The organization signs in with Entra but has not connected the directory, so the

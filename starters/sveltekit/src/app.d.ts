@@ -12,7 +12,15 @@ declare global {
     picture: string;
   }
 
-  /** The organization's people, injected into every deployed app. */
+  /** A group of the organization, under the ID apps receive in `user.groups`. */
+  interface WidefleetGroup {
+    id: string;
+    name: string;
+    description: string | null;
+    source: string;
+  }
+
+  /** The organization's people and groups, injected into every deployed app. */
   interface WidefleetDirectory {
     searchPeople(input?: {
       query?: string;
@@ -20,6 +28,12 @@ declare global {
       cursor?: string;
     }): Promise<{ people: WidefleetPerson[]; cursor: string | null }>;
     getPeople(input: { ids: string[] }): Promise<{ people: WidefleetPerson[] }>;
+    searchGroups(input?: {
+      query?: string;
+      limit?: number;
+      cursor?: string;
+    }): Promise<{ groups: WidefleetGroup[]; cursor: string | null }>;
+    getGroups(input: { ids: string[] }): Promise<{ groups: WidefleetGroup[] }>;
   }
 
   namespace App {

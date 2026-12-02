@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnvironment } from "./environment.ts";
-import { member, organization } from "../src/lib/server/auth-schema.ts";
+import { member, organization, team } from "../src/lib/server/auth-schema.ts";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
@@ -98,6 +98,9 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       cursor: null,
     });
 
+    const elsewhere = await people.search(organizationId, { query: "grace", limit: 2, cursor });
+    expect(elsewhere.isErr()).toBe(true);
+
     const invalid = await people.search(organizationId, { limit: 2, cursor: "not-a-cursor" });
     expect(invalid.isErr() && invalid.error.message).toBe(
       "The cursor is not valid for this search; search again.",
@@ -114,15 +117,79 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     });
   });
 
-  it("names the providers whose people apps cannot list yet", async () => {
-    for (const [provider, message] of [
+  it("lists the organization's teams as groups for app access and app code", async () => {
+    const [purchasing, sales, foreign] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ];
+
+    await environment.database.db.insert(team).values([
+      { id: purchasing, name: "Purchasing", organizationId, createdAt: new Date() },
+      { id: sales, name: "Sales", organizationId, createdAt: new Date() },
+      {
+        id: foreign,
+        name: "Purchasing elsewhere",
+        organizationId: otherOrganizationId,
+        createdAt: new Date(),
+      },
+    ]);
+
+    const group = (id: string, name: string) => ({
+      id,
+      name,
+      description: null,
+      source: "Widefleet",
+    });
+
+    const first = (await directory().groups.search(organizationId, { limit: 1 })).unwrap();
+    expect(first.groups).toEqual([group(purchasing, "Purchasing")]);
+
+    expect(
+      (
+        await directory().groups.search(organizationId, { limit: 1, cursor: first.cursor ?? "" })
+      ).unwrap(),
+    ).toEqual({ groups: [group(sales, "Sales")], cursor: null });
+
+    expect(
+      (await directory().groups.search(organizationId, { query: "purch", limit: 5 })).unwrap(),
+    ).toEqual({
+      groups: [group(purchasing, "Purchasing")],
+      cursor: null,
+    });
+
+    // Apps search and name the same teams at run time.
+    const groups = directory().groups;
+    expect((await groups.search(organizationId, { query: "sal", limit: 5 })).unwrap()).toEqual({
+      groups: [group(sales, "Sales")],
+      cursor: null,
+    });
+
+    // A cursor continues only the list it came from.
+    const page = (await directory().people.search(organizationId, { limit: 1 })).unwrap();
+    const crossed = await groups.search(organizationId, { limit: 1, cursor: page.cursor ?? "" });
+    expect(crossed.isErr() && crossed.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
+
+    expect(
+      (
+        await groups.lookup(organizationId, { ids: [sales, foreign, "unknown", purchasing] })
+      ).unwrap(),
+    ).toEqual({ groups: [group(sales, "Sales"), group(purchasing, "Purchasing")] });
+  });
+
+  it("names the providers whose people and groups apps cannot list yet", async () => {
+    for (const [provider, people, groups] of [
       [
         { type: "google", domain: "example.test" },
-        "The people directory is not available for Google Workspace sign-in yet.",
+        "The directory cannot list Google Workspace people yet.",
+        "The directory cannot list Google Workspace groups yet. Apps receive each group as its email address, so use that address as the group's ID.",
       ],
       [
         { type: "oidc", issuer: "https://login.example.test", label: "Login" },
-        "The people directory is not available for this company sign-in provider.",
+        "The directory is not available for this company sign-in provider.",
+        "The directory is not available for this company sign-in provider.",
       ],
     ] as const) {
       const identity = companyIdentity.parse({
@@ -130,12 +197,16 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
         management: { clientId: "login", clientSecret: "synthetic-secret" },
       });
 
-      const result = await createDirectory(
+      const directory = createDirectory(
         async () => identity,
         createMemberDirectory(environment.database.db),
-      ).people.search(organizationId, { limit: 5 });
+      );
 
-      expect(result.isErr() && result.error.message).toBe(message);
+      const listed = await directory.people.search(organizationId, { limit: 5 });
+      expect(listed.isErr() && listed.error.message).toBe(people);
+
+      const named = await directory.groups.lookup(organizationId, { ids: ["group@example.test"] });
+      expect(named.isErr() && named.error.message).toBe(groups);
     }
   });
 });

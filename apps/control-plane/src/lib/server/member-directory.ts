@@ -1,8 +1,11 @@
 import { picturePath } from "@platform/contracts";
 import { and, asc, eq, ilike, inArray, or } from "drizzle-orm";
-import { member, user } from "./auth-schema.ts";
+import { member, team, user } from "./auth-schema.ts";
 import type { Database } from "./database.ts";
 import type { Transaction } from "./transactions.ts";
+
+// A LIKE pattern matching the query anywhere, with its wildcards taken literally.
+const contains = (query: string) => `%${query.replaceAll(/[%_\\]/g, "\\$&")}%`;
 
 export const findMembers = (
   database: Database | Transaction,
@@ -10,7 +13,7 @@ export const findMembers = (
   search: string,
   offset = 0,
 ) => {
-  const pattern = `%${search.replaceAll(/[%_\\]/g, "\\$&")}%`;
+  const pattern = contains(search);
 
   return database
     .select({
@@ -58,7 +61,7 @@ export const createMemberDirectory = (database: Database) => ({
     offset: number,
     limit: number,
   ) => {
-    const pattern = query ? `%${query.replaceAll(/[%_\\]/g, "\\$&")}%` : null;
+    const pattern = query ? contains(query) : null;
 
     const rows = await database
       .select(person)
@@ -76,6 +79,33 @@ export const createMemberDirectory = (database: Database) => ({
 
     return rows.map(listed);
   },
+  /** The organization's teams, which apps signed in through Widefleet receive as groups. */
+  teams: async (
+    organizationId: string,
+    query: string | undefined,
+    offset: number,
+    limit: number,
+  ) => {
+    const pattern = query ? contains(query) : null;
+
+    return database
+      .select({ id: team.id, name: team.name })
+      .from(team)
+      .where(
+        and(
+          eq(team.organizationId, organizationId),
+          pattern ? ilike(team.name, pattern) : undefined,
+        ),
+      )
+      .orderBy(asc(team.name), asc(team.id))
+      .limit(limit + 1)
+      .offset(offset);
+  },
+  teamsById: async (organizationId: string, ids: string[]) =>
+    database
+      .select({ id: team.id, name: team.name })
+      .from(team)
+      .where(and(eq(team.organizationId, organizationId), inArray(team.id, ids))),
   lookup: async (organizationId: string, ids: string[]) => {
     const rows = await database
       .select(person)

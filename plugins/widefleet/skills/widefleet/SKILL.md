@@ -51,6 +51,17 @@ Every app opens only after the organization's sign-in, which Widefleet provides.
 ask the user for an identity provider, domain or login setup. Restrict an app to company
 groups only when the user asks for it.
 
+Server code receives the signed-in person's ID and group IDs. To let people choose
+colleagues or groups in the app, for example to assign a task or share a view with a
+team, search them with `WIDEFLEET_DIRECTORY` and store each `id`. First run
+`widefleet people search --json` or `widefleet groups search --json`: they return exactly
+what the app will receive, or the reason the organization cannot list them, which you
+tell the user instead of building the picker. When the user names the group for part
+of the app, find its ID with `widefleet groups search` and put it in the code. Either
+way, check the person's groups in server code for every protected action, not only by
+hiding pages. Details:
+https://widefleet.com/docs/guides/app-development.md#people-and-groups
+
 Every app is a web app that colleagues can also install on iPhone, iPad, Android, Mac
 and Windows, where it opens from its own icon. When the user wants a mobile or desktop
 app, build a Widefleet app with pages that work on small screens instead of proposing a

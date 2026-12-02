@@ -250,7 +250,7 @@
           Your selection takes effect after you choose Save app rules. You can also enter group IDs
           directly in the field.
         </p>
-        {#if search.result.hasMore}<p class="text-muted-foreground mt-2 text-xs">
+        {#if search.result.cursor}<p class="text-muted-foreground mt-2 text-xs">
             More results are available. Refine your search.
           </p>{/if}
       {/if}

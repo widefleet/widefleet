@@ -6,7 +6,12 @@ import { companyAccountProvider } from "../src/lib/server/company-identity.ts";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 
 // Apps of these organizations sign in through their company directory, not Widefleet.
-const noMembers = { search: async () => [], lookup: async () => [] };
+const noMembers = {
+  search: async () => [],
+  teams: async () => [],
+  teamsById: async () => [],
+  lookup: async () => [],
+};
 
 const creator = {
   id: "fixture-user",
@@ -38,7 +43,7 @@ const configuration = {
 };
 
 describe("company directory", () => {
-  it("guides Google administrators to group email addresses without directory credentials", async () => {
+  it("tells Google Workspace organizations to name groups by their email address", async () => {
     const directory = createDirectory(
       async () =>
         companyIdentity.parse({
@@ -51,10 +56,15 @@ describe("company directory", () => {
       },
     );
 
-    const result = await directory.search(creator, { query: "Accounting", limit: 10 });
+    const result = await directory.groups.search(creator.application.organizationId, {
+      query: "Accounting",
+      limit: 10,
+    });
+
     expect(result.isErr()).toBe(true);
 
-    if (result.isErr()) expect(result.error.message).toContain("group's email address");
+    if (result.isErr())
+      expect(result.error.message).toContain("use that address as the group's ID");
   });
   it("separates organization tokens and refreshes credentials after a configuration change", async () => {
     const identities = new Map([
@@ -97,10 +107,7 @@ describe("company directory", () => {
     );
 
     const search = async (id: string) => {
-      const result = await directory.search(
-        { ...creator, application: { organizationId: id, admin: false } },
-        { query: "Team", limit: 10 },
-      );
+      const result = await directory.groups.search(id, { query: "Team", limit: 10 });
 
       expect(result.isOk()).toBe(true);
     };
@@ -124,7 +131,7 @@ describe("company directory", () => {
     ]);
   });
 
-  it("does not use installation directory credentials for another organization", async () => {
+  it("answers another organization from its own teams, never with the installation's directory", async () => {
     let calls = 0;
 
     const directory = createDirectory(
@@ -137,21 +144,76 @@ describe("company directory", () => {
       },
     );
 
-    const result = await directory.search(
-      {
-        ...creator,
-        role: "admin",
-        application: {
-          ...creator.application,
-          organizationId: "another-organization",
-          admin: true,
-        },
+    const result = await directory.groups.search("another-organization", {
+      query: "Engineering",
+      limit: 10,
+    });
+
+    expect(result.unwrap()).toEqual({ groups: [], cursor: null });
+    expect(calls).toBe(0);
+  });
+
+  it("lists every group a page at a time and reads only Graph's group list with a cursor", async () => {
+    const requests: URL[] = [];
+
+    const directory = createDirectory(
+      async () => configuration.IDENTITY,
+      noMembers,
+      async (input, init) => {
+        const request = new Request(input, init);
+
+        if (request.url.endsWith("/token"))
+          return Response.json({ access_token: "fixture-token", expires_in: 3600 });
+        requests.push(new URL(request.url));
+
+        const page = {
+          value: [{ id: "00000000-0000-4000-8000-000000000011", displayName: "Einkauf" }],
+        };
+
+        // The first page links the next one.
+        return Response.json(
+          new URL(request.url).searchParams.has("$skiptoken")
+            ? page
+            : {
+                ...page,
+                "@odata.nextLink": "https://graph.microsoft.com/v1.0/groups?$skiptoken=next",
+              },
+        );
       },
-      { query: "Engineering", limit: 10 },
     );
 
-    expect(result).toMatchObject({ error: { _tag: "DirectoryUnavailable" } });
-    expect(calls).toBe(0);
+    const first = (
+      await directory.groups.search(creator.application.organizationId, { limit: 1 })
+    ).unwrap();
+
+    expect(requests[0]?.searchParams.has("$search")).toBe(false);
+    expect(requests[0]?.searchParams.get("$orderby")).toBe("displayName");
+
+    const cursor = first.cursor ?? "";
+    expect(
+      (
+        await directory.groups.search(creator.application.organizationId, { limit: 1, cursor })
+      ).unwrap().cursor,
+    ).toBeNull();
+    expect(requests[1]?.href).toBe("https://graph.microsoft.com/v1.0/groups?$skiptoken=next");
+
+    const users = Buffer.from(
+      JSON.stringify({
+        list: "groups",
+        query: null,
+        next: "https://graph.microsoft.com/v1.0/users",
+      }),
+    ).toString("base64url");
+
+    const rejected = await directory.groups.search(creator.application.organizationId, {
+      limit: 1,
+      cursor: users,
+    });
+
+    expect(rejected.isErr() && rejected.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
+    expect(requests).toHaveLength(2);
   });
 
   it("returns native group IDs and names through one search contract and reuses the application token", async () => {
@@ -174,6 +236,10 @@ describe("company directory", () => {
 
         expect(request.headers.get("authorization")).toBe("Bearer fixture-token");
         expect(new URL(request.url).searchParams.get("$search")).toBe('"displayName:Einkauf"');
+        // Graph v1.0 finds names with "&" only with the current search behavior.
+        expect(request.headers.get("prefer")).toBe("legacySearch=false");
+
+        expect(new URL(request.url).searchParams.get("$top")).toBe("1");
 
         return Response.json({
           value: [
@@ -182,15 +248,15 @@ describe("company directory", () => {
               displayName: "Einkauf",
               description: "Procurement",
             },
-            { id: "00000000-0000-4000-8000-000000000012", displayName: "Einkauf International" },
           ],
+          "@odata.nextLink": "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
         });
       },
     );
 
     const results = await Promise.all([
-      directory.search(creator, { query: "Einkauf", limit: 1 }),
-      directory.search(creator, { query: "Einkauf", limit: 1 }),
+      directory.groups.search(creator.application.organizationId, { query: "Einkauf", limit: 1 }),
+      directory.groups.search(creator.application.organizationId, { query: "Einkauf", limit: 1 }),
     ]);
 
     for (const result of results) {
@@ -206,7 +272,13 @@ describe("company directory", () => {
               source: "Microsoft",
             },
           ],
-          hasMore: true,
+          cursor: Buffer.from(
+            JSON.stringify({
+              list: "groups",
+              query: "Einkauf",
+              next: "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
+            }),
+          ).toString("base64url"),
         });
     }
 
@@ -228,10 +300,8 @@ describe("company directory", () => {
       transport,
     );
 
-    const denied = await directory.search(
-      { ...creator, creator: false },
-      { query: "Einkauf", limit: 10 },
-    );
+    // Only people who may create apps read the directory as agents do.
+    const denied = directory.organizationFor({ ...creator, creator: false });
 
     expect(denied.isErr()).toBe(true);
     expect(calls).toBe(0);
@@ -242,9 +312,21 @@ describe("company directory", () => {
       transport,
     );
 
-    expect((await disabled.search(creator, { query: "Einkauf", limit: 10 })).isErr()).toBe(true);
+    expect(
+      (
+        await disabled.groups.search(creator.application.organizationId, {
+          query: "Einkauf",
+          limit: 10,
+        })
+      ).isErr(),
+    ).toBe(true);
     expect(calls).toBe(0);
-    const failure = await directory.search(creator, { query: "Einkauf", limit: 10 });
+
+    const failure = await directory.groups.search(creator.application.organizationId, {
+      query: "Einkauf",
+      limit: 10,
+    });
+
     expect(failure.isErr()).toBe(true);
 
     if (failure.isErr()) expect(failure.error.message).not.toContain("sensitive upstream");
@@ -282,7 +364,8 @@ describe("company directory", () => {
       },
     );
 
-    const search = () => directory.search(creator, { query: "Einkauf", limit: 10 });
+    const search = () =>
+      directory.groups.search(creator.application.organizationId, { query: "Einkauf", limit: 10 });
 
     // The authentication error stays, even when cleanup fails.
     const unauthenticated = await search();

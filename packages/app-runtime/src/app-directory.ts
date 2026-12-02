@@ -2,6 +2,10 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { signAppDirectory } from "@platform/auth-proxy/app-directory";
 import { decodeMcpLogin, mcpLoginKey } from "@platform/auth-proxy/mcp-login";
 import {
+  groupLookup,
+  groupLookupResult,
+  groupSearch,
+  groupSearchResult,
   peopleLookup,
   peopleLookupResult,
   peopleSearch,
@@ -15,8 +19,8 @@ import type { ParentEnvironment } from "./types.ts";
 const failure = z.object({ message: z.string() });
 
 /**
- * `WIDEFLEET_DIRECTORY`: the people of the app's organization, from its company directory,
- * or its members when apps sign in through Widefleet. The control plane answers; this
+ * `WIDEFLEET_DIRECTORY`: the people and groups of the app's organization, from its company
+ * directory, or its members and teams when apps sign in through Widefleet. The control plane answers; this
  * entrypoint vouches for the app with a statement the edge verifies.
  */
 export class AppDirectory extends WorkerEntrypoint<
@@ -35,7 +39,24 @@ export class AppDirectory extends WorkerEntrypoint<
     );
   }
 
-  async #request(path: string, body: z.infer<typeof peopleSearch> | z.infer<typeof peopleLookup>) {
+  /** Groups whose name matches `query`, or all groups, a page at a time. */
+  async searchGroups(input: z.input<typeof groupSearch> = {}) {
+    return groupSearchResult.parse(await this.#request("/groups", groupSearch.parse(input)));
+  }
+
+  /** The groups with these IDs, as apps receive them in `groups`; unknown IDs are left out. */
+  async getGroups(input: z.input<typeof groupLookup>) {
+    return groupLookupResult.parse(await this.#request("/groups/lookup", groupLookup.parse(input)));
+  }
+
+  async #request(
+    path: string,
+    body:
+      | z.infer<typeof peopleSearch>
+      | z.infer<typeof peopleLookup>
+      | z.infer<typeof groupSearch>
+      | z.infer<typeof groupLookup>,
+  ) {
     const { appId, organizationId, hostname } = this.ctx.props;
     await requireOrganizationAvailability(this.env, organizationId);
 

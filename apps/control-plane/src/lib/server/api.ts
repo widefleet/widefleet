@@ -1023,14 +1023,38 @@ export const createApi = (runtime: Runtime) => {
       .route({ method: "GET", path: "/groups" })
       .meta({
         mcp: {
-          name: "groups",
-          summary: "Search the company directory's groups, which app access can name.",
+          name: "searchGroups",
+          summary:
+            "List or search the organization's groups exactly as apps receive them. App access and app code name groups by these IDs.",
         },
       })
       .input(contract.groupSearch)
       .output(contract.groupSearchResult)
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.directory.search(context.principal, input)),
+        unwrap(
+          await runtime.directory.groups.search(
+            unwrap(runtime.directory.organizationFor(context.principal)),
+            input,
+          ),
+        ),
+      ),
+    getGroups: read
+      .route({ method: "POST", path: "/groups/lookup" })
+      .meta({
+        mcp: {
+          name: "getGroups",
+          summary: "Read the organization's groups by the IDs apps store for them.",
+        },
+      })
+      .input(contract.groupLookup)
+      .output(contract.groupLookupResult)
+      .handler(async ({ context, input }) =>
+        unwrap(
+          await runtime.directory.groups.lookup(
+            unwrap(runtime.directory.organizationFor(context.principal)),
+            input,
+          ),
+        ),
       ),
     me: read
       .route({ method: "GET", path: "/me" })
@@ -1795,9 +1819,9 @@ export const createApi = (runtime: Runtime) => {
     }
   };
 
-  // A published app's `WIDEFLEET_DIRECTORY` binding reads its organization's people. The
-  // runtime signs each request for the app; the edge verifies it.
-  const appDirectory = async (request: Request, lookup: boolean) => {
+  // A published app's `WIDEFLEET_DIRECTORY` binding reads its organization's people and
+  // groups. The runtime signs each request for the app; the edge verifies it.
+  const appDirectory = async (request: Request, list: "people" | "groups", lookup: boolean) => {
     const statement = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
     const organizationId = statement ? mcpStatementOrganization(statement) : null;
 
@@ -1827,23 +1851,33 @@ export const createApi = (runtime: Runtime) => {
       return input.data;
     };
 
+    const { people, groups } = runtime.directory;
+
+    if (list === "groups")
+      return Response.json(
+        lookup
+          ? unwrap(await groups.lookup(organizationId, parse(contract.groupLookup)))
+          : unwrap(await groups.search(organizationId, parse(contract.groupSearch))),
+      );
+
     return Response.json(
       lookup
-        ? unwrap(
-            await runtime.directory.people.lookup(organizationId, parse(contract.peopleLookup)),
-          )
-        : unwrap(
-            await runtime.directory.people.search(organizationId, parse(contract.peopleSearch)),
-          ),
+        ? unwrap(await people.lookup(organizationId, parse(contract.peopleLookup)))
+        : unwrap(await people.search(organizationId, parse(contract.peopleSearch))),
     );
   };
 
   const dispatch = async (request: Request) => {
     const url = new URL(request.url);
 
-    const people = /^\/api\/v1\/directory\/people(\/lookup)?$/.exec(url.pathname);
+    const directory = /^\/api\/v1\/directory\/(people|groups)(\/lookup)?$/.exec(url.pathname);
 
-    if (people && request.method === "POST") return appDirectory(request, people[1] !== undefined);
+    if (directory && request.method === "POST")
+      return appDirectory(
+        request,
+        directory[1] === "groups" ? "groups" : "people",
+        directory[2] !== undefined,
+      );
 
     const telemetry = /^\/api\/v1\/telemetry\/([^/]+)\/v1\/(logs|traces)$/.exec(url.pathname);
 

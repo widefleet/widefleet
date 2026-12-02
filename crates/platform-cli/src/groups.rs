@@ -14,11 +14,15 @@ pub struct Options {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Find company groups and their identifiers for app permission checks.
+    /// List or find the organization's groups and their identifiers for app permission checks.
     Search {
-        query: String,
+        /// Part of a group name; without it, every group is listed.
+        query: Option<String>,
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u8).range(1..=50))]
         limit: u8,
+        /// Continue with the next page that a previous search reported.
+        #[arg(long)]
+        cursor: Option<String>,
         /// Return the same structured result for every directory integration.
         #[arg(long)]
         json: bool,
@@ -37,7 +41,7 @@ struct Group {
 #[serde(rename_all = "camelCase")]
 struct SearchResult {
     groups: Vec<Group>,
-    has_more: bool,
+    cursor: Option<String>,
 }
 
 pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
@@ -45,11 +49,19 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
         Command::Search {
             query,
             limit,
+            cursor,
             json: json_output,
         } => {
+            let mut parameters = vec![("limit", limit.to_string())];
+            if let Some(query) = &query {
+                parameters.push(("query", query.clone()));
+            }
+            if let Some(cursor) = cursor {
+                parameters.push(("cursor", cursor));
+            }
             let result: SearchResult = json(
                 api.authenticated(Method::GET, "/groups", token)
-                    .query(&[("query", query), ("limit", limit.to_string())])
+                    .query(&parameters)
                     .send()
                     .await?,
             )
@@ -61,10 +73,10 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
                 println!("{}\t{}\t{}", group.id, group.name, group.source);
             }
             if result.groups.is_empty() {
-                println!("No matching company groups.");
+                println!("No matching groups.");
             }
-            if result.has_more {
-                eprintln!("More groups match. Narrow the search or increase --limit.");
+            if let Some(cursor) = &result.cursor {
+                eprintln!("More groups match. Show the next page with --cursor {cursor}");
             }
             Ok(())
         }

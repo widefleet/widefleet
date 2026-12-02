@@ -464,13 +464,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
           source: "Microsoft",
         },
       ],
-      hasMore: false,
+      cursor: null,
     });
     expect(directoryRequests).toHaveLength(1);
     expect(directoryRequests[0]?.searchParams.get("$search")).toBe(
       '"displayName:Einkauf International"',
     );
-    expect(directoryRequests[0]?.searchParams.get("$top")).toBe("3");
+    expect(directoryRequests[0]?.searchParams.get("$top")).toBe("2");
     expect((await json("/groups?query=Einkauf&limit=0", "GET")).status).toBe(400);
     expect(directoryRequests).toHaveLength(1);
   });
@@ -549,7 +549,12 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     ]) {
       const response = await people(
         "",
-        { cursor: Buffer.from(elsewhere).toString("base64url") },
+        {
+          query: "Alice",
+          cursor: Buffer.from(
+            JSON.stringify({ list: "people", query: "Alice", next: elsewhere }),
+          ).toString("base64url"),
+        },
         statement,
       );
 
@@ -558,6 +563,10 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         message: "The cursor is not valid for this search; search again.",
       });
     }
+
+    // A cursor continues only the search it came from.
+    const switched = await people("", { query: "Bob", cursor: result.cursor ?? "" }, statement);
+    expect(switched.status).toBe(503);
 
     const lookup = await people(
       "/lookup",
@@ -571,7 +580,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     );
   });
 
-  it("gives agents the people apps receive, through the same directory", async () => {
+  it("gives agents the people and groups apps receive, through the same directory", async () => {
     const alice = "00000000-0000-4000-8000-000000000021";
     expect((await json("/people", "GET", undefined, new Headers())).status).toBe(401);
 
@@ -587,6 +596,69 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(contract.peopleLookupResult.parse(await lookup.json()).people).toMatchObject([
       { id: alice },
     ]);
+
+    // Groups answer the same way, by the IDs apps receive in a person's groups.
+    const group = "00000000-0000-4000-8000-000000000011";
+    const groups = await json("/groups/lookup", "POST", { ids: [group] }, outsiderHeaders);
+    expect(groups.status, await groups.clone().text()).toBe(200);
+    expect(contract.groupLookupResult.parse(await groups.json()).groups).toMatchObject([
+      { id: group, name: "Einkauf International" },
+    ]);
+  });
+
+  it("answers published apps' group requests from Entra for the app's verified organization", async () => {
+    const groups = (
+      path: "" | "/lookup",
+      body: z.input<typeof contract.groupSearch> | z.input<typeof contract.groupLookup>,
+      statement?: string,
+    ) => {
+      const headers = new Headers({ "content-type": "application/json" });
+
+      if (statement) headers.set("authorization", `Bearer ${statement}`);
+
+      return api(
+        new Request(`${environment.configuration.PLATFORM_URL}/api/v1/directory/groups${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        }),
+      );
+    };
+
+    const statement = await signAppDirectory(directoryKey, {
+      organizationId,
+      appId: crypto.randomUUID(),
+    });
+
+    const before = directoryRequests.length;
+    expect((await groups("", {})).status).toBe(401);
+    expect(directoryRequests).toHaveLength(before);
+
+    const purchasing = {
+      id: "00000000-0000-4000-8000-000000000011",
+      name: "Einkauf International",
+      description: "Procurement",
+      source: "Microsoft",
+    };
+
+    const search = await groups("", { query: "Einkauf" }, statement);
+    expect(search.status, await search.clone().text()).toBe(200);
+    expect(await search.json()).toEqual({ groups: [purchasing], cursor: null });
+    expect(directoryRequests.at(-1)?.pathname).toBe("/v1.0/groups");
+    expect(directoryRequests.at(-1)?.searchParams.get("$search")).toBe('"displayName:Einkauf"');
+
+    const unknown = "00000000-0000-4000-8000-000000000099";
+
+    const lookup = await groups(
+      "/lookup",
+      { ids: [purchasing.id, "group@example.test", unknown] },
+      statement,
+    );
+
+    expect(await lookup.json()).toEqual({ groups: [purchasing] });
+    expect(directoryRequests.at(-1)?.searchParams.get("$filter")).toBe(
+      `id in ('${purchasing.id}','${unknown}')`,
+    );
   });
 
   it("maps unavailable directory access to HTTP 503 without exposing upstream errors", async () => {

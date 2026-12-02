@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const directoryGroup = z.strictObject({
+  /** The ID apps receive in the signed-in user's `groups` for members of this group. */
   id: z.string().min(1).max(256),
   name: z.string().min(1).max(512),
   description: z.string().max(4096).nullable(),
@@ -25,13 +26,26 @@ const searchTerm = (subject: string) =>
     );
 
 export const groupSearch = z.strictObject({
-  query: searchTerm("a group name"),
+  /** Finds groups by name; without it, every group is listed. */
+  query: searchTerm("a group name").optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  /** The `cursor` of the previous page, with the same query. */
+  cursor: z.string().min(1).max(8192).optional(),
 });
 
 export const groupSearchResult = z.strictObject({
   groups: z.array(directoryGroup),
-  hasMore: z.boolean(),
+  /** Pass it to read the next page; `null` on the last page. */
+  cursor: z.string().nullable(),
+});
+
+export const groupLookup = z.strictObject({
+  ids: z.array(directoryGroup.shape.id).min(1).max(100),
+});
+
+export const groupLookupResult = z.strictObject({
+  /** The groups found, in the order of the IDs; unknown IDs are left out. */
+  groups: z.array(directoryGroup),
 });
 
 /**
