@@ -291,6 +291,23 @@ const registryRequests: string[] = [];
 // A package whose archive the registry fails to serve, as during an outage.
 let unavailableArchive: string | undefined;
 
+// A package whose metadata fails only once the other packages' archives are
+// downloading, so an install fails while extractions are in flight.
+let stalledMetadata: string | undefined;
+
+const stalledArchives: (() => void)[] = [];
+
+// A promise with its resolver, so the resolving side may run before the waiting one.
+const signal = () => {
+  let resolve = () => {};
+
+  const promise = new Promise<void>((done) => (resolve = done));
+
+  return { promise, resolve: () => resolve() };
+};
+
+let archivesDownloading = signal();
+
 // The registry metadata and tarballs the installer requests.
 const registryResponse = (request: Request) => {
   const url = new URL(request.url);
@@ -303,6 +320,19 @@ const registryResponse = (request: Request) => {
 
   if (separator === "-" && name === unavailableArchive)
     return new Response("Unavailable", { status: 503 });
+
+  if (stalledMetadata !== undefined) {
+    if (separator === "-")
+      return new Promise<Response>((release) => {
+        stalledArchives.push(() => release(new Response("Unavailable", { status: 503 })));
+
+        // Three archives download at once.
+        if (stalledArchives.length === 3) archivesDownloading.resolve();
+      });
+
+    if (name === stalledMetadata)
+      return archivesDownloading.promise.then(() => new Response("Unavailable", { status: 503 }));
+  }
 
   if (separator === "-") {
     const archive = archives.get(`${name}@${file?.slice(name.length + 1, -".tgz".length)}`);
@@ -626,6 +656,28 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     });
 
     expect(tampered.status).toBe(500);
+  });
+
+  it("keeps building after an install fails while archives download", async () => {
+    archivesDownloading = signal();
+    stalledMetadata = "licensed";
+
+    try {
+      const failed = await post("/bundle", { files: project });
+
+      expect(failed.status).toBe(500);
+      // The install failed while three archives were still downloading.
+      expect(stalledArchives).toHaveLength(3);
+    } finally {
+      stalledMetadata = undefined;
+
+      for (const release of stalledArchives.splice(0)) release();
+    }
+
+    const bundled = await post("/bundle", { files: project });
+
+    expect(bundled.status, await bundled.clone().text()).toBe(200);
+    expect(bundleResult.parse(await bundled.json()).entry).toBe("src/app.ts");
   });
 
   it("installs only from a lockfile that matches package.json", async () => {
