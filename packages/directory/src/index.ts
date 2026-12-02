@@ -1,5 +1,6 @@
 import {
   groupLookup,
+  groupMembers,
   groupLookupResult,
   groupSearch,
   groupSearchResult,
@@ -182,7 +183,8 @@ export const createEntraDirectory = (
 
   // Advanced queries ($search, or $filter with $orderby) need eventual consistency. Graph
   // v1.0 searches for names with "&" only with the current search behavior.
-  const graph = async (url: URL, permission: string) => {
+  // A missing object answers null when the caller asks for it, such as an unknown group.
+  const graph = async (url: URL, permission: string, missing: "fail" | "null" = "fail") => {
     const response = await request(url, {
       headers: {
         authorization: `Bearer ${await accessToken()}`,
@@ -193,6 +195,12 @@ export const createEntraDirectory = (
       signal: AbortSignal.timeout(10_000),
     });
 
+    if (response.status === 404 && missing === "null") {
+      releaseBody(response);
+
+      return null;
+    }
+
     if (!response.ok) {
       releaseBody(response);
 
@@ -201,7 +209,8 @@ export const createEntraDirectory = (
       // Graph rejects a person field it cannot select in a list.
       if (
         (response.status === 400 || response.status === 501) &&
-        url.pathname === new URL(graphUsersUrl).pathname
+        (url.pathname === new URL(graphUsersUrl).pathname ||
+          url.pathname.endsWith("/microsoft.graph.user"))
       )
         throw new DirectoryError(
           "Microsoft Graph rejected the person fields. Check them in the company sign-in settings.",
@@ -314,6 +323,35 @@ export const createEntraDirectory = (
 
           return groupLookupResult.parse({
             groups: ids.flatMap((id) => found.get(id.toLowerCase()) ?? []),
+          });
+        }),
+      // Members of nested groups count, as in the groups apps receive at sign-in.
+      members: (input: z.input<typeof groupMembers>) =>
+        attempt(async () => {
+          const query = groupMembers.parse(input);
+          const empty = peopleSearchResult.parse({ people: [], cursor: null });
+
+          if (!z.uuid().safeParse(query.id).success) return empty;
+          const list = `${graphGroupsUrl}/${query.id}/transitiveMembers/microsoft.graph.user`;
+          let url = new URL(list);
+
+          if (query.cursor) url = nextPage(query.cursor, "members", query.id, list);
+          else {
+            url.searchParams.set("$select", `${select},accountEnabled`);
+            url.searchParams.set("$top", String(query.limit));
+            url.searchParams.set("$count", "true");
+          }
+
+          const answer = await graph(url, "GroupMember.Read.All", "null");
+
+          if (answer === null) return empty;
+          const result = graphUsers.parse(answer);
+          const next = result["@odata.nextLink"];
+
+          return peopleSearchResult.parse({
+            // Like people search, only enabled accounts.
+            people: result.value.filter((user) => user["accountEnabled"] === true).map(person),
+            cursor: next ? writeCursor("members", query.id, { next }) : null,
           });
         }),
     },

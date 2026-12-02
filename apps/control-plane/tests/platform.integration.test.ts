@@ -108,12 +108,15 @@ describe("Platform API with PostgreSQL and RustFS", () => {
           if (directoryStatus !== 200)
             return new Response("sensitive upstream error", { status: directoryStatus });
 
-          if (new URL(request.url).pathname === "/v1.0/users") {
+          const path = new URL(request.url).pathname;
+
+          if (path === "/v1.0/users" || path.endsWith("/transitiveMembers/microsoft.graph.user")) {
             const page = {
               value: [
                 {
                   id: "00000000-0000-4000-8000-000000000021",
                   displayName: "Alice Einkauf",
+                  accountEnabled: true,
                   mail: "alice@example.test",
                   jobTitle: "Buyer",
                   department: null,
@@ -612,6 +615,22 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(contract.peopleLookupResult.parse(await lookup.json()).people).toMatchObject([
       { id: alice },
     ]);
+
+    // A group's people come from its members, nested groups included.
+    const members = await json(
+      "/groups/members",
+      "POST",
+      { id: "00000000-0000-4000-8000-000000000011" },
+      outsiderHeaders,
+    );
+
+    expect(members.status, await members.clone().text()).toBe(200);
+    expect(contract.peopleSearchResult.parse(await members.json()).people).toMatchObject([
+      { id: alice },
+    ]);
+    expect(directoryRequests.at(-1)?.pathname).toBe(
+      "/v1.0/groups/00000000-0000-4000-8000-000000000011/transitiveMembers/microsoft.graph.user",
+    );
 
     // Groups answer the same way, by the IDs apps receive in a person's groups.
     const group = "00000000-0000-4000-8000-000000000011";

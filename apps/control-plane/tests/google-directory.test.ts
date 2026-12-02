@@ -7,6 +7,7 @@ const noMembers = {
   search: async () => [],
   teams: async () => [],
   teamsById: async () => [],
+  teamMembers: async () => [],
   lookup: async () => [],
 };
 
@@ -236,6 +237,87 @@ describe("Google Workspace directory", () => {
 
     // Apps keep the address sign-in reported, in any case.
     expect(found.groups.map(({ id }) => id)).toEqual(["finance@example.test"]);
+  });
+
+  it("lists the direct people of the customer's group, active accounts of the customer only", async () => {
+    const users = new Map([
+      ["ada@example.test", { ...ada, customerId: "C0123" }],
+      ["guest@other.test", { id: "2001", primaryEmail: "guest@other.test", customerId: "C999" }],
+      [
+        "old@example.test",
+        { id: "1009", primaryEmail: "old@example.test", customerId: "C0123", suspended: true },
+      ],
+    ]);
+
+    const service = google((url) => {
+      if (url.pathname === "/v1/groups:lookup")
+        return Response.json({
+          name:
+            url.searchParams.get("groupKey.id") === "finance@example.test"
+              ? "groups/abc"
+              : "groups/foreign",
+        });
+
+      if (url.pathname === "/v1/groups/abc")
+        return Response.json({ ...finance, parent: "customers/C0123" });
+
+      if (url.pathname === "/v1/groups/foreign")
+        return Response.json({ ...finance, parent: "customers/C999" });
+
+      if (url.pathname === "/v1/groups/abc/memberships")
+        return Response.json({
+          memberships: [
+            { preferredMemberKey: { id: "ada@example.test" }, type: "USER" },
+            { preferredMemberKey: { id: "team@example.test" }, type: "GROUP" },
+            { preferredMemberKey: { id: "guest@other.test" }, type: "USER" },
+            { preferredMemberKey: { id: "old@example.test" }, type: "USER" },
+            { preferredMemberKey: { id: "gone@example.test" }, type: "USER" },
+          ],
+          nextPageToken: "members-2",
+        });
+
+      // Google searches the customer's active accounts and finds nobody for other addresses.
+      if (url.pathname === "/admin/directory/v1/users") {
+        const email = /^email='(.+)' isSuspended=false isArchived=false$/.exec(
+          url.searchParams.get("query") ?? "",
+        )?.[1];
+
+        const user = users.get(email ?? "");
+
+        return Response.json(
+          user?.customerId === "C0123" && user.suspended !== true ? { users: [user] } : {},
+        );
+      }
+
+      throw new Error(`Unexpected request ${url.href}`);
+    });
+
+    const directory = createDirectory(async () => identity(), noMembers, service.request);
+
+    const page = (
+      await directory.groups.members(organizationId, { id: "finance@example.test", limit: 25 })
+    ).unwrap();
+
+    expect(page.people.map(({ id, name }) => ({ id, name }))).toEqual([
+      { id: "1001", name: "Ada Lovelace" },
+    ]);
+    expect(page.cursor).not.toBeNull();
+
+    const memberships = service.requests.find(({ pathname }) => pathname.endsWith("/memberships"));
+    expect(memberships?.searchParams.get("view")).toBe("FULL");
+    expect(memberships?.searchParams.get("pageSize")).toBe("25");
+    expect(
+      service.requests
+        .find(({ pathname }) => pathname === "/admin/directory/v1/users")
+        ?.searchParams.get("customer"),
+    ).toBe("my_customer");
+
+    // A group of another Google customer has no members here.
+    expect(
+      (
+        await directory.groups.members(organizationId, { id: "other@example.test", limit: 25 })
+      ).unwrap(),
+    ).toEqual({ people: [], cursor: null });
   });
 
   it("tells administrators how to fix a refused connection", async () => {

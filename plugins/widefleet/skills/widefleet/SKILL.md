@@ -56,10 +56,10 @@ colleagues or groups in the app, for example to assign a task or share a view wi
 team, search them with `WIDEFLEET_DIRECTORY` and store each `id`. First run
 `widefleet people search --json` or `widefleet groups search --json`: they return exactly
 what the app will receive, or the reason the organization cannot list them, which you
-tell the user instead of building the picker. When the user names the group for part
-of the app, find its ID with `widefleet groups search` and put it in the code. Either
-way, check the person's groups in server code for every protected action, not only by
-hiding pages. Details:
+tell the user instead of building the picker. When the user names the group for part of
+the app, find its ID with `widefleet groups search` and put it in the code. To show who
+is in a group, list its people with `getGroupMembers`. Either way, check the person's
+groups in server code for every protected action, not only by hiding pages. Details:
 https://widefleet.com/docs/guides/app-development.md#people-and-groups
 
 Every app is a web app that colleagues can also install on iPhone, iPad, Android, Mac

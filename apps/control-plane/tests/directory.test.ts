@@ -10,6 +10,7 @@ const noMembers = {
   search: async () => [],
   teams: async () => [],
   teamsById: async () => [],
+  teamMembers: async () => [],
   lookup: async () => [],
 };
 
@@ -196,6 +197,87 @@ describe("company directory", () => {
       "The cursor is not valid for this search; search again.",
     );
     expect(requests).toHaveLength(2);
+  });
+
+  it("lists the enabled people of a group and its nested groups a page at a time", async () => {
+    const requests: URL[] = [];
+    const group = "00000000-0000-4000-8000-000000000011";
+    const list = `https://graph.microsoft.com/v1.0/groups/${group}/transitiveMembers/microsoft.graph.user`;
+
+    const directory = createDirectory(
+      async () => configuration.IDENTITY,
+      noMembers,
+      async (input, init) => {
+        const request = new Request(input, init);
+
+        if (request.url.endsWith("/token"))
+          return Response.json({ access_token: "fixture-token", expires_in: 3600 });
+        const url = new URL(request.url);
+        requests.push(url);
+
+        if (!url.pathname.startsWith(`/v1.0/groups/${group}/`))
+          return Response.json({ error: { code: "Request_ResourceNotFound" } }, { status: 404 });
+
+        const page = {
+          value: [
+            {
+              id: "00000000-0000-4000-8000-000000000021",
+              displayName: "Ada",
+              accountEnabled: true,
+            },
+            {
+              id: "00000000-0000-4000-8000-000000000022",
+              displayName: "Old",
+              accountEnabled: false,
+            },
+          ],
+        };
+
+        // The first page links the next one.
+        return Response.json(
+          url.searchParams.has("$skiptoken")
+            ? page
+            : { ...page, "@odata.nextLink": `${list}?$skiptoken=next` },
+        );
+      },
+    );
+
+    const organization = creator.application.organizationId;
+    const first = (await directory.groups.members(organization, { id: group, limit: 2 })).unwrap();
+
+    expect(first.people.map(({ name }) => name)).toEqual(["Ada"]);
+    expect(requests[0]?.pathname).toBe(new URL(list).pathname);
+    expect(requests[0]?.searchParams.get("$select")).toContain("accountEnabled");
+    expect(requests[0]?.searchParams.get("$top")).toBe("2");
+
+    const next = (
+      await directory.groups.members(organization, {
+        id: group,
+        limit: 2,
+        cursor: first.cursor ?? "",
+      })
+    ).unwrap();
+
+    expect(next.cursor).toBeNull();
+    expect(requests[1]?.searchParams.get("$skiptoken")).toBe("next");
+
+    // A cursor continues only its own group.
+    const other = await directory.groups.members(organization, {
+      id: "00000000-0000-4000-8000-000000000012",
+      limit: 2,
+      cursor: first.cursor ?? "",
+    });
+
+    expect(other.isErr() && other.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
+
+    // Unknown groups and IDs that cannot name one have no members.
+    for (const id of ["00000000-0000-4000-8000-000000000099", "finance@example.test"])
+      expect((await directory.groups.members(organization, { id, limit: 2 })).unwrap()).toEqual({
+        people: [],
+        cursor: null,
+      });
   });
 
   it("returns native group IDs and names through one search contract and reuses the application token", async () => {

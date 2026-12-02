@@ -82,6 +82,14 @@ export const peopleSearchResult = z.strictObject({
   cursor: z.string().nullable(),
 });
 
+/** The people in a group, as apps receive its ID in the members' `groups`. */
+export const groupMembers = z.strictObject({
+  id: directoryGroup.shape.id,
+  limit: peopleSearch.shape.limit,
+  /** The `cursor` of the previous page of the same group. */
+  cursor: peopleSearch.shape.cursor,
+});
+
 export const peopleLookup = z.strictObject({
   ids: z.array(directoryPerson.shape.id).min(1).max(100),
 });

@@ -15,7 +15,7 @@ export const invalidCursor = () =>
 // A cursor continues one search: it repeats the list and query it was issued for, and a
 // page of Graph's own list, Google's page token or an offset into Widefleet's records.
 const cursorState = z.strictObject({
-  list: z.enum(["people", "groups"]),
+  list: z.enum(["people", "groups", "members"]),
   query: z.string().nullable(),
   next: z.url().optional(),
   token: z.string().min(1).max(4096).optional(),

@@ -30,7 +30,7 @@ beforeAll(async () => {
         };
         export default { async fetch() {
           // A new directory per request starts without a cached token.
-          const result = await createDirectory(async () => identity, { search: async () => [], teams: async () => [], teamsById: async () => [], lookup: async () => [] }).groups.search('widefleet', { query: 'Finance', limit: 10 });
+          const result = await createDirectory(async () => identity, { search: async () => [], teams: async () => [], teamsById: async () => [], teamMembers: async () => [], lookup: async () => [] }).groups.search('widefleet', { query: 'Finance', limit: 10 });
           return Response.json(result.isOk() ? { groups: result.value.groups } : { error: result.error.message });
         } };`,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),

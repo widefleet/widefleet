@@ -524,6 +524,26 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         return;
       }
 
+      if (request.method === "POST" && request.url === "/api/v1/groups/members") {
+        let text = "";
+        request.on("data", (chunk) => (text += String(chunk)));
+        request.on("end", () => {
+          const body = z
+            .object({ id: z.string(), limit: z.number(), cursor: z.string().optional() })
+            .parse(JSON.parse(text));
+
+          response.end(
+            JSON.stringify(
+              body.id === "group-1" && body.limit === 25 && body.cursor === undefined
+                ? { people: [{ id: "person-1", name: "Alice Example", email: null }], cursor: null }
+                : { people: [], cursor: null },
+            ),
+          );
+        });
+
+        return;
+      }
+
       if (request.url?.startsWith("/api/v1/people?")) {
         const query = new URL(request.url, "http://fixture.test").searchParams;
 
@@ -1272,6 +1292,16 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         cursor: null,
       });
       expect(result.stderr).toBe("");
+    });
+
+    it("lists the people in a group", async () => {
+      const result = await execute(
+        join(state, "installation", executableName),
+        ["groups", "members", "group-1"],
+        { env: { ...process.env, PLATFORM_URL: origin, PLATFORM_ACCESS_TOKEN: accessToken } },
+      );
+
+      expect(result.stdout).toBe("person-1\tAlice Example\t\n");
     });
 
     it("returns provider-independent group discovery as JSON", async () => {

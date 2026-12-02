@@ -1062,6 +1062,25 @@ export const createApi = (runtime: Runtime) => {
           ),
         ),
       ),
+    getGroupMembers: read
+      .route({ method: "POST", path: "/groups/members" })
+      .meta({
+        mcp: {
+          name: "getGroupMembers",
+          summary:
+            "List the people in one of the organization's groups, as apps receive the group in its members' groups.",
+        },
+      })
+      .input(contract.groupMembers)
+      .output(contract.peopleSearchResult)
+      .handler(async ({ context, input }) =>
+        unwrap(
+          await runtime.directory.groups.members(
+            unwrap(runtime.directory.organizationFor(context.principal)),
+            input,
+          ),
+        ),
+      ),
     me: read
       .route({ method: "GET", path: "/me" })
       .meta({
@@ -1827,7 +1846,11 @@ export const createApi = (runtime: Runtime) => {
 
   // A published app's `WIDEFLEET_DIRECTORY` binding reads its organization's people and
   // groups. The runtime signs each request for the app; the edge verifies it.
-  const appDirectory = async (request: Request, list: "people" | "groups", lookup: boolean) => {
+  const appDirectory = async (
+    request: Request,
+    list: "people" | "groups",
+    operation: "search" | "lookup" | "members",
+  ) => {
     const statement = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
     const organizationId = statement ? mcpStatementOrganization(statement) : null;
 
@@ -1861,13 +1884,15 @@ export const createApi = (runtime: Runtime) => {
 
     if (list === "groups")
       return Response.json(
-        lookup
-          ? unwrap(await groups.lookup(organizationId, parse(contract.groupLookup)))
-          : unwrap(await groups.search(organizationId, parse(contract.groupSearch))),
+        operation === "members"
+          ? unwrap(await groups.members(organizationId, parse(contract.groupMembers)))
+          : operation === "lookup"
+            ? unwrap(await groups.lookup(organizationId, parse(contract.groupLookup)))
+            : unwrap(await groups.search(organizationId, parse(contract.groupSearch))),
       );
 
     return Response.json(
-      lookup
+      operation === "lookup"
         ? unwrap(await people.lookup(organizationId, parse(contract.peopleLookup)))
         : unwrap(await people.search(organizationId, parse(contract.peopleSearch))),
     );
@@ -1876,13 +1901,20 @@ export const createApi = (runtime: Runtime) => {
   const dispatch = async (request: Request) => {
     const url = new URL(request.url);
 
-    const directory = /^\/api\/v1\/directory\/(people|groups)(\/lookup)?$/.exec(url.pathname);
+    const directory =
+      /^\/api\/v1\/directory\/(?:(people)(\/lookup)?|groups(\/lookup|\/members)?)$/.exec(
+        url.pathname,
+      );
 
     if (directory && request.method === "POST")
       return appDirectory(
         request,
-        directory[1] === "groups" ? "groups" : "people",
-        directory[2] !== undefined,
+        directory[1] ? "people" : "groups",
+        directory[2] || directory[3] === "/lookup"
+          ? "lookup"
+          : directory[3] === "/members"
+            ? "members"
+            : "search",
       );
 
     const telemetry = /^\/api\/v1\/telemetry\/([^/]+)\/v1\/(logs|traces)$/.exec(url.pathname);

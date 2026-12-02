@@ -27,6 +27,19 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// List the people in a group, as apps receive the group in its members' groups.
+    Members {
+        /// The group's ID, as group search returns it.
+        id: String,
+        #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u8).range(1..=100))]
+        limit: u8,
+        /// Continue with the next page that a previous listing reported.
+        #[arg(long)]
+        cursor: Option<String>,
+        /// Print every attribute apps receive for each person.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -46,6 +59,26 @@ struct SearchResult {
 
 pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
     match options.command {
+        Command::Members {
+            id,
+            limit,
+            cursor,
+            json: json_output,
+        } => {
+            let later_page = cursor.is_some();
+            let mut body = serde_json::json!({ "id": id, "limit": limit });
+            if let Some(cursor) = cursor {
+                body["cursor"] = cursor.into();
+            }
+            let page: super::people::Page = json(
+                api.authenticated(Method::POST, "/groups/members", token)
+                    .json(&body)
+                    .send()
+                    .await?,
+            )
+            .await?;
+            super::people::print(&page, json_output, "The group has no members.", later_page)
+        }
         Command::Search {
             query,
             limit,

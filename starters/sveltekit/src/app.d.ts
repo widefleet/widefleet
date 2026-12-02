@@ -36,6 +36,12 @@ declare global {
       cursor?: string;
     }): Promise<{ groups: WidefleetGroup[]; cursor: string | null }>;
     getGroups(input: { ids: string[] }): Promise<{ groups: WidefleetGroup[] }>;
+    /** The people in a group, a page at a time. An unknown group has none. */
+    getGroupMembers(input: {
+      id: string;
+      limit?: number;
+      cursor?: string;
+    }): Promise<{ people: WidefleetPerson[]; cursor: string | null }>;
   }
 
   namespace App {

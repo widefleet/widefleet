@@ -1,6 +1,7 @@
 import {
   groupLookup,
   groupLookupResult,
+  groupMembers,
   groupSearch,
   groupSearchResult,
   peopleLookup,
@@ -85,6 +86,24 @@ const createTeamGroups = (members: MemberDirectory, organizationId: string) => (
       },
       catch: teamsUnavailable,
     }),
+  members: (input: z.infer<typeof groupMembers>) =>
+    Result.tryPromise({
+      try: async () => {
+        const query = groupMembers.parse(input);
+        const offset = readOffset(query.cursor, "members", query.id);
+
+        const rows = await members.teamMembers(organizationId, query.id, offset, query.limit);
+
+        return peopleSearchResult.parse({
+          people: rows.slice(0, query.limit),
+          cursor:
+            rows.length > query.limit
+              ? writeCursor("members", query.id, { offset: offset + query.limit })
+              : null,
+        });
+      },
+      catch: teamsUnavailable,
+    }),
 });
 
 // Apps of organizations without company sign-in receive Widefleet's user IDs.
@@ -125,7 +144,7 @@ const createMemberPeople = (members: MemberDirectory, organizationId: string) =>
 const unavailableSource = (message: string) => {
   const fail = () => Promise.resolve(Result.err(new DirectoryUnavailable({ message })));
 
-  return { search: fail, lookup: fail };
+  return { search: fail, lookup: fail, members: fail };
 };
 
 export const createDirectory = (
@@ -207,6 +226,8 @@ export const createDirectory = (
           Result.tryPromise({ try: () => groups.search(input), catch: queryFailed }),
         lookup: (input: z.infer<typeof groupLookup>) =>
           Result.tryPromise({ try: () => groups.lookup(input), catch: queryFailed }),
+        members: (input: z.infer<typeof groupMembers>) =>
+          Result.tryPromise({ try: () => groups.members(input), catch: queryFailed }),
       },
     };
   };
@@ -276,6 +297,9 @@ export const createDirectory = (
         fromSources(organizationId, ({ groups }) => groups.search(input)),
       lookup: (organizationId: string, input: z.infer<typeof groupLookup>) =>
         fromSources(organizationId, ({ groups }) => groups.lookup(input)),
+      /** The people in a group, as apps receive its ID in the members' groups. */
+      members: (organizationId: string, input: z.infer<typeof groupMembers>) =>
+        fromSources(organizationId, ({ groups }) => groups.members(input)),
     },
   };
 };
