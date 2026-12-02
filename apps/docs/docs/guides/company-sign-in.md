@@ -1,7 +1,7 @@
 ---
 title: Set up company sign-in
 description: Connect Microsoft Entra, Google Workspace or another identity provider, then check that colleagues can sign in and open the right apps.
-lastModified: 2026-11-15
+lastModified: 2026-12-02
 ---
 
 Connect your company's login so colleagues can use their work accounts for
@@ -169,18 +169,12 @@ and roles. Colleagues who use the CLI need to run `widefleet login` again.
 
 ## Check app access
 
-1. Open a published app in Widefleet and choose **Access → App access**.
-2. For Google Workspace, enter the group's primary email address, one per line.
-   For Entra, search for the group or enter its object ID. For another provider,
-   enter the value it supplies in its group claim. Choose **Save app rules**.
-3. Wait for **Active**. Open the app's launch URL in a separate browser profile
-   using an allowed test account. It should open after company sign-in.
-4. Use another browser profile for an account outside the allowed groups.
-   It should be denied access to the app.
-
-Leaving the group list empty allows everyone admitted by the organization's
-sign-in configuration. Selecting several groups allows members of any one of them.
-These rules also apply to the app's previews.
+1. Restrict a published app to a test group, as
+   [Choose who can open it](/guides/applications#choose-who-can-open-it) shows.
+2. Open the app's launch URL in a separate browser profile with an account in that
+   group. It should open after company sign-in.
+3. Use another browser profile for an account outside the group. It should be
+   denied access.
 
 Setup is complete when company sign-in works and both access checks produce the
 expected result. Next, [share the app with colleagues](/guides/applications).

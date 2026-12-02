@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-11-18
+lastModified: 2026-12-02
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -21,13 +21,22 @@ for the sign-in experience and [membership checks](#when-membership-changes-take
 Each original app has one group list shared automatically with all its previews.
 A user needs membership in **any one** listed group. An empty
 list allows every user admitted by the organization's sign-in configuration; it never
-enables anonymous access. Enter one group identifier per line: an Entra object ID,
-a Google group's primary email address, or the configured group claim value for
-generic OIDC. The optional Entra directory connection enables searching by name.
-For Google, an administrator must first [enable group access](/guides/company-sign-in#allow-app-access-by-google-group);
-users need direct membership and permission to view the group's membership list.
-Update app rules if a Google group's primary email address changes.
+enables anonymous access. [Choose who can open it](/guides/applications#choose-who-can-open-it)
+shows how to select groups.
+
+## Group IDs
+
+A rule stores each group under the ID sign-in reports for it:
+
+- **Microsoft Entra:** the group's object ID. Members of nested groups count.
+- **Google Workspace:** the group's primary email address. Only direct members
+  count, and they need permission to view the group's membership list. Update
+  the rule if the address changes.
+- **Other OpenID Connect providers:** the configured group claim value.
+
 IDs containing commas or control characters are not supported.
+
+## Previews
 
 Previews inherit the original app's group list and cannot override it, even
 when the preview has a different owner. Changes update existing previews as well
