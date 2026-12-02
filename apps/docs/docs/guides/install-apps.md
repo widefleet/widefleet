@@ -47,4 +47,4 @@ the app's address can see them. Everything else stays behind sign-in.
 ## Next step
 
 [Choose who can open the app](/guides/applications#choose-who-can-open-it), then
-share its address or [publish it in the app catalog](/guides/applications#make-the-app-discoverable).
+share its address or [publish it on Home](/guides/applications#make-the-app-discoverable).
