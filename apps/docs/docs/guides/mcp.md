@@ -41,7 +41,7 @@ The client gets five tools:
 | `describe` | Read a service's method signatures and documentation.       |
 | `call`     | Call a service method.                                      |
 | `execute`  | Combine several calls in a short JavaScript script.         |
-| `skills`   | Read the `widefleet` skill for building and deploying apps. |
+| `skills`   | Read the skills about writing an app's code.                |
 
 A client typically searches for a service, describes it and then calls a method.
 For a service with a `Reader.status()` method, the `call` arguments are:
@@ -90,9 +90,13 @@ effects, so check them before running a script again.
 
 ### Build apps
 
-The `widefleet` skill teaches the client to create and deploy apps with the
-[CLI](/reference/cli). Clients read it through the `skills` tool or as the
-`skill://widefleet/SKILL.md` resource.
+Clients create and deploy apps with the [CLI](/reference/cli), following the
+workflow at https://widefleet.com/SKILL.md, which the Widefleet plugin also brings.
+Before writing an app's code, they read the `apps` skill for sign-in, people and
+groups, bindings and pages for phones, and the `connections` skill for other apps and
+services. Clients read both through the `skills` tool or as the
+`skill://apps/SKILL.md` and `skill://connections/SKILL.md` resources; the docs publish
+them at `/docs/.well-known/agent-skills/`.
 
 ## Choose who can use an app's services
 
