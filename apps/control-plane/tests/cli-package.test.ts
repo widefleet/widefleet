@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
+import { buffer } from "node:stream/consumers";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -36,10 +37,12 @@ describe.runIf(process.env["RUN_CLI_PACKAGE_TESTS"] === "1")(
     };
 
     let uploads = 0;
+    let uploadedEntrypoints: string[] = [];
+    let uploadedMethods: string[] = [];
     let historyReads = 0;
 
-    const server = createServer((request, response) => {
-      request.resume();
+    const respond = async (request: IncomingMessage, response: ServerResponse) => {
+      const body = await buffer(request);
       const path = decodeURIComponent(request.url ?? "").slice(1);
 
       if (path.startsWith("api/")) {
@@ -68,7 +71,34 @@ describe.runIf(process.env["RUN_CLI_PACKAGE_TESTS"] === "1")(
             }),
           );
         } else if (request.method === "PUT" && path === `api/v1/apps/${appId}/worker`) {
+          const form = await new Response(body, {
+            headers: { "content-type": request.headers["content-type"] ?? "" },
+          }).formData();
+
           uploads += 1;
+          uploadedEntrypoints = z
+            .object({ entrypoints: z.array(z.string()) })
+            .parse(JSON.parse(z.string().parse(form.get("metadata")))).entrypoints;
+          const documentation = form.get("__widefleet_documentation");
+
+          uploadedMethods =
+            documentation instanceof Blob
+              ? z
+                  .object({
+                    entrypoints: z.array(
+                      z.object({
+                        name: z.string(),
+                        methods: z.array(z.object({ name: z.string(), summary: z.string() })),
+                      }),
+                    ),
+                  })
+                  .parse(JSON.parse(await documentation.text()))
+                  .entrypoints.flatMap((entry) =>
+                    entry.methods.map(
+                      (method) => `${entry.name}.${method.name}: ${method.summary}`,
+                    ),
+                  )
+              : [];
           response.end(JSON.stringify(queued));
         } else if (path === `api/v1/apps/${appId}/deployments/${deploymentId}/events`) {
           response.end("[]");
@@ -83,7 +113,9 @@ describe.runIf(process.env["RUN_CLI_PACKAGE_TESTS"] === "1")(
       }
 
       response.writeHead(404).end();
-    });
+    };
+
+    const server = createServer((request, response) => void respond(request, response));
 
     beforeAll(async () => {
       platform = cliPlatform(process.platform, process.arch);
@@ -257,9 +289,15 @@ describe.runIf(process.env["RUN_CLI_PACKAGE_TESTS"] === "1")(
             url: "https://fixture.example.test",
           });
           expect(uploads).toBe(previousUploads + 1);
+          // The starter's Worker entry publishes its example API next to the app.
+          expect(uploadedEntrypoints).toEqual(expect.arrayContaining(["default", "Notes"]));
+          expect(uploadedMethods).toContain("Notes.list: Lists the 100 newest notes.");
           expect(
             await readFile(
-              join(project, template === "sveltekit" ? "build/worker.js" : "build/server/index.js"),
+              join(
+                project,
+                template === "sveltekit" ? "build/sveltekit.js" : "build/server/index.js",
+              ),
               "utf8",
             ),
           ).toBeTruthy();

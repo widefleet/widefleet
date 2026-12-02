@@ -2,6 +2,11 @@
 
 Use the installed `widefleet` CLI for deployment, previews, history and rollback. Run `pnpm check` before deploying.
 
+## App API
+
+Agents and other apps use the app through the methods in `src/service.ts`; Widefleet publishes them with their TSDoc comments. Give every action a person can take in the app a documented method there. Call the same server code as the pages, with the same validation and permission checks. Methods take and return JSON values. `this.ctx.props.caller` identifies the person behind a call; reject calls without one when the result depends on the person. See https://widefleet.com/docs/guides/app-services.md#user-identity.
+`src/server.ts` is the Worker entry: it serves the app and exports the API.
+
 ## Interface
 
 Build the interface from UI SDK components in `@ui-sdk/react`. The docs for the installed version are in `node_modules/@ui-sdk/react/docs`. `src/styles.css` imports their default styles from `@ui-sdk/core/web.css`; restyle components there by overriding its `--ui-*` variables or by targeting their `data-slot` and state attributes.

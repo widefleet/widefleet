@@ -51,6 +51,10 @@ appears at once and is marked until the server confirms it; if it cannot be save
 it returns to the form. `saveNote` returns the updated list with its response. The
 browser reduces photos larger than 1600 pixels to JPEG before uploading them.
 
+Agents and other apps call the methods of `Notes` in `src/service.ts`, which
+`src/server.ts` exports next to the app. Widefleet publishes them with their
+TSDoc comments; see [app services](https://widefleet.com/docs/guides/app-services).
+
 The example uses `DB` and `FILES`; keep those declarations while using its notes
 and photos. Database and file contents survive code deployments and rollback.
 Use [explicit migrations](https://widefleet.com/docs/guides/migrations) when
