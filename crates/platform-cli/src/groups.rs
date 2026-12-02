@@ -65,6 +65,7 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
             cursor,
             json: json_output,
         } => {
+            let later_page = cursor.is_some();
             let mut body = serde_json::json!({ "id": id, "limit": limit });
             if let Some(cursor) = cursor {
                 body["cursor"] = cursor.into();
@@ -76,7 +77,7 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
                     .await?,
             )
             .await?;
-            super::people::print(&page, json_output, "The group has no members.")
+            super::people::print(&page, json_output, "The group has no members.", later_page)
         }
         Command::Search {
             query,

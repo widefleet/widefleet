@@ -255,7 +255,7 @@ const googleMemberships = z.object({
   nextPageToken: z.string().optional(),
 });
 
-// Google looks up one user at a time; a few at once keep a page of members quick.
+// Google finds one member's account at a time; a few at once keep a page of members quick.
 const inBatches = async <T, R>(values: T[], size: number, run: (value: T) => Promise<R>) => {
   const results: R[] = [];
 
@@ -603,18 +603,18 @@ export const createGoogleDirectory = (
             type === "USER" ? [preferredMemberKey.id] : [],
           );
 
+          // A search finds only the organization's own active accounts, as people search lists
+          // them; an outside address finds nobody instead of being refused.
           const people = await inBatches(emails, 10, async (email) => {
-            const found = await google(userUrl(`/${encodeURIComponent(email)}`), "users");
+            const url = userUrl();
+            url.searchParams.set("customer", "my_customer");
+            url.searchParams.set("maxResults", "1");
+            url.searchParams.set(
+              "query",
+              `email='${email.replaceAll("'", "\\'")}' isSuspended=false isArchived=false`,
+            );
 
-            if (found === null) return [];
-            const user = googleUser.parse(found);
-
-            // Only the organization's own active accounts, as people search lists them.
-            return user["customerId"] === directory.customerId &&
-              user["suspended"] !== true &&
-              user["archived"] !== true
-              ? [person(user)]
-              : [];
+            return googleUsers.parse(await google(url, "users")).users.map(person);
           });
 
           const next = result.nextPageToken;

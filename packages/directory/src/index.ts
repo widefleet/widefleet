@@ -350,7 +350,7 @@ export const createEntraDirectory = (
 
           return peopleSearchResult.parse({
             // Like people search, only enabled accounts.
-            people: result.value.filter((user) => user["accountEnabled"] !== false).map(person),
+            people: result.value.filter((user) => user["accountEnabled"] === true).map(person),
             cursor: next ? writeCursor("members", query.id, { next }) : null,
           });
         }),

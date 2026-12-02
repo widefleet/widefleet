@@ -276,10 +276,17 @@ describe("Google Workspace directory", () => {
           nextPageToken: "members-2",
         });
 
-      if (url.pathname.startsWith("/admin/directory/v1/users/")) {
-        const user = users.get(decodeURIComponent(url.pathname.split("/").at(-1) ?? ""));
+      // Google searches the customer's active accounts and finds nobody for other addresses.
+      if (url.pathname === "/admin/directory/v1/users") {
+        const email = /^email='(.+)' isSuspended=false isArchived=false$/.exec(
+          url.searchParams.get("query") ?? "",
+        )?.[1];
 
-        return user ? Response.json(user) : Response.json({}, { status: 404 });
+        const user = users.get(email ?? "");
+
+        return Response.json(
+          user?.customerId === "C0123" && user.suspended !== true ? { users: [user] } : {},
+        );
       }
 
       throw new Error(`Unexpected request ${url.href}`);
@@ -299,6 +306,11 @@ describe("Google Workspace directory", () => {
     const memberships = service.requests.find(({ pathname }) => pathname.endsWith("/memberships"));
     expect(memberships?.searchParams.get("view")).toBe("FULL");
     expect(memberships?.searchParams.get("pageSize")).toBe("25");
+    expect(
+      service.requests
+        .find(({ pathname }) => pathname === "/admin/directory/v1/users")
+        ?.searchParams.get("customer"),
+    ).toBe("my_customer");
 
     // A group of another Google customer has no members here.
     expect(

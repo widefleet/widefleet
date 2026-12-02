@@ -116,6 +116,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
                 {
                   id: "00000000-0000-4000-8000-000000000021",
                   displayName: "Alice Einkauf",
+                  accountEnabled: true,
                   mail: "alice@example.test",
                   jobTitle: "Buyer",
                   department: null,

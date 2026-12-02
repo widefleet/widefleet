@@ -47,8 +47,9 @@ pub struct Page {
     cursor: Option<String>,
 }
 
-/// Prints a page of people, with every attribute for --json.
-pub fn print(page: &Page, json_output: bool, empty: &str) -> Result<()> {
+/// Prints a page of people, with every attribute for --json. `empty` is said when the list
+/// has no people at all, and a later page ends the list.
+pub fn print(page: &Page, json_output: bool, empty: &str, later_page: bool) -> Result<()> {
     if json_output {
         return super::print_json(page);
     }
@@ -60,8 +61,9 @@ pub fn print(page: &Page, json_output: bool, empty: &str) -> Result<()> {
             person.email.as_deref().unwrap_or("")
         );
     }
-    if page.people.is_empty() {
-        println!("{empty}");
+    // A page can be empty while more people follow.
+    if page.people.is_empty() && page.cursor.is_none() {
+        println!("{}", if later_page { "No more people." } else { empty });
     }
     if let Some(cursor) = &page.cursor {
         eprintln!("More people follow. Show the next page with --cursor {cursor}");
@@ -77,6 +79,7 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
             cursor,
             json: json_output,
         } => {
+            let later_page = cursor.is_some();
             let mut parameters = vec![("limit", limit.to_string())];
             if let Some(query) = &query {
                 parameters.push(("query", query.clone()));
@@ -91,7 +94,7 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
                     .await?,
             )
             .await?;
-            print(&result, json_output, "No matching people.")
+            print(&result, json_output, "No matching people.", later_page)
         }
     }
 }
