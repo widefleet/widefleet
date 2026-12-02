@@ -175,6 +175,16 @@ describe("Widefleet management through MCP", () => {
     }
   });
 
+  it("calls directory searches without an argument, as apps do", async () => {
+    for (const method of ["searchPeople"]) {
+      const response = await management(await statement(ownerObject), method);
+
+      // The organization signs in with Entra but has not connected the directory, so the
+      // search reaches the directory instead of failing on the omitted argument.
+      expect(response.status, `${method}: ${await response.clone().text()}`).toBe(503);
+    }
+  });
+
   it("applies the person's role, including organization changes made through Better Auth", async () => {
     const change = { memberId, role: "admin" };
     const denied = await answered(memberObject, "setRole", change, "accept");

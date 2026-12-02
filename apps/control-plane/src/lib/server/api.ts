@@ -1692,13 +1692,16 @@ export const createApi = (runtime: Runtime) => {
       throw new ORPCError("NOT_FOUND", { message: `Widefleet management has no method ${method}` });
     const body = new TextDecoder().decode(unwrap(await readBody(request, 1024 * 1024)));
 
-    const { input, answers } = z
+    const { input: given, answers } = z
       .object({
         input: z.json().optional(),
         // The person's answers to the method's question, which the MCP server checked.
         answers: z.record(z.string(), contract.inputResponse).optional(),
       })
       .parse(JSON.parse(body));
+
+    // An omitted argument is an empty one, as when an app calls searchPeople().
+    const input = given === undefined && entry.inputSchema ? {} : given;
 
     const fields = z.record(z.string(), z.json()).safeParse(input).data ?? {};
     const omitted = entry.method.omit?.find((field) => Object.hasOwn(fields, field));
