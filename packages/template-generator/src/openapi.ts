@@ -4,7 +4,8 @@
 // offers, so the template's rules list the operations it offers by operation
 // ID, each with its method name and, for operations that are not GET, the
 // change it makes. Operations without an ID are listed by method and path.
-// Rules can add operations the API serves but its description leaves out.
+// Rules can add operations the API serves but its description leaves out, and
+// open schemas whose objects take fields it does not name.
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { checkTypeNames, comment, identifier, propertyName } from "./emit.ts";
@@ -64,10 +65,15 @@ export interface OpenapiRules {
   >;
   /**
    * Operations the API serves but its description leaves out, by method name:
-   * the HTTP method sent to the path of a described operation, with the change
-   * it makes, its description and the schemas of its JSON body and result.
-   * Graph updates a worksheet range with a PATCH to the address its `range`
-   * function reads. Without `result`, the operation answers nothing.
+   * the HTTP method sent to the path of a described operation, or to that path
+   * extended by `path`, with the change it makes unless it is a GET, its
+   * description and the schemas of its JSON body and result. Graph updates a
+   * worksheet range with a PATCH to the address its `range` function reads, and
+   * publishes a site page with a POST to `/publish` after the page's address.
+   * The operation takes the path parameters of the described one and the
+   * OpenAPI `parameters` its rule adds, such as query parameters. Without
+   * `body` it sends none, without `result` it answers nothing, and `pageable`
+   * lists that answer in pages, each with a link to the next.
    */
   undescribed?:
     | Readonly<
@@ -75,16 +81,26 @@ export interface OpenapiRules {
           string,
           {
             operation: string;
-            method: "post" | "put" | "patch" | "delete";
-            change: Change;
+            method: "get" | "post" | "put" | "patch" | "delete";
+            path?: string | undefined;
+            change?: Change | undefined;
             description: string;
-            body: readonly string[];
+            body?: readonly string[] | undefined;
             result?: readonly string[] | undefined;
+            parameters?: readonly Json[] | undefined;
             headers?: HeaderRules | undefined;
+            pageable?: boolean | undefined;
           }
         >
       >
     | undefined;
+  /**
+   * Schemas whose objects take fields the description does not name, which
+   * their types then accept as JSON. The columns of a SharePoint list item's
+   * `microsoft.graph.fieldValueSet` are the list's own, so Graph declares the
+   * type open, but its OpenAPI description leaves that out.
+   */
+  open?: readonly string[] | undefined;
   /**
    * Navigation properties the types keep, by schema and property, with the
    * schemas their values can be. Graph accepts some of them inline, such as a
@@ -474,7 +490,13 @@ const formSchema = (id: string, value: Schema | undefined, fields: OperationRule
 
 export const generateOpenapi = (
   description: Json,
-  { operations: described, navigation = {}, bindings = {}, undescribed = {} }: OpenapiRules,
+  {
+    operations: described,
+    navigation = {},
+    bindings = {},
+    undescribed = {},
+    open = [],
+  }: OpenapiRules,
   service: OpenapiService,
   header: string,
 ): GeneratedFiles => {
@@ -882,50 +904,64 @@ export const generateOpenapi = (
         problems.push(`The bindings name ${key}.${name}, which is not a navigation property`);
   }
 
+  // Each open schema is one the description names.
+  for (const key of open)
+    if (!Object.hasOwn(schemas, key))
+      problems.push(`The open rule names ${key}, which the API does not describe`);
+
   // An undescribed operation shares the path and path parameters of the
-  // operation it names and takes the JSON its rule names.
+  // operation it names, maybe extended, and takes the JSON its rule names.
+  // Each follows the described operation whose path it uses.
+  const follows = new Map<string, string>();
+
   for (const [name, rule] of Object.entries(undescribed)) {
     const found = byId.get(rule.operation);
-    const id = `${rule.method.toUpperCase()} ${rule.operation}`;
+    const extension = rule.path ?? "";
+    const id = `${rule.method.toUpperCase()} ${rule.operation}${extension}`;
 
     if (!found) {
       problems.push(`${name} uses the path of ${rule.operation}, which the API no longer offers`);
       continue;
     }
 
-    if (found.item[rule.method] !== undefined)
+    // An extension adds fixed segments; its parameters would need a rule.
+    if (rule.path !== undefined && !/^(?:\/[^/{}?#]+)+$/.test(rule.path))
+      problems.push(`${name}'s path ${rule.path} must be segments without parameters`);
+
+    const path = `${found.path}${extension}`;
+
+    if (api.paths[path]?.[rule.method] !== undefined)
       problems.push(`The API now describes ${id}; offer its operation instead of ${name}`);
+
+    if (rule.method === "get" && rule.body) problems.push(`${name} is a GET, which sends no body`);
 
     const json = { content: { "application/json": {} } };
 
-    byId.set(id, {
-      ...found,
-      method: rule.method,
-      id,
-      entry: {
-        operationId: id,
-        parameters: (found.entry.parameters ?? []).filter(
-          (value) => resolve(value, "parameters", parameter).in === "path",
-        ),
-        requestBody: { required: true, ...json },
-        responses: rule.result ? { "200": json } : { "204": { description: "No content" } },
-      },
-    });
-    const { change, description, body, result, headers } = rule;
+    const entry: z.infer<typeof operation> = {
+      operationId: id,
+      parameters: (found.entry.parameters ?? []).filter(
+        (value) => resolve(value, "parameters", parameter).in === "path",
+      ),
+      responses: rule.result ? { "200": json } : { "204": { description: "No content" } },
+    };
+
+    if (rule.body) entry.requestBody = { required: true, ...json };
+
+    if (rule.pageable) entry["x-ms-pageable"] = { nextLinkName: "@odata.nextLink" };
+    byId.set(id, { ...found, path, method: rule.method, id, entry });
+    const { change, description, body, result, parameters, headers } = rule;
 
     if (Object.hasOwn(added, id)) problems.push(`${name} repeats the undescribed target ${id}`);
-    added[id] = { name, change, description, body, result, headers };
+    added[id] = { name, change, description, body, result, parameters, headers };
+    follows.set(id, rule.operation);
   }
 
-  // Each added method follows the method whose path it shares.
   const operations = Object.fromEntries([
     ...Object.entries(described).flatMap((entry) => [
       entry,
-      ...Object.entries(added).filter(([id]) => id.endsWith(` ${entry[0]}`)),
+      ...Object.entries(added).filter(([id]) => follows.get(id) === entry[0]),
     ]),
-    ...Object.entries(added).filter(
-      ([id]) => !Object.hasOwn(described, id.slice(id.indexOf(" ") + 1)),
-    ),
+    ...Object.entries(added).filter(([id]) => !Object.hasOwn(described, follows.get(id) ?? "")),
   ]);
 
   for (const [id, rule] of Object.entries(operations)) {
@@ -1346,8 +1382,14 @@ export const generateOpenapi = (
 
     if (!value) continue;
     owner = key;
-    const body = typeOf(value, "");
+    const written = typeOf(value, "");
     owner = undefined;
+
+    // An open schema's objects also take other fields.
+    const body = open.includes(key)
+      ? `${members(written).length > 1 ? `(${written})` : written} & { [key: string]: JsonValue }`
+      : written;
+
     models.push(
       `${comment(describe(value) || value.title)}export type ${typeNames.get(key)} = ${body};\n`,
     );

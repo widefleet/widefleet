@@ -464,6 +464,120 @@ describe("OpenAPI template generator", () => {
     );
   });
 
+  it("adds operations the description leaves out after a described operation's path", () => {
+    const { files } = generateOpenapi(
+      api,
+      {
+        operations: { "items.GetContent": rules.operations["items.GetContent"] },
+        undescribed: {
+          listVersions: {
+            operation: "items.GetContent",
+            method: "get",
+            path: "/versions",
+            description: "Lists the item's versions.",
+            result: ["example.item"],
+            parameters: [{ name: "label", in: "query", schema: { type: "string" } }],
+            pageable: true,
+          },
+          publishItem: {
+            operation: "items.GetContent",
+            method: "post",
+            path: "/publish",
+            change: "update",
+            description: "Publishes the item.",
+          },
+        },
+      },
+      service,
+      "",
+    );
+
+    expect(files["src/schema.ts"]).toContain(
+      '"listVersions":{"httpMethod":"GET","path":"/items/{item-id}/content/versions","pathParameters":{"item-id":"itemId"},"queryParameters":{"label":["label",null,false]},"headerParameters":{},"body":null,"bodyRequired":false,"response":"json","pageable":true,"change":null}',
+    );
+    expect(files["src/schema.ts"]).toContain(
+      '"publishItem":{"httpMethod":"POST","path":"/items/{item-id}/content/publish","pathParameters":{"item-id":"itemId"},"queryParameters":{},"headerParameters":{},"body":null,"bodyRequired":false,"response":null,"pageable":false,"change":"update"}',
+    );
+    expect(files["src/api.ts"]).toContain(
+      "async listVersions(input: {\n    itemId: string;\n    label?: string;\n  } | {\n",
+    );
+    expect(files["src/api.ts"]?.match(/async (\w+)/g)).toEqual([
+      "async getContent",
+      "async listVersions",
+      "async publishItem",
+    ]);
+
+    // The extension adds fixed segments, a GET sends no body, a change needs
+    // its kind, and the generator stops once the API describes the path.
+    expect(() =>
+      generateOpenapi(
+        api,
+        {
+          operations: {},
+          undescribed: {
+            nested: {
+              operation: "items.GetContent",
+              method: "get",
+              path: "/versions/{version-id}",
+              description: "Gets a version.",
+            },
+            withBody: {
+              operation: "items.GetContent",
+              method: "get",
+              path: "/search",
+              description: "Searches.",
+              body: ["example.item"],
+            },
+            unchanged: {
+              operation: "items.GetContent",
+              method: "post",
+              path: "/publish",
+              description: "Publishes the item.",
+            },
+          },
+        },
+        service,
+        "",
+      ),
+    ).toThrow(
+      [
+        "nested's path /versions/{version-id} must be segments without parameters",
+        "withBody is a GET, which sends no body",
+      ].join("\n"),
+    );
+    expect(() =>
+      generateOpenapi(
+        api,
+        {
+          operations: {},
+          undescribed: {
+            unchanged: {
+              operation: "items.GetContent",
+              method: "post",
+              path: "/publish",
+              description: "Publishes the item.",
+            },
+          },
+        },
+        service,
+        "",
+      ),
+    ).toThrow("POST items.GetContent/publish changes data; give it a change");
+  });
+
+  it("lets the objects of open schemas take other fields", () => {
+    const { files } = generateOpenapi(api, { ...rules, open: ["example.item"] }, service, "");
+
+    expect(files["src/api.ts"]).toMatch(
+      /export type Item = Entity & \{\n[\s\S]*?\n\} & \{ \[key: string\]: JsonValue \};/,
+    );
+    expect(files["src/api.ts"]).toContain('import type { JsonValue } from "./selection.ts";');
+
+    expect(() => generateOpenapi(api, { ...rules, open: ["example.gone"] }, service, "")).toThrow(
+      "The open rule names example.gone, which the API does not describe",
+    );
+  });
+
   it("reads YAML descriptions", () => {
     const yaml = `openapi: 3.0.4
 servers:

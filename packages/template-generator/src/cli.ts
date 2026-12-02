@@ -101,15 +101,19 @@ const configuration = z.discriminatedUnion("kind", [
         z.string(),
         z.object({
           operation: z.string(),
-          method: z.enum(["post", "put", "patch", "delete"]),
-          change,
+          method: z.enum(["get", "post", "put", "patch", "delete"]),
+          path: z.string().optional(),
+          change: change.optional(),
           description: z.string(),
-          body: z.array(z.string()),
+          body: z.array(z.string()).optional(),
           result: z.array(z.string()).optional(),
+          parameters: z.array(z.json()).optional(),
           headers: headers.optional(),
+          pageable: z.boolean().optional(),
         }),
       )
       .optional(),
+    open: z.array(z.string()).optional(),
   }),
 ]);
 
@@ -194,8 +198,9 @@ const changes =
     ? Object.values(rules.mutations).some((mutation) => change.safeParse(mutation).success)
     : rules.kind === "discovery"
       ? Object.values(rules.operations).some((value) => change.safeParse(value).success)
-      : Object.values(rules.operations).some((value) => change.safeParse(value.change).success) ||
-        Object.keys(rules.undescribed ?? {}).length > 0;
+      : [...Object.values(rules.operations), ...Object.values(rules.undescribed ?? {})].some(
+          (value) => change.safeParse(value.change).success,
+        );
 
 // Files the generated code calls, kept once in this package. A template writes
 // its page and its approval levels itself.
