@@ -7,8 +7,8 @@ export const directoryGroup = z.strictObject({
   source: z.string().min(1).max(100),
 });
 
-export const groupSearch = z.strictObject({
-  query: z
+const searchTerm = (subject: string) =>
+  z
     .string()
     .trim()
     .min(1)
@@ -21,12 +21,56 @@ export const groupSearch = z.strictObject({
             character.charCodeAt(0) !== 127 &&
             !['"', "\\"].includes(character),
         ),
-      "Use a group name without control characters, quotes or backslashes",
-    ),
+      `Use ${subject} without control characters, quotes or backslashes`,
+    );
+
+export const groupSearch = z.strictObject({
+  query: searchTerm("a group name"),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
 export const groupSearchResult = z.strictObject({
   groups: z.array(directoryGroup),
   hasMore: z.boolean(),
+});
+
+/**
+ * Where apps load a person's picture, on their own host: the copy their sign-in keeps of the
+ * picture the person has with the company's identity provider.
+ */
+export const picturePath = (id: string) => `/oauth2/pictures/${encodeURIComponent(id)}`;
+
+/** A person in the organization's directory. */
+export const directoryPerson = z.strictObject({
+  /** The ID apps receive as the signed-in user's `id` when this person opens them. */
+  id: z.string().min(1).max(256),
+  name: z.string().max(512),
+  email: z.string().max(320).nullable(),
+  jobTitle: z.string().max(512).nullable(),
+  department: z.string().max(512).nullable(),
+  /** The person's picture, which answers 404 while there is none to show. */
+  picture: z.string().max(1024),
+});
+
+export const peopleSearch = z.strictObject({
+  /** Finds people by name or email address; without it, everyone is listed. */
+  query: searchTerm("a name or email address").optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  /** The `cursor` of the previous page, with the same query. */
+  cursor: z.string().min(1).max(8192).optional(),
+});
+
+export const peopleSearchResult = z.strictObject({
+  people: z.array(directoryPerson),
+  /** Pass it to read the next page; `null` on the last page. */
+  cursor: z.string().nullable(),
+});
+
+export const peopleLookup = z.strictObject({
+  ids: z.array(directoryPerson.shape.id).min(1).max(100),
+});
+
+export const peopleLookupResult = z.strictObject({
+  /** The people found, in the order of the IDs; unknown IDs are left out. */
+  people: z.array(directoryPerson),
 });

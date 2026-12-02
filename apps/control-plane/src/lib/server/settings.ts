@@ -720,6 +720,9 @@ export const createSettingsService = (
       (await appSignIn(organizationId)?.verifyCliLogin(code)) ?? null,
     verifyManagement: async (organizationId: string, statement: string) =>
       (await appSignIn(organizationId)?.verifyManagement(statement)) ?? null,
+    // The edge also holds the key with which the runtime signs app directory requests.
+    verifyDirectory: async (organizationId: string, statement: string) =>
+      (await appSignIn(organizationId)?.verifyDirectory(statement)) ?? null,
 
     inspect: installed.inspect,
     createOwner: async (input: z.infer<typeof setupOwner>, bootstrapPending = false) => {

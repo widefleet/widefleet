@@ -35,6 +35,19 @@ export const mcpFixture = async (
     return Response.json(true);
   }
 
+  // Every organization publication names the control plane, here a fake one.
+  if (path === "/platform-setup") {
+    await environment.AUTH_CONFIG.put(
+      mcpLoginKey,
+      await encodeMcpLogin(environment.WIDEFLEET_CONTROL_TOKEN, {
+        origin: mcpAuthorizationServer(environment).issuer,
+        platformUrl: "https://platform.example.test",
+      }),
+    );
+
+    return Response.json(true);
+  }
+
   if (!["/mcp-issue", "/mcp-revoke", "/mcp-sign-in"].includes(path)) return null;
   const { server, storage, oauth, issuer, resource } = mcpAuthorizationServer(environment);
 

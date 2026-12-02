@@ -1,0 +1,141 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestEnvironment } from "./environment.ts";
+import { member, organization } from "../src/lib/server/auth-schema.ts";
+import { companyIdentity } from "../src/lib/server/company-identity.ts";
+import { createDirectory } from "../src/lib/server/directory.ts";
+import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
+
+describe("people of organizations whose apps sign in through Widefleet", () => {
+  let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
+  const organizationId = crypto.randomUUID();
+  const otherOrganizationId = crypto.randomUUID();
+
+  const people: Record<"ada" | "alan" | "grace" | "unverified" | "elsewhere", string> = {
+    ada: "",
+    alan: "",
+    grace: "",
+    unverified: "",
+    elsewhere: "",
+  };
+
+  beforeAll(async () => {
+    environment = await createTestEnvironment();
+
+    for (const [id, name] of [
+      [organizationId, "People fixture"],
+      [otherOrganizationId, "Other fixture"],
+    ] as const)
+      await environment.database.db
+        .insert(organization)
+        .values({ id, slug: `people-${id}`, name, createdAt: new Date() });
+
+    for (const [key, name, verified, organizationOf] of [
+      ["ada", "Ada Lovelace", true, organizationId],
+      ["alan", "Alan Turing", true, organizationId],
+      ["grace", "Grace Hopper", true, organizationId],
+      ["unverified", "Ada Unverified", false, organizationId],
+      ["elsewhere", "Ada Elsewhere", true, otherOrganizationId],
+    ] as const) {
+      const user = environment.users.createUser({
+        name,
+        email: `${key}-${organizationId}@example.test`,
+        emailVerified: verified,
+      });
+
+      await environment.users.saveUser(user);
+      people[key] = user.id;
+      await environment.database.db.insert(member).values({
+        id: crypto.randomUUID(),
+        organizationId: organizationOf,
+        userId: user.id,
+        role: "member",
+        createdAt: new Date(),
+      });
+    }
+  });
+
+  afterAll(async () => {
+    await environment?.close();
+  });
+
+  const directory = () =>
+    createDirectory(
+      async () => null,
+      createMemberDirectory(environment.database.db),
+      () => {
+        throw new Error("Members are read without a directory request");
+      },
+    );
+
+  const person = (key: keyof typeof people, name: string) => ({
+    id: people[key],
+    name,
+    email: `${key}-${organizationId}@example.test`,
+    jobTitle: null,
+    department: null,
+    picture: `/oauth2/pictures/${people[key]}`,
+  });
+
+  it("lists verified members under the user IDs apps receive, a page at a time", async () => {
+    const people = directory().people;
+
+    const first = await people.search(organizationId, { limit: 2 });
+    expect(first.unwrap().people).toEqual([
+      person("ada", "Ada Lovelace"),
+      person("alan", "Alan Turing"),
+    ]);
+
+    const cursor = first.unwrap().cursor ?? undefined;
+    expect(cursor).toBeDefined();
+
+    expect((await people.search(organizationId, { limit: 2, cursor })).unwrap()).toEqual({
+      people: [person("grace", "Grace Hopper")],
+      cursor: null,
+    });
+
+    expect((await people.search(organizationId, { query: "ada", limit: 25 })).unwrap()).toEqual({
+      people: [person("ada", "Ada Lovelace")],
+      cursor: null,
+    });
+
+    const invalid = await people.search(organizationId, { limit: 2, cursor: "not-a-cursor" });
+    expect(invalid.isErr() && invalid.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
+  });
+
+  it("finds members by ID, in the requested order, and leaves out everyone else", async () => {
+    const found = await directory().people.lookup(organizationId, {
+      ids: [people.grace, people.unverified, people.elsewhere, people.ada, "unknown"],
+    });
+
+    expect(found.unwrap()).toEqual({
+      people: [person("grace", "Grace Hopper"), person("ada", "Ada Lovelace")],
+    });
+  });
+
+  it("names the providers whose people apps cannot list yet", async () => {
+    for (const [provider, message] of [
+      [
+        { type: "google", domain: "example.test" },
+        "The people directory is not available for Google Workspace sign-in yet.",
+      ],
+      [
+        { type: "oidc", issuer: "https://login.example.test", label: "Login" },
+        "The people directory is not available for this company sign-in provider.",
+      ],
+    ] as const) {
+      const identity = companyIdentity.parse({
+        provider,
+        management: { clientId: "login", clientSecret: "synthetic-secret" },
+      });
+
+      const result = await createDirectory(
+        async () => identity,
+        createMemberDirectory(environment.database.db),
+      ).people.search(organizationId, { limit: 5 });
+
+      expect(result.isErr() && result.error.message).toBe(message);
+    }
+  });
+});

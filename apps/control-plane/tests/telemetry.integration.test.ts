@@ -5,6 +5,7 @@ import { createWorkflowService } from "../src/lib/server/workflows.ts";
 import { createMigrationService } from "../src/lib/server/migrations.ts";
 import { createRuntimeReleaseService } from "../src/lib/server/runtime-releases.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
+import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
 import * as contract from "@platform/contracts";
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
@@ -200,7 +201,10 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
 
       telemetry = createTelemetry(environment.database.db, storage, configuration);
       api = createApi({
-        directory: createDirectory(async (id) => (await environment.settings.resolve(id)).identity),
+        directory: createDirectory(
+          async (id) => (await environment.settings.resolve(id)).identity,
+          createMemberDirectory(environment.database.db),
+        ),
         ...environment,
         storage,
         telemetry,

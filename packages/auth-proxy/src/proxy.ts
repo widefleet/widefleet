@@ -1,4 +1,4 @@
-import { appAccessSnapshot, appCaller, hasAppAccess } from "@platform/contracts";
+import { appAccessSnapshot, appCaller, hasAppAccess, picturePath } from "@platform/contracts";
 import type { WebSocket as HandshakeSocket } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { companyCookie, createAuthentication, cookiePrefix } from "./authentication.ts";
@@ -41,6 +41,10 @@ const response = (status: number, message: string) =>
     status,
     headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
   });
+
+// Browsers keep a picture, or its absence, for a day, so a page full of colleagues asks the
+// edge for each of them about once a day. The signed-in person's own path changes with it.
+const pictureCaching = "private, max-age=86400";
 
 // The subject in a picture path, as the app received it in `x-auth-request-picture`.
 const pictureSubject = (segment: string) => {
@@ -383,12 +387,21 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
         const subject = pictureSubject(picture[1] ?? "");
         const stored = subject ? await pictures.read(subject) : null;
 
-        if (!stored) return finish(response(404, "Picture not found"));
+        if (!stored)
+          return finish(
+            new Response("Picture not found", {
+              status: 404,
+              headers: {
+                "cache-control": pictureCaching,
+                "content-type": "text/plain; charset=utf-8",
+              },
+            }),
+          );
         const etag = `"${stored.version}"`;
 
         const headers = {
           etag,
-          "cache-control": "private, no-cache",
+          "cache-control": pictureCaching,
           "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
           "cross-origin-resource-policy": "same-origin",
@@ -422,7 +435,7 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
       if (user.data.picture)
         headers.set(
           "x-auth-request-picture",
-          `/oauth2/pictures/${encodeURIComponent(user.data.id)}?v=${user.data.picture}`,
+          `${picturePath(user.data.id)}?v=${user.data.picture}`,
         );
 
       const caller = appCaller.parse({

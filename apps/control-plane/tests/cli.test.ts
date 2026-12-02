@@ -524,6 +524,34 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         return;
       }
 
+      if (request.url?.startsWith("/api/v1/people?")) {
+        const query = new URL(request.url, "http://fixture.test").searchParams;
+
+        if (query.get("query") !== "Ali" || query.get("limit") !== "2") {
+          response.writeHead(400).end();
+
+          return;
+        }
+
+        response.end(
+          JSON.stringify({
+            people: [
+              {
+                id: "person-1",
+                name: "Alice Example",
+                email: "alice@example.test",
+                jobTitle: "Buyer",
+                department: null,
+                picture: "/oauth2/pictures/person-1",
+              },
+            ],
+            cursor: null,
+          }),
+        );
+
+        return;
+      }
+
       if (request.url?.startsWith("/api/v1/groups?")) {
         const query = new URL(request.url, "http://fixture.test").searchParams;
 
@@ -1219,6 +1247,31 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         { ...app, catalogListed: true, connector: true },
         { ...preview, connector: false },
       ]);
+    });
+
+    it("shows people with every attribute apps receive", async () => {
+      const result = await execute(
+        join(state, "installation", executableName),
+        ["people", "search", "Ali", "--limit", "2", "--json"],
+        {
+          env: { ...process.env, PLATFORM_URL: origin, PLATFORM_ACCESS_TOKEN: accessToken },
+        },
+      );
+
+      expect(JSON.parse(result.stdout)).toEqual({
+        people: [
+          {
+            id: "person-1",
+            name: "Alice Example",
+            email: "alice@example.test",
+            jobTitle: "Buyer",
+            department: null,
+            picture: "/oauth2/pictures/person-1",
+          },
+        ],
+        cursor: null,
+      });
+      expect(result.stderr).toBe("");
     });
 
     it("returns provider-independent group discovery as JSON", async () => {

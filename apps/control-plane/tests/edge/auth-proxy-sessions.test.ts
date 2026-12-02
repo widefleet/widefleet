@@ -469,6 +469,7 @@ describe("Auth proxy session lifecycle", () => {
 
         expect(picture.status).toBe(200);
         expect(picture.headers.get("content-type")).toBe("image/png");
+        expect(picture.headers.get("cache-control")).toBe("private, max-age=86400");
         expect(new Uint8Array(await picture.arrayBuffer())).toEqual(pictureBytes);
 
         const unchanged = await proxy.fetch(
@@ -481,6 +482,14 @@ describe("Auth proxy session lifecycle", () => {
         );
 
         expect(unchanged.status).toBe(304);
+
+        // Browsers also keep the answer for people without a picture.
+        const missing = await proxy.fetch(
+          new Request(new URL("/oauth2/pictures/nobody", app), { headers: { cookie: session } }),
+        );
+
+        expect(missing.status).toBe(404);
+        expect(missing.headers.get("cache-control")).toBe("private, max-age=86400");
         // Only people signed in to the organization's apps see its pictures.
         expect((await proxy.fetch(new Request(new URL(path, app)))).status).toBe(401);
       } finally {
