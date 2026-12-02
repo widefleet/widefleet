@@ -2062,6 +2062,10 @@ export class TeamsApi extends WorkerEntrypoint<TemplateEnvironment, TeamsPropert
      * The unique identifier of chatMessageHostedContent
      */
     chatMessageHostedContentId: string;
+    /**
+     * `eventual` to download content of a message that was edited or deleted.
+     */
+    consistencyLevel?: string;
   }): Promise<TeamsResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getChatMessageHostedContent", input);
   }
@@ -2505,6 +2509,10 @@ export class TeamsApi extends WorkerEntrypoint<TemplateEnvironment, TeamsPropert
      * The unique identifier of chatMessageHostedContent
      */
     chatMessageHostedContentId: string;
+    /**
+     * `eventual` to download content of a message that was edited or deleted.
+     */
+    consistencyLevel?: string;
   }): Promise<TeamsResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getChannelMessageHostedContent", input);
   }
@@ -2598,6 +2606,10 @@ export class TeamsApi extends WorkerEntrypoint<TemplateEnvironment, TeamsPropert
      * The unique identifier of chatMessageHostedContent
      */
     chatMessageHostedContentId: string;
+    /**
+     * `eventual` to download content of a message that was edited or deleted.
+     */
+    consistencyLevel?: string;
   }): Promise<TeamsResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getReplyHostedContent", input);
   }

@@ -29,6 +29,15 @@ export const navigation = {
 
 export const bindings = { "microsoft.graph.aadUserConversationMember": ["user"] };
 
+// Graph serves content of an edited or deleted message only when asked for
+// eventual consistency, in a header its description leaves out.
+const consistency = {
+  consistencyLevel: {
+    name: "ConsistencyLevel",
+    description: "`eventual` to download content of a message that was edited or deleted.",
+  },
+};
+
 export const operations = {
   "me.user.GetUser": {
     name: "me",
@@ -78,6 +87,7 @@ export const operations = {
   },
   "chats.messages.GetHostedContentsContent": {
     name: "getChatMessageHostedContent",
+    headers: consistency,
     description:
       "Download an image or other content embedded in a chat message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the message body.",
   },
@@ -104,6 +114,7 @@ export const operations = {
   },
   "teams.channels.messages.GetHostedContentsContent": {
     name: "getChannelMessageHostedContent",
+    headers: consistency,
     description:
       "Download an image or other content embedded in a channel message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the message body.",
   },
@@ -113,6 +124,7 @@ export const operations = {
   },
   "teams.channels.messages.replies.GetHostedContentsContent": {
     name: "getReplyHostedContent",
+    headers: consistency,
     description:
       "Download an image or other content embedded in a reply to a channel message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the reply's body.",
   },
@@ -128,5 +140,11 @@ export const operations = {
   },
 } satisfies Record<
   string,
-  { name: string; change?: Change | "read"; description?: string; result?: readonly string[] }
+  {
+    name: string;
+    change?: Change | "read";
+    description?: string;
+    result?: readonly string[];
+    headers?: Record<string, { name: string; description: string }>;
+  }
 >;
