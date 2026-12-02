@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { companyProvider } from "@platform/contracts";
+import { companyProvider, directoryFields } from "@platform/contracts";
 
 export { companyProvider, identityUrl } from "@platform/contracts";
 
@@ -10,7 +10,10 @@ export const companyIdentity = z.object({
   provider: companyProvider,
   scopes: z.array(z.string()).optional(),
   management: credentials,
-  directory: credentials.nullable().default(null),
+  directory: credentials
+    .extend({ fields: directoryFields.default([]) })
+    .nullable()
+    .default(null),
   allowBrowserWorkers: z.boolean().optional(),
   embeddingOrigins: z.array(z.string()).default([]),
 });

@@ -72,14 +72,14 @@ describe("company directory", () => {
         "first",
         {
           ...configuration.IDENTITY,
-          directory: { clientId: "first", clientSecret: "first-secret" },
+          directory: { clientId: "first", clientSecret: "first-secret", fields: [] },
         },
       ],
       [
         "second",
         {
           ...configuration.IDENTITY,
-          directory: { clientId: "second", clientSecret: "second-secret" },
+          directory: { clientId: "second", clientSecret: "second-secret", fields: [] },
         },
       ],
     ]);
@@ -117,7 +117,7 @@ describe("company directory", () => {
     await search("first");
     identities.set("first", {
       ...configuration.IDENTITY,
-      directory: { clientId: "first", clientSecret: "rotated-first-secret" },
+      directory: { clientId: "first", clientSecret: "rotated-first-secret", fields: [] },
     });
     await search("first");
     await search("second");

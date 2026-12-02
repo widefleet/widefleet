@@ -319,7 +319,7 @@ const management = async (request, url) => {
   return Response.json({code:'FORBIDDEN',message:'Only organization owners and admins can manage members.'},{status:403});
 };
 // The control plane's directory, which records what the runtime sends it for apps.
-const alice = {id:'person-1',name:'Alice Example',email:'alice@example.test',jobTitle:'Engineer',department:null,picture:'/oauth2/pictures/person-1'};
+const alice = {id:'person-1',name:'Alice Example',email:'alice@example.test',jobTitle:'Engineer',department:null,picture:'/oauth2/pictures/person-1',fields:{personnelNumber:'4711'}};
 const purchasing = {id:'group-1',name:'Einkauf',description:null,source:'Microsoft'};
 const directory = async (request, url) => {
   const body = await request.json();
@@ -1725,6 +1725,7 @@ export default { async fetch(request, env, ctx) {
         jobTitle: "Engineer",
         department: null,
         picture: "/oauth2/pictures/person-1",
+        fields: { personnelNumber: "4711" },
       };
 
       const purchasing = {

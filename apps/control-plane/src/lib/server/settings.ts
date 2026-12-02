@@ -113,6 +113,7 @@ const createOrganizationSettingsService = (
 
         if (state.settings.directory)
           identity.directory = {
+            fields: state.settings.directoryFields,
             clientId: state.settings.directory.clientId,
             clientSecret: await encryption.decrypt(
               { kind: "directory-client-secret", organizationId },
@@ -456,6 +457,9 @@ const createOrganizationSettingsService = (
             embeddingOrigins:
               next.embeddingOrigins ??
               installationSettings.parse(current?.settings ?? {}).embeddingOrigins,
+            directoryFields:
+              next.directoryFields ??
+              installationSettings.parse(current?.settings ?? {}).directoryFields,
           }),
         })
         .where(eq(organizationSettings.organizationId, organizationId));

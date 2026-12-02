@@ -154,7 +154,7 @@
       </fieldset>
       {#if draft.sso.appIdentityType === "entra"}
         <fieldset class="space-y-4">
-          <legend class="text-sm font-medium">Directory search</legend>
+          <legend class="text-sm font-medium">Directory</legend>
           <div class="flex items-center gap-3">
             <Checkbox
               id="directory"
@@ -166,8 +166,9 @@
           </div>
           {#if draft.directory}
             <p class="text-muted-foreground text-xs">
-              Directory search needs the GroupMember.Read.All application permission with
-              administrator consent. Grant it under API permissions in <ConsoleLink
+              Apps and app builders read people and groups with the User.Read.All and
+              GroupMember.Read.All application permissions. Grant both with administrator consent
+              under API permissions in <ConsoleLink
                 href={providerConsoles.entraAppRegistrations}>App registrations</ConsoleLink
               >.
             </p>
