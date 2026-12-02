@@ -771,12 +771,10 @@ export default { async fetch(request, env, ctx) {
         authorization_servers: ["https://mcp.apps.example.test"],
       });
 
-      const skill = await readFile(
-        join(root, "plugins/widefleet/skills/widefleet/SKILL.md"),
-        "utf8",
-      );
+      // The MCP server serves the skills about app code; the CLI workflow comes with the plugin.
+      const skill = await readFile(join(root, "skills/apps/SKILL.md"), "utf8");
 
-      const skillUri = "skill://widefleet/SKILL.md";
+      const skillUri = "skill://apps/SKILL.md";
 
       const initialized = z
         .object({
@@ -794,25 +792,35 @@ export default { async fetch(request, env, ctx) {
         ).result;
 
       expect(initialized.instructions).toContain(skillUri);
-      expect(initialized.instructions).toContain("Widefleet CLI in your shell");
+      expect(initialized.instructions).toContain("skill://connections/SKILL.md");
+      expect(initialized.instructions).toContain("https://widefleet.com/SKILL.md");
       expect(initialized.capabilities.extensions).toHaveProperty("io.modelcontextprotocol/skills");
 
-      expect(await send("skills/list", {})).toMatchObject({
-        result: { skills: [{ uri: skillUri, frontmatter: { name: "widefleet" } }] },
-      });
+      const listedSkills = z
+        .object({ result: z.object({ skills: z.array(z.object({ uri: z.string() })) }) })
+        .parse(await send("skills/list", {}))
+        .result.skills.map(({ uri }) => uri);
+
+      expect(listedSkills.toSorted()).toEqual([skillUri, "skill://connections/SKILL.md"]);
 
       expect(await send("resources/read", { uri: skillUri })).toMatchObject({
         result: { contents: [{ uri: skillUri, text: skill }] },
       });
 
-      expect(JSON.parse((await rpc("skills", {})).content[0]?.text ?? "null")).toMatchObject({
-        skills: [{ name: "widefleet", uri: skillUri }],
-      });
+      expect(
+        z
+          .object({ skills: z.array(z.object({ name: z.string() })) })
+          .parse(JSON.parse((await rpc("skills", {})).content[0]?.text ?? "null"))
+          .skills.map(({ name }) => name)
+          .toSorted(),
+      ).toEqual(["apps", "connections"]);
 
       expect(
-        JSON.parse((await rpc("skills", { name: "widefleet" })).content[0]?.text ?? "null"),
-      ).toMatchObject({ name: "widefleet", uri: skillUri, content: skill });
+        JSON.parse((await rpc("skills", { name: "apps" })).content[0]?.text ?? "null"),
+      ).toMatchObject({ name: "apps", uri: skillUri, content: skill });
 
+      // The CLI workflow is not served here.
+      expect((await rpc("skills", { name: "widefleet" })).isError).toBe(true);
       expect((await rpc("skills", { name: "missing" })).isError).toBe(true);
 
       const cliLogin = await rpc("cli_login", {});
@@ -1786,7 +1794,7 @@ export default { async fetch(request, env, ctx) {
           (event) =>
             event.properties["$mcp_tool_name"] === "skills" &&
             event.properties["$mcp_error_message"] ===
-              'Unknown skill "missing". Available: widefleet',
+              'Unknown skill "widefleet". Available: apps, connections',
         ),
       ).toHaveLength(1);
 

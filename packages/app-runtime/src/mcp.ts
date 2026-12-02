@@ -63,8 +63,8 @@ const answers = z.record(z.string(), inputResponse);
 
 let skillCatalog: ReturnType<typeof mcpSkillCatalog> | undefined;
 
-// The build embeds the plugin's skill so the plugin and the MCP server serve the same file.
-const skills = () => (skillCatalog ??= mcpSkillCatalog({ widefleet: WIDEFLEET_SKILL_SOURCE }));
+// The build embeds the skills about app code, which the docs site publishes as well.
+const skills = () => (skillCatalog ??= mcpSkillCatalog(WIDEFLEET_SKILLS));
 
 export const mcpRequest = async (request: Request, environment: ParentEnvironment) => {
   const url = new URL(request.url);
@@ -123,7 +123,7 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
         "skills",
         {
           description:
-            "List Widefleet skills, or read one by name. Skills are instructions for working with Widefleet, such as building and deploying apps.",
+            "List Widefleet skills, or read one by name. Skills explain how to write the code of Widefleet apps, such as using the organization's people and groups or connecting other systems.",
           inputSchema: { name: z.string().min(1).max(64).optional() },
           annotations: { readOnlyHint: true },
         },
