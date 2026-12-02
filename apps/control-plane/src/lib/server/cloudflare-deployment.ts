@@ -23,7 +23,7 @@ import {
   updateCloudflareBindings,
 } from "./cloudflare-binding-updates.ts";
 import { deploymentCommand, operationId } from "./deployment-execution.ts";
-import { DatabaseUnavailable, InvalidOperation } from "./errors.ts";
+import { AppStartFailed, DatabaseUnavailable, InvalidOperation } from "./errors.ts";
 import {
   apps,
   artifacts,
@@ -345,6 +345,12 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
               },
             );
 
+            if (response.status === 422) {
+              const failure = z.object({ error: z.string() }).parse(await response.json());
+
+              throw new AppStartFailed({ message: `The app did not start: ${failure.error}` });
+            }
+
             if (!response.ok) {
               await response.body?.cancel();
               throw new Error(`App readiness check failed (HTTP ${response.status})`);
@@ -600,6 +606,10 @@ export const retryable = async <T>(operation: () => Promise<T>) => {
     )
       throw new Error(error.cause.message);
 
+    // The readiness check runs inside the activation's transaction, which wraps its errors.
+    if (error instanceof DatabaseUnavailable && error.cause instanceof AppStartFailed)
+      throw new Error(error.cause.message);
+
     if (error instanceof InvalidOperation) throw new NonRetryableError(error.message);
 
     if (
@@ -665,7 +675,9 @@ export const executeCloudflareDeployment = async (
     const message =
       error instanceof InvalidOperation ||
       error instanceof CloudflareApiError ||
-      (error instanceof Error && error.message.startsWith("Cloudflare subscription update "))
+      (error instanceof Error &&
+        (error.message.startsWith("Cloudflare subscription update ") ||
+          error.message.startsWith("The app did not start: ")))
         ? error.message
         : "Cloudflare could not complete the deployment";
 

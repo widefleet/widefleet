@@ -194,32 +194,41 @@ const dispatchApp = async (
     return new Response("App authorization is being updated", { status: 503 });
 
   if (url.pathname === "/.well-known/widefleet/ready") {
-    await run(app, environment, context, (worker) =>
-      worker
-        .getEntrypoint<Events>(
-          "Events",
-          executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-        )
-        .ready(),
-    );
-
-    for (const binding of app.metadata.bindings) {
-      if (binding.type !== "workflow") continue;
-
-      const worker = environment.WIDEFLEET_LOADER.load(
-        await workerCode(app, environment, context, binding.workflow_name),
-      );
-
-      try {
-        await worker
-          .getEntrypoint<WorkflowRunner>(
-            "WorkflowRunner",
+    try {
+      await run(app, environment, context, (worker) =>
+        worker
+          .getEntrypoint<Events>(
+            "Events",
             executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
           )
-          .ready();
-      } finally {
-        worker.dispose?.();
+          .ready(),
+      );
+
+      for (const binding of app.metadata.bindings) {
+        if (binding.type !== "workflow") continue;
+
+        const worker = environment.WIDEFLEET_LOADER.load(
+          await workerCode(app, environment, context, binding.workflow_name),
+        );
+
+        try {
+          await worker
+            .getEntrypoint<WorkflowRunner>(
+              "WorkflowRunner",
+              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
+            )
+            .ready();
+        } finally {
+          worker.dispose?.();
+        }
       }
+    } catch (cause) {
+      // The deployment shows this as its failure, so whoever deploys sees why the app did not
+      // start, such as an error thrown while its modules load.
+      return Response.json(
+        { error: cause instanceof Error ? cause.message : String(cause) },
+        { status: 422 },
+      );
     }
 
     return Response.json({

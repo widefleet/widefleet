@@ -500,6 +500,35 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect((await fetchApp("/env", undefined, "missing.example.test")).status).toBe(404);
   });
 
+  it("reports the error an app throws while it starts from the readiness check", async () => {
+    const host = "broken.example.test";
+    const source = 'throw new TypeError("fixture start failure");\nexport default {};\n';
+
+    const record = publishedApp.parse({
+      ...app,
+      id: crypto.randomUUID(),
+      version: crypto.randomUUID(),
+      deploymentId: crypto.randomUUID(),
+      hostname: host,
+      modules: [
+        {
+          name: "app.js",
+          type: "esm",
+          sha256: createHash("sha256").update(source).digest("hex"),
+          size: Buffer.byteLength(source),
+        },
+      ],
+    });
+
+    await publish(record, source);
+    const response = await fetchApp("/.well-known/widefleet/ready", undefined, host);
+
+    expect(response.status).toBe(422);
+    expect(z.object({ error: z.string() }).parse(await response.json()).error).toContain(
+      "Uncaught TypeError: fixture start failure",
+    );
+  });
+
   it("loads a version again after reading its code failed", async () => {
     const host = "flaky.example.test";
     const source = `${appSource}\n// A version published before its code is readable.\n`;

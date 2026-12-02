@@ -1444,7 +1444,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       await expect
         .poll(() => nativeStatus(entry.command.id), { timeout: 30_000, interval: 100 })
         .toBe("errored");
-      expect((await operation(entry.command.id))?.error).toBeTruthy();
+      // The failure names the app's own start error instead of a generic Cloudflare failure.
+      expect((await operation(entry.command.id))?.error).toMatch(/^The app did not start: /);
       expect(observations).toContainEqual({
         id: entry.command.id,
         outcome: "failed",
