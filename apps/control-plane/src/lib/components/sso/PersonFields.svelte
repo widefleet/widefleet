@@ -8,8 +8,8 @@
   import * as Dialog from "@platform/ui/dialog";
   import { Input } from "@platform/ui/input";
   import { Label } from "@platform/ui/label";
+  import { toast } from "@platform/ui/sonner";
   import EmptyState from "../EmptyState.svelte";
-  import Feedback from "../Feedback.svelte";
   import RestartDialog from "./RestartDialog.svelte";
 
   let {
@@ -22,7 +22,10 @@
     readonly: boolean;
   } = $props();
 
-  const fields = $derived(view.settings.directoryFields);
+  // The list changes at once; the saved settings replace it, and a failure restores them.
+  let override = $state<z.infer<typeof directoryField>[] | null>(null);
+
+  const fields = $derived(override ?? view.settings.directoryFields);
 
   let adding = $state(false);
 
@@ -32,30 +35,39 @@
 
   let inputError = $state("");
 
-  let removing = $state<string | null>(null);
-
   const writer = new SettingsWriter(
     () => organizationId,
     () => {},
   );
 
-  const save = async (next: z.infer<typeof directoryField>[]) => {
-    await writer.save(() =>
-      ssoInput({ ...ssoDraft(view, organizationId), directoryFields: next }, view),
-    );
+  let latest = 0;
 
-    return !writer.error;
+  // Saves run in click order, each with the whole list as it looked after that click.
+  let queue = Promise.resolve();
+
+  const save = (next: z.infer<typeof directoryField>[], failure: string) => {
+    const change = ++latest;
+    override = next;
+    queue = queue.then(async () => {
+      await writer.save(() =>
+        ssoInput({ ...ssoDraft(view, organizationId), directoryFields: next }, view),
+      );
+
+      if (writer.error) toast.error(failure, { description: writer.error });
+      writer.error = "";
+
+      if (change === latest) override = null;
+    });
   };
 
   const startAdding = () => {
     name = "";
     source = "";
     inputError = "";
-    writer.error = "";
     adding = true;
   };
 
-  const add = async (event: SubmitEvent) => {
+  const add = (event: SubmitEvent) => {
     event.preventDefault();
     const parsed = directoryField.safeParse({ name, source });
 
@@ -71,16 +83,15 @@
       return;
     }
 
-    inputError = "";
-
-    if (await save([...fields, parsed.data])) adding = false;
+    adding = false;
+    save([...fields, parsed.data], `Could not add ${parsed.data.name}.`);
   };
 
-  const remove = async (field: string) => {
-    removing = field;
-    await save(fields.filter((entry) => entry.name !== field));
-    removing = null;
-  };
+  const remove = (field: string) =>
+    save(
+      fields.filter((entry) => entry.name !== field),
+      `Could not remove ${field}.`,
+    );
 </script>
 
 <section class="rounded-xl border" aria-labelledby="person-fields-title">
@@ -95,13 +106,10 @@
     <Button
       variant="outline"
       size="sm"
-      disabled={readonly || writer.busy || fields.length >= maxDirectoryFields}
+      disabled={readonly || fields.length >= maxDirectoryFields}
       onclick={startAdding}>Add field</Button
     >
   </div>
-  {#if writer.error && !adding}<div class="px-6 pb-4">
-      <Feedback kind="error">{writer.error}</Feedback>
-    </div>{/if}
   {#if fields.length === 0}
     <div class="border-t">
       <EmptyState
@@ -125,12 +133,9 @@
             size="icon-sm"
             aria-label={`Remove ${field.name}`}
             title={`Remove ${field.name}`}
-            disabled={readonly || writer.busy}
+            disabled={readonly}
             onclick={() => remove(field.name)}><Trash /></Button
           >
-          {#if removing === field.name}<span class="sr-only" role="status"
-              >Removing {field.name}</span
-            >{/if}
         </li>
       {/each}
     </ul>
@@ -140,19 +145,10 @@
 <Dialog.Root
   open={adding}
   onOpenChange={(next) => {
-    if (!next && !writer.busy) adding = false;
+    if (!next) adding = false;
   }}
 >
-  <Dialog.Content
-    class="sm:max-w-lg"
-    showCloseButton={!writer.busy}
-    onInteractOutside={(event) => {
-      if (writer.busy) event.preventDefault();
-    }}
-    onEscapeKeydown={(event) => {
-      if (writer.busy) event.preventDefault();
-    }}
-  >
+  <Dialog.Content class="sm:max-w-lg">
     <form class="grid gap-4" onsubmit={add}>
       <Dialog.Header>
         <Dialog.Title>Add person field</Dialog.Title>
@@ -188,14 +184,9 @@
         </p>
       </div>
       {#if inputError}<p class="text-destructive text-xs" role="alert">{inputError}</p>{/if}
-      {#if writer.error}<Feedback kind="error">{writer.error}</Feedback>{/if}
       <Dialog.Footer>
-        <Button variant="outline" disabled={writer.busy} onclick={() => (adding = false)}
-          >Cancel</Button
-        >
-        <Button type="submit" disabled={writer.busy}
-          >{writer.busy ? "Adding …" : "Add field"}</Button
-        >
+        <Button variant="outline" onclick={() => (adding = false)}>Cancel</Button>
+        <Button type="submit">Add field</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

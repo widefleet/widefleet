@@ -242,20 +242,39 @@ test("configures self-hosted SSO without a company domain or DNS proof", async (
 
     await page.setViewportSize({ width: 1280, height: 960 });
 
-    const [saved] = await environment.database.db
-      .select({ settings: organizationSettings.settings })
-      .from(organizationSettings)
-      .where(eq(organizationSettings.organizationId, "widefleet"));
+    const savedFields = async () => {
+      const [saved] = await environment.database.db
+        .select({ settings: organizationSettings.settings })
+        .from(organizationSettings)
+        .where(eq(organizationSettings.organizationId, "widefleet"));
 
-    expect(saved?.settings).toMatchObject({
-      directoryFields: [
-        { name: "personnelNumber", source: "employeeId" },
-        { name: "costCenter", source: "employeeOrgData.costCenter" },
-      ],
-    });
+      return z.object({ directoryFields: z.unknown() }).parse(saved?.settings).directoryFields;
+    };
+
+    // The list shows a change at once and keeps it once the settings are saved.
+    await expect.poll(savedFields).toEqual([
+      { name: "personnelNumber", source: "employeeId" },
+      { name: "costCenter", source: "employeeOrgData.costCenter" },
+    ]);
     await page.getByRole("button", { name: "Remove costCenter", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("list", { name: "Person fields" })).not.toContainText("costCenter");
+    await expect.poll(savedFields).toEqual([{ name: "personnelNumber", source: "employeeId" }]);
+
+    // A change the server refuses disappears again, and a toast says which one.
+    await page.route("**/_app/remote/**", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 503, json: { message: "Settings are unavailable." } })
+        : route.continue(),
+    );
+    await page.getByRole("button", { name: "Add field", exact: true }).click();
+    await page.getByLabel("Name in apps", { exact: true }).fill("badge");
+    await page.getByLabel("Entra property", { exact: true }).fill("employeeType");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Could not add badge.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Person fields" })).not.toContainText("badge");
+    await page.unroute("**/_app/remote/**");
+    expect(await savedFields()).toEqual([{ name: "personnelNumber", source: "employeeId" }]);
     // A completed company sign-in links the administrator, which activation requires.
     await linkCompanyAccount(environment.database.db, environment.owner.id);
     await page.goto("/widefleet/settings/company-sign-in/setup?step=activate");
