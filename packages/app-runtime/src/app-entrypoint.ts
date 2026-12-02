@@ -95,3 +95,20 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
 
   return ScopedEntrypoint;
 };
+
+// The bootstrap publishes each entrypoint the deployment names. A name the main module has no
+// value for, such as a re-export of a class that was renamed, fails the start with that name
+// instead of a TypeError from inside the runtime. Other values keep their current handling.
+export const namedEntrypoint = (
+  exports: Record<string, Entrypoint | Handler | null | undefined>,
+  name: string,
+) => {
+  const application = exports[name];
+
+  if (application === undefined || application === null)
+    throw new Error(
+      `The Worker entry has no value for the named export "${name}". Check its export or re-export against the name in the defining module.`,
+    );
+
+  return callerEntrypoint(application);
+};

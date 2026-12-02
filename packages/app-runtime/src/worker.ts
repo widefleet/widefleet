@@ -156,12 +156,12 @@ const appSource = async (
   // Import the full namespace before linking app and platform sibling modules.
   modules.set(
     "__widefleet_bootstrap.js",
-    `import * as WIDEFLEET_WORKERS from 'cloudflare:workers'; import {callerEntrypoint as WIDEFLEET_CALLER} from './__widefleet_bindings.js'; import WIDEFLEET_APP from './__widefleet_app.js'; import * as WIDEFLEET_EXPORTS from ${JSON.stringify(`./${app.metadata.main_module}`)}; export default WIDEFLEET_CALLER(WIDEFLEET_APP); export {Events} from './__widefleet_events.js';
+    `import * as WIDEFLEET_WORKERS from 'cloudflare:workers'; import {callerEntrypoint as WIDEFLEET_CALLER, namedEntrypoint as WIDEFLEET_NAMED} from './__widefleet_bindings.js'; import WIDEFLEET_APP from './__widefleet_app.js'; import * as WIDEFLEET_EXPORTS from ${JSON.stringify(`./${app.metadata.main_module}`)}; export default WIDEFLEET_CALLER(WIDEFLEET_APP); export {Events} from './__widefleet_events.js';
 ${(app.metadata.entrypoints ?? [])
   .filter((name) => name !== "default")
   .map(
     (name, index) =>
-      `const WIDEFLEET_SERVICE_${index} = WIDEFLEET_CALLER(WIDEFLEET_EXPORTS[${JSON.stringify(name)}]); export {WIDEFLEET_SERVICE_${index} as ${name}};`,
+      `const WIDEFLEET_SERVICE_${index} = WIDEFLEET_NAMED(WIDEFLEET_EXPORTS, ${JSON.stringify(name)}); export {WIDEFLEET_SERVICE_${index} as ${name}};`,
   )
   .join("\n")}`,
   );

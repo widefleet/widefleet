@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import "./app-bindings.ts";
 import { platformBindings } from "./platform-bindings.ts";
 
-export { callerEntrypoint } from "./app-entrypoint.ts";
+export { callerEntrypoint, namedEntrypoint } from "./app-entrypoint.ts";
 
 export { withBindings } from "./platform-bindings.ts";
 
