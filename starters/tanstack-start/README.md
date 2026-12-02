@@ -55,11 +55,6 @@ Agents and other apps call the methods of `Notes` in `src/service.ts`, which
 `src/server.ts` exports next to the app. Widefleet publishes them with their
 TSDoc comments; see [app services](https://widefleet.com/docs/guides/app-services).
 
-Node.js built-ins such as `node:buffer`, `node:crypto` and `path` work without
-extra configuration, also in npm dependencies. See
-[Node.js compatibility](https://widefleet.com/docs/reference/runtime-compatibility#nodejs-compatibility)
-for the supported APIs.
-
 The example uses `DB` and `FILES`; keep those declarations while using its notes
 and photos. Database and file contents survive code deployments and rollback.
 Use [explicit migrations](https://widefleet.com/docs/guides/migrations) when
