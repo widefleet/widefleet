@@ -1,7 +1,7 @@
 ---
 title: Set up company sign-in
 description: Connect Microsoft Entra, Google Workspace or another identity provider, then check that colleagues can sign in and open the right apps.
-lastModified: 2026-11-15
+lastModified: 2026-12-02
 ---
 
 Connect your company's login so colleagues can use their work accounts for
@@ -97,6 +97,29 @@ connection.
 5. Choose **Save**. If all signed-in colleagues should be able to open your apps,
    continue with [verify and activate](#verify-and-activate).
 
+### Connect the directory
+
+Connect the directory so apps and app builders can find colleagues and groups by
+name. You need a Workspace account that can read users and groups, such as a
+Super Admin or an administrator with a role that grants both.
+
+1. In the OAuth client's Google Cloud project, enable the **Admin SDK API** and
+   the **Cloud Identity API** under **APIs & Services → Library**.
+2. Under **Google Auth platform → Clients**, create another **Web application**
+   client for the directory. Add the **Directory redirect URI** shown in Widefleet
+   under **Authorized redirect URIs**.
+3. In Widefleet, choose **Edit configuration**, open **Advanced settings** and
+   enable **Connect Google Workspace directory**. Enter the new client's ID and
+   secret, then choose **Save**.
+4. Google opens. Sign in with the account that can read users and groups and
+   allow access.
+
+Back in Widefleet, the connection shows **Connected as** that account. Apps now
+receive people with their name, email address, job title and department, and
+groups by name. To give apps more about a person, such as the employee ID, add a
+person field like `externalIds.organization`. If that account leaves or loses
+its role, choose **Connect again** with another account.
+
 ### Allow app access by Google group
 
 Complete this optional step when you want to restrict an app to particular groups.
@@ -119,9 +142,10 @@ the relevant groups' settings. No service account or private key is needed.
    Who can view members**, allow **Group members** to view the membership list.
    If you cannot change that setting, ask a group owner or Workspace administrator.
    See Google's [group permissions guide](https://support.google.com/groups/answer/2464975).
-5. Add the intended users **directly** to that group and copy its primary email
-   address, such as `finance@example.com`. You will enter that address in the
-   app's allowed groups; Google group-name search is not available in Widefleet.
+5. Add the intended users **directly** to that group. With the
+   [directory connected](#connect-the-directory), choose the group by name in the
+   app's allowed groups; otherwise enter its primary email address, such as
+   `finance@example.com`.
 
 At sign-in, users may be asked to allow Widefleet to read their Google groups.
 If your organization blocks that request, a Workspace administrator needs to
@@ -170,9 +194,10 @@ and roles. Colleagues who use the CLI need to run `widefleet login` again.
 ## Check app access
 
 1. Open a published app in Widefleet and choose **Access → App access**.
-2. For Google Workspace, enter the group's primary email address, one per line.
-   For Entra, search for the group or enter its object ID. For another provider,
-   enter the value it supplies in its group claim. Choose **Save app rules**.
+2. For Google Workspace, search for the group or enter its primary email address,
+   one per line. For Entra, search for the group or enter its object ID. For
+   another provider, enter the value it supplies in its group claim. Choose
+   **Save app rules**.
 3. Wait for **Active**. Open the app's launch URL in a separate browser profile
    using an allowed test account. It should open after company sign-in.
 4. Use another browser profile for an account outside the allowed groups.
