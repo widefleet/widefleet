@@ -21,11 +21,18 @@ const callable = z.custom<Method>((value) => z.function().safeParse(value).succe
 
 const entrypoint = z.custom<Entrypoint>((value) => z.function().safeParse(value).success);
 
+const handlerObject = z.looseObject({});
+
 // The generated bootstrap calls this for the default handler and every published
 // RPC entrypoint. AsyncLocalStorage keeps the delegation local to each invocation,
 // including concurrent requests and calls made after an await.
 export const callerEntrypoint = (application: Entrypoint | Handler) => {
   const constructor = entrypoint.safeParse(application);
+
+  // An export that is neither a function nor an object, such as a helper constant or a name
+  // the module no longer exports, is no handler. workerd refuses such named exports, so it
+  // becomes one without methods instead of failing the whole app.
+  if (!constructor.success && !handlerObject.safeParse(application).success) return {};
 
   if (!constructor.success) {
     const scoped = { ...application };

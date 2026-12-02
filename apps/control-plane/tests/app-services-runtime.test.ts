@@ -2633,6 +2633,47 @@ export default { async fetch(request, env, ctx) {
         marker: "private-field",
       });
     });
+    it("serves an app whose module also exports values that are no handlers", async () => {
+      const metadata = snapshot(relayId, identityRelay).metadata;
+      // A starter's entry re-exports all of service.ts, which can include a helper value; an
+      // entry can also name an export the module no longer has.
+      await publish(identityTargetId, `${identityTarget}\nexport const helper = null;\n`, "v1", {
+        metadata: { ...metadata, entrypoints: ["Identity", "helper", "missing"] },
+      });
+      await publish(relayId, `export default {who(_arg,env,ctx){return env.FINAL.who();}};`, "v1", {
+        metadata: { ...metadata, entrypoints: ["default"] },
+        capabilities: {
+          FINAL: {
+            organizationId: "widefleet",
+            app: identityTargetId,
+            hostname: `${identityTargetId}.apps.example.test`,
+            entrypoint: "Identity",
+          },
+        },
+      });
+      await publish(
+        identitySourceId,
+        identitySource("object").replace("env.RELAY.who()", "env.RELAY.who(null)"),
+        "v1",
+        {
+          metadata: { ...metadata, web: true, entrypoints: ["default"] },
+          capabilities: {
+            RELAY: {
+              organizationId: "widefleet",
+              app: relayId,
+              hostname: `${relayId}.apps.example.test`,
+              entrypoint: "default",
+            },
+          },
+        },
+      );
+      const response = await request("/identity/who?user=bob");
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect(await response.json()).toEqual({
+        caller: { issuer: identityIssuer, subject: "bob", name: "Example User" },
+        marker: "private-field",
+      });
+    });
     it("connects the person's account in a bound connector and returns to the calling app", async () => {
       const metadata = snapshot(connectorId, connector).metadata;
       const connectorHost = `${connectorId}.apps.example.test`;
