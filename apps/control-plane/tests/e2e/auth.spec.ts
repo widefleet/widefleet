@@ -2700,8 +2700,19 @@ test.describe(`app catalog`, () => {
       await expect(
         unlisted.getByRole("link", { name: record.displayName, exact: true }),
       ).toBeVisible();
-      await page.goto("/widefleet?q=nothing-matches");
+      // Typing filters at once and keeps the search in the address for a reload.
+      const searchField = page.getByRole("searchbox", { name: "Search apps" });
+      await searchField.fill("nothing-matches");
       await expect(page.getByRole("heading", { name: "No matching apps" })).toBeVisible();
+      await expect(searchField).toBeFocused();
+      await expect(page).toHaveURL(/\/widefleet\?q=nothing-matches$/u);
+      await page.reload();
+      await expect(page.getByRole("heading", { name: "No matching apps" })).toBeVisible();
+      await page.getByRole("button", { name: "Reset search", exact: true }).click();
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      await expect(page).toHaveURL(/\/widefleet$/u);
 
       // The owner finds the unlisted app on Home and publishes it there.
       await page.goto("/widefleet");
