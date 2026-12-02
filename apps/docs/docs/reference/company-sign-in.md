@@ -1,7 +1,7 @@
 ---
 title: Company sign-in settings
 description: Configure company sign-in through the CLI or API, manage credentials and check OpenID Connect requirements.
-lastModified: 2026-11-15
+lastModified: 2026-12-02
 ---
 
 For setup through the browser, follow [Set up company sign-in](/guides/company-sign-in).
@@ -81,8 +81,8 @@ different company provider requires its own company sign-in.
 | `google`          | `https://accounts.google.com`                      | Cloud Identity API with optional user consent, direct membership only |
 | `oidc` (default)  | Your provider's issuer URL                         | The ID-token field named by `oidcConfig.mapping.extraFields.groups`   |
 
-`domain` is the company email domain, without a URL or wildcard. For Google it
-must match the user's Workspace domain. For generic OIDC, the default name, email
+`domain` lists the company email domains, separated by commas, without a URL or
+wildcard. For Google, list the domains of your Workspace whose people sign in. For generic OIDC, the default name, email
 and group fields are `name`, `email` and `groups`; its mapping is shared by workspace
 and app sign-in. Google app identity uses its standard verified email, name and
 subject claims.
