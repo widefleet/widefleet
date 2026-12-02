@@ -9024,7 +9024,25 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
   }
 
   /**
-   * List the items the signed-in person follows, in this and other libraries.
+   * Get the signed-in person's OneDrive, whose `id` `listFollowing` takes.
+   */
+  async getMyDrive(
+    input: {
+      /**
+       * Select properties to be returned
+       */
+      $select?: string[];
+      /**
+       * Expand related entities
+       */
+      $expand?: string[];
+    } = {},
+  ): Promise<SharePointResult<Drive>> {
+    return run(this.env, this.ctx.props, "getMyDrive", input);
+  }
+
+  /**
+   * List the files the signed-in person follows, in any library. `driveId` is the `id` of their OneDrive from `getMyDrive`.
    */
   async listFollowing(
     input:
@@ -9205,9 +9223,7 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
   }
 
   /**
-   * Invoke action assignSensitivityLabel
-   *
-   * Asynchronously assign a sensitivity label to a driveItem. This API is part of the Microsoft SharePoint and OneDrive APIs that perform advanced premium administrative functions, and is considered as protected. Protected APIs require you to have more validations, beyond permission and consent, before you can use them. For more information about sensitivity labels from an administrator's perspective, see Enable sensitivity labels for Office files in SharePoint and OneDrive. This API applies sensitivity labels to files at rest. Office clients don't apply watermarks, headers, or footers to files that contain the label information. For more information about sensitivity labels from an administrator's perspective, see Enable sensitivity labels for Office files in SharePoint and OneDrive.
+   * Assign a sensitivity label to a file. Microsoft bills this call; it needs metered APIs enabled for the app registration.
    *
    * Asks the user first unless their approval level is `none`.
    */

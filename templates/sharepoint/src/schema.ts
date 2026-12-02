@@ -2494,6 +2494,18 @@ export const operations = {
     pageable: false,
     change: "update",
   },
+  getMyDrive: {
+    httpMethod: "GET",
+    path: "/me/drive",
+    pathParameters: {},
+    queryParameters: { $select: ["$select", ",", false], $expand: ["$expand", ",", false] },
+    headerParameters: {},
+    body: null,
+    bodyRequired: false,
+    response: "json",
+    pageable: false,
+    change: null,
+  },
   listFollowing: {
     httpMethod: "GET",
     path: "/drives/{drive-id}/following",

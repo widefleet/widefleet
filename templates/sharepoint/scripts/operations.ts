@@ -507,9 +507,14 @@ export const operations = {
   "shares.sharedDriveItem.permission.grant": { name: "grantShare", change: "update" },
 
   // Following
+  "me.GetDrive": {
+    name: "getMyDrive",
+    description: "Get the signed-in person's OneDrive, whose `id` `listFollowing` takes.",
+  },
   "drives.ListFollowing": {
     name: "listFollowing",
-    description: "List the items the signed-in person follows, in this and other libraries.",
+    description:
+      "List the files the signed-in person follows, in any library. `driveId` is the `id` of their OneDrive from `getMyDrive`.",
   },
   "drives.drive.items.driveItem.follow": { name: "followDriveItem", change: "create" },
   "drives.drive.items.driveItem.unfollow": { name: "unfollowDriveItem", change: "delete" },
@@ -524,9 +529,13 @@ export const operations = {
     name: "extractSensitivityLabels",
     change: "update",
   },
+  // Microsoft bills this call, so it only works once the app registration's
+  // owner enables metered APIs for it with an Azure subscription.
   "drives.drive.items.driveItem.assignSensitivityLabel": {
     name: "assignSensitivityLabel",
     change: "update",
+    description:
+      "Assign a sensitivity label to a file. Microsoft bills this call; it needs metered APIs enabled for the app registration.",
   },
 
   // File analytics
