@@ -4,6 +4,7 @@ import {
   googleUsersScope,
   groupLookup,
   groupLookupResult,
+  groupMembers,
   groupSearch,
   groupSearchResult,
   peopleLookup,
@@ -232,6 +233,7 @@ const googleUsers = z.object({
 
 const googleGroup = z.object({
   groupKey: z.object({ id: z.string().min(1).max(256) }),
+  parent: z.string().optional(),
   displayName: z.string().max(512).optional(),
   description: z.string().max(4096).optional(),
 });
@@ -240,6 +242,28 @@ const googleGroups = z.object({
   groups: z.array(googleGroup).default([]),
   nextPageToken: z.string().optional(),
 });
+
+const googleMemberships = z.object({
+  memberships: z
+    .array(
+      z.object({
+        preferredMemberKey: z.object({ id: z.string().min(1).max(320) }),
+        type: z.string().optional(),
+      }),
+    )
+    .default([]),
+  nextPageToken: z.string().optional(),
+});
+
+// Google looks up one user at a time; a few at once keep a page of members quick.
+const inBatches = async <T, R>(values: T[], size: number, run: (value: T) => Promise<R>) => {
+  const results: R[] = [];
+
+  for (let start = 0; start < values.length; start += size)
+    results.push(...(await Promise.all(values.slice(start, start + size).map(run))));
+
+  return results;
+};
 
 // Google user IDs are decimal account numbers; other values cannot name a user.
 const userId = /^\d{1,64}$/;
@@ -445,6 +469,26 @@ export const createGoogleDirectory = (
     };
   };
 
+  // The resource name of the organization's group with this email address, or null.
+  const ownGroup = async (email: string) => {
+    const lookup = new URL(`${googleGroupsUrl}:lookup`);
+    lookup.searchParams.set("groupKey.id", email);
+
+    const named = await google(lookup, "groups", true);
+
+    if (named === null) return null;
+    const { name } = z.object({ name: z.string().regex(/^groups\/[^/]+$/) }).parse(named);
+
+    const entry = await google(
+      new URL(`https://cloudidentity.googleapis.com/v1/${name}`),
+      "groups",
+    );
+
+    return entry !== null && googleGroup.parse(entry).parent === `customers/${directory.customerId}`
+      ? name
+      : null;
+  };
+
   const group = ({ groupKey, displayName, description }: z.infer<typeof googleGroup>) => ({
     id: groupKey.id,
     name: displayName || groupKey.id,
@@ -533,6 +577,51 @@ export const createGoogleDirectory = (
           return groupSearchResult.parse({
             groups: result.groups.map(group),
             cursor: next ? writeCursor("groups", query.query, { token: next }) : null,
+          });
+        }),
+      // Direct members only: sign-in gives apps the groups a person belongs to directly.
+      members: (input: z.input<typeof groupMembers>) =>
+        attempt(async () => {
+          const query = groupMembers.parse(input);
+          const empty = peopleSearchResult.parse({ people: [], cursor: null });
+          const page = pageToken(query.cursor, "members", query.id);
+          const name = await ownGroup(query.id);
+
+          if (name === null) return empty;
+          const url = new URL(`https://cloudidentity.googleapis.com/v1/${name}/memberships`);
+          url.searchParams.set("view", "FULL");
+          url.searchParams.set("pageSize", String(query.limit));
+
+          if (page) url.searchParams.set("pageToken", page);
+          const answer = await google(url, "groups");
+
+          if (answer === null) return empty;
+          const result = googleMemberships.parse(answer);
+
+          // Nested groups, service accounts and the like are no people.
+          const emails = result.memberships.flatMap(({ type, preferredMemberKey }) =>
+            type === "USER" ? [preferredMemberKey.id] : [],
+          );
+
+          const people = await inBatches(emails, 10, async (email) => {
+            const found = await google(userUrl(`/${encodeURIComponent(email)}`), "users");
+
+            if (found === null) return [];
+            const user = googleUser.parse(found);
+
+            // Only the organization's own active accounts, as people search lists them.
+            return user["customerId"] === directory.customerId &&
+              user["suspended"] !== true &&
+              user["archived"] !== true
+              ? [person(user)]
+              : [];
+          });
+
+          const next = result.nextPageToken;
+
+          return peopleSearchResult.parse({
+            people: people.flat(),
+            cursor: next ? writeCursor("members", query.id, { token: next }) : null,
           });
         }),
       // Apps receive a group as its email address, which Google resolves to the group.

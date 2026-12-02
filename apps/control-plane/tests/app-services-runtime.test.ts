@@ -126,7 +126,7 @@ export default class Source extends WorkerEntrypoint {
   async askAfterBump() { await this.env.TARGET.bump(); return this.env.TARGET.ask('offer-42'); }
   root() { return this.env.WIDEFLEET_SECRETS_KEYS ?? null; }
   async keys() { const keys=this.env.WIDEFLEET_KEYS; const sealed=await keys.encrypt('tokens','provider-access'); const signature=await keys.sign('cookies','session'); return {prefix:sealed.slice(0,3), opened:new TextDecoder().decode(await keys.decrypt('tokens',sealed)), verified:await keys.verify('cookies','session',signature), forged:await keys.verify('cookies','other',signature), foreign:await this.env.TARGET.open(sealed)}; }
-  async directory() { const directory=this.env.WIDEFLEET_DIRECTORY; return {search: await directory.searchPeople({query:'Ali',limit:2}), people: await directory.getPeople({ids:['person-1','unknown']}), groupSearch: await directory.searchGroups({query:'Eink'}), groups: await directory.getGroups({ids:['group-1','unknown']})}; }
+  async directory() { const directory=this.env.WIDEFLEET_DIRECTORY; return {search: await directory.searchPeople({query:'Ali',limit:2}), people: await directory.getPeople({ids:['person-1','unknown']}), groupSearch: await directory.searchGroups({query:'Eink'}), groups: await directory.getGroups({ids:['group-1','unknown']}), members: await directory.getGroupMembers({id:'group-1'})}; }
   async identity() { return {own: await this.env.WIDEFLEET_IDENTITY.getToken('data-api', {appId: '${targetId}', organizationId: 'forged'}), target: await this.env.TARGET.identity(), key: this.env.WIDEFLEET_CONTROL_TOKEN ?? null}; }
 }`;
 
@@ -373,6 +373,7 @@ const directory = async (request, url) => {
   if (url.pathname === '/api/v1/directory/people/lookup') return Response.json({people:[alice]});
   if (url.pathname === '/api/v1/directory/groups') return Response.json({groups:[purchasing],cursor:null});
   if (url.pathname === '/api/v1/directory/groups/lookup') return Response.json({groups:[purchasing]});
+  if (url.pathname === '/api/v1/directory/groups/members') return Response.json({people:[alice],cursor:null});
   return Response.json({code:'ROUTE_NOT_FOUND',message:'Not found'},{status:404});
 };
 // Microsoft Entra and Graph for a connected directory, recording what the runtime asks.
@@ -1806,6 +1807,7 @@ export default { async fetch(request, env, ctx) {
         people: { people: [alice] },
         groupSearch: { groups: [purchasing], cursor: null },
         groups: { groups: [purchasing] },
+        members: { people: [alice], cursor: null },
       });
 
       const sent = z
@@ -1817,6 +1819,7 @@ export default { async fetch(request, env, ctx) {
         { path: "/api/v1/directory/people/lookup", body: { ids: ["person-1", "unknown"] } },
         { path: "/api/v1/directory/groups", body: { query: "Eink", limit: 20 } },
         { path: "/api/v1/directory/groups/lookup", body: { ids: ["group-1", "unknown"] } },
+        { path: "/api/v1/directory/groups/members", body: { id: "group-1", limit: 25 } },
       ]);
 
       for (const { authorization } of sent)
@@ -1857,6 +1860,8 @@ export default { async fetch(request, env, ctx) {
           people: { people: [] },
           groupSearch: { groups: [purchasing], cursor: null },
           groups: { groups: [] },
+          // The app's stored group ID names no group of the directory.
+          members: { people: [], cursor: null },
         });
 
         // Nothing reached the control plane.
@@ -1936,6 +1941,8 @@ export default { async fetch(request, env, ctx) {
             cursor: null,
           },
           groups: { groups: [] },
+          // The app's stored group ID names no group of the directory.
+          members: { people: [], cursor: null },
         });
 
         // Nothing reached the control plane.

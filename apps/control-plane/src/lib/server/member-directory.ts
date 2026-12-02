@@ -1,6 +1,6 @@
 import { picturePath } from "@platform/contracts";
 import { and, asc, eq, ilike, inArray, or } from "drizzle-orm";
-import { member, team, user } from "./auth-schema.ts";
+import { member, team, teamMember, user } from "./auth-schema.ts";
 import type { Database } from "./database.ts";
 import type { Transaction } from "./transactions.ts";
 
@@ -101,6 +101,27 @@ export const createMemberDirectory = (database: Database) => ({
       .orderBy(asc(team.name), asc(team.id))
       .limit(limit + 1)
       .offset(offset);
+  },
+  /** The verified members in one of the organization's teams, a page at a time. */
+  teamMembers: async (organizationId: string, teamId: string, offset: number, limit: number) => {
+    const rows = await database
+      .select(person)
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .innerJoin(teamMember, eq(teamMember.userId, user.id))
+      .innerJoin(team, eq(team.id, teamMember.teamId))
+      .where(
+        and(
+          verifiedMember(organizationId),
+          eq(team.id, teamId),
+          eq(team.organizationId, organizationId),
+        ),
+      )
+      .orderBy(asc(user.name), asc(user.id))
+      .limit(limit + 1)
+      .offset(offset);
+
+    return rows.map(listed);
   },
   teamsById: async (organizationId: string, ids: string[]) =>
     database

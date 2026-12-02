@@ -5,6 +5,7 @@ import { readAuthConfiguration } from "@platform/auth-proxy/worker";
 import {
   groupLookup,
   groupLookupResult,
+  groupMembers,
   groupSearch,
   groupSearchResult,
   peopleLookup,
@@ -34,7 +35,8 @@ type Body =
   | z.infer<typeof peopleSearch>
   | z.infer<typeof peopleLookup>
   | z.infer<typeof groupSearch>
-  | z.infer<typeof groupLookup>;
+  | z.infer<typeof groupLookup>
+  | z.infer<typeof groupMembers>;
 
 /**
  * `WIDEFLEET_DIRECTORY`: the people and groups of the app's organization. The runtime reads
@@ -92,6 +94,21 @@ export class AppDirectory extends WorkerEntrypoint<
       connected
         ? await read(() => connected.groups.lookup(query))
         : await this.#remote("/groups/lookup", query),
+    );
+  }
+
+  /**
+   * The people in a group, a page at a time, as apps receive the group in its members' `groups`.
+   * An unknown group has none.
+   */
+  async getGroupMembers(input: z.input<typeof groupMembers>) {
+    const query = groupMembers.parse(input);
+    const connected = await this.#source();
+
+    return peopleSearchResult.parse(
+      connected
+        ? await read(() => connected.groups.members(query))
+        : await this.#remote("/groups/members", query),
     );
   }
 

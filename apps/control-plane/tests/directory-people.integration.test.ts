@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnvironment } from "./environment.ts";
-import { member, organization, team } from "../src/lib/server/auth-schema.ts";
+import { member, organization, team, teamMember } from "../src/lib/server/auth-schema.ts";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
@@ -178,6 +178,36 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
         await groups.lookup(organizationId, { ids: [sales, foreign, "unknown", purchasing] })
       ).unwrap(),
     ).toEqual({ groups: [group(sales, "Sales"), group(purchasing, "Purchasing")] });
+
+    // A team's members are its verified members, as apps receive the team in their groups.
+    await environment.database.db.insert(teamMember).values(
+      [people.grace, people.ada, people.unverified].map((userId) => ({
+        id: crypto.randomUUID(),
+        teamId: purchasing,
+        userId,
+        createdAt: new Date(),
+      })),
+    );
+
+    const roster = (await groups.members(organizationId, { id: purchasing, limit: 1 })).unwrap();
+    expect(roster.people).toEqual([person("ada", "Ada Lovelace")]);
+
+    expect(
+      (
+        await groups.members(organizationId, {
+          id: purchasing,
+          limit: 1,
+          cursor: roster.cursor ?? "",
+        })
+      ).unwrap(),
+    ).toEqual({ people: [person("grace", "Grace Hopper")], cursor: null });
+
+    // Another organization's team and unknown teams have no members here.
+    for (const id of [foreign, "unknown"])
+      expect((await groups.members(organizationId, { id, limit: 5 })).unwrap()).toEqual({
+        people: [],
+        cursor: null,
+      });
   });
 
   it("says why a company directory cannot list its people and groups", async () => {

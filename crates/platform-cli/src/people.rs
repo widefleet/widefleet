@@ -40,10 +40,33 @@ struct Person {
     attributes: Map<String, Value>,
 }
 
+/// A page of people, as people search and group members return it.
 #[derive(Deserialize, Serialize)]
-struct SearchResult {
+pub struct Page {
     people: Vec<Person>,
     cursor: Option<String>,
+}
+
+/// Prints a page of people, with every attribute for --json.
+pub fn print(page: &Page, json_output: bool, empty: &str) -> Result<()> {
+    if json_output {
+        return super::print_json(page);
+    }
+    for person in &page.people {
+        println!(
+            "{}\t{}\t{}",
+            person.id,
+            person.name,
+            person.email.as_deref().unwrap_or("")
+        );
+    }
+    if page.people.is_empty() {
+        println!("{empty}");
+    }
+    if let Some(cursor) = &page.cursor {
+        eprintln!("More people follow. Show the next page with --cursor {cursor}");
+    }
+    Ok(())
 }
 
 pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
@@ -61,31 +84,14 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
             if let Some(cursor) = cursor {
                 parameters.push(("cursor", cursor));
             }
-            let result: SearchResult = json(
+            let result: Page = json(
                 api.authenticated(Method::GET, "/people", token)
                     .query(&parameters)
                     .send()
                     .await?,
             )
             .await?;
-            if json_output {
-                return super::print_json(&result);
-            }
-            for person in &result.people {
-                println!(
-                    "{}\t{}\t{}",
-                    person.id,
-                    person.name,
-                    person.email.as_deref().unwrap_or("")
-                );
-            }
-            if result.people.is_empty() {
-                println!("No matching people.");
-            }
-            if let Some(cursor) = &result.cursor {
-                eprintln!("More people match. Show the next page with --cursor {cursor}");
-            }
-            Ok(())
+            print(&result, json_output, "No matching people.")
         }
     }
 }
