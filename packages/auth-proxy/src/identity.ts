@@ -113,9 +113,15 @@ export const providerIdentity = async (
   if (tokenIssuer !== issuer(provider) || claims["email_verified"] === false)
     throw new Error("The company identity is not trusted");
 
+  // Google names the managing Workspace's primary domain in `hd`, also for an address on one
+  // of its secondary domains. Both domains must be company domains of the organization.
+  const address = z.email().safeParse(claims["email"]).data?.toLowerCase();
+
   if (
     provider.type === "google" &&
-    (!emailDomains.some((domain) => domain === claims["hd"]) || claims["email_verified"] !== true)
+    (!emailDomains.some((domain) => domain === claims["hd"]) ||
+      claims["email_verified"] !== true ||
+      !emailDomains.includes(address?.slice(address.lastIndexOf("@") + 1) ?? ""))
   )
     throw new APIError("UNAUTHORIZED", {
       message: "The identity is not a verified Workspace account in this domain",

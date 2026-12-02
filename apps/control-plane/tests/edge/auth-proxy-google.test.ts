@@ -134,7 +134,7 @@ describe("Google Workspace app identity", () => {
     expect(location.searchParams.get("prompt")).toBe("consent");
     // Google's account chooser narrows to the one domain, or to any Workspace account.
     expect(location.searchParams.get("hd")).toBe(
-      configuration.emailDomains?.length === 1 ? "example.test" : "*",
+      configuration.emailDomains?.length === 1 ? configuration.emailDomains[0] : "*",
     );
     expect(location.searchParams.get("scope")).not.toContain("offline_access");
     expect(location.searchParams.get("scope")?.includes(googleGroupsScope)).toBe(
@@ -213,16 +213,22 @@ describe("Google Workspace app identity", () => {
     },
   );
 
-  it("admits every verified domain of a Workspace with several", async () => {
+  it("admits addresses on each company domain of a Workspace with several", async () => {
+    // Google names the Workspace's primary domain in `hd`, also for a secondary domain's address.
+    idp.settings.email = "user@second.test";
     configuration.emailDomains = ["example.test", "second.test"];
 
     try {
-      workspaceDomain = "second.test";
       expect((await login()).headers.get("location")).toBe(app);
-      workspaceDomain = "other-company.test";
+      // A secondary domain that is not, or no longer, a company domain stays out.
+      configuration.emailDomains = ["example.test"];
+      expect((await login()).headers.get("location")).not.toBe(app);
+      // So does the Workspace itself when its primary domain is not a company domain.
+      configuration.emailDomains = ["second.test"];
       expect((await login()).headers.get("location")).not.toBe(app);
     } finally {
       configuration.emailDomains = ["example.test"];
+      idp.settings.email = "user@example.test";
     }
   });
 
