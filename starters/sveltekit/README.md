@@ -90,9 +90,9 @@ A browser grant allows connections and resource loading, including scripts/style
 
 ## Node.js compatibility
 
-Node.js compatibility is on by default, as in Cloudflare Workers with a `compatibility_date` of `2026-08-04` or later. Node builtins such as `node:buffer`, `node:crypto` and bare imports such as `path` come from the runtime. npm dependencies are bundled locally, Worker package export conditions are enabled, and bundled CommonJS dependencies can require runtime builtins.
+Node.js built-ins such as `node:buffer`, `node:crypto` and `path` work without extra configuration, also in npm dependencies.
 
-See [Node.js compatibility](https://widefleet.com/docs/reference/runtime-compatibility#nodejs-compatibility) for the supported API surface and runtime differences. The agent deploys the code bundled locally.
+See [Node.js compatibility](https://widefleet.com/docs/reference/runtime-compatibility#nodejs-compatibility) for the supported APIs.
 
 The platform validates app snapshots before activation. Rejected updates retain the serving version; interrupted installations are recovered by the executor before subsequent work.
 
