@@ -21,14 +21,15 @@ forwards their identity, and a template uses their own connected account.
 A template's methods return a `status`:
 
 - `connected`: `data` holds the result.
-- `connection_required` or `reconnect_required`: the person has not connected their
-  account yet. Show `connectUrl` as a link instead of an error; the person connects
-  there and comes back to the app.
+- `connection_required`, `reconnect_required` or `permission_required`: the person has
+  not connected their account yet, or must connect it again or grant more access. Show
+  `connectUrl` as a link instead of an error; the person connects there and comes back
+  to the app.
+- `declined`: the method changes data, Widefleet asked the person to approve it, and
+  they declined, so nothing ran.
 
-A method that changes data can ask the person first and return
-`resultType: "input_required"` instead. Show its `inputRequests` in the app, then call
-the same method again with the answers and the unchanged `requestState`:
-`env.GMAIL.withInput({ inputResponses, requestState }).messagesSend(...)`.
+Widefleet asks for such approvals itself, on the person's open pages of the app; the
+app only receives the final result.
 
 Details: https://widefleet.com/docs/guides/app-templates.md#use-from-agents-and-apps and
 https://widefleet.com/docs/guides/app-services.md
@@ -48,7 +49,9 @@ https://widefleet.com/docs/guides/app-services.md
 ## Templates for new services
 
 When you build a template for a service yourself, `WIDEFLEET_OAUTH` connects each
-person's own account through the installation's managed OAuth client. It is present
-only when the installation offers one; check for it before use. Its `request` method
-takes an `action`: `configuration`, `authorize`, `exchange`, `refresh` or `revoke`.
-Ordinary apps call the template instead.
+person's own account through a managed OAuth client of the installation. Its `request`
+method takes an `action`: `configuration`, `authorize`, `exchange`, `refresh` or
+`revoke`. The binding is missing when the installation offers no managed OAuth, and
+`request({ action: "configuration", client })` returns `null` when it offers none for
+that service; fall back to the user's own OAuth client in secrets then. Ordinary apps
+call the template instead.

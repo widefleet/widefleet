@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { once } from "node:events";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -801,7 +801,14 @@ export default { async fetch(request, env, ctx) {
         .parse(await send("skills/list", {}))
         .result.skills.map(({ uri }) => uri);
 
-      expect(listedSkills.toSorted()).toEqual([skillUri, "skill://connections/SKILL.md"]);
+      // Every skill in the repository's skills directory, and nothing else.
+      const skillNames = (await readdir(join(root, "skills"), { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory())
+        .map(({ name }) => name)
+        .toSorted();
+
+      expect(skillNames).toContain("apps");
+      expect(listedSkills.toSorted()).toEqual(skillNames.map((name) => `skill://${name}/SKILL.md`));
 
       expect(await send("resources/read", { uri: skillUri })).toMatchObject({
         result: { contents: [{ uri: skillUri, text: skill }] },
@@ -813,7 +820,7 @@ export default { async fetch(request, env, ctx) {
           .parse(JSON.parse((await rpc("skills", {})).content[0]?.text ?? "null"))
           .skills.map(({ name }) => name)
           .toSorted(),
-      ).toEqual(["apps", "connections"]);
+      ).toEqual(skillNames);
 
       expect(
         JSON.parse((await rpc("skills", { name: "apps" })).content[0]?.text ?? "null"),
@@ -1794,7 +1801,7 @@ export default { async fetch(request, env, ctx) {
           (event) =>
             event.properties["$mcp_tool_name"] === "skills" &&
             event.properties["$mcp_error_message"] ===
-              'Unknown skill "widefleet". Available: apps, connections',
+              `Unknown skill "widefleet". Available: ${skillNames.join(", ")}`,
         ),
       ).toHaveLength(1);
 

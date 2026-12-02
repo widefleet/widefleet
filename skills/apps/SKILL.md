@@ -58,14 +58,15 @@ directory uses the same IDs:
 - When the user names the group for part of the app, find its ID with `searchGroups`
   and put it in the code.
 - Check the person's groups in server code for every protected action, not only by
-  hiding pages. Changed group memberships reach an app at the person's next sign-in.
+  hiding pages. Changed group memberships reach the app when Widefleet next checks the
+  person's sign-in, at the latest when their provider's token expires.
 
 Details: https://widefleet.com/docs/guides/app-development.md#people-and-groups
 
 ## Phones and desktops
 
-Every app is a web app that colleagues can also install on iPhone, iPad, Android, Mac
-and Windows, where it opens from its own icon. When the user wants a mobile or desktop
-app, build a Widefleet app with pages that work on small screens instead of proposing a
-native app with a separate backend:
+Every app with pages is a web app that colleagues can also install on iPhone, iPad,
+Android, Mac and Windows, where it opens from its own icon. When the user wants a mobile
+or desktop app, build a Widefleet app with pages that work on small screens instead of
+proposing a native app with a separate backend:
 https://widefleet.com/docs/guides/install-apps.md

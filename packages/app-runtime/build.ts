@@ -92,6 +92,7 @@ const skills = Object.fromEntries(
   await Promise.all(
     (await readdir(skillDirectory, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
+      .toSorted((left, right) => left.name.localeCompare(right.name))
       .map(
         async ({ name }) =>
           [name, await readFile(new URL(`${name}/SKILL.md`, skillDirectory), "utf8")] as const,
