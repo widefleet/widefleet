@@ -253,6 +253,7 @@ describe("Operator-trusted self-hosted SSO", () => {
     await linkCompanyAccount(environment.database.db, principal().id);
     await environment.settings.activateSso(principal());
     expect(environment.authControl.read().configuration?.clientId).toBe("app-login");
+    expect(environment.authControl.read().configuration).not.toHaveProperty("directory");
 
     const configuration = {
       ...environment.configuration,
@@ -278,6 +279,8 @@ describe("Operator-trusted self-hosted SSO", () => {
         issuer: `${origin}/api/auth`,
       });
       expect(installed?.clientId).not.toBe("app-login");
+      // Apps signing in through Widefleet read its members, which the control plane answers.
+      expect(installed?.directory).toEqual({ source: "members" });
     } else {
       expect(installed).toBeNull();
       expect(await settings.read(principal())).toMatchObject({

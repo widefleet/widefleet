@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { signAppDirectory } from "@platform/auth-proxy/app-directory";
 import { decodeMcpLogin, mcpLoginKey } from "@platform/auth-proxy/mcp-login";
+import { readAuthConfiguration } from "@platform/auth-proxy/worker";
 import {
   groupLookup,
   groupLookupResult,
@@ -11,6 +12,12 @@ import {
   peopleSearch,
   peopleSearchResult,
 } from "@platform/contracts";
+import {
+  type AccessToken,
+  createEntraDirectory,
+  DirectoryError,
+  unavailableReason,
+} from "@platform/directory";
 import { z } from "zod";
 import { requireOrganizationAvailability } from "./availability.ts";
 import { servingApp } from "./hosts.ts";
@@ -18,10 +25,22 @@ import type { ParentEnvironment } from "./types.ts";
 
 const failure = z.object({ message: z.string() });
 
+// Graph tokens of connected directories in this isolate, per organization and published
+// configuration. Only finished tokens are shared, never a request still in flight.
+const tokens = new Map<string, { revision: string; token: AccessToken }>();
+
+type Body =
+  | z.infer<typeof peopleSearch>
+  | z.infer<typeof peopleLookup>
+  | z.infer<typeof groupSearch>
+  | z.infer<typeof groupLookup>;
+
 /**
- * `WIDEFLEET_DIRECTORY`: the people and groups of the app's organization, from its company
- * directory, or its members and teams when apps sign in through Widefleet. The control plane answers; this
- * entrypoint vouches for the app with a statement the edge verifies.
+ * `WIDEFLEET_DIRECTORY`: the people and groups of the app's organization. The runtime reads
+ * a connected Entra directory from Microsoft Graph itself, with the connection the
+ * organization's sign-in publication carries. Widefleet's own members and teams come from
+ * the control plane, which is the identity provider of organizations signing in through
+ * Widefleet; this entrypoint vouches for the app there with a statement the edge verifies.
  */
 export class AppDirectory extends WorkerEntrypoint<
   ParentEnvironment,
@@ -29,34 +48,50 @@ export class AppDirectory extends WorkerEntrypoint<
 > {
   /** People whose name or email address matches `query`, or everyone, a page at a time. */
   async searchPeople(input: z.input<typeof peopleSearch> = {}) {
-    return peopleSearchResult.parse(await this.#request("/people", peopleSearch.parse(input)));
+    const query = peopleSearch.parse(input);
+    const entra = await this.#source("people");
+
+    return peopleSearchResult.parse(
+      entra ? await read(() => entra.people.search(query)) : await this.#remote("/people", query),
+    );
   }
 
   /** The people with these IDs, as apps receive them as user IDs; unknown IDs are left out. */
   async getPeople(input: z.input<typeof peopleLookup>) {
+    const query = peopleLookup.parse(input);
+    const entra = await this.#source("people");
+
     return peopleLookupResult.parse(
-      await this.#request("/people/lookup", peopleLookup.parse(input)),
+      entra
+        ? await read(() => entra.people.lookup(query))
+        : await this.#remote("/people/lookup", query),
     );
   }
 
   /** Groups whose name matches `query`, or all groups, a page at a time. */
   async searchGroups(input: z.input<typeof groupSearch> = {}) {
-    return groupSearchResult.parse(await this.#request("/groups", groupSearch.parse(input)));
+    const query = groupSearch.parse(input);
+    const entra = await this.#source("groups");
+
+    return groupSearchResult.parse(
+      entra ? await read(() => entra.groups.search(query)) : await this.#remote("/groups", query),
+    );
   }
 
   /** The groups with these IDs, as apps receive them in `groups`; unknown IDs are left out. */
   async getGroups(input: z.input<typeof groupLookup>) {
-    return groupLookupResult.parse(await this.#request("/groups/lookup", groupLookup.parse(input)));
+    const query = groupLookup.parse(input);
+    const entra = await this.#source("groups");
+
+    return groupLookupResult.parse(
+      entra
+        ? await read(() => entra.groups.lookup(query))
+        : await this.#remote("/groups/lookup", query),
+    );
   }
 
-  async #request(
-    path: string,
-    body:
-      | z.infer<typeof peopleSearch>
-      | z.infer<typeof peopleLookup>
-      | z.infer<typeof groupSearch>
-      | z.infer<typeof groupLookup>,
-  ) {
+  // The connected Entra directory, or null when Widefleet's members answer.
+  async #source(list: "people" | "groups") {
     const { appId, organizationId, hostname } = this.ctx.props;
     await requireOrganizationAvailability(this.env, organizationId);
 
@@ -64,6 +99,45 @@ export class AppDirectory extends WorkerEntrypoint<
 
     if (!app || app.appId !== appId || app.organizationId !== organizationId)
       throw new Error("The app is not available");
+
+    const installed = await readAuthConfiguration(this.env, organizationId);
+
+    if (!installed) throw new Error("The directory is not available yet");
+    const { revision, configuration } = installed;
+    const { directory, provider } = configuration;
+
+    if (directory?.source === "members") return null;
+
+    if (directory?.source !== "entra" || provider.type !== "entra")
+      throw new Error(unavailableReason(provider.type, list));
+
+    return createEntraDirectory(
+      {
+        authority: provider.authority,
+        tenantId: provider.tenantId,
+        label: provider.label,
+        clientId: directory.clientId,
+        clientSecret: directory.clientSecret,
+        fields: directory.fields,
+      },
+      {
+        tokens: {
+          read: () => {
+            const cached = tokens.get(organizationId);
+
+            return cached?.revision === revision ? cached.token : undefined;
+          },
+          write: (token) => {
+            if (token) tokens.set(organizationId, { revision, token });
+            else tokens.delete(organizationId);
+          },
+        },
+      },
+    );
+  }
+
+  async #remote(path: string, body: Body) {
+    const { appId, organizationId } = this.ctx.props;
 
     // Every organization's sign-in publication names the control plane's address.
     const login = await this.env.AUTH_CONFIG.get(mcpLoginKey);
@@ -91,3 +165,16 @@ export class AppDirectory extends WorkerEntrypoint<
     return z.json().parse(await response.json());
   }
 }
+
+// Apps receive the directory's own explanation, as agents do, and never upstream details.
+const read = async <T>(run: () => Promise<T>) => {
+  try {
+    return await run();
+  } catch (cause) {
+    throw new Error(
+      cause instanceof DirectoryError
+        ? cause.message
+        : "The company directory could not be queried. Try again or ask an administrator to check the connection.",
+    );
+  }
+};

@@ -198,6 +198,9 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
     let native: ReturnType<typeof spawn> | undefined;
     let origin: string;
     let identityIssuer: string;
+    // The organization's publication with a connected Entra directory, which apps read themselves.
+    let entraConfiguration: string;
+    let membersConfiguration: string;
     const analytics: z.infer<typeof analyticsEvent>[] = [];
 
     // Receives the runtime's PostHog batches instead of the real ingestion endpoint.
@@ -240,6 +243,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
         | { app: string | null }
         | { token: string }
         | { key: string; value: string }
+        | { configuration: string }
         | z.infer<typeof runtimeRekeyInput>,
       headers: Record<string, string> = {},
     ) =>
@@ -283,7 +287,29 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
         identity.configuration.provider.type === "oidc"
           ? identity.configuration.provider.issuer
           : "";
-      const encrypted = await encodeConfiguration(token, identity.configuration);
+      // Apps sign in through Widefleet here, so their directory is its members.
+
+      const encrypted = await encodeConfiguration(token, {
+        ...identity.configuration,
+        directory: { source: "members" },
+      });
+
+      membersConfiguration = encrypted;
+      entraConfiguration = await encodeConfiguration(token, {
+        ...identity.configuration,
+        provider: {
+          type: "entra",
+          tenantId: "00000000-0000-4000-8000-000000000001",
+          authority: "https://login.example.test",
+          label: "Microsoft",
+        },
+        directory: {
+          source: "entra",
+          clientId: "directory",
+          clientSecret: "directory-secret",
+          fields: [{ name: "personnelNumber", source: "employeeId" }],
+        },
+      });
       await writeFile(
         join(directory, "runtime.js"),
         await readFile(join(root, "packages/app-runtime/dist/loader.js")),
@@ -330,6 +356,14 @@ const directory = async (request, url) => {
   if (url.pathname === '/api/v1/directory/groups/lookup') return Response.json({groups:[purchasing]});
   return Response.json({code:'ROUTE_NOT_FOUND',message:'Not found'},{status:404});
 };
+// Microsoft Entra and Graph for a connected directory, recording what the runtime asks.
+const graph = async (request, url) => {
+  const body = url.origin === 'https://login.example.test' ? Object.fromEntries(new URLSearchParams(await request.text())) : null;
+  await workers.env.STATE.put('graph/'+String(Date.now()).padStart(16,'0')+'-'+crypto.randomUUID(), JSON.stringify({url:url.href,authorization:request.headers.get('authorization'),body}));
+  if (url.origin === 'https://login.example.test') return Response.json({access_token:'graph-token',expires_in:3600});
+  if (url.pathname === '/v1.0/users') return Response.json({value:[{id:'00000000-0000-4000-8000-000000000021',displayName:'Alice Example',mail:'alice@example.test',jobTitle:'Engineer',department:null,employeeId:'4711'}]});
+  return Response.json({value:[{id:'00000000-0000-4000-8000-000000000011',displayName:'Einkauf',description:null}]});
+};
 globalThis.fetch = (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -337,6 +371,7 @@ globalThis.fetch = (input, init) => {
   if (url.origin === 'https://platform.example.test' && url.pathname.startsWith('/api/v1/mcp')) return management(request, url);
   if (url.origin === 'https://platform.example.test' && url.pathname.startsWith('/api/v1/directory/')) return directory(request, url);
   if (url.origin === 'https://login.microsoftonline.com') return Promise.resolve(Response.json({error: 'invalid_tenant'}, {status: 400}));
+  if (url.origin === 'https://login.example.test' || url.origin === 'https://graph.microsoft.com') return graph(request, url);
   return originalFetch(url.origin === 'https://eu.i.posthog.com' ? new Request('http://127.0.0.1:${analyticsPort}'+url.pathname, request) : request);
 };
 ${executionRecorder}
@@ -363,6 +398,8 @@ export default { async fetch(request, env, ctx) {
       return runtime.fetch(new Request('https://mcp.apps.example.test'+url.pathname,request),{...env,WIDEFLEET_LOADER:loader,AUTH_CONFIG:routes},ctx);
     }
     if(url.pathname === '/publish-during-next-scan') { publishDuringScan=await request.json(); return Response.json(true); }
+    if(url.pathname === '/auth-configuration') { const {configuration}=await request.json(); await env.AUTH_CONFIG.put('organizations/widefleet/configuration',configuration); return Response.json(true); }
+    if(url.pathname === '/graph-requests') { const listed=[]; for(const {name} of (await env.STATE.list({prefix:'graph/'})).keys) { listed.push(JSON.parse(await env.STATE.get(name))); await env.STATE.delete(name); } return Response.json(listed); }
     if(url.pathname === '/directory-requests') { const listed=[]; for(const {name} of (await env.STATE.list({prefix:'directory/'})).keys) { listed.push(JSON.parse(await env.STATE.get(name))); await env.STATE.delete(name); } return Response.json(listed); }
     if(url.pathname === '/management-requests') { const listed=[]; for(const {name} of (await env.STATE.list({prefix:'management/'})).keys) { listed.push(JSON.parse(await env.STATE.get(name))); await env.STATE.delete(name); } return Response.json(listed); }
     if(url.pathname === '/drop-workers') { droppedApp=(await request.json()).app; return Response.json(true); }
@@ -1757,6 +1794,79 @@ export default { async fetch(request, env, ctx) {
         expect(
           await verifyAppDirectory(token, authorization.replace(/^Bearer /u, "")),
         ).toMatchObject({ organizationId: "widefleet", appId: sourceId });
+    });
+
+    it("reads a connected Entra directory from Microsoft Graph without the control plane", async () => {
+      expect(
+        (await request("/auth-configuration", { configuration: entraConfiguration })).status,
+      ).toBe(200);
+
+      try {
+        const response = await request("/directory");
+        expect(response.status, await response.clone().text()).toBe(200);
+
+        const alice = {
+          id: "00000000-0000-4000-8000-000000000021",
+          name: "Alice Example",
+          email: "alice@example.test",
+          jobTitle: "Engineer",
+          department: null,
+          picture: "/oauth2/pictures/00000000-0000-4000-8000-000000000021",
+          fields: { personnelNumber: "4711" },
+        };
+
+        const purchasing = {
+          id: "00000000-0000-4000-8000-000000000011",
+          name: "Einkauf",
+          description: null,
+          source: "Microsoft",
+        };
+
+        // The app's stored IDs are not Entra object IDs, so their lookups find nobody.
+        expect(await response.json()).toEqual({
+          search: { people: [alice], cursor: null },
+          people: { people: [] },
+          groupSearch: { groups: [purchasing], cursor: null },
+          groups: { groups: [] },
+        });
+
+        // Nothing reached the control plane.
+        expect(await (await request("/directory-requests")).json()).toEqual([]);
+
+        const sent = z
+          .array(
+            z.object({ url: z.string(), authorization: z.string().nullable(), body: z.json() }),
+          )
+          .parse(await (await request("/graph-requests")).json());
+
+        const tokenRequests = sent.filter(({ url }) =>
+          url.startsWith("https://login.example.test/"),
+        );
+
+        expect(tokenRequests.map(({ url, body }) => ({ url, body }))).toEqual([
+          {
+            url: "https://login.example.test/00000000-0000-4000-8000-000000000001/oauth2/v2.0/token",
+            body: {
+              grant_type: "client_credentials",
+              client_id: "directory",
+              client_secret: "directory-secret",
+              scope: "https://graph.microsoft.com/.default",
+            },
+          },
+        ]);
+
+        const reads = sent.filter(({ url }) => url.startsWith("https://graph.microsoft.com/"));
+        expect(reads.map(({ url }) => new URL(url).pathname)).toEqual([
+          "/v1.0/users",
+          "/v1.0/groups",
+        ]);
+        expect(new Set(reads.map(({ authorization }) => authorization))).toEqual(
+          new Set(["Bearer graph-token"]),
+        );
+        expect(new URL(reads[0]?.url ?? "").searchParams.get("$select")).toContain("employeeId");
+      } finally {
+        await request("/auth-configuration", { configuration: membersConfiguration });
+      }
     });
 
     it("issues app and service tokens with public verification and no control plane, including concurrent cold calls", async () => {

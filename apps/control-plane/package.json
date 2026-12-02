@@ -75,6 +75,7 @@
     "@platform/app-runtime": "workspace:*",
     "@platform/auth-proxy": "workspace:*",
     "@platform/contracts": "workspace:*",
+    "@platform/directory": "workspace:*",
     "@platform/ui": "workspace:*",
     "better-auth": "1.7.27",
     "better-result": "3.0.1",

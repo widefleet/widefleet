@@ -1,0 +1,18 @@
+{
+  "name": "@platform/directory",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform/contracts": "workspace:*",
+    "jose": "6.2.10",
+    "zod": "4.6.5"
+  }
+}

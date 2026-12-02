@@ -186,14 +186,28 @@ const createOrganizationSettingsService = (
                     .map((entry) => entry.domain)
                 : [];
 
+              // Apps read Widefleet's members, or the connected Entra directory themselves.
+              const directory = !current.identity
+                ? { source: "members" as const }
+                : identity.provider.type === "entra" && identity.directory
+                  ? {
+                      source: "entra" as const,
+                      clientId: identity.directory.clientId,
+                      clientSecret: identity.directory.clientSecret,
+                      fields: identity.directory.fields,
+                    }
+                  : undefined;
+
               expectedRevision = await appSignIn.revision(
                 identity,
                 secret,
                 company?.name,
                 emailDomains,
+                directory,
               );
 
-              if (publish) await appSignIn.publish(identity, secret, company?.name, emailDomains);
+              if (publish)
+                await appSignIn.publish(identity, secret, company?.name, emailDomains, directory);
             } else if (publish) {
               // With no admitted provider or fallback, remove any earlier grant.
               // Skipping publication would leave app sign-in using stale trust.
