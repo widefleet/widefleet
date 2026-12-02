@@ -2633,6 +2633,52 @@ export default { async fetch(request, env, ctx) {
         marker: "private-field",
       });
     });
+    it("names a missing entrypoint when the app starts and keeps other exported values", async () => {
+      const metadata = snapshot(relayId, identityRelay).metadata;
+      // A plain exported value next to the API keeps working, as before.
+      await publish(identityTargetId, `${identityTarget}\nexport const VERSION = 1;\n`, "v1", {
+        metadata: { ...metadata, entrypoints: ["Identity", "VERSION"] },
+      });
+      await publish(relayId, `export default {who(_arg,env,ctx){return env.FINAL.who();}};`, "v1", {
+        metadata: { ...metadata, entrypoints: ["default"] },
+        capabilities: {
+          FINAL: {
+            organizationId: "widefleet",
+            app: identityTargetId,
+            hostname: `${identityTargetId}.apps.example.test`,
+            entrypoint: "Identity",
+          },
+        },
+      });
+      await publish(
+        identitySourceId,
+        identitySource("object").replace("env.RELAY.who()", "env.RELAY.who(null)"),
+        "v1",
+        {
+          metadata: { ...metadata, web: true, entrypoints: ["default"] },
+          capabilities: {
+            RELAY: {
+              organizationId: "widefleet",
+              app: relayId,
+              hostname: `${relayId}.apps.example.test`,
+              entrypoint: "default",
+            },
+          },
+        },
+      );
+      const response = await request("/identity/who?user=bob");
+      expect(response.status, await response.clone().text()).toBe(200);
+
+      // An entrypoint the main module has no value for, such as a renamed class that the entry
+      // still re-exports, fails the start with its name.
+      await publish(identityTargetId, identityTarget, "v1", {
+        metadata: { ...metadata, entrypoints: ["Identity", "Notes"] },
+      });
+      const missing = await request("/identity/who?user=bob");
+
+      expect(missing.status).not.toBe(200);
+      expect(await missing.text()).toContain('no value for the named export "Notes"');
+    });
     it("connects the person's account in a bound connector and returns to the calling app", async () => {
       const metadata = snapshot(connectorId, connector).metadata;
       const connectorHost = `${connectorId}.apps.example.test`;
