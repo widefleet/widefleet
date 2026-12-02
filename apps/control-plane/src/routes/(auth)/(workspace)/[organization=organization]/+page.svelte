@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { Button, buttonVariants } from "@platform/ui/button";
   import * as DropdownMenu from "@platform/ui/dropdown-menu";
+  import * as Popover from "@platform/ui/popover";
   import { toast } from "@platform/ui/sonner";
   import { failureMessage } from "#lib/sso-setup.svelte";
   import { Input } from "@platform/ui/input";
@@ -15,6 +16,7 @@
   import Search from "@lucide/svelte/icons/search";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import EyeOff from "@lucide/svelte/icons/eye-off";
+  import Info from "@lucide/svelte/icons/info";
   import { onMount } from "svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
   import { getWorkspace } from "#lib/workspace.remote";
@@ -57,13 +59,15 @@
 
   const search = $derived((page.url.searchParams.get("q") ?? "").trim().slice(0, 200));
 
-  const matches = $derived(
-    apps.filter((app) =>
-      `${app.displayName} ${app.description ?? ""} ${app.hostname}`
-        .toLocaleLowerCase("en")
-        .includes(search.toLocaleLowerCase("en")),
-    ),
-  );
+  // One search covers both sections.
+  const found = (app: { displayName: string; description: string | null; hostname: string }) =>
+    `${app.displayName} ${app.description ?? ""} ${app.hostname}`
+      .toLocaleLowerCase("en")
+      .includes(search.toLocaleLowerCase("en"));
+
+  const matches = $derived(apps.filter(found));
+
+  const unlistedMatches = $derived(unlisted.filter(found));
 
   // The newest unlisted apps lead; the others wait behind Show all, which the browser remembers.
   const expandedKey = "widefleet:home-unlisted-expanded";
@@ -88,7 +92,10 @@
     }
   };
 
-  const shownUnlisted = $derived(expanded ? unlisted : unlisted.slice(0, 3));
+  // A search shows every unlisted match, so older apps can be found too.
+  const shownUnlisted = $derived(
+    search || expanded ? unlistedMatches : unlistedMatches.slice(0, 3),
+  );
 
   // Each save returns both lists whole, so saves run one after another in the order they were
   // chosen. An earlier answer cannot then undo a later choice, also for another app.
@@ -215,80 +222,101 @@
 {/snippet}
 
 <svelte:head><title>Home · Widefleet</title></svelte:head>
-<PageHeading title="Home" />
-{#if unlisted.length}
-  <section aria-labelledby="unlisted-heading" class="mt-8">
-    <div class="flex items-center justify-between gap-4">
-      <div class="flex min-w-0 items-center gap-3">
-        <h2 id="unlisted-heading" class="flex items-center gap-2 text-sm font-medium">
-          <EyeOff class="text-muted-foreground size-3.5" />Unlisted<span
-            class="text-muted-foreground font-normal">{unlisted.length}</span
+<PageHeading title="Home">
+  <form method="GET" role="search" class="flex w-full gap-2 sm:w-auto">
+    <Input
+      type="search"
+      name="q"
+      value={search}
+      maxlength={200}
+      placeholder="Search apps …"
+      aria-label="Search apps"
+      class="sm:w-64"
+    />
+    <Button type="submit" variant="outline"
+      ><Search /><span class="sr-only sm:not-sr-only">Search</span></Button
+    >
+  </form>
+</PageHeading>
+{#if search && !matches.length && !unlistedMatches.length}
+  <EmptyState title="No matching apps" description="Try another search or show all apps again."
+    >{#snippet icon()}<Search />{/snippet}<Button href={workspace.path("/")} variant="outline"
+      >Reset search</Button
+    ></EmptyState
+  >
+{:else}
+  {#if unlistedMatches.length}
+    <section aria-labelledby="unlisted-heading" class="mt-8">
+      <div class="flex min-h-8 items-center justify-between gap-4">
+        <div class="flex items-center gap-1">
+          <h2 id="unlisted-heading" class="flex items-center gap-2 text-sm font-medium">
+            <EyeOff class="text-muted-foreground size-3.5" />Unlisted<span
+              class="text-muted-foreground font-normal">{unlistedMatches.length}</span
+            >
+          </h2>
+          <Popover.Root>
+            <Popover.Trigger
+              openOnHover
+              class={buttonVariants({
+                variant: "ghost",
+                size: "icon-sm",
+                class: "text-muted-foreground",
+              })}
+              aria-label="About unlisted apps"><Info /></Popover.Trigger
+            >
+            <Popover.Content align="start" class="text-muted-foreground text-xs/5">
+              <p>Unlisted apps open through their link.</p>
+              <p>Publish an app to show it on Home for everyone in {organizationName}.</p>
+              <p>Either way, app access decides who can open it.</p>
+            </Popover.Content>
+          </Popover.Root>
+        </div>
+        {#if !search && unlisted.length > 3}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="text-muted-foreground"
+            aria-expanded={expanded}
+            onclick={toggleExpanded}>{expanded ? "Show less" : "Show all"}</Button
           >
-        </h2>
-        <p class="text-muted-foreground hidden text-xs sm:block">Only people with the link</p>
+        {/if}
       </div>
-      {#if unlisted.length > 3}
-        <Button
-          variant="ghost"
-          size="sm"
-          class="text-muted-foreground -my-1"
-          aria-expanded={expanded}
-          onclick={toggleExpanded}>{expanded ? "Show less" : "Show all"}</Button
+      <ul class="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {#each shownUnlisted as app (app.id)}{@render card(app, app)}{/each}
+      </ul>
+    </section>
+  {/if}
+  {#if !search || matches.length}
+    <section aria-labelledby="published-heading" class={unlistedMatches.length ? "mt-12" : "mt-8"}>
+      <h2
+        id="published-heading"
+        class="flex min-h-8 items-center gap-2 border-b pb-3 text-sm font-medium"
+      >
+        {organizationName}<span class="text-muted-foreground font-normal">{matches.length}</span>
+      </h2>
+      {#if matches.length}
+        <ul class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {#each matches as app (app.id)}{@render card(app, null)}{/each}
+        </ul>
+      {:else if unlisted.length}
+        <p
+          class="text-muted-foreground mt-6 rounded-xl border border-dashed px-6 py-10 text-center text-sm"
+        >
+          Nothing published yet
+        </p>
+      {:else}
+        <EmptyState
+          title="No apps to discover yet"
+          description="Apps appear here once their owners publish them. Build the first one with your AI assistant."
+          >{#snippet icon()}<LayoutGrid />{/snippet}
+          <div class="flex flex-wrap justify-center gap-2">
+            <Button href={workspace.path("/assistant")}>Connect your AI assistant</Button><Button
+              href={workspace.path("/apps")}
+              variant="outline">Go to Manage</Button
+            >
+          </div></EmptyState
         >
       {/if}
-    </div>
-    <ul class="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {#each shownUnlisted as app (app.id)}{@render card(app, app)}{/each}
-    </ul>
-  </section>
-{/if}
-<section aria-labelledby="published-heading" class={unlisted.length ? "mt-12" : "mt-8"}>
-  <div class="flex flex-wrap items-center justify-between gap-4 border-b pb-3">
-    <h2 id="published-heading" class="flex items-center gap-2 text-sm font-medium">
-      {organizationName}<span class="text-muted-foreground font-normal">{apps.length}</span>
-    </h2>
-    <form method="GET" role="search" class="flex w-full gap-2 sm:w-auto">
-      <Input
-        type="search"
-        name="q"
-        value={search}
-        maxlength={200}
-        placeholder="Search apps …"
-        aria-label="Search apps"
-        class="sm:w-64"
-      />
-      <Button type="submit" variant="outline"
-        ><Search /><span class="sr-only sm:not-sr-only">Search</span></Button
-      >
-    </form>
-  </div>
-  {#if apps.length === 0 && unlisted.length}
-    <p
-      class="text-muted-foreground mt-6 rounded-xl border border-dashed px-6 py-10 text-center text-sm"
-    >
-      Nothing published yet
-    </p>
-  {:else if apps.length === 0}
-    <EmptyState
-      title="No apps to discover yet"
-      description="Apps appear here once their owners publish them. Build the first one with your AI assistant."
-      >{#snippet icon()}<LayoutGrid />{/snippet}
-      <div class="flex flex-wrap justify-center gap-2">
-        <Button href={workspace.path("/assistant")}>Connect your AI assistant</Button><Button
-          href={workspace.path("/apps")}
-          variant="outline">Go to Manage</Button
-        >
-      </div></EmptyState
-    >
-  {:else if matches.length === 0}
-    <EmptyState title="No matching apps" description="Try another search or show all apps again."
-      >{#snippet icon()}<Search />{/snippet}<Button href={workspace.path("/")} variant="outline"
-        >Reset search</Button
-      ></EmptyState
-    >
-  {:else}
-    <ul class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {#each matches as app (app.id)}{@render card(app, null)}{/each}
-    </ul>
+    </section>
   {/if}
-</section>
+{/if}

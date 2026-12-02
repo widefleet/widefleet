@@ -2694,9 +2694,17 @@ test.describe(`app catalog`, () => {
       // An app that is not published has no page for people who do not manage it.
       expect((await readerContext.request.get(`/widefleet/apps/${record.id}`)).status()).toBe(404);
 
+      // The search on Home covers the owner's unlisted apps too.
+      await page.goto("/widefleet?q=catalog");
+      const unlisted = page.getByRole("region", { name: /^Unlisted/u });
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      await page.goto("/widefleet?q=nothing-matches");
+      await expect(page.getByRole("heading", { name: "No matching apps" })).toBeVisible();
+
       // The owner finds the unlisted app on Home and publishes it there.
       await page.goto("/widefleet");
-      const unlisted = page.getByRole("region", { name: /^Unlisted/u });
       await expect(
         unlisted.getByRole("link", { name: record.displayName, exact: true }),
       ).toBeVisible();
