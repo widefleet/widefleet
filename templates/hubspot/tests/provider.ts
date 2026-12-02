@@ -1,7 +1,11 @@
 import { Request, Response } from "miniflare";
 import { z } from "zod";
 
-type Answer = { status: number; body: object | string | null; headers: Record<string, string> };
+// An answer carries a JSON body, no body, or raw text such as an HTML error page.
+type Answer = { status: number; headers: Record<string, string> } & (
+  | { body: object | null }
+  | { text: string }
+);
 
 type State = {
   refreshes: number;
@@ -207,12 +211,15 @@ export const provider = () => {
       });
 
       if (state.answer) {
-        const { status, body, headers } = state.answer;
+        const answer = state.answer;
+        const { status, headers } = answer;
         state.answer = null;
 
-        return body === null || typeof body === "string"
-          ? new Response(body, { status, headers })
-          : Response.json(body, { status, headers });
+        if ("text" in answer) return new Response(answer.text, { status, headers });
+
+        return answer.body === null
+          ? new Response(null, { status, headers })
+          : Response.json(answer.body, { status, headers });
       }
 
       if (path === `${api}/crm/objects/2026-09/contacts` && request.method === "GET")
