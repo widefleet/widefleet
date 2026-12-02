@@ -14,7 +14,7 @@ import { organizationIdentifier } from "@platform/contracts";
 import type { OrganizationAccess } from "./application-context.ts";
 import type { DatabaseExecutor } from "./database.ts";
 import { organizationSettings, ssoDomains } from "./schema.ts";
-import { invitation, member, user, ssoProvider } from "./auth-schema.ts";
+import { invitation, member, user, ssoProvider, team, teamMember } from "./auth-schema.ts";
 import { installationOrganizationId } from "../organization.ts";
 import { InvalidOperation } from "./errors.ts";
 import { readInstallation } from "./installation-store.ts";
@@ -178,6 +178,18 @@ export const createAuthenticationAdmission = (
         message: "This account cannot sign in to this organization's apps through Widefleet",
       });
 
-    return { reference_id: referenceId, organization_id: organizationId };
+    // Apps signed in through Widefleet receive the member's teams as groups.
+    const teams = await database
+      .select({ id: team.id })
+      .from(teamMember)
+      .innerJoin(team, eq(team.id, teamMember.teamId))
+      .where(and(eq(teamMember.userId, userId), eq(team.organizationId, organizationId)))
+      .orderBy(team.id);
+
+    return {
+      reference_id: referenceId,
+      organization_id: organizationId,
+      groups: teams.map(({ id }) => id),
+    };
   },
 });

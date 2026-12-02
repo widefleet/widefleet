@@ -144,7 +144,9 @@ export const prepareOrganizationInvitation = async (
   return { invitation: created, organizationName: target.name };
 };
 
-const presentInvitation = (record: typeof invitation.$inferSelect) =>
+const presentInvitation = (
+  record: Pick<typeof invitation.$inferSelect, "id" | "email" | "role" | "status" | "expiresAt">,
+) =>
   invitationEntry.parse({
     ...record,
     status:
