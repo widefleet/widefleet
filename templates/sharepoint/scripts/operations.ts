@@ -39,9 +39,11 @@ export const generator = {
 export type Change = "create" | "update" | "delete" | "send";
 
 // A site is addressed by its ID, which `siteId` also takes as `root` for the
-// organization's root site, as a hostname such as `contoso.sharepoint.com`, or
-// as `{hostname},{site-collection-id},{web-id}`.
-const site = "`siteId` takes a site's `id`, `root` or a hostname.";
+// organization's root site, as a hostname such as `contoso.sharepoint.com`, as
+// a hostname and path such as `contoso.sharepoint.com:/sites/hr:`, or as
+// `{hostname},{site-collection-id},{web-id}`.
+const site =
+  "`siteId` takes a site's `id`, `root`, a hostname, or a hostname and path such as `contoso.sharepoint.com:/sites/hr:`.";
 
 // The related entities `$expand` adds to results, and that Graph accepts inline
 // when creating, such as a new list's columns or a new item's column values.
@@ -134,11 +136,6 @@ export const operations = {
   "sites.site.GetSite": {
     name: "getSite",
     description: `Get a site. ${site}`,
-  },
-  "sites.site.getByPath": {
-    name: "getSiteByPath",
-    description:
-      'Get a site by its path relative to another site, such as `path: "/teams/hr"` with `siteId: "root"` or `siteId: "contoso.sharepoint.com"`.',
   },
   "sites.ListSites": { name: "listSubsites" },
   "groups.GetSites": {
@@ -383,8 +380,6 @@ export const operations = {
     name: "deleteColumnWebPart",
     change: "delete",
   },
-  "sites.site.pages.baseSitePage.microsoft.graph.sitePage.canvasLayout.horizontalSections.horizontalSection.columns.horizontalSectionColumn.webparts.webPart.getPositionOfWebPart":
-    { name: "getColumnWebPartPosition", change: "read" },
   "sites.pages.AsSitePage.canvasLayout.GetVerticalSection": { name: "getVerticalSection" },
   "sites.pages.AsSitePage.canvasLayout.UpdateVerticalSection": {
     name: "updateVerticalSection",
@@ -417,8 +412,6 @@ export const operations = {
     name: "deleteVerticalSectionWebPart",
     change: "delete",
   },
-  "sites.site.pages.baseSitePage.microsoft.graph.sitePage.canvasLayout.verticalSection.webparts.webPart.getPositionOfWebPart":
-    { name: "getVerticalSectionWebPartPosition", change: "read" },
   "sites.pages.AsSitePage.ListWebParts": { name: "listWebParts" },
   "sites.pages.AsSitePage.GetWebParts": { name: "getWebPart" },
   "sites.pages.AsSitePage.UpdateWebParts": {
@@ -428,10 +421,6 @@ export const operations = {
     result: webParts,
   },
   "sites.pages.AsSitePage.DeleteWebParts": { name: "deleteWebPart", change: "delete" },
-  "sites.site.pages.baseSitePage.microsoft.graph.sitePage.webParts.webPart.getPositionOfWebPart": {
-    name: "getWebPartPosition",
-    change: "read",
-  },
 
   // Files and folders
   "drives.GetRoot": { name: "getRoot" },
@@ -575,6 +564,29 @@ export const undescribed = {
     description: "Add a vertical section to a site page.",
     body: ["microsoft.graph.verticalSection"],
     result: ["microsoft.graph.verticalSection"],
+  },
+  // Graph reads a web part's position with GET; its description says POST,
+  // which Graph answers with 400.
+  getWebPartPosition: {
+    operation:
+      "sites.site.pages.baseSitePage.microsoft.graph.sitePage.webParts.webPart.getPositionOfWebPart",
+    method: "get",
+    description: "Get a web part's position on a site page: its section, column and index.",
+    result: ["microsoft.graph.webPartPosition"],
+  },
+  getColumnWebPartPosition: {
+    operation:
+      "sites.site.pages.baseSitePage.microsoft.graph.sitePage.canvasLayout.horizontalSections.horizontalSection.columns.horizontalSectionColumn.webparts.webPart.getPositionOfWebPart",
+    method: "get",
+    description: "Get the position of a web part in a horizontal section's column.",
+    result: ["microsoft.graph.webPartPosition"],
+  },
+  getVerticalSectionWebPartPosition: {
+    operation:
+      "sites.site.pages.baseSitePage.microsoft.graph.sitePage.canvasLayout.verticalSection.webparts.webPart.getPositionOfWebPart",
+    method: "get",
+    description: "Get the position of a web part in a site page's vertical section.",
+    result: ["microsoft.graph.webPartPosition"],
   },
   publishSitePage: {
     operation: "sites.GetPages.AsSitePage",

@@ -13,10 +13,10 @@ import type { Environment, Properties } from "./context.ts";
  * change, delete or share ask the user first according to their approval level.
  *
  * @remarks
- * `siteId` takes a site's `id`, `root` for the organization's root site, or a
- * hostname such as `contoso.sharepoint.com`. `getSiteByPath` finds a site by its
- * path, such as `/teams/hr`, and `listSites` searches with `search`. Lists take
- * their ID or title.
+ * `siteId` takes a site's `id`, `root` for the organization's root site, a
+ * hostname such as `contoso.sharepoint.com`, or a hostname and path such as
+ * `contoso.sharepoint.com:/sites/hr:`. `listSites` searches with `search`. Lists
+ * take their ID or title.
  *
  * A list item's column values are in `fields`: `listItems` and `getItem` return
  * them with `$expand: ["fields"]`, `createItem` takes them as `fields`, and
@@ -36,7 +36,7 @@ import type { Environment, Properties } from "./context.ts";
  *
  * @example
  * ```ts
- * const site = await env.SHAREPOINT.getSiteByPath({ siteId: "root", path: "/sites/sales" });
+ * const site = await env.SHAREPOINT.getSite({ siteId: "contoso.sharepoint.com:/sites/sales:" });
  * if (site.status === "connected" && site.data?.id) {
  *   const items = await env.SHAREPOINT.listItems({
  *     siteId: site.data.id,

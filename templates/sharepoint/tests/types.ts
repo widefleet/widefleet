@@ -4,7 +4,7 @@ import type SharePoint from "../src/app.ts";
 declare const sharepoint: SharePoint;
 
 export const examples = async () => {
-  const site = await sharepoint.getSiteByPath({ siteId: "root", path: "/sites/sales" });
+  const site = await sharepoint.getSite({ siteId: "contoso.sharepoint.com:/sites/sales:" });
 
   if (site.status === "connected" && site.data?.id) {
     const items = await sharepoint.listItems({

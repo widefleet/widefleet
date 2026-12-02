@@ -32,7 +32,7 @@ call it from your own app, connect it from the app's directory:
 widefleet connect sharepoint --as SHAREPOINT
 ```
 
-Each SharePoint operation of Microsoft Graph is a method, such as `getSiteByPath`,
+Each SharePoint operation of Microsoft Graph is a method, such as `getSite`,
 `listItems` and `createItem`. See [using a template
 app](https://widefleet.com/docs/guides/app-templates#use-from-agents-and-apps) for
 calls, approvals and results.

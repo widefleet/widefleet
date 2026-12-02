@@ -230,7 +230,7 @@ export const provider = () => {
       if (path === `${graph}/sites` && request.method === "GET")
         return Response.json({ value: [{ id: "site-1", displayName: "Sales" }] });
 
-      if (path.startsWith(`${graph}/sites/root/getByPath(`) && request.method === "GET")
+      if (path.startsWith(`${graph}/sites/contoso.sharepoint.com`) && request.method === "GET")
         return Response.json({ id: "site-2", displayName: "Vertrieb & Marketing" });
 
       if (path === `${graph}/sites/site-1/lists/Leads/items` && request.method === "GET")
@@ -258,6 +258,13 @@ export const provider = () => {
         request.method === "POST"
       )
         return new Response(null, { status: 204 });
+
+      if (
+        path ===
+          `${graph}/sites/site-1/pages/page-1/graph.sitePage/webParts/web-part-1/getPositionOfWebPart` &&
+        request.method === "GET"
+      )
+        return Response.json({ horizontalSectionId: 1, columnId: 1, webPartIndex: 0 });
 
       if (
         path === `${graph}/sites/site-1/pages/page-1/graph.sitePage/getWebPartsByPosition` &&

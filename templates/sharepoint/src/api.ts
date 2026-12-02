@@ -3769,7 +3769,7 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
   }
 
   /**
-   * Get a site. `siteId` takes a site's `id`, `root` or a hostname.
+   * Get a site. `siteId` takes a site's `id`, `root`, a hostname, or a hostname and path such as `contoso.sharepoint.com:/sites/hr:`.
    */
   async getSite(input: {
     /**
@@ -3786,22 +3786,6 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
     $expand?: string[];
   }): Promise<SharePointResult<Site>> {
     return run(this.env, this.ctx.props, "getSite", input);
-  }
-
-  /**
-   * Get a site by its path relative to another site, such as `path: "/teams/hr"` with `siteId: "root"` or `siteId: "contoso.sharepoint.com"`.
-   */
-  async getSiteByPath(input: {
-    /**
-     * The unique identifier of site
-     */
-    siteId: string;
-    /**
-     * Usage: path='{path}'
-     */
-    path: string;
-  }): Promise<SharePointResult<Site | null>> {
-    return run(this.env, this.ctx.props, "getSiteByPath", input);
   }
 
   /**
@@ -4179,7 +4163,7 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
   }
 
   /**
-   * Get a site's default document library. `siteId` takes a site's `id`, `root` or a hostname.
+   * Get a site's default document library. `siteId` takes a site's `id`, `root`, a hostname, or a hostname and path such as `contoso.sharepoint.com:/sites/hr:`.
    */
   async getSiteDrive(input: {
     /**
@@ -7421,34 +7405,6 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
   }
 
   /**
-   * Invoke action getPositionOfWebPart
-   */
-  async getColumnWebPartPosition(input: {
-    /**
-     * The unique identifier of site
-     */
-    siteId: string;
-    /**
-     * The unique identifier of baseSitePage
-     */
-    baseSitePageId: string;
-    /**
-     * The unique identifier of horizontalSection
-     */
-    horizontalSectionId: string;
-    /**
-     * The unique identifier of horizontalSectionColumn
-     */
-    horizontalSectionColumnId: string;
-    /**
-     * The unique identifier of webPart
-     */
-    webPartId: string;
-  }): Promise<SharePointResult<WebPartPosition | null>> {
-    return run(this.env, this.ctx.props, "getColumnWebPartPosition", input);
-  }
-
-  /**
    * Get verticalSection from sites
    *
    * Vertical section on the SharePoint page.
@@ -7700,26 +7656,6 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
   }
 
   /**
-   * Invoke action getPositionOfWebPart
-   */
-  async getVerticalSectionWebPartPosition(input: {
-    /**
-     * The unique identifier of site
-     */
-    siteId: string;
-    /**
-     * The unique identifier of baseSitePage
-     */
-    baseSitePageId: string;
-    /**
-     * The unique identifier of webPart
-     */
-    webPartId: string;
-  }): Promise<SharePointResult<WebPartPosition | null>> {
-    return run(this.env, this.ctx.props, "getVerticalSectionWebPartPosition", input);
-  }
-
-  /**
    * Get webParts from sites
    *
    * Collection of webparts on the SharePoint page.
@@ -7856,26 +7792,6 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
     webPartId: string;
   }): Promise<SharePointResult<null>> {
     return run(this.env, this.ctx.props, "deleteWebPart", input);
-  }
-
-  /**
-   * Invoke action getPositionOfWebPart
-   */
-  async getWebPartPosition(input: {
-    /**
-     * The unique identifier of site
-     */
-    siteId: string;
-    /**
-     * The unique identifier of baseSitePage
-     */
-    baseSitePageId: string;
-    /**
-     * The unique identifier of webPart
-     */
-    webPartId: string;
-  }): Promise<SharePointResult<WebPartPosition | null>> {
-    return run(this.env, this.ctx.props, "getWebPartPosition", input);
   }
 
   /**
@@ -9373,5 +9289,73 @@ export class SharePointApi extends WorkerEntrypoint<TemplateEnvironment, SharePo
     >
   > {
     return run(this.env, this.ctx.props, "getDriveItemActivitiesByInterval", input);
+  }
+
+  /**
+   * Get a web part's position on a site page: its section, column and index.
+   */
+  async getWebPartPosition(input: {
+    /**
+     * The unique identifier of site
+     */
+    siteId: string;
+    /**
+     * The unique identifier of baseSitePage
+     */
+    baseSitePageId: string;
+    /**
+     * The unique identifier of webPart
+     */
+    webPartId: string;
+  }): Promise<SharePointResult<WebPartPosition>> {
+    return run(this.env, this.ctx.props, "getWebPartPosition", input);
+  }
+
+  /**
+   * Get the position of a web part in a horizontal section's column.
+   */
+  async getColumnWebPartPosition(input: {
+    /**
+     * The unique identifier of site
+     */
+    siteId: string;
+    /**
+     * The unique identifier of baseSitePage
+     */
+    baseSitePageId: string;
+    /**
+     * The unique identifier of horizontalSection
+     */
+    horizontalSectionId: string;
+    /**
+     * The unique identifier of horizontalSectionColumn
+     */
+    horizontalSectionColumnId: string;
+    /**
+     * The unique identifier of webPart
+     */
+    webPartId: string;
+  }): Promise<SharePointResult<WebPartPosition>> {
+    return run(this.env, this.ctx.props, "getColumnWebPartPosition", input);
+  }
+
+  /**
+   * Get the position of a web part in a site page's vertical section.
+   */
+  async getVerticalSectionWebPartPosition(input: {
+    /**
+     * The unique identifier of site
+     */
+    siteId: string;
+    /**
+     * The unique identifier of baseSitePage
+     */
+    baseSitePageId: string;
+    /**
+     * The unique identifier of webPart
+     */
+    webPartId: string;
+  }): Promise<SharePointResult<WebPartPosition>> {
+    return run(this.env, this.ctx.props, "getVerticalSectionWebPartPosition", input);
   }
 }

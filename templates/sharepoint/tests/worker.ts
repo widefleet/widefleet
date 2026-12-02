@@ -128,7 +128,8 @@ type Binding = Pick<
   | "replaceContent"
   | "deleteDriveItem"
   | "listSites"
-  | "getSiteByPath"
+  | "getSite"
+  | "getWebPartPosition"
   | "listItems"
   | "createItem"
   | "updateItemFields"
@@ -238,7 +239,16 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
 
     if (path === "/rpc/site-by-path")
       return Response.json(
-        await app.getSiteByPath({ siteId: "root", path: "/sites/Vertrieb & Marketing" }),
+        await app.getSite({ siteId: "contoso.sharepoint.com:/sites/Vertrieb & Marketing:" }),
+      );
+
+    if (path === "/rpc/web-part-position")
+      return Response.json(
+        await app.getWebPartPosition({
+          siteId: "site-1",
+          baseSitePageId: "page-1",
+          webPartId: "web-part-1",
+        }),
       );
 
     if (path === "/rpc/items")

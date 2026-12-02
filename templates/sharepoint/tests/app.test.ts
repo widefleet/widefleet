@@ -338,6 +338,10 @@ describe("SharePoint personal account app", () => {
       status: "connected",
       data: { value: [{ id: "web-part-1" }] },
     });
+    expect(await (await alice.request("/rpc/web-part-position")).json()).toMatchObject({
+      status: "connected",
+      data: { webPartIndex: 0 },
+    });
     expect(await (await alice.request("/rpc/item-activities")).json()).toMatchObject({
       status: "connected",
       data: { value: [{ id: "activity-1" }] },
@@ -352,7 +356,7 @@ describe("SharePoint personal account app", () => {
       },
       {
         method: "GET",
-        url: "https://graph.microsoft.com/v1.0/sites/root/getByPath(path='%2Fsites%2FVertrieb%20%26%20Marketing')",
+        url: "https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com%3A%2Fsites%2FVertrieb%20%26%20Marketing%3A",
         body: null,
         type: null,
       },
@@ -389,6 +393,12 @@ describe("SharePoint personal account app", () => {
       {
         method: "GET",
         url: "https://graph.microsoft.com/v1.0/sites/site-1/pages/page-1/graph.sitePage/getWebPartsByPosition?isInVerticalSection=true",
+        body: null,
+        type: null,
+      },
+      {
+        method: "GET",
+        url: "https://graph.microsoft.com/v1.0/sites/site-1/pages/page-1/graph.sitePage/webParts/web-part-1/getPositionOfWebPart",
         body: null,
         type: null,
       },
