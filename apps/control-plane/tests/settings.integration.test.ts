@@ -310,6 +310,69 @@ describe("Platform setup and managed settings", () => {
     expect(environment.authControl.read().configuration).not.toHaveProperty("directory");
   });
 
+  it("publishes a connected Google Workspace directory with the access its administrator granted", async () => {
+    const db = environment.database.db;
+    const organizationId = environment.application.organizationId;
+    const [provider] = await db.select().from(ssoProvider);
+    const [stored] = await db.select().from(organizationSettings);
+
+    // The fixture's provider becomes Google Workspace, with a connected directory client.
+    await db
+      .update(ssoProvider)
+      .set({ appIdentityType: "google", issuer: "https://accounts.google.com" });
+
+    const connect = async (grant: boolean) => {
+      await db.update(organizationSettings).set({
+        settings: {
+          ...installationSettings.parse(stored?.settings ?? {}),
+          directory: { clientId: "google-directory" },
+          directoryFields: [{ name: "personnelNumber", source: "externalIds.organization" }],
+        },
+        directorySecret: await environment.encryption.encrypt(
+          { kind: "directory-client-secret", organizationId },
+          "google-directory-secret",
+        ),
+        directoryGrant: grant
+          ? await environment.encryption.encrypt(
+              { kind: "directory-grant", organizationId },
+              JSON.stringify({
+                refreshToken: "admin-refresh",
+                account: "admin@example.test",
+                customerId: "C0123",
+              }),
+            )
+          : null,
+      });
+      await environment.settings.publish(organizationId);
+
+      return environment.authControl.read().configuration?.directory;
+    };
+
+    try {
+      // Until an administrator grants access, apps learn that the directory is not connected.
+      expect(await connect(false)).toBeUndefined();
+      expect(await connect(true)).toEqual({
+        source: "google",
+        clientId: "google-directory",
+        clientSecret: "google-directory-secret",
+        refreshToken: "admin-refresh",
+        account: "admin@example.test",
+        customerId: "C0123",
+        fields: [{ name: "personnelNumber", source: "externalIds.organization" }],
+      });
+    } finally {
+      await db
+        .update(ssoProvider)
+        .set({ appIdentityType: provider?.appIdentityType, issuer: provider?.issuer });
+      await db.update(organizationSettings).set({
+        settings: stored?.settings,
+        directorySecret: stored?.directorySecret ?? null,
+        directoryGrant: null,
+      });
+      await environment.settings.publish(organizationId);
+    }
+  });
+
   it("keeps directory person fields when a settings file omits them and hands them to the directory", async () => {
     const update = async (directoryFields?: { name: string; source: string }[]) => {
       const { directoryFields: _, ...current } = await input();

@@ -9,77 +9,36 @@ import {
   peopleSearchResult,
   picturePath,
 } from "@platform/contracts";
-import { base64url } from "jose";
 import { z } from "zod";
+import {
+  DirectoryError,
+  fieldValue,
+  invalidCursor,
+  memoryTokens,
+  noRedirect,
+  readCursor,
+  releaseBody,
+  type List,
+  type TokenStore,
+  writeCursor,
+} from "./shared.ts";
 
-/**
- * The organization's directory cannot answer. Its message explains why and is safe to show
- * to agents, apps and the people using them.
- */
-export class DirectoryError extends Error {
-  override name = "DirectoryError";
-}
+export {
+  type AccessToken,
+  DirectoryError,
+  readOffset,
+  type TokenStore,
+  writeCursor,
+} from "./shared.ts";
+
+export * from "./google.ts";
 
 /** Why an organization's sign-in provider cannot list its people or groups. */
-export const unavailableReason = (
-  provider: "entra" | "google" | "oidc",
-  list: "people" | "groups",
-) =>
-  provider === "entra"
-    ? "The company directory is not connected. Ask an administrator to connect it."
-    : provider === "google"
-      ? list === "people"
-        ? "The directory cannot list Google Workspace people yet."
-        : "The directory cannot list Google Workspace groups yet. Apps receive each group as its email address, so use that address as the group's ID."
-      : "The directory is not available for this company sign-in provider.";
+export const unavailableReason = (provider: "entra" | "google" | "oidc") =>
+  provider === "oidc"
+    ? "The directory is not available for this company sign-in provider."
+    : "The company directory is not connected. Ask an administrator to connect it.";
 
-const invalidCursor = () =>
-  new DirectoryError("The cursor is not valid for this search; search again.");
-
-// A cursor continues one search: it repeats the list and query it was issued for, and a
-// page of Graph's own list or an offset into Widefleet's records.
-const cursorState = z.strictObject({
-  list: z.enum(["people", "groups"]),
-  query: z.string().nullable(),
-  next: z.url().optional(),
-  offset: z.number().int().min(0).optional(),
-});
-
-type List = z.infer<typeof cursorState>["list"];
-
-export const writeCursor = (
-  list: List,
-  query: string | undefined,
-  page: Omit<z.infer<typeof cursorState>, "list" | "query">,
-) => base64url.encode(JSON.stringify({ list, query: query ?? null, ...page }));
-
-const readCursor = (cursor: string, list: List, query: string | undefined) => {
-  let state: z.infer<typeof cursorState> | undefined;
-
-  try {
-    state = cursorState.safeParse(
-      JSON.parse(new TextDecoder().decode(base64url.decode(cursor))),
-    ).data;
-  } catch {
-    throw invalidCursor();
-  }
-
-  if (!state || state.list !== list || state.query !== (query ?? null)) throw invalidCursor();
-
-  return state;
-};
-
-/** Where a page of Widefleet's own records continues. */
-export const readOffset = (cursor: string | undefined, list: List, query: string | undefined) => {
-  if (!cursor) return 0;
-  const { offset } = readCursor(cursor, list, query);
-
-  if (offset === undefined) throw invalidCursor();
-
-  return offset;
-};
-
-// Only the list the search reads may be continued, so its token never leaves Graph.
 const nextPage = (cursor: string, list: List, query: string | undefined, url: string) => {
   const { next } = readCursor(cursor, list, query);
 
@@ -130,18 +89,6 @@ const graphUsers = z.object({
 
 const graphUserFields = ["id", "displayName", "mail", "jobTitle", "department"];
 
-// Apps receive scalar values as text and structured values as JSON.
-const fieldValue = z
-  .union([
-    z.string(),
-    z.number().transform(String),
-    z.boolean().transform(String),
-    z.json().transform((value) => JSON.stringify(value)),
-  ])
-  .nullable()
-  .optional()
-  .transform((value) => value ?? null);
-
 const graphGroupFields = "id,displayName,description";
 
 const graphUsersUrl = "https://graph.microsoft.com/v1.0/users";
@@ -150,15 +97,6 @@ const graphGroupsUrl = "https://graph.microsoft.com/v1.0/groups";
 
 // Graph accepts at most 15 values in one `in` expression.
 const lookupChunk = 15;
-
-// Workers accept only "follow" and "manual" redirects. With "manual", a redirect fails the
-// status checks below, so credentials never leave the directory's own endpoints.
-const noRedirect = "manual";
-
-// Cleanup never delays or replaces the error a failed request reports.
-const releaseBody = (response: Response) => {
-  void response.body?.cancel().catch(() => undefined);
-};
 
 const chunks = <T>(values: T[], size: number) =>
   Array.from({ length: Math.ceil(values.length / size) }, (_, index) =>
@@ -182,25 +120,6 @@ export type EntraDirectory = {
   clientSecret: string;
   /** The extra person fields, by the name apps use and the Graph property they come from. */
   fields: readonly { name: string; source: string }[];
-};
-
-export type AccessToken = { value: string; expiresAt: number };
-
-/** Where a directory keeps its Graph token between calls. */
-export type TokenStore = {
-  read(): AccessToken | undefined;
-  write(token: AccessToken | undefined): void;
-};
-
-const memoryTokens = (): TokenStore => {
-  let token: AccessToken | undefined;
-
-  return {
-    read: () => token,
-    write: (next) => {
-      token = next;
-    },
-  };
 };
 
 /**

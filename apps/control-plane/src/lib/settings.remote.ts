@@ -72,6 +72,13 @@ export const updateSettings = command(
   },
 );
 
+// Google returns the administrator to the settings page after they allow access.
+export const connectDirectory = command(organizationSelection, async ({ organizationId }) => {
+  const { runtime, principal } = await commandContext({ organizationId });
+
+  return remoteOperation(() => runtime.directoryConnection.start(principal));
+});
+
 export const setExternalManagement = command(
   organizationSelection.extend({ enabled: z.boolean() }),
   async ({ enabled, organizationId }) => {

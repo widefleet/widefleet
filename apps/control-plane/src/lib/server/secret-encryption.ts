@@ -17,6 +17,10 @@ export type SecretContext =
   | { kind: "app-secret"; organizationId: string; appId: string; name: string }
   /** `organization_settings.directory_secret`. */
   | { kind: "directory-client-secret"; organizationId: string }
+  /** `organization_settings.directory_grant`. */
+  | { kind: "directory-grant"; organizationId: string }
+  /** A directory connection's OAuth state, which travels through Google; it is not stored. */
+  | { kind: "directory-connection"; organizationId: string }
   /** `organization_settings.app_client_secret`. */
   | { kind: "app-login-client-secret"; organizationId: string }
   /**

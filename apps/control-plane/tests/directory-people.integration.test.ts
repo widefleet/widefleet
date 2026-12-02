@@ -180,12 +180,12 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     ).toEqual({ groups: [group(sales, "Sales"), group(purchasing, "Purchasing")] });
   });
 
-  it("names the providers whose people and groups apps cannot list yet", async () => {
+  it("says why a company directory cannot list its people and groups", async () => {
     for (const [provider, people, groups] of [
       [
         { type: "google", domain: "example.test" },
-        "The directory cannot list Google Workspace people yet.",
-        "The directory cannot list Google Workspace groups yet. Apps receive each group as its email address, so use that address as the group's ID.",
+        "The company directory is not connected. Ask an administrator to connect it.",
+        "The company directory is not connected. Ask an administrator to connect it.",
       ],
       [
         { type: "oidc", issuer: "https://login.example.test", label: "Login" },

@@ -94,6 +94,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
               { name: "personnelNumber", source: "employeeId" },
               { name: "costCenter", source: "employeeOrgData.costCenter" },
             ],
+            grant: null,
           },
         }),
         createMemberDirectory(environment.database.db),

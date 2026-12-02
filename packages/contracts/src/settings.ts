@@ -87,6 +87,11 @@ const clientInput = client.extend({ clientSecret: z.string().min(1).max(16_384).
 
 export const googleGroupsScope = "https://www.googleapis.com/auth/cloud-identity.groups.readonly";
 
+export const googleUsersScope = "https://www.googleapis.com/auth/admin.directory.user.readonly";
+
+/** What a Google Workspace directory connection asks the connecting administrator to allow. */
+export const googleDirectoryScopes = ["openid", "email", googleUsersScope, googleGroupsScope];
+
 export const oidcProviderInput = z.strictObject({
   providerId: z.string().min(1),
   appIdentityType: z.enum(["oidc", "entra", "google"]).default("oidc"),
@@ -142,15 +147,15 @@ export const directoryField = z.strictObject({
       /^[A-Za-z][A-Za-z0-9_]{0,63}$/,
       "Start the name with a letter and use only letters, digits and underscores",
     ),
-  // A Microsoft Graph user property, such as a directory extension
-  // extension_APPID_name, or one value of a property such as
-  // onPremisesExtensionAttributes.extensionAttribute1.
+  // A property of the provider's user, such as Microsoft Graph's employeeId or a directory
+  // extension extension_APPID_name, followed by the names of values inside it, such as
+  // onPremisesExtensionAttributes.extensionAttribute1 or Google's customSchemas.HR.number.
   source: z
     .string()
     .trim()
     .regex(
-      /^[A-Za-z][A-Za-z0-9_]{0,255}(?:\.[A-Za-z][A-Za-z0-9_]{0,127})?$/,
-      "Use a Microsoft Graph user property, such as employeeId",
+      /^[A-Za-z][A-Za-z0-9_]{0,255}(?:\.[A-Za-z][A-Za-z0-9_]{0,127}){0,2}$/,
+      "Use a user property of the directory, such as employeeId",
     ),
 });
 
@@ -227,6 +232,10 @@ export const settingsView = z.strictObject({
   }),
   managementCallbackUrl: z.string().nullable(),
   appCallbackUrl: z.url(),
+  // Google Workspace directories are connected by an administrator through this redirect URI.
+  directoryCallbackUrl: z.url(),
+  /** The Google Workspace account whose access the directory uses; null until one is connected. */
+  directoryAccount: z.string().nullable(),
   activation: activationStatus,
   error: z.string().nullable(),
   sso: oidcProviderInput
@@ -242,6 +251,9 @@ export const settingsOverview = settingsView.omit({ activation: true });
 export const domainVerification = domainVerificationRecord.omit({ domain: true }).extend({
   records: z.array(domainVerificationRecord).min(1),
 });
+
+/** Where an administrator allows the directory client access at Google. */
+export const directoryConnectionStart = z.strictObject({ url: z.url() });
 
 export const settingsPlan = z.strictObject({
   restartRequired: z.boolean(),

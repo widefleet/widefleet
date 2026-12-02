@@ -27,6 +27,8 @@
 
   const fields = $derived(override ?? view.settings.directoryFields);
 
+  const google = $derived(view.sso?.appIdentityType === "google");
+
   let adding = $state(false);
 
   let name = $state("");
@@ -99,8 +101,8 @@
     <div class="max-w-md">
       <h2 id="person-fields-title" class="text-base font-semibold">Person fields</h2>
       <p class="text-muted-foreground mt-2 text-sm leading-6">
-        Apps receive these Entra properties with each person, under the name you choose. Name,
-        email, job title and department are always included.
+        Apps receive these {google ? "Google Workspace" : "Entra"} properties with each person,
+        under the name you choose. Name, email, job title and department are always included.
       </p>
     </div>
     <Button
@@ -153,7 +155,9 @@
       <Dialog.Header>
         <Dialog.Title>Add person field</Dialog.Title>
         <Dialog.Description>
-          Choose the name apps use and the Microsoft Graph user property it comes from.
+          Choose the name apps use and the {google
+            ? "Google Workspace user property"
+            : "Microsoft Graph user property"} it comes from.
         </Dialog.Description>
       </Dialog.Header>
       <div class="space-y-2">
@@ -168,19 +172,27 @@
         />
       </div>
       <div class="space-y-2">
-        <Label for="new-person-field-source">Entra property</Label>
+        <Label for="new-person-field-source"
+          >{google ? "Google Workspace property" : "Entra property"}</Label
+        >
         <Input
           id="new-person-field-source"
           bind:value={source}
-          placeholder="employeeId"
+          placeholder={google ? "externalIds.organization" : "employeeId"}
           autocomplete="off"
           spellcheck={false}
           aria-describedby="new-person-field-source-hint"
           required
         />
-        <p id="new-person-field-source-hint" class="text-muted-foreground text-xs">
-          For a value inside a property, add its name after a dot, such as
-          <span class="font-mono">onPremisesExtensionAttributes.extensionAttribute1</span>.
+        <p id="new-person-field-source-hint" class="text-muted-foreground text-xs leading-5">
+          {#if google}
+            In a list, name the entry's type, such as
+            <span class="font-mono">externalIds.organization</span> for the employee ID. For a custom
+            attribute, use <span class="font-mono">customSchemas.Category.Attribute</span>.
+          {:else}
+            For a value inside a property, add its name after a dot, such as
+            <span class="font-mono">onPremisesExtensionAttributes.extensionAttribute1</span>.
+          {/if}
         </p>
       </div>
       {#if inputError}<p class="text-destructive text-xs" role="alert">{inputError}</p>{/if}

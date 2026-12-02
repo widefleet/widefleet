@@ -43,43 +43,20 @@ const configuration = {
 };
 
 describe("company directory", () => {
-  it("tells Google Workspace organizations to name groups by their email address", async () => {
-    const directory = createDirectory(
-      async () =>
-        companyIdentity.parse({
-          provider: { type: "google", domain: "example.test" },
-          management: { clientId: "login", clientSecret: "synthetic-secret" },
-        }),
-      noMembers,
-      async () => {
-        throw new Error("Unexpected directory request");
-      },
-    );
-
-    const result = await directory.groups.search(creator.application.organizationId, {
-      query: "Accounting",
-      limit: 10,
-    });
-
-    expect(result.isErr()).toBe(true);
-
-    if (result.isErr())
-      expect(result.error.message).toContain("use that address as the group's ID");
-  });
   it("separates organization tokens and refreshes credentials after a configuration change", async () => {
     const identities = new Map([
       [
         "first",
         {
           ...configuration.IDENTITY,
-          directory: { clientId: "first", clientSecret: "first-secret", fields: [] },
+          directory: { clientId: "first", clientSecret: "first-secret", fields: [], grant: null },
         },
       ],
       [
         "second",
         {
           ...configuration.IDENTITY,
-          directory: { clientId: "second", clientSecret: "second-secret", fields: [] },
+          directory: { clientId: "second", clientSecret: "second-secret", fields: [], grant: null },
         },
       ],
     ]);
@@ -117,7 +94,12 @@ describe("company directory", () => {
     await search("first");
     identities.set("first", {
       ...configuration.IDENTITY,
-      directory: { clientId: "first", clientSecret: "rotated-first-secret", fields: [] },
+      directory: {
+        clientId: "first",
+        clientSecret: "rotated-first-secret",
+        fields: [],
+        grant: null,
+      },
     });
     await search("first");
     await search("second");

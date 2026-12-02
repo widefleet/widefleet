@@ -11,6 +11,7 @@ import {
 import {
   type AccessToken,
   createEntraDirectory,
+  createGoogleDirectory,
   DirectoryError,
   readOffset,
   unavailableReason,
@@ -133,45 +134,67 @@ export const createDirectory = (
   members: MemberDirectory,
   request: typeof fetch = fetch,
 ) => {
-  // Finished Graph tokens per organization and configuration. Each call creates its own
+  // Finished Graph and Google tokens per organization and configuration. Each call creates its own
   // directory, so no call waits on a token request another request started.
   const tokens = new Map<string, { fingerprint: string; token: AccessToken }>();
 
-  // The organization's connected Entra directory, reusing its Graph token.
-  const entraDirectory = (
+  // The organization's connected directory, reusing its access token.
+  const connectedDirectory = (
     organizationId: string,
     identity: z.infer<typeof companyIdentity>,
-    client: NonNullable<z.infer<typeof companyIdentity>["directory"]>,
   ) => {
-    if (identity.provider.type !== "entra") throw new Error("Only Entra has a directory");
-
+    const { provider, directory: client } = identity;
     const fingerprint = JSON.stringify(identity);
 
-    const { people, groups } = createEntraDirectory(
-      {
-        authority: identity.provider.authority,
-        tenantId: identity.provider.tenantId,
-        label: identity.provider.label,
-        clientId: client.clientId,
-        clientSecret: client.clientSecret,
-        fields: client.fields,
-      },
-      {
-        request,
-        tokens: {
-          read: () => {
-            const cached = tokens.get(organizationId);
+    const options = {
+      request,
+      tokens: {
+        read: () => {
+          const cached = tokens.get(organizationId);
 
-            return cached?.fingerprint === fingerprint ? cached.token : undefined;
-          },
-          write: (token) => {
-            if (token) tokens.set(organizationId, { fingerprint, token });
-            else if (tokens.get(organizationId)?.fingerprint === fingerprint)
-              tokens.delete(organizationId);
-          },
+          return cached?.fingerprint === fingerprint ? cached.token : undefined;
+        },
+        write: (token: AccessToken | undefined) => {
+          if (token) tokens.set(organizationId, { fingerprint, token });
+          else if (tokens.get(organizationId)?.fingerprint === fingerprint)
+            tokens.delete(organizationId);
         },
       },
-    );
+    };
+
+    if (!client) return null;
+
+    const source =
+      provider.type === "entra"
+        ? createEntraDirectory(
+            {
+              authority: provider.authority,
+              tenantId: provider.tenantId,
+              label: provider.label,
+              clientId: client.clientId,
+              clientSecret: client.clientSecret,
+              fields: client.fields,
+            },
+            options,
+          )
+        : provider.type === "google" && client.grant
+          ? createGoogleDirectory(
+              {
+                domain: provider.domain,
+                label: provider.label,
+                clientId: client.clientId,
+                clientSecret: client.clientSecret,
+                refreshToken: client.grant.refreshToken,
+                account: client.grant.account,
+                customerId: client.grant.customerId,
+                fields: client.fields,
+              },
+              options,
+            )
+          : null;
+
+    if (!source) return null;
+    const { people, groups } = source;
 
     return {
       people: {
@@ -215,12 +238,13 @@ export const createDirectory = (
         groups: createTeamGroups(members, organizationId),
       };
 
-    if (identity.provider.type === "entra" && identity.directory)
-      return entraDirectory(organizationId, identity, identity.directory);
+    const connected = connectedDirectory(organizationId, identity);
+
+    if (connected) return connected;
 
     return {
-      people: unavailableSource(unavailableReason(identity.provider.type, "people")),
-      groups: unavailableSource(unavailableReason(identity.provider.type, "groups")),
+      people: unavailableSource(unavailableReason(identity.provider.type)),
+      groups: unavailableSource(unavailableReason(identity.provider.type)),
     };
   };
 

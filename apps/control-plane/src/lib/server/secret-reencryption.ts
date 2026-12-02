@@ -86,8 +86,8 @@ const appSecretValues: Location = async (database, key) => {
 
 const organizationSecret =
   (
-    column: "directorySecret" | "appClientSecret",
-    kind: "directory-client-secret" | "app-login-client-secret",
+    column: "directorySecret" | "directoryGrant" | "appClientSecret",
+    kind: "directory-client-secret" | "directory-grant" | "app-login-client-secret",
   ): Location =>
   async (database, key) => {
     const value = organizationSettings[column];
@@ -170,6 +170,7 @@ const ssoConfiguration =
 const locations: Location[] = [
   appSecretValues,
   organizationSecret("directorySecret", "directory-client-secret"),
+  organizationSecret("directoryGrant", "directory-grant"),
   organizationSecret("appClientSecret", "app-login-client-secret"),
   ssoConfiguration("oidcConfig"),
   ssoConfiguration("samlConfig"),
