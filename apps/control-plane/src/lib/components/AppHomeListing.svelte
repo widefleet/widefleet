@@ -20,7 +20,7 @@
   let form = $state<HTMLFormElement>();
 </script>
 
-<section id="home" aria-labelledby="home-heading" class="mt-10 max-w-3xl border-t pt-8">
+<section id="home" aria-labelledby="home-heading">
   <form
     bind:this={form}
     {...setCatalogListing.enhance(async ({ submit }) => {
@@ -36,14 +36,14 @@
     />
     <div class="space-y-2">
       <h2 id="home-heading" class="text-base font-semibold">
-        <Label for="show-on-home" class="text-base font-semibold">Show on Home</Label>
+        <Label for="show-on-home" class="text-base font-semibold">Published on Home</Label>
       </h2>
       <p class="text-muted-foreground text-sm leading-6">
         {#if !deployed}
           Available after the app's first successful deployment.
         {:else if data.access.canManage}
-          Everyone in the organization finds this app on Home. The rules above still decide who can
-          open it.
+          Everyone in the organization finds published apps on Home. Unlisted apps open through
+          their link. App access still decides who can use it.
         {:else}
           Only the app's owner and administrators can change this.
         {/if}

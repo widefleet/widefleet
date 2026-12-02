@@ -3,10 +3,12 @@
   import { getAppDetails, removeApp } from "#lib/apps.remote";
   import FormIssues from "#shadcn/FormIssues.svelte";
   import { Button } from "@platform/ui/button";
+  import AppHomeListing from "./AppHomeListing.svelte";
   import CopyValue from "./CopyValue.svelte";
   import Trash2 from "@lucide/svelte/icons/trash-2";
 
-  let { data }: { data: Awaited<ReturnType<typeof getAppDetails>> } = $props();
+  let { data, search }: { data: Awaited<ReturnType<typeof getAppDetails>>; search: string } =
+    $props();
 
   const app = $derived(data.app);
 </script>
@@ -19,6 +21,8 @@
     </p>
     <CopyValue value={app.id} label="Copy app ID" />
   </section>
+  <!-- Home lists apps with a web address; a preview is never listed. -->
+  {#if app.web && !app.parentId}<AppHomeListing {data} {search} />{/if}
   <section class="rounded-xl border border-destructive/25 p-5 sm:p-6">
     <h2 class="text-destructive flex items-center gap-2 text-sm font-semibold">
       <Trash2 class="size-4" />Remove app

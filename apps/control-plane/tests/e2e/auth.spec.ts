@@ -2694,10 +2694,67 @@ test.describe(`app catalog`, () => {
       // An app that is not published has no page for people who do not manage it.
       expect((await readerContext.request.get(`/widefleet/apps/${record.id}`)).status()).toBe(404);
 
-      // Whether the app shows on Home is decided beside who can use it.
-      await page.goto(`/widefleet/apps/${record.id}/access`);
+      // The search on Home covers the owner's unlisted apps too.
+      await page.goto("/widefleet?q=catalog");
+      const unlisted = page.getByRole("region", { name: /^Unlisted/u });
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      await page.goto("/widefleet?q=nothing-matches");
+      await expect(page.getByRole("heading", { name: "No matching apps" })).toBeVisible();
 
-      const publish = page.getByRole("switch", { name: "Show on Home", exact: true });
+      // The owner finds the unlisted app on Home and publishes it there.
+      await page.goto("/widefleet");
+      // The explanation opens from the keyboard and leaves focus free to move on.
+      const info = page.getByRole("button", { name: "About unlisted apps" });
+      await info.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Unlisted apps open through their link.")).toBeVisible();
+      await expect(info).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(info).not.toBeFocused();
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      await unlisted
+        .getByRole("button", { name: `Publish ${record.displayName}`, exact: true })
+        .click();
+      // The card moves at once, before the save is confirmed.
+      await expect(unlisted).toHaveCount(0);
+      await expect
+        .poll(() =>
+          environment.database.db
+            .select({ catalogListed: apps.catalogListed })
+            .from(apps)
+            .where(eq(apps.id, record.id)),
+        )
+        .toEqual([{ catalogListed: true }]);
+      await readerPage.reload();
+      await expect(
+        readerPage.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      // The reader does not own it, so their Home offers no way to take it back.
+      await expect(
+        readerPage.getByRole("button", { name: `Options for ${record.displayName}` }),
+      ).toHaveCount(0);
+      await page.getByRole("button", { name: `Options for ${record.displayName}` }).click();
+      await page.getByRole("menuitem", { name: "Unpublish" }).click();
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          environment.database.db
+            .select({ catalogListed: apps.catalogListed })
+            .from(apps)
+            .where(eq(apps.id, record.id)),
+        )
+        .toEqual([{ catalogListed: false }]);
+
+      // The app's settings change the same choice, also for administrators of others' apps.
+      await page.goto(`/widefleet/apps/${record.id}/settings`);
+
+      const publish = page.getByRole("switch", { name: "Published on Home", exact: true });
 
       const form = page.locator("form").filter({ has: publish });
       const action = z.string().parse(await form.getAttribute("action"));
@@ -2802,7 +2859,7 @@ test.describe(`app catalog`, () => {
       await expect(
         page.getByRole("link", { name: record.displayName, exact: true }),
       ).toHaveAttribute("href", `/widefleet/apps/${record.id}`);
-      await page.goto(`/widefleet/apps/${record.id}/access`);
+      await page.goto(`/widefleet/apps/${record.id}/settings`);
       await readerPage.getByRole("main").getByRole("link", { name: "Home", exact: true }).click();
       await expect(readerPage.getByRole("heading", { level: 1 })).toHaveText("Home");
       expect((await readerContext.request.get(`/api/v1/apps/${record.id}`)).status()).toBe(404);

@@ -1,6 +1,6 @@
 import MarkdownIt from "markdown-it";
 import { createAppPrompt, templateCatalog, readTemplate } from "#server/app-templates";
-import { form, getRequestEvent, query } from "$app/server";
+import { command, form, getRequestEvent, query, requested } from "$app/server";
 import { invalid, redirect } from "@sveltejs/kit";
 import {
   appAbout,
@@ -17,7 +17,7 @@ import { z } from "zod";
 import { getAppDetails, getApps } from "#lib/apps.remote";
 import { InvalidOperation } from "#server/errors";
 import { templateNetworkChanged } from "#server/template-installs";
-import { formValue, queryValue, remoteContext } from "#server/remote-support";
+import { commandContext, formValue, queryValue, remoteContext } from "#server/remote-support";
 import { workspacePath } from "#lib/workspace-path";
 
 export const getCatalog = query(organizationSelection, async (selection) => {
@@ -25,6 +25,24 @@ export const getCatalog = query(organizationSelection, async (selection) => {
 
   return queryValue(await runtime.apps.catalog(principal));
 });
+
+// The running apps a person owns, so Home can offer the unlisted ones to them.
+export const getOwnedApps = query(organizationSelection, async (selection) => {
+  const { runtime, principal } = await remoteContext(selection);
+
+  return queryValue(await runtime.apps.ownedLiveApps(principal));
+});
+
+// Publishing from Home. The page shows the choice at once and asks for both lists back.
+export const setHomeListing = command(
+  appPath.extend({ ...organizationSelection.shape, listed: z.boolean() }),
+  async ({ appId, listed, organizationId }) => {
+    const { runtime, principal } = await commandContext({ organizationId });
+    queryValue(await runtime.apps.setCatalogListing(principal, appId, listed));
+    await requested(getCatalog, 1).refreshAll();
+    await requested(getOwnedApps, 1).refreshAll();
+  },
+);
 
 // A person's own text, so it renders without raw HTML or images from other sites.
 const markdown = new MarkdownIt({ html: false }).disable("image");
@@ -51,13 +69,14 @@ export const setCatalogListing = form(
     formValue(await runtime.apps.setCatalogListing(principal, appId, listed === "true"));
     await getAppDetails({ appId, search, organizationId }).refresh();
     await getCatalog({ organizationId }).refresh();
+    await getOwnedApps({ organizationId }).refresh();
 
     if (!getRequestEvent().isRemoteRequest)
       redirect(
         303,
         workspacePath(
           organization.slug,
-          `/apps/${appId}/access?${new URLSearchParams({ q: search })}#home`,
+          `/apps/${appId}/settings?${new URLSearchParams({ q: search })}#home`,
         ),
       );
 
@@ -76,7 +95,7 @@ const appText = (value: z.ZodType<string, string>) =>
     id: z.string().max(300).optional(),
   });
 
-// The description appears with the app in the catalog, so both views reload.
+// The description appears with the app in the catalog and on its owner's Home, so they reload.
 export const setAppDescription = form(
   appText(appDescription),
   async ({ appId, value, search, organizationId }) => {
@@ -84,6 +103,7 @@ export const setAppDescription = form(
     formValue(await runtime.apps.setDescription(principal, appId, value));
     await getAppDetails({ appId, search, organizationId }).refresh();
     await getCatalog({ organizationId }).refresh();
+    await getOwnedApps({ organizationId }).refresh();
 
     return { saved: true };
   },
@@ -115,6 +135,7 @@ export const renameApp = form(
     await getAppDetails({ appId, search, organizationId }).refresh();
     await getApps({ organizationId }).refresh();
     await getCatalog({ organizationId }).refresh();
+    await getOwnedApps({ organizationId }).refresh();
 
     return { saved: true };
   },
