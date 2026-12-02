@@ -1444,7 +1444,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       await expect
         .poll(() => nativeStatus(entry.command.id), { timeout: 30_000, interval: 100 })
         .toBe("errored");
-      expect((await operation(entry.command.id))?.error).toBeTruthy();
+      // The failure names the app's own start error instead of a generic Cloudflare failure.
+      expect((await operation(entry.command.id))?.error).toMatch(/^The app did not start: /);
       expect(observations).toContainEqual({
         id: entry.command.id,
         outcome: "failed",
@@ -1459,6 +1460,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         .object({ error: z.object({ message: z.string() }) })
         .parse(await (await worker.fetch(`http://fixture/workflow?id=${entry.command.id}`)).json());
 
+      // The app's own error stays with the deployment and never reaches product analytics.
+      expect(status.error.message).toBe("The app did not start");
       expect(reported).toHaveLength(1);
       expect(reported[0]).toMatchObject({
         distinct_id: "user:fixture-owner",
