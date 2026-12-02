@@ -71,14 +71,14 @@ index 35a212676aadb23f3d82859d508154a7af55752d..cdb35184ea7e5489b295c085c30a5982
  interface Props {
    analytics?: BlumeDataConfig["analytics"] | null;
  }
-
+ 
  const { analytics } = Astro.props;
  const nodes = analyticsHead(import.meta.env.PROD ? (analytics ?? []) : []);
 -const held = data.config.consent
 -  ? { "data-blume-consent": "analytics", type: "text/plain" }
 -  : {};
  ---
-
+ 
  {
 @@ -32,6 +30,12 @@ const held = data.config.consent
      if (node.type === "vercel") {
@@ -167,3 +167,36 @@ index 35ac8b6eef10a32c3d25f354cca02d7fb8b00205..27a8fad7775c3dfb4f43cc0ef94dc636
 +import { CONSENT_STORAGE_KEY } from "../components/layout/consent/native.ts";
 +
 +export const CONSENT_INIT_SCRIPT = `(()=>{if(window.blumeConsent){return;}const c={analytics:null,kind:document.currentScript?.dataset.kind??"",set(s){const a=s?.analytics===true;if(c.analytics===a){return;}c.analytics=a;dispatchEvent(new CustomEvent("blume:consent",{detail:{analytics:a}}));}};if(c.kind==="native"){try{const v=localStorage.getItem(${JSON.stringify(CONSENT_STORAGE_KEY)});if(v==="granted"||v==="denied"){c.analytics=v==="granted";}}catch{}}window.blumeConsent=c;window.webAnalyticsBeforeSend=(e)=>c.analytics===true?e:null;})();`;
+diff --git a/src/deploy/headers.ts b/src/deploy/headers.ts
+index d2cd48196a62c4aaa124d2db1bde05079e817164..2274ef4bacbfb7999745b28d50e189a176e9cea1 100644
+--- a/src/deploy/headers.ts
++++ b/src/deploy/headers.ts
+@@ -128,20 +128,15 @@ export const headerRules = (
+     });
+   }
+   // Published skills live at the deployment base, and the RFC wants their
+-  // archives served as application/gzip explicitly.
++  // archives served as application/gzip explicitly. Their SKILL.md files
++  // already match the base's `*.md` rule; a second rule would make Cloudflare
++  // join both values into one invalid Content-Type.
+   if (servesSkillsIndex(config)) {
+-    rules.push(
+-      {
+-        name: "Content-Type",
+-        path: `${deployBase}/.well-known/agent-skills/*.md`,
+-        value: "text/markdown; charset=utf-8",
+-      },
+-      {
+-        name: "Content-Type",
+-        path: `${deployBase}/.well-known/agent-skills/*.tar.gz`,
+-        value: "application/gzip",
+-      }
+-    );
++    rules.push({
++      name: "Content-Type",
++      path: `${deployBase}/.well-known/agent-skills/*.tar.gz`,
++      value: "application/gzip",
++    });
+   }
+   // Images a content source downloads (a CMS upload, a remote page's figure)
+   // are served from the docs origin, and an SVG opened directly is a document
