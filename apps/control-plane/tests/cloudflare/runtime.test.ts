@@ -127,6 +127,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     return z.json().parse(JSON.parse(body));
   };
 
+  // HTTP requests reuse a hostname's publication for up to one second.
+  const servedReadsExpired = () => new Promise((resolve) => setTimeout(resolve, 1_000));
+
   const publish = async (record: z.infer<typeof publishedApp>, source = appSource) => {
     const response = await fetchApp("/fixture/publish", {
       method: "POST",
@@ -141,6 +144,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     });
 
     expect(response.status).toBe(204);
+    await servedReadsExpired();
   };
 
   const start = async (logs = "cloudflare") => {
@@ -598,6 +602,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
   });
 
   it("starts the KV lookup alongside the R2 host read", async () => {
+    await servedReadsExpired();
     expect(
       (
         await fetchApp("/asset.txt", {

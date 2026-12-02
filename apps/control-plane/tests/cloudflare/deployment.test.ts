@@ -2578,7 +2578,12 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
 
       expect(active).toMatchObject({ appliedSecretRevision: 2, webEnabled: false });
       await bindApp(source.appId, "API", null);
-      expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toBeNull();
+      // HTTP requests reuse a hostname's publication for up to one second.
+      await expect
+        .poll(async () => (await authenticatedFetch(`https://${source.hostname}/`)).json(), {
+          timeout: 3_000,
+        })
+        .toBeNull();
     }, 60_000);
 
     it("lets a member connect their app and retries with a new activation after Cloudflare is unavailable", async () => {

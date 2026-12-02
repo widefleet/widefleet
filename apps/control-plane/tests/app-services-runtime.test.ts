@@ -150,7 +150,7 @@ export class Reader extends WorkerEntrypoint {
   }
   picture() { return {contentType:'image/png', base64:'A'.repeat(2 * 1024 * 1024)}; }
   download() { return {status:'connected', data:this.picture()}; }
-  async slow() { await this.env.KV.put('started','yes'); while (!await this.env.KV.get('release')) await new Promise(resolve=>setTimeout(resolve,10)); return this.read(); }
+  async slow() { await this.env.KV.put('started','yes'); while (!await this.env.KV.get('release')) await new Promise(resolve=>setTimeout(resolve,100)); return this.read(); }
   fetch() { return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(${JSON.stringify(version)}));controller.close();}})); }
 }
 `;
@@ -265,6 +265,8 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
       const app = { ...snapshot(appId, code, version), ...changes };
       const response = await request("/seed", { app, source: code, assets, documentation });
       expect(response.status, await response.clone().text()).toBe(200);
+      // HTTP requests reuse a hostname's publication for up to one second.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
 
       return app;
     };
