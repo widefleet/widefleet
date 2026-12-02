@@ -114,6 +114,21 @@ declare global {
     >;
   }
 
+  /**
+   * The signed-in person behind a request or a call to the app's API. `subject` is the same ID
+   * as the user's `id` in the app's pages and in WIDEFLEET_DIRECTORY.
+   */
+  interface WidefleetCaller {
+    issuer: string;
+    subject: string;
+    name: string;
+  }
+
+  /** `this.ctx.props` of the app's WorkerEntrypoint classes; `caller` is null without a person. */
+  interface WidefleetProps {
+    caller: WidefleetCaller | null;
+  }
+
   /** The bindings an app's `env` receives from Widefleet, on top of those in wrangler.jsonc. */
   interface WidefleetEnv {
     WIDEFLEET_DIRECTORY: WidefleetDirectory;
