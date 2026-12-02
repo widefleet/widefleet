@@ -102,15 +102,14 @@ export const accountConnection = (environment: Environment, properties: Properti
       return { status: "permission_required", connectUrl: environment.WIDEFLEET_ORIGIN } as const;
     const auth = authentication(environment, identity, id, config.credentials);
 
-    // Refreshing spends the stored refresh token before the new tokens are saved. When the
-    // caller disconnects, Cloudflare ends this call at once, so the refresh keeps running until
-    // the rotated tokens are stored; otherwise the connection is left with a spent token.
+    // Refreshing spends the stored refresh token. A caller that disconnects cancels this call at
+    // once, so waitUntil gives Better Auth time to save the rotated tokens.
     const refresh = auth.api.getAccessToken({
       body: { userId: id, accountId: linked.id },
       asResponse: true,
     });
 
-    waitUntil(refresh);
+    waitUntil(refresh.catch(() => {}));
     const response = await refresh;
 
     if (!response.ok) {
