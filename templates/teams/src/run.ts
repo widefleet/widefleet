@@ -2,6 +2,7 @@ import { z } from "zod";
 import { approvalAnswer, approvals, asks, changeQuestion } from "./approval.ts";
 import { accountConnection } from "./connection.ts";
 import { caller, callerId, type Environment, type Properties } from "./context.ts";
+import { binaryContent } from "./content.ts";
 import { type Arguments, boundedJson, definedJson, maximumResponseBytes } from "./input.ts";
 import { restRequest } from "./rest.ts";
 import type { TeamsResult } from "./results.ts";
@@ -59,6 +60,15 @@ export const run = async <T>(
     return { status: "rate_limited", retryAfter: response.headers.get("retry-after") };
 
   const tooLarge = { status: "too_large", maximumBytes: maximumResponseBytes } as const;
+
+  // Content embedded in a message, such as a pasted image, may redirect to a
+  // temporary download address.
+  if (operation.response === "binary" && (response.ok || response.status === 302)) {
+    const content = await binaryContent(response);
+
+    // SAFETY: the generated signature types binary results as BinaryContent.
+    return content ? { status: "connected", data: content as T } : tooLarge;
+  }
 
   const read = await boundedJson(response);
 

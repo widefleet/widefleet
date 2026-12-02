@@ -124,6 +124,7 @@ type Binding = Pick<
   | "connectionStatus"
   | "listChats"
   | "listChannelMessages"
+  | "getChatMessageHostedContent"
   | "createChat"
   | "sendChatMessage"
   | "replyToChannelMessage"
@@ -190,6 +191,15 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
     if (path === "/rpc/messages")
       return Response.json(
         await app.listChannelMessages({ teamId: "team-1", channelId: "channel-1", $top: 10 }),
+      );
+
+    if (path === "/rpc/image")
+      return Response.json(
+        await app.getChatMessageHostedContent({
+          chatId: "chat-1",
+          chatMessageId: "message-1",
+          chatMessageHostedContentId: "aWQ9aW1hZ2U=",
+        }),
       );
 
     if (path === "/rpc/chat")

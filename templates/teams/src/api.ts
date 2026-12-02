@@ -4,6 +4,7 @@
 //   pnpm --filter @platform/template-generator generate teams
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
+import type { BinaryContent } from "./content.ts";
 import type { TeamsResult } from "./results.ts";
 import { type TeamsProperties, run } from "./run.ts";
 
@@ -448,6 +449,17 @@ export type ChatMessageHistoryItem = {
    */
   reaction?: ChatMessageReaction | null;
   "@odata.type"?: string;
+};
+
+export type ChatMessageHostedContent = TeamworkHostedContent & {
+  "@odata.type"?: string;
+};
+
+/**
+ * Collection of chatMessageHostedContent
+ */
+export type ChatMessageHostedContentCollectionResponse = BaseCollectionPaginationCountResponse & {
+  value?: ChatMessageHostedContent[];
 };
 
 /**
@@ -1279,6 +1291,18 @@ export type TeamworkConversationIdentity = Identity & {
  */
 export type TeamworkConversationIdentityType = "team" | "channel" | "chat" | "unknownFutureValue";
 
+export type TeamworkHostedContent = Entity & {
+  /**
+   * Write only. Bytes for the hosted content (such as images).
+   */
+  contentBytes?: string | null;
+  /**
+   * Write only. Content type. such as image/png, image/jpg.
+   */
+  contentType?: string | null;
+  "@odata.type"?: string;
+};
+
 /**
  * teamworkOnlineMeetingInfo
  */
@@ -1966,6 +1990,87 @@ export class TeamsApi extends WorkerEntrypoint<TemplateEnvironment, TeamsPropert
   }
 
   /**
+   * List the images and other content embedded in a chat message.
+   */
+  async listChatMessageHostedContents(
+    input:
+      | {
+          /**
+           * The unique identifier of chat
+           */
+          chatId: string;
+          /**
+           * The unique identifier of chatMessage
+           */
+          chatMessageId: string;
+          /**
+           * Show only the first n items
+           */
+          $top?: number;
+          /**
+           * Skip the first n items
+           */
+          $skip?: number;
+          /**
+           * Search items by search phrases
+           */
+          $search?: string;
+          /**
+           * Filter items by property values
+           */
+          $filter?: string;
+          /**
+           * Include count of items
+           */
+          $count?: boolean;
+          /**
+           * Order items by property values
+           */
+          $orderby?: string[];
+          /**
+           * Select properties to be returned
+           */
+          $select?: string[];
+          /**
+           * Expand related entities
+           */
+          $expand?: string[];
+        }
+      | {
+          /**
+           * The `@odata.nextLink` of an earlier answer, or its `@odata.deltaLink`.
+           */
+          nextLink: string;
+        },
+  ): Promise<TeamsResult<ChatMessageHostedContentCollectionResponse>> {
+    return run(this.env, this.ctx.props, "listChatMessageHostedContents", input);
+  }
+
+  /**
+   * Download an image or other content embedded in a chat message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the message body.
+   */
+  async getChatMessageHostedContent(input: {
+    /**
+     * The unique identifier of chat
+     */
+    chatId: string;
+    /**
+     * The unique identifier of chatMessage
+     */
+    chatMessageId: string;
+    /**
+     * The unique identifier of chatMessageHostedContent
+     */
+    chatMessageHostedContentId: string;
+    /**
+     * `eventual` to download content of a message that was edited or deleted.
+     */
+    consistencyLevel?: string;
+  }): Promise<TeamsResult<BinaryContent>> {
+    return run(this.env, this.ctx.props, "getChatMessageHostedContent", input);
+  }
+
+  /**
    * List joinedTeams
    *
    * Get the teams in Microsoft Teams that the user is a direct member of.
@@ -2321,6 +2426,192 @@ export class TeamsApi extends WorkerEntrypoint<TemplateEnvironment, TeamsPropert
     $expand?: string[];
   }): Promise<TeamsResult<ChatMessage>> {
     return run(this.env, this.ctx.props, "getReply", input);
+  }
+
+  /**
+   * List the images and other content embedded in a channel message.
+   */
+  async listChannelMessageHostedContents(
+    input:
+      | {
+          /**
+           * The unique identifier of team
+           */
+          teamId: string;
+          /**
+           * The unique identifier of channel
+           */
+          channelId: string;
+          /**
+           * The unique identifier of chatMessage
+           */
+          chatMessageId: string;
+          /**
+           * Show only the first n items
+           */
+          $top?: number;
+          /**
+           * Skip the first n items
+           */
+          $skip?: number;
+          /**
+           * Search items by search phrases
+           */
+          $search?: string;
+          /**
+           * Filter items by property values
+           */
+          $filter?: string;
+          /**
+           * Include count of items
+           */
+          $count?: boolean;
+          /**
+           * Order items by property values
+           */
+          $orderby?: string[];
+          /**
+           * Select properties to be returned
+           */
+          $select?: string[];
+          /**
+           * Expand related entities
+           */
+          $expand?: string[];
+        }
+      | {
+          /**
+           * The `@odata.nextLink` of an earlier answer, or its `@odata.deltaLink`.
+           */
+          nextLink: string;
+        },
+  ): Promise<TeamsResult<ChatMessageHostedContentCollectionResponse>> {
+    return run(this.env, this.ctx.props, "listChannelMessageHostedContents", input);
+  }
+
+  /**
+   * Download an image or other content embedded in a channel message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the message body.
+   */
+  async getChannelMessageHostedContent(input: {
+    /**
+     * The unique identifier of team
+     */
+    teamId: string;
+    /**
+     * The unique identifier of channel
+     */
+    channelId: string;
+    /**
+     * The unique identifier of chatMessage
+     */
+    chatMessageId: string;
+    /**
+     * The unique identifier of chatMessageHostedContent
+     */
+    chatMessageHostedContentId: string;
+    /**
+     * `eventual` to download content of a message that was edited or deleted.
+     */
+    consistencyLevel?: string;
+  }): Promise<TeamsResult<BinaryContent>> {
+    return run(this.env, this.ctx.props, "getChannelMessageHostedContent", input);
+  }
+
+  /**
+   * List the images and other content embedded in a reply to a channel message.
+   */
+  async listReplyHostedContents(
+    input:
+      | {
+          /**
+           * The unique identifier of team
+           */
+          teamId: string;
+          /**
+           * The unique identifier of channel
+           */
+          channelId: string;
+          /**
+           * The unique identifier of chatMessage
+           */
+          chatMessageId: string;
+          /**
+           * The unique identifier of chatMessage
+           */
+          chatMessageId1: string;
+          /**
+           * Show only the first n items
+           */
+          $top?: number;
+          /**
+           * Skip the first n items
+           */
+          $skip?: number;
+          /**
+           * Search items by search phrases
+           */
+          $search?: string;
+          /**
+           * Filter items by property values
+           */
+          $filter?: string;
+          /**
+           * Include count of items
+           */
+          $count?: boolean;
+          /**
+           * Order items by property values
+           */
+          $orderby?: string[];
+          /**
+           * Select properties to be returned
+           */
+          $select?: string[];
+          /**
+           * Expand related entities
+           */
+          $expand?: string[];
+        }
+      | {
+          /**
+           * The `@odata.nextLink` of an earlier answer, or its `@odata.deltaLink`.
+           */
+          nextLink: string;
+        },
+  ): Promise<TeamsResult<ChatMessageHostedContentCollectionResponse>> {
+    return run(this.env, this.ctx.props, "listReplyHostedContents", input);
+  }
+
+  /**
+   * Download an image or other content embedded in a reply to a channel message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the reply's body.
+   */
+  async getReplyHostedContent(input: {
+    /**
+     * The unique identifier of team
+     */
+    teamId: string;
+    /**
+     * The unique identifier of channel
+     */
+    channelId: string;
+    /**
+     * The unique identifier of chatMessage
+     */
+    chatMessageId: string;
+    /**
+     * The unique identifier of chatMessage
+     */
+    chatMessageId1: string;
+    /**
+     * The unique identifier of chatMessageHostedContent
+     */
+    chatMessageHostedContentId: string;
+    /**
+     * `eventual` to download content of a message that was edited or deleted.
+     */
+    consistencyLevel?: string;
+  }): Promise<TeamsResult<BinaryContent>> {
+    return run(this.env, this.ctx.props, "getReplyHostedContent", input);
   }
 
   /**
