@@ -474,7 +474,7 @@ export const createGoogleDirectory = (
   };
 
   // The organization's group with this email address, or null. Like group search, it counts only
-  // the customer's own discussion groups, the groups sign-in reports.
+  // the connected customer's own discussion groups.
   const ownGroup = async (email: string) => {
     const lookup = new URL(`${googleGroupsUrl}:lookup`);
     lookup.searchParams.set("groupKey.id", email);
