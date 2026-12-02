@@ -10,8 +10,9 @@ description: Connect a Widefleet app to other apps, company systems and outside 
 Ready-made apps for services such as Gmail, Outlook, GitHub or Dataverse are templates.
 When the app needs such a service, call the installed template through a binding
 instead of writing the integration yourself. Company systems that IT connected work the
-same way. Adding the binding is part of building the app; with the Widefleet CLI it is
-`widefleet connect`.
+same way. Adding the binding is part of building the app: with the Widefleet CLI it is
+`widefleet connect`, and over Widefleet's MCP server it is the `bind` method of
+Widefleet's own service, which `search` finds.
 
 A binding exposes the other app's methods directly, such as
 `env.GMAIL.messagesList(...)` or `env.ERP.listCustomers()`. There is no generic
