@@ -1,8 +1,11 @@
 <script lang="ts">
   import { getApps } from "#lib/apps.remote";
-  import { getCatalog } from "#lib/catalog.remote";
+  import { getCatalog, getOwnedApps, setHomeListing } from "#lib/catalog.remote";
   import { page } from "$app/state";
-  import { Button } from "@platform/ui/button";
+  import { Button, buttonVariants } from "@platform/ui/button";
+  import * as DropdownMenu from "@platform/ui/dropdown-menu";
+  import { toast } from "@platform/ui/sonner";
+  import { failureMessage } from "#lib/sso-setup.svelte";
   import { Input } from "@platform/ui/input";
   import PageHeading from "#shadcn/components/PageHeading.svelte";
   import EmptyState from "#shadcn/components/EmptyState.svelte";
@@ -10,11 +13,30 @@
   import OpenApp from "#shadcn/components/OpenApp.svelte";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import Search from "@lucide/svelte/icons/search";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import EyeOff from "@lucide/svelte/icons/eye-off";
+  import { onMount } from "svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
+  import { getWorkspace } from "#lib/workspace.remote";
+  import type { PageProps } from "./$types";
+
+  let { params }: PageProps = $props();
 
   const workspace = getWorkspaceContext();
 
+  // The published apps are the organization's, so their section carries its name.
+  const organizationName = $derived(
+    (await getWorkspace({ organization: params.organization })).organization.name,
+  );
+
   const catalog = $derived(await getCatalog({ organizationId: workspace.organizationId }));
+
+  // The running apps the reader owns. Until they publish one, only its link leads to it.
+  const owned = $derived(await getOwnedApps({ organizationId: workspace.organizationId }));
+
+  const unlisted = $derived(owned.filter((app) => !app.catalogListed));
+
+  const published = $derived(new Set(owned.flatMap((app) => (app.catalogListed ? [app.id] : []))));
 
   // Connectors have their place on My connections, so Home shows the other apps.
   const apps = $derived(catalog.filter((app) => !app.connector));
@@ -42,35 +64,215 @@
         .includes(search.toLocaleLowerCase("en")),
     ),
   );
+
+  // The newest unlisted apps lead; the others wait behind Show all, which the browser remembers.
+  const expandedKey = "widefleet:home-unlisted-expanded";
+
+  let expanded = $state(false);
+
+  onMount(() => {
+    try {
+      expanded = localStorage.getItem(expandedKey) === "true";
+    } catch {
+      // Without storage, the section starts collapsed.
+    }
+  });
+
+  const toggleExpanded = () => {
+    expanded = !expanded;
+
+    try {
+      localStorage.setItem(expandedKey, String(expanded));
+    } catch {
+      // Without storage, the choice lasts until the page is left.
+    }
+  };
+
+  const shownUnlisted = $derived(expanded ? unlisted : unlisted.slice(0, 3));
+
+  // Saves for one app run in the order they were chosen, so the last choice is the one kept.
+  const listingSaves = new Map<string, Promise<void>>();
+
+  // The card moves between the sections at once. A rejected change drops the overrides, so the
+  // card returns, and the toast explains why.
+  const setListing = (app: (typeof owned)[number], listed: boolean) => {
+    // A queued save still belongs to the workspace it was chosen in.
+    const { organizationId } = workspace;
+
+    const ownedOverride = getOwnedApps({ organizationId }).withOverride((current) =>
+      current.map((entry) => (entry.id === app.id ? { ...entry, catalogListed: listed } : entry)),
+    );
+
+    const { catalogListed: _, ...entry } = app;
+
+    const catalogOverride = getCatalog({ organizationId }).withOverride((current) => {
+      const others = current.filter((other) => other.id !== app.id);
+
+      return listed
+        ? [...others, entry].toSorted((left, right) =>
+            left.displayName.localeCompare(right.displayName, "en"),
+          )
+        : others;
+    });
+
+    const save = (listingSaves.get(app.id) ?? Promise.resolve()).then(async () => {
+      try {
+        await setHomeListing({ organizationId, appId: app.id, listed }).updates(
+          ownedOverride,
+          catalogOverride,
+        );
+      } catch (cause) {
+        toast.error(`Could not ${listed ? "publish" : "unpublish"} ${app.displayName}.`, {
+          description: failureMessage(cause, "Try again."),
+        });
+      }
+    });
+
+    listingSaves.set(app.id, save);
+  };
 </script>
+
+{#snippet card(app: (typeof catalog)[number], unlistedApp: (typeof owned)[number] | null)}
+  {@const used = app.uses.flatMap((id) => connectors.get(id) ?? [])}
+  <li>
+    <div
+      class={[
+        "hover:border-primary/30 hover:bg-muted/30 relative flex h-full flex-col rounded-xl border transition-colors",
+        unlistedApp && "border-dashed",
+      ]}
+    >
+      <div class="flex-1 p-5">
+        <div class="flex items-center gap-3">
+          <span
+            class="bg-primary/5 text-primary grid size-10 shrink-0 place-items-center rounded-xl"
+            ><AppIcon appId={app.id} deploymentId={app.activeDeploymentId} /></span
+          >
+          <a
+            href={workspace.path(`${managed.has(app.id) ? "" : "/catalog"}/apps/${app.id}`)}
+            class="min-w-0 text-sm font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-xl"
+            >{app.displayName}</a
+          >
+          {#if !unlistedApp && published.has(app.id)}
+            {@const own = owned.find((entry) => entry.id === app.id)}
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger
+                class={buttonVariants({
+                  variant: "ghost",
+                  size: "icon-sm",
+                  class: "text-muted-foreground relative z-10 -my-1 ml-auto",
+                })}
+                aria-label={`Options for ${app.displayName}`}><Ellipsis /></DropdownMenu.Trigger
+              >
+              <DropdownMenu.Content align="end" class="w-44">
+                <DropdownMenu.Item onclick={() => own && setListing(own, false)}
+                  ><EyeOff />Unpublish</DropdownMenu.Item
+                >
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          {/if}
+        </div>
+        <p class="text-muted-foreground mt-3 line-clamp-2 text-xs/5 wrap-anywhere">
+          {app.description ?? app.hostname}
+        </p>
+      </div>
+      <!-- Every card ends with the same bar, so the way into the app has a fixed place. -->
+      <div class="flex min-h-12 items-center justify-between gap-3 border-t py-1.5 pr-2 pl-5">
+        {#if unlistedApp}
+          <Button
+            variant="outline"
+            size="sm"
+            class="relative z-10"
+            onclick={() => setListing(unlistedApp, true)}
+            >Publish<span class="sr-only"> {app.displayName}</span></Button
+          >
+        {:else if used.length}
+          <span
+            role="img"
+            aria-label={`Uses ${names.format(used.map((connector) => connector.displayName))}`}
+            class="flex items-center"
+          >
+            {#each used.slice(0, 4) as connector (connector.id)}
+              <!-- The icon is drawn for a larger box, so it is scaled into the circle. -->
+              <span
+                title={connector.displayName}
+                class="bg-background ring-background -ml-1.5 grid size-6 place-items-center overflow-hidden rounded-full border ring-2 first:ml-0"
+                ><span class="scale-[0.6]"
+                  ><AppIcon
+                    appId={connector.id}
+                    deploymentId={connector.activeDeploymentId}
+                  /></span
+                ></span
+              >
+            {/each}
+            {#if used.length > 4}<span class="text-muted-foreground ml-1.5 text-xs"
+                >+{used.length - 4}</span
+              >{/if}
+          </span>
+        {/if}
+        <div class="relative z-10 ml-auto"><OpenApp {app} /></div>
+      </div>
+    </div>
+  </li>
+{/snippet}
 
 <svelte:head><title>Home · Widefleet</title></svelte:head>
 <PageHeading title="Home" />
-<div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-b pb-5">
-  <p class="text-muted-foreground text-xs">
-    {apps.length}
-    {apps.length === 1 ? "app" : "apps"} in your organization
-  </p>
-  <form method="GET" role="search" class="flex w-full gap-2 sm:w-auto">
-    <Input
-      type="search"
-      name="q"
-      value={search}
-      maxlength={200}
-      placeholder="Search apps …"
-      aria-label="Search apps"
-      class="sm:w-64"
-    />
-    <Button type="submit" variant="outline"
-      ><Search /><span class="sr-only sm:not-sr-only">Search</span></Button
+{#if unlisted.length}
+  <section aria-labelledby="unlisted-heading" class="mt-8">
+    <div class="flex items-center justify-between gap-4">
+      <div class="flex min-w-0 items-center gap-3">
+        <h2 id="unlisted-heading" class="flex items-center gap-2 text-sm font-medium">
+          <EyeOff class="text-muted-foreground size-3.5" />Unlisted<span
+            class="text-muted-foreground font-normal">{unlisted.length}</span
+          >
+        </h2>
+        <p class="text-muted-foreground hidden text-xs sm:block">Only people with the link</p>
+      </div>
+      {#if unlisted.length > 3}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="text-muted-foreground -my-1"
+          aria-expanded={expanded}
+          onclick={toggleExpanded}>{expanded ? "Show less" : "Show all"}</Button
+        >
+      {/if}
+    </div>
+    <ul class="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {#each shownUnlisted as app (app.id)}{@render card(app, app)}{/each}
+    </ul>
+  </section>
+{/if}
+<section aria-labelledby="published-heading" class={unlisted.length ? "mt-12" : "mt-8"}>
+  <div class="flex flex-wrap items-center justify-between gap-4 border-b pb-3">
+    <h2 id="published-heading" class="flex items-center gap-2 text-sm font-medium">
+      {organizationName}<span class="text-muted-foreground font-normal">{apps.length}</span>
+    </h2>
+    <form method="GET" role="search" class="flex w-full gap-2 sm:w-auto">
+      <Input
+        type="search"
+        name="q"
+        value={search}
+        maxlength={200}
+        placeholder="Search apps …"
+        aria-label="Search apps"
+        class="sm:w-64"
+      />
+      <Button type="submit" variant="outline"
+        ><Search /><span class="sr-only sm:not-sr-only">Search</span></Button
+      >
+    </form>
+  </div>
+  {#if apps.length === 0 && unlisted.length}
+    <p
+      class="text-muted-foreground mt-6 rounded-xl border border-dashed px-6 py-10 text-center text-sm"
     >
-  </form>
-</div>
-<section aria-label="Apps in your organization">
-  {#if apps.length === 0}
+      Nothing published yet
+    </p>
+  {:else if apps.length === 0}
     <EmptyState
       title="No apps to discover yet"
-      description="Apps appear here once their owners show them on Home. Build the first one with your AI assistant."
+      description="Apps appear here once their owners publish them. Build the first one with your AI assistant."
       >{#snippet icon()}<LayoutGrid />{/snippet}
       <div class="flex flex-wrap justify-center gap-2">
         <Button href={workspace.path("/assistant")}>Connect your AI assistant</Button><Button
@@ -87,59 +289,7 @@
     >
   {:else}
     <ul class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {#each matches as app (app.id)}
-        {@const used = app.uses.flatMap((id) => connectors.get(id) ?? [])}
-        <li>
-          <div
-            class="hover:border-primary/30 hover:bg-muted/30 relative flex h-full flex-col rounded-xl border transition-colors"
-          >
-            <div class="flex-1 p-5">
-              <div class="flex items-center gap-3">
-                <span
-                  class="bg-primary/5 text-primary grid size-10 shrink-0 place-items-center rounded-xl"
-                  ><AppIcon appId={app.id} deploymentId={app.activeDeploymentId} /></span
-                >
-                <a
-                  href={workspace.path(`${managed.has(app.id) ? "" : "/catalog"}/apps/${app.id}`)}
-                  class="text-sm font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-xl"
-                  >{app.displayName}</a
-                >
-              </div>
-              <p class="text-muted-foreground mt-3 line-clamp-2 text-xs/5 wrap-anywhere">
-                {app.description ?? app.hostname}
-              </p>
-            </div>
-            <!-- Every card ends with the same bar, so the way into the app has a fixed place. -->
-            <div class="flex min-h-12 items-center justify-between gap-3 border-t py-1.5 pr-2 pl-5">
-              {#if used.length}
-                <span
-                  role="img"
-                  aria-label={`Uses ${names.format(used.map((connector) => connector.displayName))}`}
-                  class="flex items-center"
-                >
-                  {#each used.slice(0, 4) as connector (connector.id)}
-                    <!-- The icon is drawn for a larger box, so it is scaled into the circle. -->
-                    <span
-                      title={connector.displayName}
-                      class="bg-background ring-background -ml-1.5 grid size-6 place-items-center overflow-hidden rounded-full border ring-2 first:ml-0"
-                      ><span class="scale-[0.6]"
-                        ><AppIcon
-                          appId={connector.id}
-                          deploymentId={connector.activeDeploymentId}
-                        /></span
-                      ></span
-                    >
-                  {/each}
-                  {#if used.length > 4}<span class="text-muted-foreground ml-1.5 text-xs"
-                      >+{used.length - 4}</span
-                    >{/if}
-                </span>
-              {/if}
-              <div class="relative z-10 ml-auto"><OpenApp {app} /></div>
-            </div>
-          </div>
-        </li>
-      {/each}
+      {#each matches as app (app.id)}{@render card(app, null)}{/each}
     </ul>
   {/if}
 </section>

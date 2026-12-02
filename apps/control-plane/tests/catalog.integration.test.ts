@@ -143,6 +143,48 @@ describe("App catalog", () => {
     (await service.setCatalogListing(creator, app.id, false)).unwrap();
   });
 
+  it("offers owners their running apps, newest first, whether listed or not", async () => {
+    const older = await createApp("older-app");
+    const olderDeployment = await activate(older.id);
+    const newer = await createApp("newer-app");
+    await activate(newer.id);
+    await environment.database.db
+      .update(apps)
+      .set({ createdAt: new Date(Date.now() + 1000) })
+      .where(eq(apps.id, newer.id));
+    // Apps without a running version and previews are not offered.
+    await createApp("not-deployed");
+
+    const preview = (
+      await service.create(creator, {
+        slug: "older-preview",
+        displayName: "Older Preview",
+        parentId: older.id,
+      })
+    ).unwrap();
+
+    await activate(preview.id);
+    (await service.setCatalogListing(creator, older.id, true)).unwrap();
+
+    expect((await service.ownedLiveApps(creator)).unwrap()).toEqual([
+      expect.objectContaining({ id: newer.id, catalogListed: false }),
+      {
+        id: older.id,
+        displayName: "older-app",
+        description: null,
+        hostname: "older-app.apps.localhost",
+        url: "https://older-app.apps.localhost:25453/",
+        activeDeploymentId: olderDeployment,
+        connector: false,
+        uses: [],
+        catalogListed: true,
+      },
+    ]);
+    // Other people, administrators included, find only what is published.
+    expect((await service.ownedLiveApps(colleague)).unwrap()).toEqual([]);
+    expect((await service.ownedLiveApps(admin())).unwrap()).toEqual([]);
+  });
+
   it("keeps listing through version changes, starts previews unlisted and hides deletion requests", async () => {
     const app = await createApp("published-app");
     await activate(app.id);

@@ -12,6 +12,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   notExists,
   or,
   sql,
@@ -57,17 +58,20 @@ export const appVisibility = (
         ),
   );
 
-// The apps that the catalog shows to everyone in the organization.
-const published = (principal: Pick<Principal, "application">) =>
+// The apps people open in the organization: running, with a web address, and not previews.
+const live = (principal: Pick<Principal, "application">) =>
   and(
     isNull(apps.removedAt),
     eq(apps.organizationId, principal.application.organizationId),
-    eq(apps.catalogListed, true),
     eq(apps.webEnabled, true),
     isNull(apps.parentId),
     eq(apps.state, "active"),
     isNotNull(apps.activeDeploymentId),
   );
+
+// The apps that the catalog shows to everyone in the organization.
+const published = (principal: Pick<Principal, "application">) =>
+  and(live(principal), eq(apps.catalogListed, true));
 
 // The apps whose APIs an app's active deployment may call.
 const usedApps = (record: { activeDeploymentId: string | null; appliedCapabilities: unknown }) =>
@@ -84,6 +88,32 @@ const usedApps = (record: { activeDeploymentId: string | null; appliedCapabiliti
 // An app is a connector when its active deployment offers personal connections. Members reach
 // them through the app's web address, so a service-only app is none.
 const connector = sql<boolean>`coalesce(${apps.webEnabled} and (${artifacts.metadata}->'entrypoints' ? 'UserConnection'), false)`;
+
+// What the catalog says about an app; it is joined with the app's active deployment.
+const catalogColumns = {
+  id: apps.id,
+  displayName: apps.displayName,
+  description: apps.description,
+  hostname: apps.hostname,
+  activeDeploymentId: apps.activeDeploymentId,
+  appliedCapabilities: apps.appliedCapabilities,
+  connector,
+};
+
+const presentCatalogEntry = (
+  {
+    appliedCapabilities,
+    ...record
+  }: Pick<
+    typeof apps.$inferSelect,
+    "id" | "displayName" | "description" | "hostname" | "activeDeploymentId" | "appliedCapabilities"
+  > & { connector: boolean },
+  configuration: Configuration,
+) => ({
+  ...record,
+  url: appUrl(record.hostname, configuration.APP_HTTPS_PORT),
+  uses: usedApps({ ...record, appliedCapabilities }),
+});
 
 export const managedApp = async (
   transaction: Transaction,
@@ -508,26 +538,34 @@ export const createAppService = (
   catalog: (principal: Principal) =>
     readOnly(database, async (transaction) => {
       const records = await transaction
-        .select({
-          id: apps.id,
-          displayName: apps.displayName,
-          description: apps.description,
-          hostname: apps.hostname,
-          activeDeploymentId: apps.activeDeploymentId,
-          appliedCapabilities: apps.appliedCapabilities,
-          connector,
-        })
+        .select(catalogColumns)
         .from(apps)
         .leftJoin(deployments, eq(deployments.id, apps.activeDeploymentId))
         .leftJoin(artifacts, eq(artifacts.id, deployments.artifactId))
         .where(published(principal))
         .orderBy(apps.displayName, apps.id);
 
+      return Result.ok(records.map((record) => presentCatalogEntry(record, configuration)));
+    }),
+  /**
+   * The running apps the caller owns, newest first, whether the catalog lists them or not.
+   * Home shows the unlisted ones to their owner, who decides when everyone may find them.
+   * Connectors have their place on My connections instead.
+   */
+  ownedLiveApps: (principal: Principal) =>
+    readOnly(database, async (transaction) => {
+      const records = await transaction
+        .select({ ...catalogColumns, catalogListed: apps.catalogListed })
+        .from(apps)
+        .leftJoin(deployments, eq(deployments.id, apps.activeDeploymentId))
+        .leftJoin(artifacts, eq(artifacts.id, deployments.artifactId))
+        .where(and(live(principal), eq(apps.ownerId, principal.id), not(connector)))
+        .orderBy(desc(apps.createdAt), apps.id);
+
       return Result.ok(
-        records.map(({ appliedCapabilities, ...record }) => ({
-          ...record,
-          url: appUrl(record.hostname, configuration.APP_HTTPS_PORT),
-          uses: usedApps({ ...record, appliedCapabilities }),
+        records.map(({ catalogListed, ...record }) => ({
+          ...presentCatalogEntry(record, configuration),
+          catalogListed,
         })),
       );
     }),
