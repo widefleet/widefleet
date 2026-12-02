@@ -237,6 +237,14 @@ describe("Google Workspace directory", () => {
 
     // Apps keep the address sign-in reported, in any case.
     expect(found.groups.map(({ id }) => id)).toEqual(["finance@example.test"]);
+
+    // A pasted address is read as the group's own address.
+    expect(
+      (await directory.groups.named(organizationId, "Finance@example.test")).unwrap()?.id,
+    ).toBe("finance@example.test");
+    expect((await directory.groups.named(organizationId, "missing@example.test")).unwrap()).toBe(
+      null,
+    );
   });
 
   it("lists the direct people of the customer's group, active accounts of the customer only", async () => {

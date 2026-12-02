@@ -1,4 +1,5 @@
 import {
+  type directoryGroup,
   groupLookup,
   groupLookupResult,
   groupMembers,
@@ -19,7 +20,7 @@ import {
   writeCursor,
 } from "@platform/directory";
 import { Result, TaggedError } from "better-result";
-import type { z } from "zod";
+import { z } from "zod";
 import type { companyIdentity } from "./company-identity.ts";
 import type { Principal } from "./identity.ts";
 import { InvalidOperation } from "./errors.ts";
@@ -249,6 +250,7 @@ export const createDirectory = (
         );
 
   // The people and groups the organization's apps receive, as the app runtime resolves them.
+  // `unlisted` names the sign-in provider when no directory lists its groups.
   const resolveSources = async (organizationId: string) => {
     const identity = await resolveIdentity(organizationId);
 
@@ -256,16 +258,28 @@ export const createDirectory = (
       return {
         people: createMemberPeople(members, organizationId),
         groups: createTeamGroups(members, organizationId),
+        unlisted: null,
       };
 
     const connected = connectedDirectory(organizationId, identity);
 
-    if (connected) return connected;
+    if (connected) return { ...connected, unlisted: null };
 
     return {
       people: unavailableSource(unavailableReason(identity.provider.type)),
       groups: unavailableSource(unavailableReason(identity.provider.type)),
+      unlisted: identity.provider.type,
     };
+  };
+
+  // Without a directory, a value counts only in the form the provider's sign-in reports: an Entra
+  // object ID, a Google group's address, or any OpenID Connect claim value as given.
+  const unlistedGroup = (provider: "entra" | "google" | "oidc", value: string) => {
+    if (provider === "oidc") return value;
+
+    const valid = (provider === "entra" ? z.uuid() : z.email()).safeParse(value).success;
+
+    return valid ? value.toLowerCase() : null;
   };
 
   const fromSources = <T>(
@@ -300,6 +314,25 @@ export const createDirectory = (
       /** The people in a group, as apps receive its ID in the members' groups. */
       members: (organizationId: string, input: z.infer<typeof groupMembers>) =>
         fromSources(organizationId, ({ groups }) => groups.members(input)),
+      /**
+       * The group a pasted value names, under the ID sign-in reports for it: the directory's
+       * own entry, or the value itself where no directory lists groups. Null when it names none.
+       */
+      named: (organizationId: string, value: string) =>
+        fromSources<{ id: string; group: z.infer<typeof directoryGroup> | null } | null>(
+          organizationId,
+          async ({ groups, unlisted }) => {
+            if (unlisted) {
+              const id = unlistedGroup(unlisted, value);
+
+              return Result.ok(id === null ? null : { id, group: null });
+            }
+
+            const found = await groups.lookup({ ids: [value] });
+
+            return found.map(({ groups: [group] }) => (group ? { id: group.id, group } : null));
+          },
+        ),
     },
   };
 };
