@@ -173,7 +173,7 @@ describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("TanStack Start on cell
           ...z
             .object({
               compatibility_date: z.string(),
-              compatibility_flags: z.array(z.string()),
+              compatibility_flags: z.array(z.string()).default([]),
               d1_databases: z.array(z.record(z.string(), z.string())),
               r2_buckets: z.array(z.record(z.string(), z.string())),
               vars: z.record(z.string(), z.string()).optional(),

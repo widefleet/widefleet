@@ -1,8 +1,9 @@
 // Bundles an app project as `widefleet deploy` does
 // (crates/platform-cli/src/deploy.rs `bundle`): browser platform, Node
-// built-ins external with nodejs_compat, the builtin `require` bridge and an
+// built-ins external with Node.js compatibility, the builtin `require` bridge and an
 // external source map.
 import { createWorker, InMemoryFileSystem, installDependencies } from "@cloudflare/worker-bundler";
+import { nodeCompatibility } from "@platform/contracts";
 import { bundleResult } from "@platform/contracts/builds";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
@@ -117,10 +118,10 @@ export const bundle = async (files: Readonly<Record<string, string>>, registry: 
   const entry = configuration.main.replace(/^\.\//, "");
 
   if (files[entry] === undefined) throw new BuildError(`The Worker entry ${entry} is missing`);
-  const nodeCompat = configuration.compatibility_flags.includes("nodejs_compat");
+  const nodeCompat = nodeCompatibility(configuration);
 
   // createWorker derives the bundle platform from a Wrangler file: Node with
-  // nodejs_compat. The CLI bundles for browsers, so the bundler receives the
+  // Node.js compatibility. The CLI bundles for browsers, so the bundler receives the
   // sources without the Wrangler file and the entry explicitly.
   const project = new InMemoryFileSystem(
     Object.fromEntries(

@@ -139,7 +139,10 @@ describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("production starter err
         ).version;
 
       const config = z
-        .object({ compatibility_date: z.string(), compatibility_flags: z.array(z.string()) })
+        .object({
+          compatibility_date: z.string(),
+          compatibility_flags: z.array(z.string()).default([]),
+        })
         .parse(
           JSON.parse(
             await readFile(join(directory, "wrangler.jsonc"), "utf8").then((text) =>

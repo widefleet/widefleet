@@ -3,7 +3,6 @@
   "name": "team-notes",
   "main": "src/worker.ts",
   "compatibility_date": "2026-10-01",
-  "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "build/public", "binding": "ASSETS" },
   "d1_databases": [
     {

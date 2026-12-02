@@ -428,11 +428,10 @@ async fn publish(
             "Worker entry must be inside the app project".into(),
         ));
     }
-    let node_compat = configuration
-        .worker
-        .compatibility_flags
-        .iter()
-        .any(|flag| flag == "nodejs_compat");
+    let node_compat = node_compatibility(
+        &configuration.worker.compatibility_date,
+        &configuration.worker.compatibility_flags,
+    );
     let bundled = bundle(&bundler, project, &entry, temporary.path(), node_compat).await?;
     // Service entrypoints are module exports, as in Cloudflare Workers. Workflow
     // classes use their standard declarations and are not RPC service entrypoints.
@@ -781,6 +780,13 @@ pub(crate) fn collect_source_maps(
     })
 }
 
+/// Whether the Worker runs with Node.js compatibility. As in Cloudflare Workers, the
+/// `nodejs_compat` flag enables it, and compatibility dates from 2026-08-04 enable it
+/// by default: https://developers.cloudflare.com/workers/configuration/compatibility-flags/#nodejs-compatibility-flag
+fn node_compatibility(date: &str, flags: &[String]) -> bool {
+    flags.iter().any(|flag| flag == "nodejs_compat") || date >= "2026-08-04"
+}
+
 pub(crate) struct Bundle {
     pub source: Vec<u8>,
     pub exports: Vec<String>,
@@ -1026,6 +1032,17 @@ fn build_version(assets_root: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn node_compatibility_follows_the_flag_or_the_compatibility_date() {
+        let flag = ["nodejs_compat".to_owned()];
+        let als = ["nodejs_als".to_owned()];
+        assert!(node_compatibility("2026-08-03", &flag));
+        assert!(!node_compatibility("2026-08-03", &als));
+        assert!(!node_compatibility("2026-08-03", &[]));
+        assert!(node_compatibility("2026-08-04", &[]));
+        assert!(node_compatibility("2026-10-01", &als));
+    }
 
     #[test]
     fn widefleet_declarations_are_optional_jsonc_without_unknown_keys() -> Result<()> {

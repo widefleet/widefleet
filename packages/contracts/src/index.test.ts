@@ -6,6 +6,7 @@ import {
   appSecretPreparation,
   capabilityGrant,
   executionWorkerMetadata,
+  nodeCompatibility,
   runtimeVersion,
   workerMetadata,
 } from "./index.ts";
@@ -89,6 +90,18 @@ describe("deployment contracts", () => {
         assets: { upload_session: "93d8fffd-d0ed-48cf-8fb7-570219c62a70" },
       }).success,
     ).toBe(accepted);
+  });
+
+  it.each([
+    { date: "2026-08-03", flags: ["nodejs_compat"], enabled: true },
+    { date: "2026-08-03", flags: ["nodejs_als"], enabled: false },
+    { date: "2026-08-03", flags: [], enabled: false },
+    { date: "2026-08-04", flags: [], enabled: true },
+    { date: "2026-10-01", flags: ["nodejs_als"], enabled: true },
+  ])("enables Node.js compatibility on $date with $flags: $enabled", ({ date, flags, enabled }) => {
+    expect(nodeCompatibility({ compatibility_date: date, compatibility_flags: flags })).toBe(
+      enabled,
+    );
   });
 
   it.each(["/../secret", "/a/../secret", "/a//file", "/a\\file", "/a\u0000file", "relative"])(

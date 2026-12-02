@@ -408,6 +408,17 @@ export const debugMetadata = z.strictObject({
     .refine((maps) => Object.keys(maps).length <= 500, "Too many source maps"),
 });
 
+/**
+ * Whether a Worker runs with Node.js compatibility. As in Cloudflare Workers, the
+ * `nodejs_compat` flag enables it, and compatibility dates from 2026-08-04 enable it
+ * by default: https://developers.cloudflare.com/workers/configuration/compatibility-flags/#nodejs-compatibility-flag
+ */
+export const nodeCompatibility = (worker: {
+  compatibility_date: string;
+  compatibility_flags: readonly string[];
+}) =>
+  worker.compatibility_flags.includes("nodejs_compat") || worker.compatibility_date >= "2026-08-04";
+
 export const workerConfiguration = z.strictObject({
   main_module: moduleName,
   compatibility_date: z.iso.date(),

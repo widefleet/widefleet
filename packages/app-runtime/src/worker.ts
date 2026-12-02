@@ -1,4 +1,4 @@
-import { accountConnectionPath } from "@platform/contracts";
+import { accountConnectionPath, nodeCompatibility } from "@platform/contracts";
 import { workerBindings, workerSource, workerTails } from "./worker-definition.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 
@@ -184,7 +184,7 @@ ${(app.metadata.entrypoints ?? [])
   return {
     ...worker,
     compatibilityFlags:
-      workflow && !app.metadata.compatibility_flags.includes("nodejs_compat")
+      workflow && !nodeCompatibility(app.metadata)
         ? [...new Set([...app.metadata.compatibility_flags, "nodejs_als"])]
         : worker.compatibilityFlags,
     mainModule: "__widefleet_bootstrap.js",

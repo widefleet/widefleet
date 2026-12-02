@@ -1,4 +1,8 @@
-import type { storedModule, workerConfiguration } from "@platform/contracts";
+import {
+  nodeCompatibility,
+  type storedModule,
+  type workerConfiguration,
+} from "@platform/contracts";
 import type { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import { loadModules } from "./worker-modules.ts";
@@ -116,7 +120,7 @@ const prepareWorkerSource = async (input: Definition, environment: ParentEnviron
 
   return {
     compatibilityDate: input.metadata.compatibility_date,
-    compatibilityFlags: input.metadata.compatibility_flags.includes("nodejs_compat")
+    compatibilityFlags: nodeCompatibility(input.metadata)
       ? input.metadata.compatibility_flags
       : [...new Set([...input.metadata.compatibility_flags, "nodejs_als"])],
     modules: Object.fromEntries(modules),

@@ -479,6 +479,25 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     await builder.dispose();
   });
 
+  it.each([
+    { date: "2026-10-01", bridge: true },
+    { date: "2026-08-03", bridge: false },
+  ])(
+    "takes Node.js compatibility from compatibility date $date without the flag",
+    async ({ date, bridge }) => {
+      const wrangler = project["wrangler.jsonc"]
+        .replace('  "compatibility_flags": ["nodejs_compat"],\n', "")
+        .replace('"compatibility_date": "2026-10-01"', `"compatibility_date": "${date}"`);
+
+      const bundled = await post("/bundle", { files: { ...project, "wrangler.jsonc": wrangler } });
+      expect(bundled.status).toBe(200);
+      const result = bundleResult.parse(await bundled.json());
+
+      expect(result.metadata.compatibility_flags).toEqual([]);
+      expect(result.worker.startsWith("var require = (specifier) => {")).toBe(bridge);
+    },
+  );
+
   it("bundles and documents an app as widefleet deploy does", async () => {
     const bundled = await post("/bundle", { files: project });
     expect(bundled.status).toBe(200);

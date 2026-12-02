@@ -41,7 +41,7 @@ Keep this variable set for subsequent commands, including `widefleet logout`. Th
 - Edit `src/routes` to build your app. Read `locals.user` in server loads and handlers, or `getRequestEvent().locals.user` in remote functions; the server hook validates the platform identity headers.
 - The notes example reads and saves through the remote functions in `src/lib/notes.remote.ts`. `vite.config.ts` enables SvelteKit's `experimental.remoteFunctions` and Svelte's `experimental.async` for them. A shared note appears at once and is marked until the server confirms it; if it cannot be saved, it returns to the form. The browser reduces photos larger than 1600 pixels to JPEG before uploading them.
 - Declare D1, R2, KV, cron schedules, static assets and plain text variables in `wrangler.jsonc`. Resource names remain stable across deployments. The initial names are isolated per app.
-- `src/worker.ts` is the Worker entry. It serves the SvelteKit app, which adapter-cloudflare builds to `build/sveltekit.js` as configured in `tools/sveltekit.wrangler.jsonc`, and exports the app's API from `src/service.ts`. The CLI bundles it into a single Worker module. The starter enables `nodejs_compat`; existing `nodejs_als` projects remain supported. The CLI validates configuration before uploading.
+- `src/worker.ts` is the Worker entry. It serves the SvelteKit app, which adapter-cloudflare builds to `build/sveltekit.js` as configured in `tools/sveltekit.wrangler.jsonc`, and exports the app's API from `src/service.ts`. The CLI bundles it into a single Worker module. The CLI validates configuration before uploading.
 - Agents and other apps call the methods of `Notes` in `src/service.ts`. Widefleet publishes them with their TSDoc comments; see [app services](https://widefleet.com/docs/guides/app-services).
 - Use `locals.user` for the platform's authenticated identity. The platform handles login, strips cookies from app requests and removes `Set-Cookie` from app responses.
 - Database and file contents survive code deployments and rollback. Apply schema migrations explicitly with `widefleet migrations`; deployments do not run them.
@@ -87,14 +87,6 @@ widefleet network deny https://api.example.com
 Commands use this project's configured name; `--app NAME` selects another existing app. Changes wait for activation unless `--no-wait` is supplied. Backend and browser lists start empty. Same-origin browser requests and resource bindings remain usable. Manage network permissions through the platform CLI or UI. Grants persist across code rollbacks, and previews have their own permissions.
 
 A browser grant allows connections and resource loading, including scripts/styles, from that origin. The platform enforces CSP on app responses: same-origin/inline scripts and styles are allowed; frames, objects and Web Workers are blocked. Top-level navigation to external pages remains possible. Reload open tabs to receive policy changes. Backend redirects are checked at every hop. Body-preserving redirects can replay fully sent uploads up to 1 MiB; original uploads are streamed without that limit.
-
-## Node.js compatibility
-
-With `"compatibility_flags": ["nodejs_compat"]`, Widefleet leaves Node builtins such as `node:buffer`, `node:crypto` and bare imports such as `path` for celld to resolve. npm dependencies are bundled locally, Worker package export conditions are enabled, and bundled CommonJS dependencies can require runtime builtins. Existing apps can opt in by changing this flag and redeploying.
-
-See [Node.js compatibility](https://widefleet.com/docs/reference/runtime-compatibility#nodejs-compatibility) for the supported API surface and runtime differences. The agent deploys the code bundled locally.
-
-The platform validates app snapshots before activation. Rejected updates retain the serving version; interrupted installations are recovered by the executor before subsequent work.
 
 ## Runtime diagnostics
 
