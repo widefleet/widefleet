@@ -12,11 +12,14 @@ export class DirectoryError extends Error {
 export const invalidCursor = () =>
   new DirectoryError("The cursor is not valid for this search; search again.");
 
-// A cursor continues one search: it repeats the list and query it was issued for, and a
-// page of Graph's own list, Google's page token or an offset into Widefleet's records.
+// A cursor continues one search: it repeats the list, query and group it was issued for, the
+// search's total and a page of Graph's own list, Google's page token or an offset into
+// Widefleet's records.
 const cursorState = z.strictObject({
   list: z.enum(["people", "groups"]),
   query: z.string().nullable(),
+  group: z.string().nullable(),
+  total: z.number().int().min(0).optional(),
   next: z.url().optional(),
   token: z.string().min(1).max(4096).optional(),
   offset: z.number().int().min(0).optional(),
@@ -24,13 +27,18 @@ const cursorState = z.strictObject({
 
 export type List = z.infer<typeof cursorState>["list"];
 
+/** The search a cursor continues. */
+export type Search = { query?: string | undefined; group?: string | undefined };
+
 export const writeCursor = (
   list: List,
-  query: string | undefined,
-  page: Omit<z.infer<typeof cursorState>, "list" | "query">,
-) => base64url.encode(JSON.stringify({ list, query: query ?? null, ...page }));
+  { query, group }: Search,
+  page: Omit<z.infer<typeof cursorState>, "list" | "query" | "group">,
+) =>
+  base64url.encode(JSON.stringify({ list, query: query ?? null, group: group ?? null, ...page }));
 
-export const readCursor = (cursor: string, list: List, query: string | undefined) => {
+/** The state of a cursor issued for this search. */
+export const readCursor = (cursor: string, list: List, { query, group }: Search) => {
   let state: z.infer<typeof cursorState> | undefined;
 
   try {
@@ -41,15 +49,21 @@ export const readCursor = (cursor: string, list: List, query: string | undefined
     throw invalidCursor();
   }
 
-  if (!state || state.list !== list || state.query !== (query ?? null)) throw invalidCursor();
+  if (
+    !state ||
+    state.list !== list ||
+    state.query !== (query ?? null) ||
+    state.group !== (group ?? null)
+  )
+    throw invalidCursor();
 
   return state;
 };
 
 /** Where a page of Widefleet's own records continues. */
-export const readOffset = (cursor: string | undefined, list: List, query: string | undefined) => {
+export const readOffset = (cursor: string | undefined, list: List, search: Search) => {
   if (!cursor) return 0;
-  const { offset } = readCursor(cursor, list, query);
+  const { offset } = readCursor(cursor, list, search);
 
   if (offset === undefined) throw invalidCursor();
 

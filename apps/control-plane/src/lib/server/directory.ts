@@ -59,14 +59,14 @@ const createTeamGroups = (members: MemberDirectory, organizationId: string) => (
     Result.tryPromise({
       try: async () => {
         const query = groupSearch.parse(input);
-        const offset = readOffset(query.cursor, "groups", query.query);
+        const offset = readOffset(query.cursor, "groups", query);
         const rows = await members.teams(organizationId, query.query, offset, query.limit);
 
         return groupSearchResult.parse({
           groups: rows.slice(0, query.limit).map(team),
           cursor:
             rows.length > query.limit
-              ? writeCursor("groups", query.query, { offset: offset + query.limit })
+              ? writeCursor("groups", query, { offset: offset + query.limit })
               : null,
         });
       },
@@ -93,16 +93,16 @@ const createMemberPeople = (members: MemberDirectory, organizationId: string) =>
     Result.tryPromise({
       try: async () => {
         const query = peopleSearch.parse(input);
-        const offset = readOffset(query.cursor, "people", query.query);
-
-        const rows = await members.search(organizationId, query.query, offset, query.limit);
-        const more = rows.length > query.limit;
+        const offset = readOffset(query.cursor, "people", query);
+        const { people, total } = await members.search(organizationId, query, offset, query.limit);
 
         return peopleSearchResult.parse({
-          people: rows.slice(0, query.limit),
-          cursor: more
-            ? writeCursor("people", query.query, { offset: offset + query.limit })
-            : null,
+          people,
+          total,
+          cursor:
+            offset + query.limit < total
+              ? writeCursor("people", query, { offset: offset + query.limit })
+              : null,
         });
       },
       catch: membersUnavailable,

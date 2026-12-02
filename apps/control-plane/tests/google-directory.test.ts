@@ -4,7 +4,7 @@ import { createDirectory } from "../src/lib/server/directory.ts";
 import { googleField } from "@platform/directory";
 
 const noMembers = {
-  search: async () => [],
+  search: async () => ({ people: [], total: 0 }),
   teams: async () => [],
   teamsById: async () => [],
   lookup: async () => [],
@@ -133,7 +133,7 @@ describe("Google Workspace directory", () => {
       })
     ).unwrap();
 
-    expect(second).toEqual({ people: [], cursor: null });
+    expect(second).toEqual({ people: [], total: null, cursor: null });
     expect(service.requests.at(-1)?.searchParams.get("pageToken")).toBe("page-2");
 
     // The token from the refresh token serves every request until it expires.
@@ -191,6 +191,99 @@ describe("Google Workspace directory", () => {
     expect(person?.fields).toEqual({ personnelNumber: "P-17", hrNumber: "42", costCenter: "4711" });
     // Custom schema fields come only with the full projection.
     expect(service.requests[0]?.searchParams.get("projection")).toBe("full");
+  });
+
+  it("lists a group's direct members, the people sign-in reports it for", async () => {
+    const grace = {
+      id: "1002",
+      primaryEmail: "grace@example.test",
+      name: { fullName: "Grace Hopper" },
+    };
+
+    const gone = { ...grace, id: "1003", primaryEmail: "gone@example.test", suspended: true };
+
+    const service = google((url) => {
+      if (url.pathname === "/v1/groups:lookup")
+        return url.searchParams.get("groupKey.id") === "finance@example.test"
+          ? Response.json({ name: "groups/abc" })
+          : Response.json({ error: { code: 403, status: "PERMISSION_DENIED" } }, { status: 403 });
+
+      if (url.pathname === "/v1/groups/abc/memberships")
+        return url.searchParams.get("pageToken")
+          ? Response.json({
+              memberships: [{ preferredMemberKey: { id: "grace@example.test" }, type: "USER" }],
+            })
+          : Response.json({
+              memberships: [
+                { preferredMemberKey: { id: "ada@example.test" }, type: "USER" },
+                { preferredMemberKey: { id: "auditors@example.test" }, type: "GROUP" },
+                { preferredMemberKey: { id: "gone@example.test" }, type: "USER" },
+                { preferredMemberKey: { id: "guest@elsewhere.test" }, type: "USER" },
+              ],
+              nextPageToken: "members-2",
+            });
+
+      const user = {
+        "ada@example.test": ada,
+        "grace@example.test": grace,
+        "gone@example.test": gone,
+      }[decodeURIComponent(url.pathname.split("/").at(-1) ?? "")];
+
+      if (url.pathname.startsWith("/admin/directory/v1/users/"))
+        return user ? Response.json(user) : new Response(null, { status: 404 });
+
+      throw new Error(`Unexpected request ${url.href}`);
+    });
+
+    const directory = createDirectory(async () => identity(), noMembers, service.request);
+
+    const first = (
+      await directory.people.search(organizationId, { group: "finance@example.test", limit: 4 })
+    ).unwrap();
+
+    // Nested groups, suspended people and guests from other domains are left out; Google does
+    // not count the members.
+    expect(first.people.map(({ name }) => name)).toEqual(["Ada Lovelace"]);
+    expect(first.total).toBeNull();
+    expect(
+      Object.fromEntries(
+        service.requests.find(({ pathname }) => pathname.endsWith("/memberships"))?.searchParams ??
+          [],
+      ),
+    ).toEqual({ view: "FULL", pageSize: "4" });
+
+    expect(
+      (
+        await directory.people.search(organizationId, {
+          group: "finance@example.test",
+          limit: 4,
+          cursor: first.cursor ?? "",
+        })
+      ).unwrap(),
+    ).toEqual({
+      people: [expect.objectContaining({ id: "1002", name: "Grace Hopper" })],
+      total: null,
+      cursor: null,
+    });
+
+    // Memberships cannot be searched, so each page keeps the members that match.
+    expect(
+      (
+        await directory.people.search(organizationId, {
+          group: "finance@example.test",
+          query: "lovel",
+          limit: 4,
+        })
+      )
+        .unwrap()
+        .people.map(({ name }) => name),
+    ).toEqual(["Ada Lovelace"]);
+
+    expect(
+      (
+        await directory.people.search(organizationId, { group: "missing@example.test", limit: 4 })
+      ).unwrap(),
+    ).toEqual({ people: [], total: null, cursor: null });
   });
 
   it("searches the customer's groups by name and looks them up by email address", async () => {

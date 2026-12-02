@@ -7,7 +7,7 @@ import { companyIdentity } from "../src/lib/server/company-identity.ts";
 
 // Apps of these organizations sign in through their company directory, not Widefleet.
 const noMembers = {
-  search: async () => [],
+  search: async () => ({ people: [], total: 0 }),
   teams: async () => [],
   teamsById: async () => [],
   lookup: async () => [],
@@ -183,6 +183,7 @@ describe("company directory", () => {
       JSON.stringify({
         list: "groups",
         query: null,
+        group: null,
         next: "https://graph.microsoft.com/v1.0/users",
       }),
     ).toString("base64url");
@@ -196,6 +197,93 @@ describe("company directory", () => {
       "The cursor is not valid for this search; search again.",
     );
     expect(requests).toHaveLength(2);
+  });
+
+  it("lists a group's direct and nested members with the total on every page", async () => {
+    const requests: URL[] = [];
+    const group = "00000000-0000-4000-8000-000000000011";
+    const members = `https://graph.microsoft.com/v1.0/groups/${group}/transitiveMembers/microsoft.graph.user`;
+
+    const directory = createDirectory(
+      async () => configuration.IDENTITY,
+      noMembers,
+      async (input, init) => {
+        const request = new Request(input, init);
+
+        if (request.url.endsWith("/token"))
+          return Response.json({ access_token: "fixture-token", expires_in: 3600 });
+        const url = new URL(request.url);
+        requests.push(url);
+
+        if (!url.pathname.includes(group))
+          return Response.json({ error: { code: "Request_ResourceNotFound" } }, { status: 404 });
+
+        const page = {
+          value: [{ id: "00000000-0000-4000-8000-000000000021", displayName: "Ada Lovelace" }],
+        };
+
+        // Graph counts the members on the first page only.
+        return Response.json(
+          url.searchParams.has("$skiptoken")
+            ? page
+            : { ...page, "@odata.count": 2, "@odata.nextLink": `${members}?$skiptoken=next` },
+        );
+      },
+    );
+
+    const organizationId = creator.application.organizationId;
+
+    const first = (
+      await directory.people.search(organizationId, { group, query: "Ada", limit: 1 })
+    ).unwrap();
+
+    expect(first.total).toBe(2);
+    expect(`${requests[0]?.origin}${requests[0]?.pathname}`).toBe(members);
+    expect(requests[0]?.searchParams.get("$count")).toBe("true");
+    expect(requests[0]?.searchParams.get("$filter")).toBe("accountEnabled eq true");
+    expect(requests[0]?.searchParams.get("$search")).toBe('"displayName:Ada" OR "mail:Ada"');
+
+    const next = (
+      await directory.people.search(organizationId, {
+        group,
+        query: "Ada",
+        limit: 1,
+        cursor: first.cursor ?? "",
+      })
+    ).unwrap();
+
+    expect(next).toMatchObject({ total: 2, cursor: null });
+    expect(requests[1]?.href).toBe(`${members}?$skiptoken=next`);
+
+    // A cursor continues only the group it was issued for.
+    const crossed = await directory.people.search(organizationId, {
+      group: "00000000-0000-4000-8000-000000000012",
+      query: "Ada",
+      limit: 1,
+      cursor: first.cursor ?? "",
+    });
+
+    expect(crossed.isErr() && crossed.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
+
+    // A deleted group, and a value that cannot name an Entra group, have no members.
+    const none = { people: [], total: 0, cursor: null };
+
+    expect(
+      (
+        await directory.people.search(organizationId, {
+          group: "00000000-0000-4000-8000-000000000012",
+          limit: 25,
+        })
+      ).unwrap(),
+    ).toEqual(none);
+    expect(
+      (
+        await directory.people.search(organizationId, { group: "finance@example.test", limit: 25 })
+      ).unwrap(),
+    ).toEqual(none);
+    expect(requests).toHaveLength(3);
   });
 
   it("returns native group IDs and names through one search contract and reuses the application token", async () => {
@@ -258,6 +346,7 @@ describe("company directory", () => {
             JSON.stringify({
               list: "groups",
               query: "Einkauf",
+              group: null,
               next: "https://graph.microsoft.com/v1.0/groups?$top=1&$skiptoken=next",
             }),
           ).toString("base64url"),

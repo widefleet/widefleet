@@ -1,6 +1,6 @@
 import { picturePath } from "@platform/contracts";
-import { and, asc, eq, ilike, inArray, or } from "drizzle-orm";
-import { member, team, user } from "./auth-schema.ts";
+import { and, asc, count, eq, exists, ilike, inArray, or } from "drizzle-orm";
+import { member, team, teamMember, user } from "./auth-schema.ts";
 import type { Database } from "./database.ts";
 import type { Transaction } from "./transactions.ts";
 
@@ -56,29 +56,53 @@ const listed = (row: { id: string; name: string; email: string }) => ({
  * verified email, the accounts app sign-in admits, under the user ID apps receive.
  */
 export const createMemberDirectory = (database: Database) => ({
+  /** A page of the members matching the search, and how many match in all. */
   search: async (
     organizationId: string,
-    query: string | undefined,
+    { query, group }: { query?: string | undefined; group?: string | undefined },
     offset: number,
     limit: number,
   ) => {
     const pattern = query ? contains(query) : null;
 
-    const rows = await database
-      .select(person)
-      .from(member)
-      .innerJoin(user, eq(user.id, member.userId))
-      .where(
-        and(
-          verifiedMember(organizationId),
-          pattern ? or(ilike(user.name, pattern), ilike(user.email, pattern)) : undefined,
-        ),
-      )
-      .orderBy(asc(user.name), asc(user.id))
-      .limit(limit + 1)
-      .offset(offset);
+    const matching = and(
+      verifiedMember(organizationId),
+      pattern ? or(ilike(user.name, pattern), ilike(user.email, pattern)) : undefined,
+      // A team of the organization is the group its members receive.
+      group === undefined
+        ? undefined
+        : exists(
+            database
+              .select({ id: teamMember.id })
+              .from(teamMember)
+              .innerJoin(team, eq(team.id, teamMember.teamId))
+              .where(
+                and(
+                  eq(teamMember.userId, user.id),
+                  eq(team.id, group),
+                  eq(team.organizationId, organizationId),
+                ),
+              ),
+          ),
+    );
 
-    return rows.map(listed);
+    const [rows, [counted]] = await Promise.all([
+      database
+        .select(person)
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(matching)
+        .orderBy(asc(user.name), asc(user.id))
+        .limit(limit)
+        .offset(offset),
+      database
+        .select({ total: count() })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(matching),
+    ]);
+
+    return { people: rows.map(listed), total: counted?.total ?? 0 };
   },
   /** The organization's teams, which apps signed in through Widefleet receive as groups. */
   teams: async (

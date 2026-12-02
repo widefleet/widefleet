@@ -26,9 +26,11 @@ declare namespace Cloudflare {
   interface WidefleetDirectory {
     searchPeople(input?: {
       query?: string;
+      /** Only the people app access admits for this group (in Entra also members of nested groups). */
+      group?: string;
       limit?: number;
       cursor?: string;
-    }): Promise<{ people: WidefleetPerson[]; cursor: string | null }>;
+    }): Promise<{ people: WidefleetPerson[]; total: number | null; cursor: string | null }>;
     getPeople(input: { ids: string[] }): Promise<{ people: WidefleetPerson[] }>;
     searchGroups(input?: {
       query?: string;

@@ -19,6 +19,7 @@ import {
   readCursor,
   releaseBody,
   type List,
+  type Search,
   type TokenStore,
   writeCursor,
 } from "./shared.ts";
@@ -27,6 +28,7 @@ export {
   type AccessToken,
   DirectoryError,
   readOffset,
+  type Search,
   type TokenStore,
   writeCursor,
 } from "./shared.ts";
@@ -39,8 +41,9 @@ export const unavailableReason = (provider: "entra" | "google" | "oidc") =>
     ? "The directory is not available for this company sign-in provider."
     : "The company directory is not connected. Ask an administrator to connect it.";
 
-const nextPage = (cursor: string, list: List, query: string | undefined, url: string) => {
-  const { next } = readCursor(cursor, list, query);
+// Only the list the search reads may be continued, so its token never leaves Graph.
+const nextPage = (cursor: string, list: List, search: Search, url: string) => {
+  const { next, total } = readCursor(cursor, list, search);
 
   if (!next) throw invalidCursor();
   const page = new URL(next);
@@ -54,7 +57,7 @@ const nextPage = (cursor: string, list: List, query: string | undefined, url: st
   )
     throw invalidCursor();
 
-  return page;
+  return { page, total };
 };
 
 const tokenResponse = z.object({
@@ -84,6 +87,8 @@ const graphUsers = z.object({
       department: z.string().max(512).nullable().optional(),
     }),
   ),
+  // Graph counts the matches on a search's first page only.
+  "@odata.count": z.number().int().min(0).optional(),
   "@odata.nextLink": z.string().optional(),
 });
 
@@ -182,7 +187,8 @@ export const createEntraDirectory = (
 
   // Advanced queries ($search, or $filter with $orderby) need eventual consistency. Graph
   // v1.0 searches for names with "&" only with the current search behavior.
-  const graph = async (url: URL, permission: string) => {
+  // A group read with `missing` that no longer exists answers null.
+  const graph = async (url: URL, permission: string, { missing = false } = {}) => {
     const response = await request(url, {
       headers: {
         authorization: `Bearer ${await accessToken()}`,
@@ -196,12 +202,15 @@ export const createEntraDirectory = (
     if (!response.ok) {
       releaseBody(response);
 
+      if (missing && response.status === 404) return null;
+
       if (response.status === 401) tokens.write(undefined);
 
       // Graph rejects a person field it cannot select in a list.
       if (
         (response.status === 400 || response.status === 501) &&
-        url.pathname === new URL(graphUsersUrl).pathname
+        (url.pathname === new URL(graphUsersUrl).pathname ||
+          url.pathname.endsWith("/microsoft.graph.user"))
       )
         throw new DirectoryError(
           "Microsoft Graph rejected the person fields. Check them in the company sign-in settings.",
@@ -274,7 +283,8 @@ export const createEntraDirectory = (
           const query = groupSearch.parse(input);
           let url = new URL(graphGroupsUrl);
 
-          if (query.cursor) url = nextPage(query.cursor, "groups", query.query, graphGroupsUrl);
+          if (query.cursor)
+            ({ page: url } = nextPage(query.cursor, "groups", query, graphGroupsUrl));
           else {
             url.searchParams.set("$select", graphGroupFields);
             url.searchParams.set("$top", String(query.limit));
@@ -291,7 +301,7 @@ export const createEntraDirectory = (
 
           return groupSearchResult.parse({
             groups: result.value.map(group),
-            cursor: next ? writeCursor("groups", query.query, { next }) : null,
+            cursor: next ? writeCursor("groups", query, { next }) : null,
           });
         }),
       lookup: (input: z.input<typeof groupLookup>) =>
@@ -321,9 +331,21 @@ export const createEntraDirectory = (
       search: (input: z.input<typeof peopleSearch>) =>
         attempt(async () => {
           const query = peopleSearch.parse(input);
-          let url = new URL(graphUsersUrl);
+          const none = peopleSearchResult.parse({ people: [], cursor: null, total: 0 });
 
-          if (query.cursor) url = nextPage(query.cursor, "people", query.query, graphUsersUrl);
+          // Entra names a group by its object ID; no other value names a group with members.
+          if (query.group !== undefined && !z.uuid().safeParse(query.group).success) return none;
+
+          // Graph lists a group's direct and nested members, as access admits them.
+          const list =
+            query.group === undefined
+              ? graphUsersUrl
+              : `${graphGroupsUrl}/${query.group}/transitiveMembers/microsoft.graph.user`;
+
+          let url = new URL(list);
+          let total: number | undefined;
+
+          if (query.cursor) ({ page: url, total } = nextPage(query.cursor, "people", query, list));
           else {
             url.searchParams.set("$filter", "accountEnabled eq true");
             url.searchParams.set("$select", select);
@@ -339,12 +361,19 @@ export const createEntraDirectory = (
               );
           }
 
-          const result = graphUsers.parse(await graph(url, "User.Read.All"));
+          const body = await graph(url, "User.Read.All", { missing: query.group !== undefined });
+
+          if (body === null) return none;
+          const result = graphUsers.parse(body);
           const next = result["@odata.nextLink"];
+          const count = total ?? result["@odata.count"];
+
+          if (count === undefined) throw new Error("Microsoft Graph returned no count");
 
           return peopleSearchResult.parse({
             people: result.value.map(person),
-            cursor: next ? writeCursor("people", query.query, { next }) : null,
+            total: count,
+            cursor: next ? writeCursor("people", query, { next, total: count }) : null,
           });
         }),
       lookup: (input: z.input<typeof peopleLookup>) =>

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnvironment } from "./environment.ts";
-import { member, organization, team } from "../src/lib/server/auth-schema.ts";
+import { member, organization, team, teamMember } from "../src/lib/server/auth-schema.ts";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
@@ -89,13 +89,16 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     const cursor = first.unwrap().cursor ?? undefined;
     expect(cursor).toBeDefined();
 
+    expect(first.unwrap().total).toBe(3);
     expect((await people.search(organizationId, { limit: 2, cursor })).unwrap()).toEqual({
       people: [person("grace", "Grace Hopper")],
+      total: 3,
       cursor: null,
     });
 
     expect((await people.search(organizationId, { query: "ada", limit: 25 })).unwrap()).toEqual({
       people: [person("ada", "Ada Lovelace")],
+      total: 1,
       cursor: null,
     });
 
@@ -178,6 +181,78 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
         await groups.lookup(organizationId, { ids: [sales, foreign, "unknown", purchasing] })
       ).unwrap(),
     ).toEqual({ groups: [group(sales, "Sales"), group(purchasing, "Purchasing")] });
+  });
+
+  it("lists the verified members of a team, the people app access admits for it", async () => {
+    const [operations, foreign] = [crypto.randomUUID(), crypto.randomUUID()];
+
+    await environment.database.db.insert(team).values([
+      { id: operations, name: "Operations", organizationId, createdAt: new Date() },
+      {
+        id: foreign,
+        name: "Operations elsewhere",
+        organizationId: otherOrganizationId,
+        createdAt: new Date(),
+      },
+    ]);
+
+    await environment.database.db.insert(teamMember).values(
+      (
+        [
+          [operations, people.grace],
+          [operations, people.ada],
+          [operations, people.unverified],
+          [foreign, people.elsewhere],
+        ] as const
+      ).map(([teamId, userId]) => ({
+        id: crypto.randomUUID(),
+        teamId,
+        userId,
+        createdAt: new Date(),
+      })),
+    );
+
+    const search = directory().people;
+
+    const first = (await search.search(organizationId, { group: operations, limit: 1 })).unwrap();
+    expect(first).toMatchObject({ people: [person("ada", "Ada Lovelace")], total: 2 });
+
+    expect(
+      (
+        await search.search(organizationId, {
+          group: operations,
+          limit: 1,
+          cursor: first.cursor ?? "",
+        })
+      ).unwrap(),
+    ).toEqual({ people: [person("grace", "Grace Hopper")], total: 2, cursor: null });
+
+    expect(
+      (
+        await search.search(organizationId, { group: operations, query: "grace", limit: 25 })
+      ).unwrap(),
+    ).toEqual({ people: [person("grace", "Grace Hopper")], total: 1, cursor: null });
+
+    // Another organization's team and an unknown group have no members here.
+    for (const group of [foreign, "unknown"])
+      expect((await search.search(organizationId, { group, limit: 25 })).unwrap()).toEqual({
+        people: [],
+        total: 0,
+        cursor: null,
+      });
+
+    // A cursor continues only the group it was issued for.
+    const everyone = (await search.search(organizationId, { limit: 1 })).unwrap();
+
+    const crossed = await search.search(organizationId, {
+      group: operations,
+      limit: 1,
+      cursor: everyone.cursor ?? "",
+    });
+
+    expect(crossed.isErr() && crossed.error.message).toBe(
+      "The cursor is not valid for this search; search again.",
+    );
   });
 
   it("says why a company directory cannot list its people and groups", async () => {

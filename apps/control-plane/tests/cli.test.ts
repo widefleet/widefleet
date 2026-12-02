@@ -527,7 +527,11 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       if (request.url?.startsWith("/api/v1/people?")) {
         const query = new URL(request.url, "http://fixture.test").searchParams;
 
-        if (query.get("query") !== "Ali" || query.get("limit") !== "2") {
+        if (
+          query.get("query") !== "Ali" ||
+          query.get("limit") !== "2" ||
+          query.get("group") !== "group-1"
+        ) {
           response.writeHead(400).end();
 
           return;
@@ -545,6 +549,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
                 picture: "/oauth2/pictures/person-1",
               },
             ],
+            total: 1,
             cursor: null,
           }),
         );
@@ -1249,10 +1254,10 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       ]);
     });
 
-    it("shows people with every attribute apps receive", async () => {
+    it("shows a group's people with every attribute apps receive", async () => {
       const result = await execute(
         join(state, "installation", executableName),
-        ["people", "search", "Ali", "--limit", "2", "--json"],
+        ["people", "search", "Ali", "--group", "group-1", "--limit", "2", "--json"],
         {
           env: { ...process.env, PLATFORM_URL: origin, PLATFORM_ACCESS_TOKEN: accessToken },
         },
@@ -1269,6 +1274,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
             picture: "/oauth2/pictures/person-1",
           },
         ],
+        total: 1,
         cursor: null,
       });
       expect(result.stderr).toBe("");

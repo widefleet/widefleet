@@ -19,6 +19,9 @@ enum Command {
     Search {
         /// Part of a name or email address; without it, everyone is listed.
         query: Option<String>,
+        /// Only the members of this group, including members of nested groups.
+        #[arg(long)]
+        group: Option<String>,
         #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u8).range(1..=100))]
         limit: u8,
         /// Continue with the next page that a previous search reported.
@@ -40,16 +43,20 @@ struct Person {
     attributes: Map<String, Value>,
 }
 
+// The result keeps every field the directory returns, such as the total, for --json.
 #[derive(Deserialize, Serialize)]
 struct SearchResult {
     people: Vec<Person>,
     cursor: Option<String>,
+    #[serde(flatten)]
+    details: Map<String, Value>,
 }
 
 pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
     match options.command {
         Command::Search {
             query,
+            group,
             limit,
             cursor,
             json: json_output,
@@ -57,6 +64,9 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
             let mut parameters = vec![("limit", limit.to_string())];
             if let Some(query) = &query {
                 parameters.push(("query", query.clone()));
+            }
+            if let Some(group) = group {
+                parameters.push(("group", group));
             }
             if let Some(cursor) = cursor {
                 parameters.push(("cursor", cursor));

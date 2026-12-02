@@ -71,6 +71,11 @@ export const directoryPerson = z.strictObject({
 export const peopleSearch = z.strictObject({
   /** Finds people by name or email address; without it, everyone is listed. */
   query: searchTerm("a name or email address").optional(),
+  /**
+   * Lists only the people app access admits for this group: its members, and in Entra also the
+   * members of the groups nested in it.
+   */
+  group: directoryGroup.shape.id.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   /** The `cursor` of the previous page, with the same query. */
   cursor: z.string().min(1).max(8192).optional(),
@@ -78,6 +83,11 @@ export const peopleSearch = z.strictObject({
 
 export const peopleSearchResult = z.strictObject({
   people: z.array(directoryPerson),
+  /**
+   * How many people the search finds on all pages together; `null` when the directory does not
+   * count them, as Google Workspace does not.
+   */
+  total: z.number().int().min(0).nullable(),
   /** Pass it to read the next page; `null` on the last page. */
   cursor: z.string().nullable(),
 });

@@ -369,7 +369,7 @@ const purchasing = {id:'group-1',name:'Einkauf',description:null,source:'Microso
 const directory = async (request, url) => {
   const body = await request.json();
   await workers.env.STATE.put('directory/'+String(Date.now()).padStart(16,'0')+'-'+crypto.randomUUID(), JSON.stringify({path:url.pathname,authorization:request.headers.get('authorization'),body}));
-  if (url.pathname === '/api/v1/directory/people') return Response.json({people:[alice],cursor:'next-page'});
+  if (url.pathname === '/api/v1/directory/people') return Response.json({people:[alice],total:2,cursor:'next-page'});
   if (url.pathname === '/api/v1/directory/people/lookup') return Response.json({people:[alice]});
   if (url.pathname === '/api/v1/directory/groups') return Response.json({groups:[purchasing],cursor:null});
   if (url.pathname === '/api/v1/directory/groups/lookup') return Response.json({groups:[purchasing]});
@@ -380,7 +380,7 @@ const graph = async (request, url) => {
   const body = url.origin === 'https://login.example.test' ? Object.fromEntries(new URLSearchParams(await request.text())) : null;
   await workers.env.STATE.put('graph/'+String(Date.now()).padStart(16,'0')+'-'+crypto.randomUUID(), JSON.stringify({url:url.href,authorization:request.headers.get('authorization'),body}));
   if (url.origin === 'https://login.example.test') return Response.json({access_token:'graph-token',expires_in:3600});
-  if (url.pathname === '/v1.0/users') return Response.json({value:[{id:'00000000-0000-4000-8000-000000000021',displayName:'Alice Example',mail:'alice@example.test',jobTitle:'Engineer',department:null,employeeId:'4711'}]});
+  if (url.pathname === '/v1.0/users') return Response.json({value:[{id:'00000000-0000-4000-8000-000000000021',displayName:'Alice Example',mail:'alice@example.test',jobTitle:'Engineer',department:null,employeeId:'4711'}],'@odata.count':1});
   return Response.json({value:[{id:'00000000-0000-4000-8000-000000000011',displayName:'Einkauf',description:null}]});
 };
 // Google's token endpoint, Admin SDK and Cloud Identity API for a connected Workspace directory.
@@ -1802,7 +1802,7 @@ export default { async fetch(request, env, ctx) {
       };
 
       expect(await response.json()).toEqual({
-        search: { people: [alice], cursor: "next-page" },
+        search: { people: [alice], total: 2, cursor: "next-page" },
         people: { people: [alice] },
         groupSearch: { groups: [purchasing], cursor: null },
         groups: { groups: [purchasing] },
@@ -1853,7 +1853,7 @@ export default { async fetch(request, env, ctx) {
 
         // The app's stored IDs are not Entra object IDs, so their lookups find nobody.
         expect(await response.json()).toEqual({
-          search: { people: [alice], cursor: null },
+          search: { people: [alice], total: 1, cursor: null },
           people: { people: [] },
           groupSearch: { groups: [purchasing], cursor: null },
           groups: { groups: [] },
@@ -1921,6 +1921,7 @@ export default { async fetch(request, env, ctx) {
                 fields: { personnelNumber: "4711" },
               },
             ],
+            total: null,
             cursor: null,
           },
           people: { people: [] },

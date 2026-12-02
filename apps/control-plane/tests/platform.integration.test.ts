@@ -129,6 +129,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
                 ? page
                 : {
                     ...page,
+                    "@odata.count": 2,
                     "@odata.nextLink":
                       "https://graph.microsoft.com/v1.0/users?$top=1&$skiptoken=next-page",
                   },
@@ -554,7 +555,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       statement,
     );
 
-    expect(await next.json()).toEqual({ people: [alice], cursor: null });
+    expect(await next.json()).toEqual({ people: [alice], total: 2, cursor: null });
     expect(directoryRequests.at(-1)?.searchParams.get("$skiptoken")).toBe("next-page");
 
     // A cursor never sends the directory's token anywhere but Graph's user list.
@@ -568,7 +569,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         {
           query: "Alice",
           cursor: Buffer.from(
-            JSON.stringify({ list: "people", query: "Alice", next: elsewhere }),
+            JSON.stringify({ list: "people", query: "Alice", group: null, next: elsewhere }),
           ).toString("base64url"),
         },
         statement,
