@@ -171,6 +171,11 @@ describe("Teams personal account app", () => {
     expect(upstream.calls.at(-1)?.url).toBe(
       "https://graph.microsoft.com/v1.0/teams/team-1/channels/channel-1/messages?%24top=10",
     );
+    // An image pasted into a message arrives as its bytes.
+    expect(await (await alice.request("/rpc/image")).json()).toEqual({
+      status: "connected",
+      data: { contentType: "image/png", base64: "iVBORw==" },
+    });
     expect(await (await bob.request("/rpc/status")).json()).toMatchObject({
       status: "connection_required",
     });

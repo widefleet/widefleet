@@ -212,6 +212,16 @@ export const provider = () => {
       if (path === `${graph}/teams/team-1/channels/channel-1/messages` && request.method === "GET")
         return Response.json({ value: [message("message-1", "Status?")] });
 
+      // A pasted image's bytes, under an ID that Graph writes as base64.
+      if (
+        decodeURIComponent(path) ===
+          `${graph}/chats/chat-1/messages/message-1/hostedContents/aWQ9aW1hZ2U=/$value` &&
+        request.method === "GET"
+      )
+        return new Response(new Uint8Array([137, 80, 78, 71]), {
+          headers: { "content-type": "image/png" },
+        });
+
       if (path === `${graph}/chats` && request.method === "POST")
         return Response.json({ id: "chat-3", chatType: "oneOnOne" }, { status: 201 });
 

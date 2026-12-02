@@ -9,6 +9,12 @@ export type Operation = {
   path: string;
   /** Input names of path parameters, by the name the path uses. */
   pathParameters: Record<string, string>;
+  /** Path parameters a call may leave out, by the name the path uses, such as an OData function's optional parameter. */
+  optionalPathParameters?: string[];
+  /** Path parameters sent as given, by the name the path uses: values the API hands out URL-encoded. */
+  encodedPathParameters?: string[];
+  /** Query inputs that are maps, each of whose fields is sent as its own parameter. */
+  explodedParameters?: string[];
   /**
    * Query parameters by input name: the API's name, the separator that joins a
    * list into one value, or null to repeat the parameter, and whether it is required.
@@ -16,7 +22,9 @@ export type Operation = {
   queryParameters: Record<string, [string, string | null, boolean]>;
   /** Header names by input name. */
   headerParameters: Record<string, string>;
-  body: "json" | "form" | "multipart" | "text" | null;
+  /** Headers every request sends with their one allowed value, such as an API version. */
+  fixedHeaders?: Record<string, string>;
+  body: "json" | "form" | "multipart" | "text" | "file" | null;
   /** Form fields whose lists are joined into one value, with the separator; others repeat. */
   formLists?: Record<string, string>;
   bodyRequired: boolean;
@@ -163,6 +171,43 @@ export const operations = {
     response: "json",
     pageable: false,
     change: "send",
+  },
+  listChatMessageHostedContents: {
+    httpMethod: "GET",
+    path: "/chats/{chat-id}/messages/{chatMessage-id}/hostedContents",
+    pathParameters: { "chat-id": "chatId", "chatMessage-id": "chatMessageId" },
+    queryParameters: {
+      $top: ["$top", ",", false],
+      $skip: ["$skip", ",", false],
+      $search: ["$search", ",", false],
+      $filter: ["$filter", ",", false],
+      $count: ["$count", ",", false],
+      $orderby: ["$orderby", ",", false],
+      $select: ["$select", ",", false],
+      $expand: ["$expand", ",", false],
+    },
+    headerParameters: {},
+    body: null,
+    bodyRequired: false,
+    response: "json",
+    pageable: true,
+    change: null,
+  },
+  getChatMessageHostedContent: {
+    httpMethod: "GET",
+    path: "/chats/{chat-id}/messages/{chatMessage-id}/hostedContents/{chatMessageHostedContent-id}/$value",
+    pathParameters: {
+      "chat-id": "chatId",
+      "chatMessage-id": "chatMessageId",
+      "chatMessageHostedContent-id": "chatMessageHostedContentId",
+    },
+    queryParameters: {},
+    headerParameters: {},
+    body: null,
+    bodyRequired: false,
+    response: "binary",
+    pageable: false,
+    change: null,
   },
   listJoinedTeams: {
     httpMethod: "GET",
@@ -318,6 +363,92 @@ export const operations = {
     body: null,
     bodyRequired: false,
     response: "json",
+    pageable: false,
+    change: null,
+  },
+  listChannelMessageHostedContents: {
+    httpMethod: "GET",
+    path: "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/hostedContents",
+    pathParameters: {
+      "team-id": "teamId",
+      "channel-id": "channelId",
+      "chatMessage-id": "chatMessageId",
+    },
+    queryParameters: {
+      $top: ["$top", ",", false],
+      $skip: ["$skip", ",", false],
+      $search: ["$search", ",", false],
+      $filter: ["$filter", ",", false],
+      $count: ["$count", ",", false],
+      $orderby: ["$orderby", ",", false],
+      $select: ["$select", ",", false],
+      $expand: ["$expand", ",", false],
+    },
+    headerParameters: {},
+    body: null,
+    bodyRequired: false,
+    response: "json",
+    pageable: true,
+    change: null,
+  },
+  getChannelMessageHostedContent: {
+    httpMethod: "GET",
+    path: "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/hostedContents/{chatMessageHostedContent-id}/$value",
+    pathParameters: {
+      "team-id": "teamId",
+      "channel-id": "channelId",
+      "chatMessage-id": "chatMessageId",
+      "chatMessageHostedContent-id": "chatMessageHostedContentId",
+    },
+    queryParameters: {},
+    headerParameters: {},
+    body: null,
+    bodyRequired: false,
+    response: "binary",
+    pageable: false,
+    change: null,
+  },
+  listReplyHostedContents: {
+    httpMethod: "GET",
+    path: "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/replies/{chatMessage-id1}/hostedContents",
+    pathParameters: {
+      "team-id": "teamId",
+      "channel-id": "channelId",
+      "chatMessage-id": "chatMessageId",
+      "chatMessage-id1": "chatMessageId1",
+    },
+    queryParameters: {
+      $top: ["$top", ",", false],
+      $skip: ["$skip", ",", false],
+      $search: ["$search", ",", false],
+      $filter: ["$filter", ",", false],
+      $count: ["$count", ",", false],
+      $orderby: ["$orderby", ",", false],
+      $select: ["$select", ",", false],
+      $expand: ["$expand", ",", false],
+    },
+    headerParameters: {},
+    body: null,
+    bodyRequired: false,
+    response: "json",
+    pageable: true,
+    change: null,
+  },
+  getReplyHostedContent: {
+    httpMethod: "GET",
+    path: "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/replies/{chatMessage-id1}/hostedContents/{chatMessageHostedContent-id}/$value",
+    pathParameters: {
+      "team-id": "teamId",
+      "channel-id": "channelId",
+      "chatMessage-id": "chatMessageId",
+      "chatMessage-id1": "chatMessageId1",
+      "chatMessageHostedContent-id": "chatMessageHostedContentId",
+    },
+    queryParameters: {},
+    headerParameters: {},
+    body: null,
+    bodyRequired: false,
+    response: "binary",
     pageable: false,
     change: null,
   },

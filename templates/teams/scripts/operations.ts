@@ -69,6 +69,18 @@ export const operations = {
     change: "send",
     description: "Reply in a chat, quoting one or more of its messages.",
   },
+  // Images and other content pasted into a message are hosted contents: the
+  // message's HTML body refers to each by its address, ending in
+  // `hostedContents/{id}/$value`.
+  "chats.messages.ListHostedContents": {
+    name: "listChatMessageHostedContents",
+    description: "List the images and other content embedded in a chat message.",
+  },
+  "chats.messages.GetHostedContentsContent": {
+    name: "getChatMessageHostedContent",
+    description:
+      "Download an image or other content embedded in a chat message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the message body.",
+  },
 
   // Teams and channels
   "me.ListJoinedTeams": { name: "listJoinedTeams" },
@@ -86,6 +98,24 @@ export const operations = {
   "teams.channels.GetMessages": { name: "getChannelMessage" },
   "teams.channels.messages.ListReplies": { name: "listReplies" },
   "teams.channels.messages.GetReplies": { name: "getReply" },
+  "teams.channels.messages.ListHostedContents": {
+    name: "listChannelMessageHostedContents",
+    description: "List the images and other content embedded in a channel message.",
+  },
+  "teams.channels.messages.GetHostedContentsContent": {
+    name: "getChannelMessageHostedContent",
+    description:
+      "Download an image or other content embedded in a channel message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the message body.",
+  },
+  "teams.channels.messages.replies.ListHostedContents": {
+    name: "listReplyHostedContents",
+    description: "List the images and other content embedded in a reply to a channel message.",
+  },
+  "teams.channels.messages.replies.GetHostedContentsContent": {
+    name: "getReplyHostedContent",
+    description:
+      "Download an image or other content embedded in a reply to a channel message, such as a pasted screenshot. Its `chatMessageHostedContentId` is the part between `hostedContents/` and `/$value` of the image address in the reply's body.",
+  },
   "teams.channels.CreateMessages": {
     name: "sendChannelMessage",
     change: "send",
