@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "types/widefleet-bindings.d.ts",
+    "types/contract.ts",
+    "src/modules.d.ts",
+    "src/release.d.ts"
+  ]
+}

@@ -1,0 +1,141 @@
+// The bindings Widefleet adds to every deployed app, which wrangler.jsonc never declares.
+// Generated from the Widefleet app runtime; refresh it with `widefleet types`.
+
+declare global {
+  /** A person in the organization's directory, under the ID apps receive as the user's `id`. */
+  interface WidefleetPerson {
+    id: string;
+    name: string;
+    email: string | null;
+    jobTitle: string | null;
+    department: string | null;
+    /** A path on the app's own host; it answers 404 while there is no picture to show. */
+    picture: string;
+    /** The person fields administrators set up, by their names. */
+    fields: Record<string, string | null>;
+  }
+
+  /** A group of the organization, under the ID apps receive in the user's `groups`. */
+  interface WidefleetGroup {
+    id: string;
+    name: string;
+    description: string | null;
+    source: string;
+  }
+
+  /** The organization's people and groups. Unknown IDs are left out of lookups. */
+  interface WidefleetDirectory {
+    /** People whose name or email address matches `query`, or everyone, a page at a time. */
+    searchPeople(input?: {
+      query?: string;
+      limit?: number;
+      /** The `cursor` of the previous page, with the same query. */
+      cursor?: string;
+    }): Promise<{ people: WidefleetPerson[]; cursor: string | null }>;
+    getPeople(input: { ids: string[] }): Promise<{ people: WidefleetPerson[] }>;
+    /** Groups whose name matches `query`, or all groups, a page at a time. */
+    searchGroups(input?: {
+      query?: string;
+      limit?: number;
+      /** The `cursor` of the previous page, with the same query. */
+      cursor?: string;
+    }): Promise<{ groups: WidefleetGroup[]; cursor: string | null }>;
+    getGroups(input: { ids: string[] }): Promise<{ groups: WidefleetGroup[] }>;
+    /** The people in a group, a page at a time. An unknown group has none. */
+    getGroupMembers(input: {
+      id: string;
+      limit?: number;
+      /** The `cursor` of the previous page of the same group. */
+      cursor?: string;
+    }): Promise<{ people: WidefleetPerson[]; cursor: string | null }>;
+  }
+
+  /** Short-lived tokens that prove to another API which app is calling. */
+  interface WidefleetIdentity {
+    getToken(audience: string): Promise<{ token: string; expiresAt: number }>;
+  }
+
+  /** The app's secrets, set with `widefleet secret`. A missing secret rejects. */
+  interface WidefleetSecrets {
+    get(name: string): Promise<string>;
+  }
+
+  type WidefleetKeyData = string | Uint8Array<ArrayBuffer>;
+
+  /** Keys that only this app can use, named by the app. */
+  interface WidefleetKeys {
+    encrypt(
+      name: string,
+      data: WidefleetKeyData,
+      additionalData?: WidefleetKeyData,
+    ): Promise<string>;
+    decrypt(
+      name: string,
+      ciphertext: string,
+      additionalData?: WidefleetKeyData,
+    ): Promise<Uint8Array<ArrayBuffer>>;
+    sign(name: string, data: WidefleetKeyData): Promise<string>;
+    verify(name: string, data: WidefleetKeyData, signature: string): Promise<boolean>;
+  }
+
+  type WidefleetOAuthRequest =
+    | { action: "configuration"; client: string }
+    | {
+        action: "authorize";
+        client: string;
+        scopes: string[];
+        state: string;
+        codeVerifier: string;
+      }
+    | { action: "exchange"; client: string; ticket: string; code: string; codeVerifier: string }
+    | { action: "refresh"; client: string; refreshToken: string }
+    | { action: "revoke"; client: string; token: string };
+
+  interface WidefleetOAuthTokens {
+    accessToken: string;
+    refreshToken: string | undefined;
+    idToken: string | undefined;
+    accessTokenExpiresAt: Date | undefined;
+    refreshTokenExpiresAt: Date | undefined;
+    scopes: string[];
+    tokenType: string;
+  }
+
+  /** The installation's managed OAuth clients, for connecting people's own accounts. */
+  interface WidefleetOAuth {
+    request(
+      input: WidefleetOAuthRequest,
+    ): Promise<
+      | { clientId: string; scopes: string[] }
+      | { url: string }
+      | WidefleetOAuthTokens
+      | { revoked: boolean }
+      | null
+    >;
+  }
+
+  /** The bindings an app's `env` receives from Widefleet, on top of those in wrangler.jsonc. */
+  interface WidefleetEnv {
+    WIDEFLEET_DIRECTORY: WidefleetDirectory;
+    WIDEFLEET_IDENTITY: WidefleetIdentity;
+    WIDEFLEET_SECRETS: WidefleetSecrets;
+    WIDEFLEET_KEYS: WidefleetKeys;
+    /** Present when the installation offers managed OAuth. */
+    WIDEFLEET_OAUTH?: WidefleetOAuth;
+    /** The deployment serving this request. */
+    WIDEFLEET_DEPLOYMENT_ID: string;
+    /** The app's origin, such as https://app.example.com. */
+    WIDEFLEET_ORIGIN: string;
+  }
+}
+
+export {};
+
+// `env` from cloudflare:workers, and every Worker typed with Cloudflare.Env, gets them.
+declare global {
+  namespace Cloudflare {
+    interface Env extends WidefleetEnv {}
+  }
+}
+
+export {};

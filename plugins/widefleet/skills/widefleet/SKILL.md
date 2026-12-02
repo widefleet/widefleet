@@ -62,6 +62,10 @@ is in a group, list its people with `getGroupMembers`. Either way, check the per
 groups in server code for every protected action, not only by hiding pages. Details:
 https://widefleet.com/docs/guides/app-development.md#people-and-groups
 
+`src/widefleet-env.d.ts` in the app types the bindings Widefleet adds, such as
+`WIDEFLEET_DIRECTORY`. If one is missing there, run `widefleet types` instead of writing
+your own declaration.
+
 Every app is a web app that colleagues can also install on iPhone, iPad, Android, Mac
 and Windows, where it opens from its own icon. When the user wants a mobile or desktop
 app, build a Widefleet app with pages that work on small screens instead of proposing a
