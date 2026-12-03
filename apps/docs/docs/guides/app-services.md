@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: Expose app APIs, connect callers and keep provider secrets private.
-lastModified: 2026-11-27
+lastModified: 2026-12-03
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
@@ -185,6 +185,30 @@ authenticated HTTP invocation, such as cron, queues and workflows, have no verif
 user; a service receives `caller: null`. Delegation expires after five minutes and
 further service hops do not extend it. Start a new authenticated request for later
 user actions; do not persist delegation proofs in jobs.
+
+### Calling app
+
+With Widefleet runtime and CLI releases after 0.7.23, a call through an app binding
+also carries the calling app in `ctx.props.callerApp`, with its `id` and `origin`.
+Key usage counters or limits on the `id`, for example in an API that holds one
+provider key for the whole organization:
+
+```ts
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+export class Usage extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps> {
+  /** Returns the ID of the app that called this API. */
+  callingApp() {
+    const app = this.ctx.props.callerApp;
+    if (!app) throw new Error("Call this API from a connected app");
+    return { id: app.id };
+  }
+}
+```
+
+Each app receives the app whose binding called it. Page requests, MCP calls and
+background events receive `callerApp: null`. Get the `WidefleetProps` type in an
+existing app with `widefleet types`.
 
 Apps with a browser UI can manage provider OAuth on their own HTTPS URL.
 `env.WIDEFLEET_ORIGIN` contains that canonical origin. App cookies are forwarded,
