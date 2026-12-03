@@ -163,21 +163,23 @@ RPC and `fetch()` calls, including calls through another service app:
 ```ts
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-type Caller = { issuer: string; subject: string; name: string };
-
-export class Profile extends WorkerEntrypoint<{}, { caller: Caller | null }> {
+export class Profile extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps> {
   whoAmI() {
     const caller = this.ctx.props.caller;
     if (!caller) throw new Error("A signed-in user is required");
-    return { issuer: caller.issuer, subject: caller.subject };
+    return { id: caller.id, name: caller.name };
   }
 }
 ```
 
-Use the pair `(issuer, subject)` as the stable user key. Names and email addresses
-are display data. The trusted runtime verifies the caller at each app boundary;
-request headers, method arguments and changes to the caller object cannot select
-another user. Company login cookies and tokens stay outside app code.
+`caller.id` is the person's ID, the same as the user's `id` on the app's pages and in
+the directory, so it finds what the person stored through the pages. Names and email
+addresses are display data. `WidefleetProps` and `WidefleetCaller` come with the app's
+`src/widefleet-env.d.ts`; `widefleet types` adds them to older apps.
+
+The trusted runtime verifies the caller at each app boundary; request headers, method
+arguments and changes to the caller object cannot select another user. Company login
+cookies and tokens stay outside app code.
 
 Connections authorize the calling app to use the API. Services must additionally
 validate arguments and enforce their own per-user permissions. Calls without an
@@ -209,10 +211,7 @@ needs again, such as text the person is about to approve:
 ```ts
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-type Answer = { action: "accept" | "decline" | "cancel"; content?: { note?: string } };
-type Input = { inputResponses: { confirm?: Answer }; requestState: { text: string } };
-
-export class Offers extends WorkerEntrypoint<Env, { input?: Input }> {
+export class Offers extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps<{ text: string }>> {
   async send(offerId: string) {
     const input = this.ctx.props.input;
 
