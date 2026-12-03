@@ -229,7 +229,7 @@ export class Offers extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps<{ te
       };
     }
 
-    if (input.inputResponses.confirm?.action !== "accept") return { sent: false };
+    if (input.inputResponses["confirm"]?.action !== "accept") return { sent: false };
     await this.deliver(offerId, input.requestState.text);
     return { sent: true };
   }
