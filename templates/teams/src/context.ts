@@ -9,6 +9,12 @@ export const caller = z.object({
 
 export type Caller = z.infer<typeof caller>;
 
+/** The app whose binding made a call, as Widefleet passes it. */
+export interface CallerApp {
+  id: string;
+  origin: string;
+}
+
 export interface Environment {
   WIDEFLEET_OAUTH?: OAuthBinding;
   DB: D1Database;
@@ -25,6 +31,8 @@ export interface Environment {
 
 export interface Properties {
   caller: Caller | null;
+  /** Null for calls from agents, from this app's own pages and from background work. */
+  callerApp: CallerApp | null;
 }
 
 export const callerId = async (identity: Caller) => {

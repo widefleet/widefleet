@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { approvalAnswer, approvals, asks, changeQuestion } from "./approval.ts";
+import { approvalAnswer, approveChange } from "./approval.ts";
 import { accountConnection } from "./connection.ts";
-import { caller, callerId, type Environment, type Properties } from "./context.ts";
+import { type Environment, type Properties } from "./context.ts";
 import {
   type Arguments,
   boundedBody,
@@ -71,17 +71,18 @@ export const run = async <T>(
     const status = await connection.status();
 
     if (status.status !== "connected") return status;
-    const id = await callerId(caller.parse(properties.caller));
 
-    if (asks(await approvals(environment.DB, id).level(), operation.change)) {
-      const approval = approvalAnswer.parse(properties.input)?.inputResponses.approve;
+    // The question shows the input as Notion receives it.
+    const approval = await approveChange(
+      environment.DB,
+      properties,
+      "Notion",
+      name,
+      operation.change,
+      () => definedJson.parse(input),
+    );
 
-      // The question shows the input as Notion receives it.
-      if (!approval)
-        return changeQuestion("Notion", name, operation.change, definedJson.parse(input));
-
-      if (approval.action !== "accept") return { status: "declined" };
-    }
+    if (approval) return approval;
   }
 
   const sent = await connection.send(request.url, request.init);

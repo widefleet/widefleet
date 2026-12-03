@@ -47,7 +47,9 @@ legend{padding:0}
 .options{margin-top:12px;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--card)}
 .options label{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;cursor:pointer}
 .options label>span{display:grid;gap:2px}
-.options label+label{border-top:1px solid var(--border)}
+.options>*+*{border-top:1px solid var(--border)}
+.options>.row{flex-wrap:nowrap;padding:8px 8px 8px 16px}
+.options strong{font-weight:500;overflow-wrap:anywhere}
 .options label:hover{background:var(--hover)}
 input[type=radio]{margin:4px 0 0;flex:none;accent-color:var(--primary)}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);border-radius:8px;background:var(--foreground);color:var(--background);padding:10px 16px}

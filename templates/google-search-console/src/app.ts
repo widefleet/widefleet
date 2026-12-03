@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { GoogleSearchConsoleApi } from "./api.ts";
 import type { ApprovalLevel } from "./approval.ts";
-import { changeApprovalLevel, readApprovalLevel, saveApprovalLevel } from "./approval-methods.ts";
+import { changeApprovalLevel, readApprovalLevel, approvalPageRequest } from "./approval-methods.ts";
 import { accountConnection } from "./connection.ts";
 import type { Environment, Properties } from "./context.ts";
 
@@ -59,7 +59,7 @@ export default class GoogleSearchConsole extends GoogleSearchConsoleApi {
 
   override async fetch(request: Request) {
     return (
-      (await saveApprovalLevel(this.env, this.ctx.props, request)) ??
+      (await approvalPageRequest(this.env, this.ctx.props, request)) ??
       accountConnection(this.env, this.ctx.props).fetch(request)
     );
   }

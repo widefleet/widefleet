@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { approvalAnswer, approvals, asks, changeQuestion, type Change } from "./approval.ts";
+import { approvalAnswer, approveChange, type Change } from "./approval.ts";
 import { accountConnection } from "./connection.ts";
-import { caller, callerId, type Environment, type Properties } from "./context.ts";
+import { type Environment, type Properties } from "./context.ts";
 import { type Arguments, boundedJson, definedJson, maximumResponseBytes } from "./input.ts";
 import { restRequest } from "./rest.ts";
 import type { SlackResult } from "./results.ts";
@@ -28,7 +28,8 @@ const reconnecting = new Set([
 ]);
 
 /**
- * Asks the user first when their approval level says so for a change. Returns
+ * Asks the user first when their approval level says so for a change, unless
+ * they let the calling app change data without asking. Returns
  * the result to answer with instead of running, or null to run it.
  */
 export const approve = async (
@@ -42,15 +43,11 @@ export const approve = async (
   const status = await accountConnection(environment, properties).status();
 
   if (status.status !== "connected") return status;
-  const id = await callerId(caller.parse(properties.caller));
-
-  if (!asks(await approvals(environment.DB, id).level(), change)) return null;
-  const approval = approvalAnswer.parse(properties.input)?.inputResponses.approve;
 
   // The question shows the input as Slack receives it.
-  if (!approval) return changeQuestion("Slack", name, change, definedJson.parse(input));
-
-  return approval.action === "accept" ? null : { status: "declined" };
+  return approveChange(environment.DB, properties, "Slack", name, change, () =>
+    definedJson.parse(input),
+  );
 };
 
 /** The result of Slack's answer to a call: its data, or why there is none. */

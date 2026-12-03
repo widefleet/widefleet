@@ -1,5 +1,5 @@
 // Better Auth's core SQLite schema, with one provider account per Widefleet user,
-// and each user's approval level. Each app initializes its own tables on first use.
+// each user's approval level and the apps they let change data without asking. Each app initializes its own tables on first use.
 const schema = [
   `CREATE TABLE IF NOT EXISTS "user" (
     id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
@@ -23,6 +23,9 @@ const schema = [
     expiresAt DATE NOT NULL, createdAt DATE NOT NULL, updatedAt DATE NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS approval_level (userId TEXT PRIMARY KEY NOT NULL, level TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS approved_app (
+    userId TEXT NOT NULL, appId TEXT NOT NULL, origin TEXT NOT NULL, PRIMARY KEY (userId, appId)
+  )`,
   `CREATE INDEX IF NOT EXISTS session_userId ON session (userId)`,
   `CREATE INDEX IF NOT EXISTS verification_identifier ON verification (identifier)`,
 ];

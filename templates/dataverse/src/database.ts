@@ -24,6 +24,9 @@ const schema = [
     expiresAt DATE NOT NULL, createdAt DATE NOT NULL, updatedAt DATE NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS approval_level (userId TEXT PRIMARY KEY NOT NULL, level TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS approved_app (
+    userId TEXT NOT NULL, appId TEXT NOT NULL, origin TEXT NOT NULL, PRIMARY KEY (userId, appId)
+  )`,
   `CREATE TABLE IF NOT EXISTS resource_token (
     userId TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE, resource TEXT NOT NULL,
     accessToken TEXT NOT NULL, expiresAt INTEGER NOT NULL, PRIMARY KEY (userId, resource)

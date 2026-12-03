@@ -148,20 +148,31 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
         }
       : null;
 
+    // The app whose binding made the call; absent for calls from agents and pages.
+
+    const appId = request.headers.get("test-caller-app");
+
+    const callerApp = appId ? { id: appId, origin: `https://${appId}.apps.example.test` } : null;
+
     const input = answer
       ? {
-          inputResponses: { approve: { action: z.enum(["accept", "decline"]).parse(answer) } },
+          inputResponses: {
+            approve: {
+              action: z.enum(["accept", "decline"]).parse(answer),
+              ...(request.headers.has("test-approve-app") && { content: { approveApp: true } }),
+            },
+          },
         }
       : undefined;
 
     const stub: unknown = this.ctx.exports.TestApp(
-      input ? { props: { caller, input } } : { props: { caller } },
+      input ? { props: { caller, callerApp, input } } : { props: { caller, callerApp } },
     );
 
     // SAFETY: TestApp implements every Binding method; the loopback stub calls
     // them over RPC with the same arguments and results.
     const app = stub as Binding;
-    const connection = this.ctx.exports.TestUserConnection({ props: { caller } });
+    const connection = this.ctx.exports.TestUserConnection({ props: { caller, callerApp: null } });
     const url = new URL(request.url);
     const path = url.pathname;
 

@@ -206,7 +206,7 @@ const changes =
 // its page and its approval levels itself.
 const runtime = [
   "selection.ts",
-  ...(changes ? ["approval.ts", "approval-methods.ts"] : []),
+  ...(changes ? ["approval.ts", "approval-methods.ts", "approval-page.ts"] : []),
   "input.ts",
   ...{
     graphql: ["graphql.ts"],
