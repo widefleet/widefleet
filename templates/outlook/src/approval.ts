@@ -225,7 +225,7 @@ export const approveChange = async (
   input: () => JsonValue,
 ) => {
   const user = approvals(database, await callerId(caller.parse(properties.caller)));
-  const app = properties.callerApp;
+  const app = properties.callerApp ?? null;
   const answer = approvalAnswer.parse(properties.input)?.inputResponses.approve;
 
   // An answer stands, even when the person let the app change without asking

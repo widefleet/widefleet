@@ -31,8 +31,12 @@ export interface Environment {
 
 export interface Properties {
   caller: Caller | null;
-  /** Null for calls from agents, from this app's own pages and from background work. */
-  callerApp: CallerApp | null;
+  /**
+   * Null for calls from agents, from this app's own pages and from background
+   * work. Runtimes released before it leave it out: templates install from the
+   * repository's main branch onto any runtime.
+   */
+  callerApp?: CallerApp | null;
 }
 
 export const callerId = async (identity: Caller) => {

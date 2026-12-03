@@ -386,6 +386,29 @@ describe("SharePoint personal account app", () => {
     });
   });
 
+  it("asks by the level on a runtime that does not name the calling app", async () => {
+    const alice = browser("alice");
+    await connect(alice, "101");
+
+    const call = (answer = "") =>
+      runtime.dispatchFetch(`${origin}/rpc/update-fields`, {
+        headers: { "test-subject": "alice", "test-answer": answer, "test-older-runtime": "yes" },
+      });
+
+    const question = z
+      .object({
+        inputRequests: z.object({
+          approve: z.object({
+            requestedSchema: z.object({ properties: z.record(z.string(), z.unknown()) }),
+          }),
+        }),
+      })
+      .parse(await (await call()).json());
+
+    expect(question.inputRequests.approve.requestedSchema.properties).toEqual({});
+    expect(await (await call("accept")).json()).toMatchObject({ status: "connected" });
+  });
+
   it("lets users choose their approval level on the app's page", async () => {
     const alice = browser("alice");
     await connect(alice, "101");

@@ -137,18 +137,13 @@ export const run = async <T>(
     // An answer stands even when the user's level changed since the question.
     if (answer && answer.action !== "accept") return { status: "declined" };
     const user = approvals(environment.DB, await callerId(caller.parse(properties.caller)));
+    const app = properties.callerApp ?? null;
 
-    if (answer) await rememberApp(user, properties.callerApp, answer);
+    if (answer) await rememberApp(user, app, answer);
     // The question shows the input as Qonto receives it.
-    else if (await user.asksBefore(operation.change, properties.callerApp))
+    else if (await user.asksBefore(operation.change, app))
       return {
-        ...changeQuestion(
-          "Qonto",
-          method,
-          operation.change,
-          definedJson.parse(input),
-          properties.callerApp,
-        ),
+        ...changeQuestion("Qonto", method, operation.change, definedJson.parse(input), app),
         requestState: { idempotencyKey },
       };
   }

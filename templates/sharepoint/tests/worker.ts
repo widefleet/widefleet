@@ -162,6 +162,8 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
     const appId = request.headers.get("test-caller-app");
 
     const callerApp = appId ? { id: appId, origin: `https://${appId}.apps.example.test` } : null;
+    // Runtimes released before `callerApp` leave the prop out.
+    const named = request.headers.has("test-older-runtime") ? {} : { callerApp };
 
     const input = answer
       ? {
@@ -175,7 +177,7 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
       : undefined;
 
     const stub: unknown = this.ctx.exports.TestApp(
-      input ? { props: { caller, callerApp, input } } : { props: { caller, callerApp } },
+      input ? { props: { caller, ...named, input } } : { props: { caller, ...named } },
     );
 
     // SAFETY: TestApp implements every Binding method; the loopback stub calls
