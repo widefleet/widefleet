@@ -5,6 +5,21 @@ import {
 } from "../src/lib/server/cloudflare-provisioning.ts";
 import { hostedResourceNames, type hostedInstallation } from "./hosted-configuration.ts";
 
+// Cloudflare fixes a resource's jurisdiction when it creates it. An installation whose
+// resources exist elsewhere would start over with empty ones, so a deployment checks
+// this before it changes anything.
+export const checkHostedJurisdiction = async (
+  installation: z.infer<typeof hostedInstallation>,
+  cloudflare: ReturnType<typeof createCloudflareProvisioner>,
+) => {
+  const deployed = await cloudflare.readNamespace(hostedResourceNames(installation).auth);
+
+  if (deployed && deployed.jurisdiction !== installation.jurisdiction)
+    throw new Error(
+      `The installation's resources are ${deployed.jurisdiction ? `in the ${deployed.jurisdiction} jurisdiction` : "not in a jurisdiction"}. Choose its jurisdiction before the first deployment.`,
+    );
+};
+
 export const provisionHostedResources = async (
   installation: z.infer<typeof hostedInstallation>,
   cloudflare: ReturnType<typeof createCloudflareProvisioner>,
@@ -12,15 +27,6 @@ export const provisionHostedResources = async (
 ) => {
   const names = hostedResourceNames(installation);
   const restricted = installation.jurisdiction ? ["--jurisdiction", installation.jurisdiction] : [];
-
-  // Cloudflare fixes a resource's jurisdiction when it creates it. An installation whose
-  // resources exist elsewhere would start over with empty ones, so stop before any change.
-  const deployed = await cloudflare.readNamespace(names.auth);
-
-  if (deployed && deployed.jurisdiction !== installation.jurisdiction)
-    throw new Error(
-      `The installation's resources are ${deployed.jurisdiction ? `in the ${deployed.jurisdiction} jurisdiction` : "not in a jurisdiction"}. Choose its jurisdiction before the first deployment.`,
-    );
 
   try {
     await cloudflare.call("get R2 bucket", () =>

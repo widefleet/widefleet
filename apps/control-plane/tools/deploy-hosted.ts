@@ -30,7 +30,7 @@ import {
   hostedResourceNames,
   readHostedInstallation,
 } from "./hosted-configuration.ts";
-import { provisionHostedResources } from "./hosted-resources.ts";
+import { checkHostedJurisdiction, provisionHostedResources } from "./hosted-resources.ts";
 import {
   initializeCloudflareInstallation,
   type InitializationPlatform,
@@ -245,6 +245,7 @@ let proxy: Awaited<ReturnType<typeof getPlatformProxy<InitializationPlatform>>> 
 
 try {
   console.info(`Preparing Hosted installation ${installation.name}`);
+  await checkHostedJurisdiction(installation, cloudflare);
   await migrate(database.db, { migrationsFolder: resolve(controlDirectory, "migrations") });
   const initialized = await initializeCloudflareRuntime(database.db);
 

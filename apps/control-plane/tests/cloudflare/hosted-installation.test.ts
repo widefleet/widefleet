@@ -23,7 +23,7 @@ import {
 import { CloudflareBindingUpdatePending } from "../../src/lib/server/cloudflare-binding-updates.ts";
 import { deployHostedRuntime, waitForRuntime } from "../../tools/hosted-runtime.ts";
 import { hostedConfigurations, hostedInstallation } from "../../tools/hosted-configuration.ts";
-import { provisionHostedResources } from "../../tools/hosted-resources.ts";
+import { checkHostedJurisdiction, provisionHostedResources } from "../../tools/hosted-resources.ts";
 
 const installation = hostedInstallation.parse({
   name: "fixture",
@@ -534,7 +534,7 @@ describe("Hosted resource provisioning", () => {
     { deployed: undefined, chosen: "eu", message: "not in a jurisdiction" },
     { deployed: "eu", chosen: undefined, message: "in the eu jurisdiction" },
   ])(
-    "stops before any change when the installation exists outside the chosen jurisdiction ($chosen)",
+    "rejects a deployment outside the jurisdiction the installation already has ($chosen)",
     async ({ deployed, chosen, message }) => {
       const { storageLocation: _, ...unplaced } = installation;
 
@@ -542,23 +542,29 @@ describe("Hosted resource provisioning", () => {
         ? hostedInstallation.parse({ ...unplaced, jurisdiction: chosen })
         : installation;
 
-      let writes = 0;
+      const requests: string[] = [];
 
-      const cloudflare = createCloudflareProvisioner(configuration, async () =>
-        Response.json({
+      const cloudflare = createCloudflareProvisioner(configuration, async (input, init) => {
+        requests.push(
+          `${new Request(input, init).method} ${new URL(new Request(input).url).pathname}`,
+        );
+
+        return Response.json({
           success: true,
           result: [
             { id: ids.auth, title: "fixture-auth", ...(deployed && { jurisdiction: deployed }) },
           ],
-        }),
-      );
+        });
+      });
 
-      await expect(
-        provisionHostedResources(existing, cloudflare, async () => {
-          writes++;
-        }),
-      ).rejects.toThrow(message);
-      expect(writes).toBe(0);
+      await expect(checkHostedJurisdiction(existing, cloudflare)).rejects.toThrow(message);
+      expect(requests).toEqual([`GET /client/v4/accounts/${ids.account}/storage/kv/namespaces`]);
+
+      const matching = deployed
+        ? hostedInstallation.parse({ ...unplaced, jurisdiction: deployed })
+        : installation;
+
+      await expect(checkHostedJurisdiction(matching, cloudflare)).resolves.toBeUndefined();
     },
   );
 
