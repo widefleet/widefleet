@@ -54,7 +54,7 @@ export const removeCloudflareResource = async (
   provisioner: ReturnType<typeof createCloudflareProvisioner>,
   resource: z.infer<typeof removalResource>,
 ) => {
-  const { client, account, call } = provisioner;
+  const { client, account, buckets, call } = provisioner;
 
   const remove = async (operation: string, run: () => Promise<Response>) => {
     try {
@@ -93,7 +93,7 @@ export const removeCloudflareResource = async (
         .parse(
           (
             await call("list R2 objects", () =>
-              client.r2.buckets.objects.list(resource.name, { ...account, per_page: 100 }),
+              client.r2.buckets.objects.list(resource.name, { ...buckets, per_page: 100 }),
             )
           ).result,
         );
@@ -104,7 +104,7 @@ export const removeCloudflareResource = async (
             remove("delete R2 object", () =>
               client.r2.buckets.objects
                 .delete(object.key, {
-                  ...account,
+                  ...buckets,
                   bucket_name: resource.name,
                 })
                 .asResponse(),
@@ -114,7 +114,7 @@ export const removeCloudflareResource = async (
 
       if (objects.length) return false;
       await remove("delete R2 bucket", () =>
-        client.r2.buckets.delete(resource.name, account).asResponse(),
+        client.r2.buckets.delete(resource.name, buckets).asResponse(),
       );
     } catch (error) {
       if (!(error instanceof CloudflareApiError) || error.status !== 404) throw error;

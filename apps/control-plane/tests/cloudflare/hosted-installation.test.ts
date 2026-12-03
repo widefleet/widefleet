@@ -398,6 +398,170 @@ describe("Hosted resource provisioning", () => {
     expect(() => hostedInstallation.parse({ ...installation, storageLocation: "eu" })).toThrow();
   });
 
+  it("keeps an installation's data, Workflows and builds in its jurisdiction", async () => {
+    const { storageLocation: _, ...unplaced } = installation;
+    const restricted = hostedInstallation.parse({ ...unplaced, jurisdiction: "eu" });
+    const configs = await hostedConfigurations(restricted, ids);
+    const bucket = { bucket_name: "fixture-artifacts-eu", jurisdiction: "eu" };
+
+    expect(configs.runtime.r2_buckets).toEqual([{ binding: "WIDEFLEET_PACKAGES", ...bucket }]);
+    expect(configs.controlPlane.r2_buckets).toEqual([{ binding: "ARTIFACTS", ...bucket }]);
+
+    for (const workflow of [...configs.runtime.workflows, ...configs.controlPlane.workflows])
+      expect(workflow).toMatchObject({ jurisdiction: "eu" });
+    expect(configs.runtime.vars).toMatchObject({ WIDEFLEET_JURISDICTION: "eu" });
+    expect(configs.ci.vars).toEqual({ WIDEFLEET_JURISDICTION: "eu" });
+    expect(configs.controlPlane.vars).toMatchObject({ CLOUDFLARE_JURISDICTION: "eu" });
+
+    const unrestricted = await hostedConfigurations(installation, ids);
+
+    for (const workflow of unrestricted.runtime.workflows)
+      expect(workflow).not.toHaveProperty("jurisdiction");
+    expect(unrestricted.runtime.vars).not.toHaveProperty("WIDEFLEET_JURISDICTION");
+    expect(unrestricted.controlPlane.vars).not.toHaveProperty("CLOUDFLARE_JURISDICTION");
+
+    // R2 places a bucket by a location hint or by a jurisdiction, not both.
+    expect(() => hostedInstallation.parse({ ...installation, jurisdiction: "eu" })).toThrow();
+    expect(() => hostedInstallation.parse({ ...unplaced, jurisdiction: "de" })).toThrow();
+  });
+
+  it("creates the installation's resources in its jurisdiction through Wrangler", async () => {
+    const requests: { path: string; jurisdiction: unknown; body: unknown }[] = [];
+    const { storageLocation: _, ...unplaced } = installation;
+    const restricted = hostedInstallation.parse({ ...unplaced, jurisdiction: "eu" });
+
+    const api = createServer((request, response) => {
+      const handle = async () => {
+        let body = "";
+
+        for await (const chunk of request) body += String(chunk);
+        response.setHeader("content-type", "application/json");
+        requests.push({
+          path: `${request.method} ${request.url?.split("?")[0]?.replace(`/accounts/${ids.account}`, "")}`,
+          jurisdiction: request.headers["cf-r2-jurisdiction"],
+          body: body && JSON.parse(body),
+        });
+        response.end(JSON.stringify({ success: true, result: { id: "3".repeat(32) } }));
+      };
+
+      handle().catch(() => {
+        response.statusCode = 500;
+        response.end();
+      });
+    });
+
+    const namespaces = new Map<string, string>();
+    const reads: (string | null)[] = [];
+    const directory = await mkdtemp(join(tmpdir(), "widefleet-hosted-jurisdiction-"));
+
+    try {
+      api.listen(0, "127.0.0.1");
+      await once(api, "listening");
+      const port = z.object({ port: z.number() }).parse(api.address()).port;
+      const path = join(directory, "account.json");
+      await writeFile(path, JSON.stringify({ account_id: ids.account }));
+
+      const cloudflare = createCloudflareProvisioner(
+        { ...configuration, jurisdiction: "eu" },
+        async (input, init) => {
+          const request = new Request(input, init);
+          const pathname = new URL(request.url).pathname;
+
+          if (pathname.endsWith("/r2/buckets/fixture-artifacts-eu")) {
+            reads.push(request.headers.get("cf-r2-jurisdiction"));
+
+            return new Response(null, { status: 404 });
+          }
+
+          if (pathname.endsWith("/storage/kv/namespaces"))
+            return Response.json({
+              success: true,
+              result:
+                new URL(request.url).searchParams.get("page") === "1"
+                  ? [...namespaces].map(([title, id]) => ({ title, id, jurisdiction: "eu" }))
+                  : [],
+            });
+
+          throw new Error(`Unexpected request: ${pathname}`);
+        },
+      );
+
+      await provisionHostedResources(restricted, cloudflare, async (args) => {
+        await promisify(execFile)("pnpm", ["exec", "wrangler", ...args, "--config", path], {
+          cwd: fileURLToPath(new URL("../../", import.meta.url)),
+          env: {
+            ...process.env,
+            CI: "true",
+            CLOUDFLARE_API_TOKEN: "synthetic-jurisdiction-token",
+            CLOUDFLARE_API_BASE_URL: `http://127.0.0.1:${port}`,
+            WRANGLER_SEND_METRICS: "false",
+          },
+          timeout: 15_000,
+        });
+
+        if (args[0] === "kv" && args[3])
+          namespaces.set(args[3], `${namespaces.size + 4}`.repeat(32));
+      });
+
+      expect(reads).toEqual(["eu"]);
+      expect(requests).toEqual([
+        { path: "POST /r2/buckets", jurisdiction: "eu", body: { name: "fixture-artifacts-eu" } },
+        {
+          path: "POST /storage/kv/namespaces",
+          jurisdiction: undefined,
+          body: { title: "fixture-auth", jurisdiction: "eu" },
+        },
+        {
+          path: "POST /storage/kv/namespaces",
+          jurisdiction: undefined,
+          body: { title: "fixture-user-pictures", jurisdiction: "eu" },
+        },
+        {
+          path: `PATCH /hyperdrive/configs/${installation.hyperdriveId}`,
+          jurisdiction: undefined,
+          body: { caching: { disabled: true } },
+        },
+      ]);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        api.close((error) => (error ? reject(error) : resolve())),
+      );
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it.each([
+    { deployed: undefined, chosen: "eu", message: "not in a jurisdiction" },
+    { deployed: "eu", chosen: undefined, message: "in the eu jurisdiction" },
+  ])(
+    "stops before any change when the installation exists outside the chosen jurisdiction ($chosen)",
+    async ({ deployed, chosen, message }) => {
+      const { storageLocation: _, ...unplaced } = installation;
+
+      const existing = chosen
+        ? hostedInstallation.parse({ ...unplaced, jurisdiction: chosen })
+        : installation;
+
+      let writes = 0;
+
+      const cloudflare = createCloudflareProvisioner(configuration, async () =>
+        Response.json({
+          success: true,
+          result: [
+            { id: ids.auth, title: "fixture-auth", ...(deployed && { jurisdiction: deployed }) },
+          ],
+        }),
+      );
+
+      await expect(
+        provisionHostedResources(existing, cloudflare, async () => {
+          writes++;
+        }),
+      ).rejects.toThrow(message);
+      expect(writes).toBe(0);
+    },
+  );
+
   it("bundles extra runtime variables while retaining event configuration, logging and app bindings", async () => {
     const configs = await hostedConfigurations(installation, ids, "email", {
       vars: { OBSERVER_LABEL: "installation-fixture" },

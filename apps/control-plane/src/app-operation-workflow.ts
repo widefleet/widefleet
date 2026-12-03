@@ -153,6 +153,7 @@ export class AppOperationWorkflow extends WorkflowEntrypoint<
           accountId: configuration.CLOUDFLARE_ACCOUNT_ID,
           token: configuration.CLOUDFLARE_API_TOKEN,
           runtimeName: configuration.APP_RUNTIME_NAME,
+          jurisdiction: this.env.CLOUDFLARE_JURISDICTION,
         });
 
         const name = cloudflareResourceName(command.appId, "d1", input.databaseId);

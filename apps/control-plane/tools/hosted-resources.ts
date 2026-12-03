@@ -11,10 +11,20 @@ export const provisionHostedResources = async (
   wrangler: (args: string[]) => Promise<void>,
 ) => {
   const names = hostedResourceNames(installation);
+  const restricted = installation.jurisdiction ? ["--jurisdiction", installation.jurisdiction] : [];
+
+  // Cloudflare fixes a resource's jurisdiction when it creates it. An installation whose
+  // resources exist elsewhere would start over with empty ones, so stop before any change.
+  const deployed = await cloudflare.readNamespace(names.auth);
+
+  if (deployed && deployed.jurisdiction !== installation.jurisdiction)
+    throw new Error(
+      `The installation's resources are ${deployed.jurisdiction ? `in the ${deployed.jurisdiction} jurisdiction` : "not in a jurisdiction"}. Choose its jurisdiction before the first deployment.`,
+    );
 
   try {
     await cloudflare.call("get R2 bucket", () =>
-      cloudflare.client.r2.buckets.get(names.artifacts, cloudflare.account),
+      cloudflare.client.r2.buckets.get(names.artifacts, cloudflare.buckets),
     );
   } catch (error) {
     if (!(error instanceof CloudflareApiError) || error.status !== 404) throw error;
@@ -23,8 +33,7 @@ export const provisionHostedResources = async (
       "bucket",
       "create",
       names.artifacts,
-      "--location",
-      installation.storageLocation,
+      ...(installation.storageLocation ? ["--location", installation.storageLocation] : restricted),
     ]);
   }
 
@@ -32,7 +41,7 @@ export const provisionHostedResources = async (
     const existing = await cloudflare.findNamespace(name);
 
     if (existing) return existing;
-    await wrangler(["kv", "namespace", "create", name, "--no-update-config"]);
+    await wrangler(["kv", "namespace", "create", name, ...restricted, "--no-update-config"]);
 
     return cloudflare.findNamespace(name);
   };

@@ -29,6 +29,8 @@ export type ParentEnvironment = {
   // Without it, the runtime reads the `hosts/` records the agent publishes.
   WIDEFLEET_HOSTS?: DurableObjectNamespace<import("./host-authority.ts").HostAuthority>;
   WIDEFLEET_HOST_LOCATION?: string;
+  // The jurisdiction of a Cloudflare installation, where its Durable Objects run.
+  WIDEFLEET_JURISDICTION?: string;
   WIDEFLEET_LOADER: WorkerLoader;
   WIDEFLEET_PACKAGES: R2Bucket;
   WIDEFLEET_CONTROL_TOKEN: string;

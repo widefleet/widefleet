@@ -7,6 +7,7 @@ import {
   type InputRequest,
   type InputResponse,
 } from "@platform/contracts";
+import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import { z } from "zod";
 import type { Json, ParentEnvironment } from "./types.ts";
 import { mcpCredentialFor } from "./mcp-authorization.ts";
@@ -164,7 +165,9 @@ export class McpQuestions extends DurableObject<ParentEnvironment> {
 }
 
 const questions = (environment: ParentEnvironment, id: string) =>
-  environment.WIDEFLEET_MCP_QUESTIONS.getByName(id);
+  inJurisdiction(environment.WIDEFLEET_MCP_QUESTIONS, environment.WIDEFLEET_JURISDICTION).getByName(
+    id,
+  );
 
 /** Owns a run: it keeps the run going after the request that started it has ended. */
 export class McpRunner extends DurableObject<ParentEnvironment> {
@@ -223,13 +226,15 @@ export const startMcpRun = async (
 ) => {
   const id = crypto.randomUUID();
 
-  await environment.WIDEFLEET_MCP_RUNNERS.getByName(id).start({
-    run,
-    id,
-    token,
-    organizationId,
-    claims,
-  });
+  await inJurisdiction(environment.WIDEFLEET_MCP_RUNNERS, environment.WIDEFLEET_JURISDICTION)
+    .getByName(id)
+    .start({
+      run,
+      id,
+      token,
+      organizationId,
+      claims,
+    });
 
   return id;
 };

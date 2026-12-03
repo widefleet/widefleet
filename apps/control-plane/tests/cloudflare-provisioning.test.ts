@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { workerMetadata } from "@platform/contracts";
 import { createCloudflareProvisioner } from "../src/lib/server/cloudflare-provisioning.ts";
+import { removeCloudflareResource } from "../src/lib/server/cloudflare-removal-resources.ts";
 import { z } from "zod";
 
 const fixture = () => {
@@ -341,5 +342,100 @@ describe("Cloudflare app provisioning", () => {
       "Cloudflare list D1 databases failed (HTTP 403; codes 10000)",
     );
     expect(requests).toBe(1);
+  });
+
+  it("creates and removes every app resource in the installation's jurisdiction", async () => {
+    const created: { path: string; body?: string | undefined; header: string | null }[] = [];
+    const bucketRequests: { method: string; jurisdiction: string | null }[] = [];
+
+    const provisioner = createCloudflareProvisioner(
+      {
+        accountId: "0".repeat(32),
+        token: "fixture-token",
+        runtimeName: "fixture",
+        jurisdiction: "eu",
+      },
+      async (input, init) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        const jurisdiction = request.headers.get("cf-r2-jurisdiction");
+
+        const ok = (result: z.infer<ReturnType<typeof z.json>>) =>
+          Response.json({ success: true, result });
+
+        if (path.includes("/r2/buckets/")) {
+          bucketRequests.push({ method: request.method, jurisdiction });
+
+          // A bucket of the same name outside the jurisdiction is a different bucket.
+          if (path.endsWith("/objects")) return ok([]);
+
+          return request.method === "DELETE" ? ok({}) : new Response(null, { status: 404 });
+        }
+
+        if (request.method === "GET") return ok([]);
+
+        const body = z
+          .looseObject({
+            name: z.string(),
+            title: z.string(),
+            queue_name: z.string(),
+            jurisdiction: z.string(),
+          })
+          .partial()
+          .parse(await request.json());
+
+        created.push({
+          path: path.split("/").slice(5).join("/"),
+          body: body.jurisdiction,
+          header: jurisdiction,
+        });
+
+        return ok(
+          path.endsWith("/d1/database")
+            ? { uuid: crypto.randomUUID(), name: body.name ?? "" }
+            : path.endsWith("/storage/kv/namespaces")
+              ? { id: "1".repeat(32), title: body.title ?? "" }
+              : path.endsWith("/queues")
+                ? { queue_id: "2".repeat(32), queue_name: body.queue_name ?? "" }
+                : { name: body.name ?? "" },
+        );
+      },
+    );
+
+    const deployment = app();
+    deployment.metadata = workerMetadata.parse({
+      ...deployment.metadata,
+      bindings: [
+        { type: "d1", name: "DB", database_name: "data" },
+        { type: "r2_bucket", name: "FILES", bucket_name: "files" },
+        { type: "kv_namespace", name: "CACHE", id: "cache" },
+        { type: "queue", name: "JOBS", queue: "jobs" },
+      ],
+    });
+
+    const { resources } = await provisioner.provision(deployment);
+
+    // R2 takes the jurisdiction as a header, the other products in the request body.
+    expect(created).toEqual([
+      { path: "d1/database", body: "eu", header: null },
+      { path: "r2/buckets", body: undefined, header: "eu" },
+      { path: "storage/kv/namespaces", body: "eu", header: null },
+      { path: "queues", body: "eu", header: null },
+    ]);
+
+    const [bucket] = resources.flatMap((resource) =>
+      resource.type === "r2_bucket" ? [resource] : [],
+    );
+
+    expect(bucket).toMatchObject({ jurisdiction: "eu" });
+
+    expect(
+      await removeCloudflareResource(provisioner, { kind: "r2", name: bucket?.bucket_name ?? "" }),
+    ).toBe(true);
+    expect(bucketRequests).toEqual([
+      { method: "GET", jurisdiction: "eu" },
+      { method: "GET", jurisdiction: "eu" },
+      { method: "DELETE", jurisdiction: "eu" },
+    ]);
   });
 });

@@ -177,6 +177,7 @@ const cloudflare = createCloudflareProvisioner({
   accountId: secrets.CLOUDFLARE_ACCOUNT_ID,
   token: secrets.CLOUDFLARE_API_TOKEN,
   runtimeName: names.runtime,
+  jurisdiction: installation.jurisdiction,
 });
 
 const childEnvironment = {
@@ -333,6 +334,7 @@ try {
               path,
               "--content-type",
               contentType,
+              ...(installation.jurisdiction ? ["--jurisdiction", installation.jurisdiction] : []),
               "--remote",
             ]);
           },
