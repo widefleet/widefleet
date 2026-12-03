@@ -76,7 +76,8 @@ export const signInBrowser = async (
     login.version !== (await sessionVersion(configuration))
   )
     return null;
-  const target = new URL(login.path, url.origin);
+  // Appended rather than resolved: a path such as `//reports` stays a path on this host.
+  const target = new URL(`${url.origin}${login.path}`);
 
   if (target.origin !== url.origin) return null;
 

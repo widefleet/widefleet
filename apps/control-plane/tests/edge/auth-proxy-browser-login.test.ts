@@ -125,6 +125,13 @@ describe("browser login", () => {
     ).toBe("theme=dark");
   });
 
+  it("keeps a path that starts with two slashes on the app's host", async () => {
+    await record({ path: "//reports/today" });
+    const signedIn = await open();
+
+    expect(signedIn.headers.get("location")).toBe(`${ledger}//reports/today`);
+  });
+
   it("accepts each link once", async () => {
     await record();
 
@@ -141,7 +148,6 @@ describe("browser login", () => {
     ["another organization", { organizationId: "other-org" }],
     ["an expired company sign-in", { expiresAt: Date.now() - 1 }],
     ["a replaced sign-in configuration", { version: "previous" }],
-    ["another origin as destination", { path: "//elsewhere.example.test/" }],
   ])("rejects a login for %s", async (_, login) => {
     await record(login);
 
