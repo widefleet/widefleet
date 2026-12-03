@@ -19,7 +19,9 @@ const background = (context: ExecutionContext) => {
     passThroughOnException() {
       throw new Error("passThroughOnException is unavailable for background events");
     },
-    props: context.props,
+    // Background events have no person behind them; apps read the same props as for requests.
+    // The runtime starts these events without props of its own.
+    props: { caller: null },
     exports: context.exports,
     tracing: context.tracing,
     abort(reason?: Error) {

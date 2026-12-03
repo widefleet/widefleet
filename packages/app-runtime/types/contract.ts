@@ -8,6 +8,7 @@ import type { managedOAuth } from "../src/oauth.ts";
 import type { WorkloadIdentity } from "../src/workload-identity.ts";
 import type { InputResponse } from "@platform/contracts";
 import type { CallerProps } from "../src/app-caller.ts";
+import type { answeredInput } from "../src/service-input.ts";
 
 // Calls through a binding are RPC: they always resolve asynchronously.
 type Remote<T> = T extends (...input: infer Input) => infer Output
@@ -61,4 +62,6 @@ export const checked = [
   // So are the answers a method receives in its props after asking the person.
   assignable<WidefleetInputResponse>()<InputResponse>(),
   assignable<InputResponse>()<WidefleetInputResponse>(),
+  // And the request state a method gets back, until it names a narrower type.
+  assignable<NonNullable<WidefleetProps["input"]>>()<ReturnType<typeof answeredInput>>(),
 ];

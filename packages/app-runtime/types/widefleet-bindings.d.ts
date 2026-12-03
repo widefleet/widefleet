@@ -125,6 +125,15 @@ declare global {
     subject: string;
   }
 
+  /** A JSON value, such as the `requestState` a method returns with its questions. */
+  type WidefleetJson =
+    | string
+    | number
+    | boolean
+    | null
+    | WidefleetJson[]
+    | { [key: string]: WidefleetJson };
+
   /** The person's answer to one of a method's questions. */
   type WidefleetInputResponse =
     | { action: "accept"; content: Record<string, string | number | boolean> }
@@ -132,11 +141,12 @@ declare global {
     | { action: "cancel" };
 
   /**
-   * `this.ctx.props` of the app's WorkerEntrypoint classes. `caller` is null without a person.
+   * `this.ctx.props` of the app's WorkerEntrypoint classes and handlers. `caller` is null
+   * without a person, such as in scheduled and queue events.
    * `input` is set when Widefleet calls a method again with the answers to the questions it
    * returned, together with its `requestState`.
    */
-  interface WidefleetProps<State = null> {
+  interface WidefleetProps<State = WidefleetJson> {
     caller: WidefleetCaller | null;
     input?: { inputResponses: Record<string, WidefleetInputResponse>; requestState: State };
   }
