@@ -420,6 +420,8 @@ export default { async fetch(request, env, ctx) {
   const url = new URL(request.url);
   try {
     const fixture = await mcpFixture(request,env,ctx); if(fixture) return fixture;
+    // Requests under /hostname/ reach the MCP server through a further hostname.
+    if(url.pathname.startsWith('/hostname/')) return runtime.fetch(new Request('https://widefleet-mcp.example.org'+url.pathname.slice('/hostname'.length),request),env,ctx);
     if(url.pathname === '/mcp' || url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/oauth-protected-resource/mcp')) {
       const loader={get:env.WIDEFLEET_LOADER.get.bind(env.WIDEFLEET_LOADER),load(){throw new Error('MCP must not create a dynamic worker for scripts');}};
       let routes=env.AUTH_CONFIG;
@@ -524,6 +526,7 @@ export default { async fetch(request, env, ctx) {
             ),
             WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
             WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
+            WIDEFLEET_MCP_HOSTNAMES: JSON.stringify({ "widefleet-mcp.example.org": "widefleet" }),
             WIDEFLEET_CONFIGURATION: '{"crons":{},"queues":{}}',
             POSTHOG_PROJECT_TOKEN: "phc_synthetic_fixture",
             POSTHOG_SCOPE: "fixture",
@@ -900,6 +903,37 @@ export default { async fetch(request, env, ctx) {
       expect((await post("/mcp", organizationToken, "tools/list", {})).status).toBe(401);
       expect((await post("/mcp/widefleet", accessToken, "tools/list", {})).status).toBe(401);
       expect((await post("/mcp/elsewhere", organizationToken, "tools/list", {})).status).toBe(404);
+
+      // A further hostname serves the same organization's address as its own resource.
+      const hostnameResource = "https://widefleet-mcp.example.org/mcp";
+
+      expect(
+        await (await request("/hostname/.well-known/oauth-protected-resource/mcp")).json(),
+      ).toMatchObject({
+        resource: hostnameResource,
+        authorization_servers: ["https://mcp.apps.example.test"],
+      });
+
+      const challenged = await post("/hostname/mcp", accessToken, "tools/list", {});
+      expect(challenged.status).toBe(401);
+      expect(challenged.headers.get("www-authenticate")).toContain(
+        "https://widefleet-mcp.example.org/.well-known/oauth-protected-resource/mcp",
+      );
+
+      const hostnameIssued = await request("/mcp-issue", {
+        subject: "alice",
+        groups: ["readers"],
+        resource: hostnameResource,
+      });
+
+      expect(hostnameIssued.status, await hostnameIssued.clone().text()).toBe(200);
+
+      const hostnameToken = z
+        .object({ access_token: z.string() })
+        .parse(await hostnameIssued.json()).access_token;
+
+      expect((await post("/hostname/mcp", hostnameToken, "tools/list", {})).status).toBe(200);
+      expect((await post("/mcp/widefleet", hostnameToken, "tools/list", {})).status).toBe(401);
 
       // Management is one more service, at the control plane's hostname, called as the person.
       const managementService = { hostname: "platform.example.test", entrypoint: "default" };

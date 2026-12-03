@@ -39,6 +39,8 @@ export type ParentEnvironment = {
   WIDEFLEET_EXECUTION_LIMITS?: string;
   WIDEFLEET_WORKLOAD_ISSUER?: string;
   WIDEFLEET_MCP_ORIGIN?: string;
+  // JSON object of further MCP hostnames, each serving one organization's address by slug.
+  WIDEFLEET_MCP_HOSTNAMES?: string;
   WIDEFLEET_OAUTH?: string;
   POSTHOG_PROJECT_TOKEN?: string;
   POSTHOG_SCOPE?: string;

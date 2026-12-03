@@ -124,6 +124,28 @@ describe("Hosted resource provisioning", () => {
     expect(() => hostedInstallation.parse({ ...installation, executionLimits: {} })).toThrow();
   });
 
+  it("routes further MCP hostnames to the runtime as organization addresses", async () => {
+    const mcpHostnames = { "acme-mcp.example.org": "acme" };
+    const configured = hostedInstallation.parse({ ...installation, mcpHostnames });
+    const configs = await hostedConfigurations(configured, ids);
+
+    expect(configs.runtime.routes).toEqual([
+      { pattern: "*.apps.example.test/*", zone_name: "example.test" },
+      { pattern: "acme-mcp.example.org", custom_domain: true },
+    ]);
+    expect(configs.runtime.vars["WIDEFLEET_MCP_HOSTNAMES"]).toBe(JSON.stringify(mcpHostnames));
+    expect(configs.controlPlane.vars).not.toHaveProperty("WIDEFLEET_MCP_HOSTNAMES");
+    expect((await hostedConfigurations(installation, ids)).runtime.vars).not.toHaveProperty(
+      "WIDEFLEET_MCP_HOSTNAMES",
+    );
+    expect(() =>
+      hostedInstallation.parse({
+        ...installation,
+        mcpHostnames: { "acme-mcp.example.org": "Acme" },
+      }),
+    ).toThrow();
+  });
+
   it("configures Queue deployment admission without removing existing runtime bindings", async () => {
     expect(installation.queues).toBe(true);
 
