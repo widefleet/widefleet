@@ -12,6 +12,15 @@ const assertion = z.strictObject({
   run: z.uuid().optional(),
 });
 
+// What app code receives as `ctx.props.caller`: the verified caller with `id`, the person's ID
+// as the app's pages and the directory name it. `subject` keeps the same value for older apps.
+export const callerProps = (caller: z.infer<typeof appCaller>) => ({
+  ...caller,
+  id: caller.subject,
+});
+
+export type CallerProps = ReturnType<typeof callerProps>;
+
 const encode = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")

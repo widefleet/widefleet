@@ -6,6 +6,9 @@ import type { AppKeys } from "../src/app-keys.ts";
 import type { AppSecrets } from "../src/app-secrets.ts";
 import type { managedOAuth } from "../src/oauth.ts";
 import type { WorkloadIdentity } from "../src/workload-identity.ts";
+import type { InputResponse } from "@platform/contracts";
+import type { CallerProps } from "../src/app-caller.ts";
+import type { answeredInput } from "../src/service-input.ts";
 
 // Calls through a binding are RPC: they always resolve asynchronously.
 type Remote<T> = T extends (...input: infer Input) => infer Output
@@ -53,4 +56,12 @@ export const checked = [
   assignable<Awaited<ReturnType<Broker["request"]>>>()<Awaited<ReturnType<OAuth["request"]>>>(),
   assignable<WidefleetEnv["WIDEFLEET_DEPLOYMENT_ID"]>()<string>(),
   assignable<WidefleetEnv["WIDEFLEET_ORIGIN"]>()<string>(),
+  // The caller apps receive is exactly what the runtime puts into their props.
+  assignable<WidefleetCaller>()<CallerProps>(),
+  assignable<CallerProps>()<WidefleetCaller>(),
+  // So are the answers a method receives in its props after asking the person.
+  assignable<WidefleetInputResponse>()<InputResponse>(),
+  assignable<InputResponse>()<WidefleetInputResponse>(),
+  // And the request state a method gets back, until it names a narrower type.
+  assignable<NonNullable<WidefleetProps["input"]>>()<ReturnType<typeof answeredInput>>(),
 ];

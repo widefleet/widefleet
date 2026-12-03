@@ -13,7 +13,7 @@ import { serviceRoute, type McpCredential } from "./mcp-authorization.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp } from "./app-rpc.ts";
 import { answeredInput, requestedInput } from "./service-input.ts";
-import { signAppCaller } from "./app-caller.ts";
+import { callerProps, signAppCaller } from "./app-caller.ts";
 import { executionOptions } from "./execution-limits.ts";
 import {
   methodTerms,
@@ -268,7 +268,9 @@ export const runMcpService = async (
     return invokeApp(
       worker.getEntrypoint(input.entrypoint === "default" ? undefined : input.entrypoint, {
         ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
-        props: input_ ? { caller, appCaller: proof, input: input_ } : { caller, appCaller: proof },
+        props: input_
+          ? { caller: callerProps(caller), appCaller: proof, input: input_ }
+          : { caller: callerProps(caller), appCaller: proof },
       }),
       input.method,
       input.arguments,

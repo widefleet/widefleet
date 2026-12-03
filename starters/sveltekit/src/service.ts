@@ -2,7 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { listNotes } from "./lib/server/data.ts";
 
 /** Team notes shared by everyone who can open the app. */
-export class Notes extends WorkerEntrypoint {
+export class Notes extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps> {
   /**
    * Lists the 100 newest notes.
    * @returns The notes, newest first.

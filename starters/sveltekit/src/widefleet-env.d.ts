@@ -114,6 +114,43 @@ declare global {
     >;
   }
 
+  /** The signed-in person behind a request or a call to the app's API. */
+  interface WidefleetCaller {
+    /** The person's ID, as the user's `id` in the app's pages and in WIDEFLEET_DIRECTORY. */
+    id: string;
+    name: string;
+    /** The sign-in that verified the person. */
+    issuer: string;
+    /** The same value as `id`, kept for apps that read it. */
+    subject: string;
+  }
+
+  /** A JSON value, such as the `requestState` a method returns with its questions. */
+  type WidefleetJson =
+    | string
+    | number
+    | boolean
+    | null
+    | WidefleetJson[]
+    | { [key: string]: WidefleetJson };
+
+  /** The person's answer to one of a method's questions. */
+  type WidefleetInputResponse =
+    | { action: "accept"; content: Record<string, string | number | boolean> }
+    | { action: "decline" }
+    | { action: "cancel" };
+
+  /**
+   * `this.ctx.props` of the app's WorkerEntrypoint classes and handlers. `caller` is null
+   * without a person, such as in scheduled and queue events.
+   * `input` is set when Widefleet calls a method again with the answers to the questions it
+   * returned, together with its `requestState`.
+   */
+  interface WidefleetProps<State = WidefleetJson> {
+    caller: WidefleetCaller | null;
+    input?: { inputResponses: Record<string, WidefleetInputResponse>; requestState: State };
+  }
+
   /** The bindings an app's `env` receives from Widefleet, on top of those in wrangler.jsonc. */
   interface WidefleetEnv {
     WIDEFLEET_DIRECTORY: WidefleetDirectory;

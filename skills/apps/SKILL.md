@@ -39,7 +39,11 @@ To read or change data in other apps, company systems or outside services, read 
 ## People and groups
 
 Server code receives the signed-in person's ID and the IDs of their groups. The
-directory uses the same IDs:
+directory uses the same IDs. A call to the app's API carries the person as
+`this.ctx.props.caller`, or `null` without one. `caller.id` is the same ID as the user's
+`id` in the pages, so data a page stored for a person is found with it. Type the class as
+`WorkerEntrypoint<Cloudflare.Env, WidefleetProps>`; an app created before these types gets
+them with `widefleet types`.
 
 - To let people choose colleagues or groups, for example to assign a task or share a
   view with a team, search them with `searchPeople({ query?, limit?, cursor? })` or

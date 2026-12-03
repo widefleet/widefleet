@@ -21,7 +21,7 @@ export { AppDirectory } from "./app-directory.ts";
 
 export { AppOAuth } from "./app-oauth.ts";
 
-import { signAppCaller } from "./app-caller.ts";
+import { callerProps, signAppCaller } from "./app-caller.ts";
 import { appUserAnalytics } from "./app-user-analytics.ts";
 import type { appCaller } from "@platform/contracts";
 
@@ -316,7 +316,10 @@ const dispatchApp = async (
     worker
       .getEntrypoint(undefined, {
         ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
-        props: { caller: authenticated?.caller ?? null, appCaller: proof },
+        props: {
+          caller: authenticated ? callerProps(authenticated.caller) : null,
+          appCaller: proof,
+        },
       })
       .fetch(request, { signal: request.signal }),
   );
