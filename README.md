@@ -24,7 +24,7 @@ _The management workspace with synthetic example apps._
 - **Give colleagues access.** Use company SSO, manage [app access groups](https://widefleet.com/docs/reference/app-access) and make apps discoverable in the shared catalog.
 - **Keep app data together.** Declare databases, file storage and key-value bindings. [Runtime and storage](https://widefleet.com/docs/reference/runtime).
 - **Control system access.** Grant specific external destinations through [network permissions](https://widefleet.com/docs/guides/network) and expose IT-managed services through [app services](https://widefleet.com/docs/guides/app-services).
-- **Run background work.** Use Cron, Queues and durable [Workflows](https://widefleet.com/docs/guides/workflows), including retries and waits for events.
+- **Run background work.** Use Queues and durable [Workflows](https://widefleet.com/docs/guides/workflows), including schedules, retries and waits for events.
 - **Operate your apps.** Publish [previews](https://widefleet.com/docs/reference/previews), inspect deployment history, roll back code and query [app logs](https://widefleet.com/docs/self-hosting/runtime-logs) from the CLI.
 
 ## Try it locally
