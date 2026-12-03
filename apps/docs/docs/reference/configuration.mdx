@@ -119,6 +119,23 @@ call or ask the operator to adjust that profile. See
 [Cloudflare's Dynamic Worker limits](https://developers.cloudflare.com/dynamic-workers/usage/limits/)
 for runtime constraints.
 
+### MCP hostnames
+
+Cloudflare installation operators can give an organization's
+[MCP address](/guides/mcp) a further hostname in the installation profile:
+
+```json
+{
+  "mcpHostnames": { "acme-mcp.example.org": "acme" }
+}
+```
+
+Each entry maps a hostname to an organization slug. After deployment,
+`https://acme-mcp.example.org/mcp` connects AI clients to that organization like
+`https://mcp.APP_DOMAIN/mcp/acme`, and sign-in continues at `mcp.APP_DOMAIN`.
+The hostname's zone must belong to the installation's Cloudflare account;
+deployment adds it to the runtime Worker as a custom domain.
+
 ## Database migrations
 
 Apply SQL migrations separately from deployment using the CLI's migration commands.
