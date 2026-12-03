@@ -89,7 +89,7 @@ export class Report extends WorkflowEntrypoint {
 
 Schedules use [Cloudflare's cron syntax](https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions) in UTC, including `L`, `W` and `#`. Name weekdays, as in `MON-FRI`: numbered weekdays count from Sunday, so `1-5` is Sunday to Thursday. `schedules` also accepts a single expression as a string. Deployment reports an invalid expression with the field at fault.
 
-Scheduled instances appear in `widefleet workflows list` and the app's **Workflows** section with IDs such as `scheduled-20261207T0700Z-3f2a9c1b`, which name the scheduled time. Every occurrence starts its own instance, so a run that takes longer than the interval overlaps with the next one. After an interruption, the latest missed occurrence of each schedule runs once. The catalog keeps scheduled instances for 30 days.
+Scheduled instances appear in `widefleet workflows list` and the app's **Workflows** section with IDs such as `scheduled-20261207T0700Z-3f2a9c1b`, which name the scheduled time. Every occurrence starts its own instance, so a run that takes longer than the interval overlaps with the next one. After an interruption, the latest missed occurrence of each schedule runs once. Occurrences that fall into a suspension of the organization are skipped. The catalog keeps scheduled instances for 30 days.
 
 A deployment replaces the schedules with those of the new version; a rollback restores the earlier ones. Workflow schedules require CLI, platform and app runtime `0.7.24` or newer.
 
