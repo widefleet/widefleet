@@ -983,6 +983,9 @@ export const generateOpenapi = (
   if (problems.length) throw new Error(problems.join("\n"));
 
   const runtime: Record<string, OpenapiOperation> = {};
+
+  // What each change does, in the provider's words, for approval questions.
+  const descriptions: Record<string, string> = {};
   let usesBinary = false;
 
   const generated = Object.entries(operations).map(([id, rule]) => {
@@ -1356,6 +1359,10 @@ export const generateOpenapi = (
           ? "Asks the user first when their approval level is `all_changes`."
           : "Asks the user first unless their approval level is `none`.";
 
+    const stated = rule.description || entry.summary || entry.description;
+
+    if (change !== null && stated) descriptions[rule.name] = stated;
+
     const description = comment(
       [
         ...(rule.description
@@ -1412,6 +1419,7 @@ export const generateOpenapi = (
   const base = api.servers[0]?.url.replace(/\/?$/, "/") ?? "";
 
   return {
+    descriptions,
     files: {
       "src/api.ts": `${header}import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";

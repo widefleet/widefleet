@@ -55,3 +55,20 @@ export const checkTypeNames = (
       `The API's types ${clashes.join(", ")} have the names of imports of the generated file`,
     );
 };
+
+/**
+ * How an approval question names a change: the first sentence of the provider's
+ * description, without Markdown links or code marks, ending as a sentence.
+ */
+export const actionLabel = (description: string) => {
+  const paragraph = (description.split(/\n\s*\n/)[0] ?? "")
+    .replaceAll(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replaceAll("`", "")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+
+  // A sentence ends before a capital letter, so "i.e." or "e.g." do not end it.
+  const sentence = paragraph.match(/^.*?[.!?](?=\s+[A-Z]|$)/)?.[0] ?? paragraph;
+
+  return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+};

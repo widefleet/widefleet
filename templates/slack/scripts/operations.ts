@@ -47,6 +47,9 @@ export const generator = {
     result: "SlackResult",
     properties: "SlackProperties",
   },
+  // Method names lead with the resource, such as `chatPostMessage`; approval questions name
+  // changes by their descriptions instead.
+  actionLabels: "description",
 } as const;
 
 // Slack publishes its reference one method per page.
