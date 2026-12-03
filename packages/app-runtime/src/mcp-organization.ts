@@ -1,6 +1,6 @@
 import { readAuthConfiguration } from "@platform/auth-proxy/worker";
 import { mcpSlugKey } from "@platform/auth-proxy/mcp-login";
-import { organizationSlug } from "@platform/contracts";
+import { mcpHostnames, organizationSlug } from "@platform/contracts";
 import type { ParentEnvironment } from "./types.ts";
 import { readOrganizationAvailability } from "./availability.ts";
 
@@ -15,7 +15,14 @@ export const readMcpConfiguration = (environment: ParentEnvironment) => {
   )
     throw new Error("MCP requires its configured HTTPS origin");
 
-  return { issuer: url.origin, resource: `${url.origin}/mcp` };
+  // Each further hostname serves `/mcp` as one organization's address, under its own name.
+  const hostnames = new Map(
+    Object.entries(mcpHostnames.parse(JSON.parse(environment.WIDEFLEET_MCP_HOSTNAMES ?? "{}"))).map(
+      ([hostname, slug]) => [`https://${hostname}`, slug],
+    ),
+  );
+
+  return { issuer: url.origin, resource: `${url.origin}/mcp`, hostnames };
 };
 
 type McpLocation = NonNullable<ReturnType<typeof readMcpConfiguration>>;
@@ -26,6 +33,16 @@ type McpLocation = NonNullable<ReturnType<typeof readMcpConfiguration>>;
  * organization's address skips choosing the organization, and its tokens serve only there.
  */
 export const mcpResourceSlug = (location: McpLocation, resource: string) => {
+  // Only the exact address the hostname's metadata names; the token's audience keeps this value.
+  const origin = URL.parse(resource)?.origin;
+
+  const named =
+    origin && resource === `${origin}/mcp` && origin !== location.issuer
+      ? location.hostnames.get(origin)
+      : undefined;
+
+  if (named) return named;
+
   if (!resource.startsWith(`${location.resource}/`)) return null;
   const slug = organizationSlug.safeParse(resource.slice(location.resource.length + 1));
 
@@ -34,7 +51,7 @@ export const mcpResourceSlug = (location: McpLocation, resource: string) => {
 
 /** The MCP resource a request's path addresses, with the metadata path that describes it. */
 export const mcpResourcePath = (location: McpLocation, url: URL) => {
-  if (url.origin !== location.issuer) return null;
+  if (url.origin !== location.issuer && !location.hostnames.has(url.origin)) return null;
   const metadataPrefix = "/.well-known/oauth-protected-resource";
   const metadata = url.pathname.startsWith(`${metadataPrefix}/`);
   const resource = `${url.origin}${metadata ? url.pathname.slice(metadataPrefix.length) : url.pathname}`;

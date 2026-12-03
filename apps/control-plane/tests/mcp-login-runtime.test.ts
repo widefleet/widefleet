@@ -214,6 +214,10 @@ describe("MCP OAuth in the data plane", () => {
               },
               WIDEFLEET_CONTROL_TOKEN: { type: "json", value: token },
               WIDEFLEET_MCP_ORIGIN: { type: "json", value: origin },
+              WIDEFLEET_MCP_HOSTNAMES: {
+                type: "json",
+                value: JSON.stringify({ "company-mcp.example.org": "company" }),
+              },
               WIDEFLEET_HTTP_AVAILABILITY: { type: "json", value: "kv" },
               POSTHOG_PROJECT_TOKEN: { type: "json", value: "phc_synthetic" },
             },
@@ -719,6 +723,56 @@ describe("MCP OAuth in the data plane", () => {
       expect(await hinted(platform(retried))).toBe("guest@consultancy.example.test");
     } finally {
       controlPlaneAvailable = true;
+    }
+  });
+
+  it("serves an organization's address under a further hostname", async () => {
+    const resource = "https://company-mcp.example.org/mcp";
+    const auth = await authorize(undefined, resource);
+    const page = await (await send(auth.url)).text();
+    expect(page).toContain("Connect to Example company");
+    expect(page).not.toContain("Work email");
+
+    const continued = await continueWith(auth.handle, "organization");
+    const callback = await companyLogin(z.string().parse(continued.headers.get("location")));
+
+    const result = await exchange(
+      z.string().parse(callback.headers.get("location")),
+      auth.client,
+      auth.verifier,
+      resource,
+    );
+
+    expect(result.status, await result.clone().text()).toBe(200);
+    const grant = z.object({ access_token: z.string() }).parse(await result.json());
+
+    const identity = (at: string) =>
+      send(`/fixture/identity?${new URLSearchParams({ resource: at })}`, {
+        headers: { authorization: `Bearer ${grant.access_token}` },
+      });
+
+    expect(await (await identity(resource)).json()).toMatchObject({
+      mcp: { organizationId: "company" },
+    });
+    // The hostname names the same organization as its slug address, but is its own resource.
+    expect((await identity(`${origin}/mcp/company`)).status).toBe(401);
+    expect((await identity(`${origin}/mcp`)).status).toBe(401);
+
+    // A hostname the installation does not list, or another spelling of a listed one, is no
+    // resource of it.
+    for (const other of [
+      "https://other-mcp.example.org/mcp",
+      "https://company-mcp.example.org:443/mcp",
+      "https://company-mcp.example.org/mcp/",
+    ]) {
+      const unlisted = new URL(auth.url, origin);
+      unlisted.searchParams.set("resource", other);
+      const refused = await send(unlisted.pathname + unlisted.search);
+      expect(refused.status, other).toBe(303);
+
+      expect(
+        new URL(z.string().parse(refused.headers.get("location"))).searchParams.get("error"),
+      ).toBe("invalid_target");
     }
   });
 

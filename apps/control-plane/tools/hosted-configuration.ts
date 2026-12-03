@@ -7,6 +7,7 @@ import { z } from "zod";
 import { executionLimits } from "@platform/app-runtime/execution-limits";
 import { hostLocation } from "@platform/app-runtime/hosts";
 import { jurisdiction } from "@platform/contracts/jurisdiction";
+import { mcpHostnames } from "@platform/contracts";
 import { runtimeConfigurationSchema } from "../src/lib/server/config.ts";
 import type { Configuration } from "../src/lib/server/config.ts";
 
@@ -37,6 +38,9 @@ export const hostedInstallation = z
     // Where the installation's resources store and process data. Cloudflare sets a resource's
     // jurisdiction when it creates the resource, so choose it before the first deployment.
     jurisdiction: jurisdiction.optional(),
+    // Further hostnames of the MCP server, each serving one organization's address. The
+    // runtime receives each as a custom domain; its zone must belong to the account.
+    mcpHostnames: mcpHostnames.optional(),
   })
   .refine(
     (value) => value.appDomain === value.appZone || value.appDomain.endsWith(`.${value.appZone}`),
@@ -45,6 +49,14 @@ export const hostedInstallation = z
   .refine(
     (value) => (value.storageLocation === undefined) !== (value.jurisdiction === undefined),
     "Choose either a storage location or a jurisdiction",
+  )
+  .refine(
+    // Hostnames of the app domain belong to apps and the platform's own services.
+    (value) =>
+      Object.keys(value.mcpHostnames ?? {}).every(
+        (hostname) => hostname !== value.appDomain && !hostname.endsWith(`.${value.appDomain}`),
+      ),
+    "MCP hostnames must be outside the app domain",
   );
 
 export const readHostedInstallation = async (path: string) =>
@@ -214,6 +226,9 @@ export const hostedConfigurations = async (
     `https://auth.${installation.appDomain}/workload`;
   executionVariables["WIDEFLEET_MCP_ORIGIN"] = `https://mcp.${installation.appDomain}`;
 
+  if (installation.mcpHostnames)
+    executionVariables["WIDEFLEET_MCP_HOSTNAMES"] = JSON.stringify(installation.mcpHostnames);
+
   if (installation.executionLimits)
     executionVariables["WIDEFLEET_EXECUTION_LIMITS"] = JSON.stringify(installation.executionLimits);
 
@@ -235,7 +250,13 @@ export const hostedConfigurations = async (
       ...runtime,
       account_id: ids.account,
       name: names.runtime,
-      routes: [{ pattern: `*.${installation.appDomain}/*`, zone_name: installation.appZone }],
+      routes: [
+        { pattern: `*.${installation.appDomain}/*`, zone_name: installation.appZone },
+        ...Object.keys(installation.mcpHostnames ?? {}).map((pattern) => ({
+          pattern,
+          custom_domain: true,
+        })),
+      ],
       kv_namespaces: [
         { binding: "AUTH_CONFIG", id: ids.auth },
         { binding: "USER_PICTURES", id: ids.pictures },
