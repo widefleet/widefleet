@@ -62,10 +62,6 @@
   </section>
   {#if repository}
     <section class="space-y-5">
-      <div>
-        <h3 class="mb-2 text-sm font-medium">Git URL</h3>
-        <CopyValue value={repository.url} label="Copy Git URL" />
-      </div>
       <dl class="grid gap-x-8 gap-y-5 sm:grid-cols-2">
         <div>
           <dt class="text-muted-foreground text-xs">Branch</dt>

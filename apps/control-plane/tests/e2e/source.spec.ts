@@ -141,7 +141,6 @@ test("source guidance, saved and deployed commits, deletion wording and denied a
 
   expect(setup.ok()).toBe(true);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Git URL", exact: true })).toBeVisible();
   await expect(page.getByText("No commits", { exact: true })).toBeVisible();
   await expect(page.getByText("Change source branch", { exact: true })).toHaveCount(0);
 
@@ -279,7 +278,7 @@ test("source guidance, saved and deployed commits, deletion wording and denied a
   const manual = contract.app.parse(await manualResponse.json());
   await page.goto(`/widefleet/apps/${manual.id}/source`);
   await expect(page.getByRole("button", { name: "Copy preview command" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Git URL" })).toHaveCount(0);
+  await expect(page.getByText("Latest saved commit", { exact: true })).toHaveCount(0);
 
   // Unauthenticated requests never expose the repository URL or source metadata.
   const anonymous = await browser.newContext({
