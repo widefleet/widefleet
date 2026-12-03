@@ -381,6 +381,13 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       expect(labels(id)).toEqual(["failure"]);
     }, 30000);
 
+    it("runs without a person or calling app, like other background events", async () => {
+      const id = await create("props");
+      expect(await status(id, "complete")).toMatchObject({
+        output: { caller: null, callerApp: null },
+      });
+    });
+
     it("runs parallel callbacks with repeated step names", async () => {
       const id = await create("parallel");
       expect(await status(id, "complete")).toMatchObject({ output: 6 });

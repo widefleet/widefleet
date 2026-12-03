@@ -85,9 +85,10 @@ const identitySource = (
 ) => `import {WorkerEntrypoint} from 'cloudflare:workers';
 async function handle(request, env, ctx) {
   const path=new URL(request.url).pathname;
-  if(path==='/proof') return new Response(ctx.props.appCaller);
+  if(path==='/proof') return new Response(ctx.props.callerProof);
   if(path==='/forge') return Response.json(await env.WIDEFLEET_SERVICE_RELAY.invoke('who',[],request.headers.get('test-proof') ?? 'forged'));
-  if(path==='/fake-caller') ctx.props.caller={issuer:'https://forged.invalid',subject:'bob',name:'Forged'};
+  if(path==='/app') return Response.json({app:ctx.props.callerApp});
+  if(path==='/fake-caller') { ctx.props.caller={issuer:'https://forged.invalid',subject:'bob',name:'Forged'}; ctx.props.callerApp={id:'forged',origin:'https://forged.invalid'}; }
   if(path==='/fetch') return env.RELAY.fetch(new Request('https://relay.invalid/',{headers:{'x-auth-request-user':'forged','x-widefleet-app-caller':'forged',origin:'https://target.apps.example.test','sec-fetch-site':'same-origin'}}));
   return Response.json(await env.RELAY.who());
 }
@@ -95,16 +96,16 @@ ${handler === "object" ? "export default {fetch:handle};" : "export default clas
 
 const identityRelay = `import {WorkerEntrypoint} from 'cloudflare:workers';
 class Base extends WorkerEntrypoint {
-  async who() { await new Promise(resolve=>setTimeout(resolve,10)); return {relay:this.ctx.props.caller,final:await this.env.FINAL.who()}; }
-  async fetch(request) { const result=await this.env.FINAL.fetch(request); return Response.json({relay:this.ctx.props.caller,final:await result.json()}); }
+  async who() { await new Promise(resolve=>setTimeout(resolve,10)); return {relay:this.ctx.props.caller,relayApp:this.ctx.props.callerApp,final:await this.env.FINAL.who()}; }
+  async fetch(request) { const result=await this.env.FINAL.fetch(request); return Response.json({relay:this.ctx.props.caller,relayApp:this.ctx.props.callerApp,final:await result.json()}); }
 }
 export class Relay extends Base {}`;
 
 const identityTarget = `import {WorkerEntrypoint} from 'cloudflare:workers';
 export class Identity extends WorkerEntrypoint {
   #marker='private-field';
-  async who() { await new Promise(resolve=>setTimeout(resolve,10)); return {caller:this.ctx.props.caller,marker:this.#marker}; }
-  fetch(request) { return Response.json({caller:this.ctx.props.caller,claimed:request.headers.get('x-auth-request-user'),transported:request.headers.get('x-widefleet-app-caller'),origin:request.headers.get('origin'),site:request.headers.get('sec-fetch-site')}); }
+  async who() { await new Promise(resolve=>setTimeout(resolve,10)); return {caller:this.ctx.props.caller,app:this.ctx.props.callerApp,marker:this.#marker}; }
+  fetch(request) { return Response.json({caller:this.ctx.props.caller,app:this.ctx.props.callerApp,claimed:request.headers.get('x-auth-request-user'),transported:request.headers.get('x-widefleet-app-caller'),origin:request.headers.get('origin'),site:request.headers.get('sec-fetch-site')}); }
 }`;
 
 // A page whose button calls a service that asks the person before it sends.
@@ -488,7 +489,7 @@ export default { async fetch(request, env, ctx) {
       if(request.headers.get('upgrade')) headers.set('origin',url.searchParams.get('origin') ?? forwarded.origin);
       return await runtime.fetch(new Request(forwarded,{headers,method:request.method}),env,ctx);
     }
-    if(url.pathname==='/anonymous') return Response.json(await ctx.exports.AppService({props:{sourceAppId:'${identitySourceId}',organizationId:'widefleet',app:'${relayId}',hostname:'${relayId}.apps.example.test',entrypoint:'Relay'}}).invoke('who',[]));
+    if(url.pathname==='/anonymous') return Response.json(await ctx.exports.AppService({props:{sourceAppId:'${identitySourceId}',sourceOrigin:'https://${identitySourceId}.apps.example.test',organizationId:'widefleet',app:'${relayId}',hostname:'${relayId}.apps.example.test',entrypoint:'Relay'}}).invoke('who',[]));
     const service=ctx.exports.AppService({props:{organizationId:'widefleet',app:${JSON.stringify(sourceId)},hostname:'${sourceId}.apps.example.test',entrypoint:'default'}});
     if(url.pathname === '/fetch') return await service.fetch(new Request('https://service.invalid/'));
     return Response.json(await service.invoke(url.pathname.slice(1),[]));
@@ -2556,6 +2557,12 @@ export default { async fetch(request, env, ctx) {
 
         const bob = { ...alice, id: "bob", subject: "bob" };
 
+        // Each app learns which app's binding called it: the relay sees the source, the
+        // target sees the relay, never the app that started the chain.
+        const app = (id: string) => ({ id, origin: `https://${id}.apps.example.test` });
+        const source = app(identitySourceId);
+        const relay = app(relayId);
+
         const calls = await Promise.all(
           Array.from({ length: 8 }, async (_, index) => {
             const user = index % 2 ? bob : alice;
@@ -2573,21 +2580,34 @@ export default { async fetch(request, env, ctx) {
         for (const call of calls)
           expect(JSON.parse(call.body)).toEqual({
             relay: call.user,
-            final: { caller: call.user, marker: "private-field" },
+            relayApp: source,
+            final: { caller: call.user, app: relay, marker: "private-field" },
           });
         expect(await (await request("/identity/fetch")).json()).toEqual({
           relay: alice,
+          relayApp: source,
           // A consuming app cannot present its call as the user's form.
-          final: { caller: alice, claimed: null, transported: null, origin: null, site: null },
+          final: {
+            caller: alice,
+            app: relay,
+            claimed: null,
+            transported: null,
+            origin: null,
+            site: null,
+          },
         });
         expect(await (await request("/identity/fake-caller")).json()).toEqual({
           relay: alice,
-          final: { caller: alice, marker: "private-field" },
+          relayApp: source,
+          final: { caller: alice, app: relay, marker: "private-field" },
         });
+        // A page request comes from a person's browser, not from an app's binding.
+        expect(await (await request("/identity/app")).json()).toEqual({ app: null });
         expect((await request("/identity/forge")).status).toBe(409);
         expect(await (await request("/anonymous")).json()).toEqual({
           relay: null,
-          final: { caller: null, marker: "private-field" },
+          relayApp: source,
+          final: { caller: null, app: relay, marker: "private-field" },
         });
 
         // A service cannot replay the source app's proof through its own binding.
@@ -2638,6 +2658,7 @@ export default { async fetch(request, env, ctx) {
       expect(response.status, await response.clone().text()).toBe(200);
       expect(await response.json()).toEqual({
         caller: { id: "bob", issuer: identityIssuer, subject: "bob", name: "Example User" },
+        app: { id: relayId, origin: `https://${relayId}.apps.example.test` },
         marker: "private-field",
       });
     });

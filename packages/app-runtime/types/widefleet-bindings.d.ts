@@ -125,6 +125,14 @@ declare global {
     subject: string;
   }
 
+  /** The app whose binding called the app's API. */
+  interface WidefleetCallerApp {
+    /** The app's ID, which stays the same across deployments. */
+    id: string;
+    /** The app's origin, such as https://app.example.com. */
+    origin: string;
+  }
+
   /** A JSON value, such as the `requestState` a method returns with its questions. */
   type WidefleetJson =
     | string
@@ -142,12 +150,14 @@ declare global {
 
   /**
    * `this.ctx.props` of the app's WorkerEntrypoint classes and handlers. `caller` is null
-   * without a person, such as in scheduled and queue events.
+   * without a person, such as in scheduled and queue events. `callerApp` is the app whose
+   * binding made the call, and null for page requests, MCP calls and background events.
    * `input` is set when Widefleet calls a method again with the answers to the questions it
    * returned, together with its `requestState`.
    */
   interface WidefleetProps<State = WidefleetJson> {
     caller: WidefleetCaller | null;
+    callerApp: WidefleetCallerApp | null;
     input?: { inputResponses: Record<string, WidefleetInputResponse>; requestState: State };
   }
 

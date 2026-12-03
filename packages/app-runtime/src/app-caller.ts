@@ -21,6 +21,11 @@ export const callerProps = (caller: z.infer<typeof appCaller>) => ({
 
 export type CallerProps = ReturnType<typeof callerProps>;
 
+// What a provider receives as `ctx.props.callerApp`: the app whose binding made the call.
+export const callerAppProps = (id: string, origin: string) => ({ id, origin });
+
+export type CallerAppProps = ReturnType<typeof callerAppProps>;
+
 const encode = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")

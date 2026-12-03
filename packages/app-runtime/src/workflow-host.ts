@@ -33,7 +33,11 @@ class Session extends RpcTarget {
   constructor(worker: WorkerStub, options: ReturnType<typeof executionOptions>) {
     super();
     this.#worker = worker;
-    this.#runner = worker.getEntrypoint<WorkflowRunner>("WorkflowRunner", options);
+    // A Workflow has no person or calling app behind it, like other background events.
+    this.#runner = worker.getEntrypoint<WorkflowRunner>("WorkflowRunner", {
+      ...options,
+      props: { caller: null, callerApp: null },
+    });
   }
   async begin(event: AppEvent) {
     await this.#runner.prepare(event);

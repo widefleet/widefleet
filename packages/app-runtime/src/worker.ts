@@ -117,13 +117,11 @@ const appBindings = (
       );
 
   for (const [name, grant] of Object.entries(app.capabilities)) {
-    const props = { ...grant, sourceAppId: app.appId };
+    const sourceOrigin = app.origin ?? `https://${app.hostname}`;
+    const props = { ...grant, sourceAppId: app.appId, sourceOrigin };
 
     // A connector links the app's person here to connect their own account and come back.
-    const connectUrl = new URL(
-      `${accountConnectionPath}${name}`,
-      app.origin ?? `https://${app.hostname}`,
-    ).href;
+    const connectUrl = new URL(`${accountConnectionPath}${name}`, sourceOrigin).href;
 
     bindings.set(
       `WIDEFLEET_SERVICE_${name}`,

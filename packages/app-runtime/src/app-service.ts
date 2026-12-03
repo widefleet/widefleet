@@ -7,7 +7,7 @@ import { servingApp } from "./hosts.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
-import { callerProps, signAppCaller, verifyAppCaller } from "./app-caller.ts";
+import { callerAppProps, callerProps, signAppCaller, verifyAppCaller } from "./app-caller.ts";
 import { answeredInput, requestedInput } from "./service-input.ts";
 import { askPerson } from "./app-questions.ts";
 import { askMcpRun } from "./mcp-runs.ts";
@@ -33,7 +33,11 @@ const connectInApp = (value: AppValue, connector: string | undefined, app: strin
 // Props are supplied only by the trusted loader, never by calling app code.
 export class AppService extends WorkerEntrypoint<
   ParentEnvironment,
-  z.infer<typeof publishedCapability> & { sourceAppId: string; connectUrl?: string }
+  z.infer<typeof publishedCapability> & {
+    sourceAppId: string;
+    sourceOrigin: string;
+    connectUrl?: string;
+  }
 > {
   async #assertion(proof?: string) {
     const { organizationId, sourceAppId } = this.ctx.props;
@@ -47,7 +51,14 @@ export class AppService extends WorkerEntrypoint<
     assertion: Awaited<ReturnType<typeof verifyAppCaller>> | null,
     input?: ReturnType<typeof answeredInput>,
   ) {
-    const { app: appId, hostname, organizationId, entrypoint } = this.ctx.props;
+    const {
+      app: appId,
+      hostname,
+      organizationId,
+      entrypoint,
+      sourceAppId,
+      sourceOrigin,
+    } = this.ctx.props;
 
     await requireOrganizationAvailability(this.env, organizationId);
     const app = await servingApp(this.env, hostname, { appId, organizationId });
@@ -63,8 +74,10 @@ export class AppService extends WorkerEntrypoint<
 
     const props = {
       caller: assertion ? callerProps(assertion.caller) : null,
+      // The app whose binding made this call; the loader sets it, so calling code cannot choose it.
+      callerApp: callerAppProps(sourceAppId, sourceOrigin),
       // Each hop has a new audience, but never extends the original login delegation.
-      appCaller: assertion
+      callerProof: assertion
         ? await signAppCaller(
             this.env.WIDEFLEET_CONTROL_TOKEN,
             appId,
