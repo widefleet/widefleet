@@ -81,10 +81,12 @@ test("guides a member to connect an AI assistant to this installation", async ({
 
   await environment.users.saveUser(person);
   const id = crypto.randomUUID();
+  // A slug unlike the ID, so the page shows which of them names the organization.
+  const slug = `assistant-setup-${id.slice(0, 8)}`;
   await environment.database.db.insert(organization).values({
     id,
     name: "Assistant Setup",
-    slug: id,
+    slug,
     createdAt: new Date(),
   });
   await environment.database.db
@@ -111,7 +113,7 @@ test("guides a member to connect an AI assistant to this installation", async ({
 
   try {
     const page = await context.newPage();
-    await page.goto(`/${id}`);
+    await page.goto(`/${slug}`);
     await page.waitForLoadState("networkidle");
     await page
       .getByRole("complementary")
@@ -122,8 +124,9 @@ test("guides a member to connect an AI assistant to this installation", async ({
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Add Widefleet to Claude" })).toBeVisible();
 
-    // The installation's MCP server, which hosted assistants cannot reach on a local domain.
-    const mcpUrl = "https://mcp.apps.localhost/mcp";
+    // The organization's own address on the installation's MCP server, which hosted
+    // assistants cannot reach on a local domain.
+    const mcpUrl = `https://mcp.apps.localhost/mcp/${slug}`;
     await expect(page.getByText(mcpUrl, { exact: true })).toBeVisible();
     await expect(page.getByText("cannot reach this local installation")).toBeVisible();
 

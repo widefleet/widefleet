@@ -1,5 +1,5 @@
 diff --git a/dist/oauth-provider.d.ts b/dist/oauth-provider.d.ts
-index 26fea07ff2cba75cf4c1d93e57f0cec518a4a680..e57164d3b7639fb3eb1a64bda1a31f8edd7c2d46 100644
+index 26fea07ff2cba75cf4c1d93e57f0cec518a4a680..1c2e98c1452ac21e07e312f006b6527c64a2ef70 100644
 --- a/dist/oauth-provider.d.ts
 +++ b/dist/oauth-provider.d.ts
 @@ -29,6 +29,12 @@ interface OAuthErrorInternal {
@@ -15,10 +15,48 @@ index 26fea07ff2cba75cf4c1d93e57f0cec518a4a680..e57164d3b7639fb3eb1a64bda1a31f8e
    /**
     * Human-readable text returned in the `error_description` field.
     */
+@@ -1170,6 +1176,12 @@ type OAuthAuthorizationServerOptions<Env = Cloudflare.Env> = Omit<OAuthProviderO
+    * and `validateToken()` rejects for a resource that is not listed.
+    */
+   resources: readonly string[];
++  /**
++   * Accepts a resource that `resources` does not list, such as one per tenant. It must return
++   * true only for canonical identifiers this server issues tokens for; the value is used as
++   * the audience exactly as the client sent it.
++   */
++  acceptsResource?: (resource: string) => boolean;
+   /** Resource selected for a new authorization request that omits `resource`. */
+   defaultResource?: string;
+   /**
 diff --git a/dist/oauth-provider.js b/dist/oauth-provider.js
+index aaf2a96399dde60629487889449d2364f2ac74ab..fddb978aa5f64a234ec2ea6487e023a23ce415e7 100644
 --- a/dist/oauth-provider.js
 +++ b/dist/oauth-provider.js
-@@ -3735,7 +3735,19 @@
+@@ -2535,12 +2535,13 @@ var OAuthProvider = class {
+ var OAuthAuthorizationServer = class {
+ 	#impl;
+ 	constructor(options) {
+-		const { issuer, resources, defaultResource, legacyGrantResource, authorizeEndpoint, tokenEndpoint, clientRegistrationEndpoint, ...commonOptions } = options;
++		const { issuer, resources, acceptsResource, defaultResource, legacyGrantResource, authorizeEndpoint, tokenEndpoint, clientRegistrationEndpoint, ...commonOptions } = options;
+ 		this.#impl = new OAuthProviderImpl({
+ 			...commonOptions,
+ 			authorizationServer: {
+ 				issuer,
+ 				resources,
++				acceptsResource,
+ 				authorizeEndpoint,
+ 				tokenEndpoint,
+ 				clientRegistrationEndpoint,
+@@ -2618,6 +2619,8 @@ var OAuthProviderImpl = class {
+ 			const { authorizationServer: authorizationServer$1, ...commonOptions } = options;
+ 			this.validateAuthorizationServerIssuer(authorizationServer$1.issuer);
+ 			this.explicitIssuer = authorizationServer$1.issuer;
++			// Resources outside the fixed list, such as one per tenant, that the application accepts.
++			this.acceptsResource = authorizationServer$1.acceptsResource;
+ 			const issuerBase = authorizationServer$1.issuer.replace(/\/+$/, "");
+ 			normalizedOptions = {
+ 				...commonOptions,
+@@ -3735,7 +3738,19 @@ var OAuthProviderImpl = class {
  				resource: audience,
  				props: decryptedProps
  			};
@@ -39,7 +77,16 @@ diff --git a/dist/oauth-provider.js b/dist/oauth-provider.js
  			if (callbackResult) {
  				if (callbackResult.newProps) {
  					grantProps = callbackResult.newProps;
-@@ -5410,16 +5422,18 @@
+@@ -4729,7 +4744,7 @@ var OAuthProviderImpl = class {
+ 		const distinct = Array.isArray(value) ? [...new Set(value)] : [value];
+ 		const singular = distinct.length === 1 ? distinct[0] : void 0;
+ 		if (typeof singular !== "string" || !validateResourceUri(singular)) return void 0;
+-		return this.resourceServers.map((server) => server.resourceMetadata.resource).find((configured) => isExactResource(singular, configured));
++		return this.resourceServers.map((server) => server.resourceMetadata.resource).find((configured) => isExactResource(singular, configured)) ?? (this.acceptsResource?.(singular) === true ? singular : void 0);
+ 	}
+ 	/**
+ 	* Resolve a client-supplied RFC 8707 resource indicator to a configured resource.
+@@ -5410,16 +5425,18 @@ function base64ToArrayBuffer(base64) {
  * @param data - The data to encrypt
  * @returns An object containing the encrypted data and the generated key
  */
@@ -62,7 +109,7 @@ diff --git a/dist/oauth-provider.js b/dist/oauth-provider.js
  			name: "AES-GCM",
  			iv
  		}, key, encodedData)),
-@@ -5433,8 +5447,9 @@
+@@ -5433,8 +5450,9 @@ async function encryptProps(data) {
  * @returns The decrypted data object
  */
  async function decryptProps(key, encryptedData) {

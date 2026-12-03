@@ -179,6 +179,47 @@ const lockSettings = async (transaction: DatabaseExecutor, organizationId: strin
   };
 };
 
+// Adds a member within the organization's member limit. Callers hold the settings lock, which
+// serializes every addition that checks the limit.
+const insertMember = async (
+  transaction: DatabaseExecutor,
+  organizationId: string,
+  userId: string,
+) => {
+  const [members] = await transaction
+    .select({ total: count() })
+    .from(member)
+    .where(eq(member.organizationId, organizationId));
+
+  if ((members?.total ?? 0) >= organizationMemberLimit)
+    throw new InvalidOperation({
+      code: "FORBIDDEN",
+      message: "This organization has reached its member limit",
+    });
+
+  await transaction
+    .insert(member)
+    .values({
+      id: crypto.randomUUID(),
+      organizationId,
+      userId,
+      role: "member",
+      createdAt: new Date(),
+    })
+    .onConflictDoNothing();
+};
+
+/** Adds a person whom the organization's company sign-in admitted as a member. */
+export const admitCompanyMember = (
+  database: DatabaseExecutor,
+  organizationId: string,
+  userId: string,
+) =>
+  database.transaction(async (transaction) => {
+    await lockSettings(transaction, organizationId);
+    await insertMember(transaction, organizationId, userId);
+  });
+
 // Callers check the domain with requireJoinDomain first.
 export const addJoinDomain = (database: DatabaseExecutor, organizationId: string, domain: string) =>
   database.transaction(async (transaction) => {
@@ -372,27 +413,7 @@ export const createDomainAccess = (
             message: "This organization is not open to your email domain",
           });
 
-        const [members] = await transaction
-          .select({ total: count() })
-          .from(member)
-          .where(eq(member.organizationId, organizationId));
-
-        if ((members?.total ?? 0) >= organizationMemberLimit)
-          throw new InvalidOperation({
-            code: "FORBIDDEN",
-            message: "This organization has reached its member limit",
-          });
-
-        await transaction
-          .insert(member)
-          .values({
-            id: crypto.randomUUID(),
-            organizationId,
-            userId: signIn.userId,
-            role: "member",
-            createdAt: new Date(),
-          })
-          .onConflictDoNothing();
+        await insertMember(transaction, organizationId, signIn.userId);
       });
 
       return { organizationId: target.id, slug: target.slug };

@@ -7,8 +7,20 @@ import { entraClaims, isEntraToken } from "./mcp-entra.ts";
 import { findMcpOrganization } from "./mcp-organization.ts";
 import { mcpAccess, mcpAuthorizationServer, readMcpCompanyConfiguration } from "./mcp-oauth.ts";
 
-export const verifyMcpToken = async (environment: ParentEnvironment, token: string) => {
-  const { server, storage, resource } = mcpAuthorizationServer(environment);
+/** Verifies a Widefleet MCP token issued for the MCP resource that receives it. */
+export const verifyMcpToken = async (
+  environment: ParentEnvironment,
+  token: string,
+  resource: string,
+) => (await verifyMcpAccess(environment, token, resource)).claims;
+
+/** The verified token's claims with the company email it was issued for. */
+export const verifyMcpAccess = async (
+  environment: ParentEnvironment,
+  token: string,
+  resource: string,
+) => {
+  const { server, storage } = mcpAuthorizationServer(environment);
   const verified = await server.validateToken<unknown>(resource, token, storage);
 
   if (!verified || !verified.scope.includes("mcp:services")) throw new Error("Invalid MCP token");
@@ -23,7 +35,7 @@ export const verifyMcpToken = async (environment: ParentEnvironment, token: stri
   if (access.version !== (await sessionVersion(configuration)) || access.expiresAt <= Date.now())
     throw new Error("Company authorization expired");
 
-  return mcpClaims.parse({
+  const claims = mcpClaims.parse({
     sub: verified.userId,
     scope: verified.scope.join(" "),
     exp: Math.min(verified.expiresAt, Math.floor(access.expiresAt / 1000)),
@@ -32,6 +44,8 @@ export const verifyMcpToken = async (environment: ParentEnvironment, token: stri
       identity: access.identity,
     },
   });
+
+  return { claims, email: access.email };
 };
 
 /**
@@ -40,11 +54,12 @@ export const verifyMcpToken = async (environment: ParentEnvironment, token: stri
  * every use so a changed company policy applies at once; an Entra token is checked once per
  * request, since each check exchanges it with Microsoft.
  */
-export const mcpCredential = (environment: ParentEnvironment, request: Request) =>
+export const mcpCredential = (environment: ParentEnvironment, request: Request, resource: string) =>
   mcpCredentialFor(
     environment,
     request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? "",
     request.headers.get("x-widefleet-organization"),
+    resource,
   );
 
 /** The same credential from its parts, for a run that outlives the request. */
@@ -52,11 +67,18 @@ export const mcpCredentialFor = (
   environment: ParentEnvironment,
   token: string,
   organizationId: string | null,
+  // The MCP resource the request addressed; Widefleet tokens serve only the one they name.
+  resource: string,
   // Claims a request already verified. A company token is exchanged once per request.
   claims?: z.infer<typeof mcpClaims>,
 ) => {
   if (!organizationId || !isEntraToken(token))
-    return { token, organizationId, verify: () => verifyMcpToken(environment, token) };
+    return {
+      token,
+      organizationId,
+      resource,
+      verify: () => verifyMcpToken(environment, token, resource),
+    };
 
   const verified = claims
     ? Promise.resolve(claims)
@@ -75,7 +97,7 @@ export const mcpCredentialFor = (
     return current;
   };
 
-  return { token, organizationId, verify };
+  return { token, organizationId, resource, verify };
 };
 
 export type McpCredential = ReturnType<typeof mcpCredentialFor>;

@@ -46,7 +46,12 @@ describe("MCP management statements", () => {
   it("rejects CLI login codes and other keys", async () => {
     const statement = await signMcpManagement(key, caller, Date.now() + 300_000);
 
-    expect(await verifyMcpManagement(key, await signMcpCliLogin(key, caller))).toBeNull();
+    expect(
+      await verifyMcpManagement(
+        key,
+        await signMcpCliLogin(key, { ...caller, email: "person@example.test", name: "Person" }),
+      ),
+    ).toBeNull();
     expect(
       await verifyMcpManagement("another-local-key-that-is-long-enough", statement),
     ).toBeNull();

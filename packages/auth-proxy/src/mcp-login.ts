@@ -40,3 +40,7 @@ export const mcpDomainKeys = (configuration: AuthConfiguration) =>
   (configuration.emailDomains ?? []).map(
     (domain) => `${mcpDomainPrefix(domain)}${configuration.organizationId}`,
   );
+
+// An organization's own MCP address names it by slug. Slugs are unique, so the key holds the
+// one organization; readers still compare the slug of its current configuration.
+export const mcpSlugKey = (slug: string) => `mcp/slugs/${encodeURIComponent(slug)}`;

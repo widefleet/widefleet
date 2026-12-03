@@ -16,6 +16,8 @@ const login = {
   organizationId: "widefleet",
   issuer: "https://login.example.test/tenant/v2.0",
   subject: "synthetic-subject",
+  email: "person@example.test",
+  name: "Example Person",
 };
 
 describe("MCP CLI login codes", () => {

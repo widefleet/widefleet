@@ -18,6 +18,7 @@ import {
   mcpDomainKeys,
   mcpLoginKey,
   mcpOrganizationKey,
+  mcpSlugKey,
 } from "./mcp-login.ts";
 import { verifyMcpCliLogin } from "./mcp-cli-login.ts";
 import { verifyMcpManagement } from "./mcp-management.ts";
@@ -38,16 +39,18 @@ const reply = (status: number, message: string) =>
 // KV keys through which the MCP sign-in finds an organization without the control plane.
 const discoveryKeys = (configuration: AuthConfiguration) => [
   ...new Set(
-    [mcpOrganizationKey(configuration), ...mcpDomainKeys(configuration)].filter(
-      (key) => key !== null,
-    ),
+    [
+      mcpOrganizationKey(configuration),
+      ...mcpDomainKeys(configuration),
+      configuration.organizationSlug ? mcpSlugKey(configuration.organizationSlug) : null,
+    ].filter((key) => key !== null),
   ),
 ];
 
 const discoveryListKey = (organizationId: string) =>
   `organizations/${organizationIdentifier.parse(organizationId)}/discovery`;
 
-const discoveryList = z.array(z.string().regex(/^mcp\/(?:organizations|domains)\//));
+const discoveryList = z.array(z.string().regex(/^mcp\/(?:organizations|domains|slugs)\//));
 
 // Every index key that may exist for the organization, including keys that a
 // failed publication wrote. Earlier releases kept no list; derive theirs.

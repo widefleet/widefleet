@@ -20,7 +20,11 @@ import {
   readMcpLogin,
   readMcpOrganization,
 } from "./mcp-oauth.ts";
-import { readMcpConfiguration } from "./mcp-organization.ts";
+import {
+  findResourceOrganization,
+  mcpResourcePath,
+  readMcpConfiguration,
+} from "./mcp-organization.ts";
 import { mcpPage } from "#mcp-ui";
 import type { ParentEnvironment } from "./types.ts";
 
@@ -208,17 +212,37 @@ export const mcpLoginRequest = async (
 
     if (bridge) return bridge;
 
-    if (
-      url.origin !== location.issuer ||
-      ["/mcp", "/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)
-    )
-      return null;
+    if (url.origin !== location.issuer || mcpResourcePath(location, url)) return null;
     const { server, storage, oauth } = mcpAuthorizationServer(environment);
 
     if (url.pathname === "/authorize" && request.method === "GET") {
       const original = await oauth.parseAuthRequest(request);
       const description = await oauth.describeConsent(original);
+
+      const bound = original.resource
+        ? await findResourceOrganization(environment, original.resource)
+        : undefined;
+
+      if (bound === null)
+        throw new SignInFailure(
+          "This organization's MCP address is not available. Check the address in your app.",
+        );
       const transaction = await oauth.beginConsent(original);
+
+      // The address already names the organization, so only its own sign-in remains.
+      if (bound)
+        return mcpPage(
+          {
+            kind: "organization",
+            handle: transaction.handle,
+            clientName: description.clientName,
+            redirectHost: description.redirectHost,
+            redirectIsLoopback: description.redirectIsLoopback,
+            organizationName: bound.organizationName ?? bound.organizationSlug,
+            providerLabel: bound.provider.label,
+          },
+          transaction.headers,
+        );
       const accounts = await appSessions(request, environment);
 
       const signedIn = new Set(accounts.map(({ configuration }) => configuration.organizationId));
@@ -251,6 +275,21 @@ export const mcpLoginRequest = async (
       const input = await form(request);
       const handle = z.string().parse(input.get("handle"));
       const choice = z.string().parse(input.get("provider"));
+
+      if (choice === "organization") {
+        const approved = await oauth.approveConsent(request, handle, { scope: ["mcp:services"] });
+
+        const bound = approved.request.resource
+          ? await findResourceOrganization(environment, approved.request.resource)
+          : undefined;
+
+        if (!bound)
+          throw new SignInFailure(
+            "This organization is no longer available here. Start a new connection from your app.",
+          );
+
+        return beginCompany(environment, approved.request, bound.organizationId, approved.headers);
+      }
 
       if (choice.startsWith("organization:")) {
         const organizationId = organizationIdentifier.parse(choice.slice("organization:".length));

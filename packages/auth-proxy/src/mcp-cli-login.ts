@@ -12,6 +12,10 @@ export const mcpCliLogin = z.strictObject({
   organizationId: organizationIdentifier,
   issuer: z.url(),
   subject: z.string().min(1),
+  // The company identity the organization's sign-in verified, so a first CLI login can
+  // create the person's Widefleet account as a first company sign-in would.
+  email: z.email(),
+  name: z.string().max(4096),
   expiresAt: z.number().int(),
 });
 
@@ -75,7 +79,10 @@ export const verifyMcpStatement = async <T extends { expiresAt: number }>(
 // code at the control plane, which asks the edge to verify it.
 export const signMcpCliLogin = (
   secret: string,
-  login: Pick<z.infer<typeof mcpCliLogin>, "organizationId" | "issuer" | "subject">,
+  login: Pick<
+    z.infer<typeof mcpCliLogin>,
+    "organizationId" | "issuer" | "subject" | "email" | "name"
+  >,
 ) =>
   signMcpStatement(
     secret,

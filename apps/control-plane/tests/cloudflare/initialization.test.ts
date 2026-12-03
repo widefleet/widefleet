@@ -346,6 +346,8 @@ describe("Hosted installation initialization", () => {
         expect(await (await worker.fetch("http://localhost/fixture/mcp-keys")).json()).toEqual([
           "mcp/domains/company.example.test/company",
           "mcp/login",
+          "mcp/slugs/company",
+          "mcp/slugs/widefleet",
         ]);
         expect(await database.db.select().from(ssoProvider)).toEqual(saved);
         expect(

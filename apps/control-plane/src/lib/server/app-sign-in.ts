@@ -14,14 +14,14 @@ export interface AppSignIn {
   publish(
     identity: z.infer<typeof companyIdentity>,
     clientSecret: string,
-    organizationName?: string,
+    organization?: { name: string; slug: string },
     emailDomains?: string[],
     directory?: z.infer<typeof directorySource>,
   ): Promise<string>;
   revision(
     identity: z.infer<typeof companyIdentity>,
     clientSecret: string,
-    organizationName?: string,
+    organization?: { name: string; slug: string },
     emailDomains?: string[],
     directory?: z.infer<typeof directorySource>,
   ): Promise<string>;

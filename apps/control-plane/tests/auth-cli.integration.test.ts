@@ -269,6 +269,8 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
         organizationId: "widefleet",
         issuer: `${origin}/api/auth`,
         subject: userId,
+        email: "headless@example.test",
+        name: "Headless",
       });
 
       const login = await cli("login", "--code", code);

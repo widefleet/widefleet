@@ -1,11 +1,15 @@
 import { mcpCliLoginLifetime, signMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import type { ParentEnvironment } from "./types.ts";
-import { verifyMcpToken } from "./mcp-authorization.ts";
+import { verifyMcpAccess } from "./mcp-authorization.ts";
 import { readMcpLogin } from "./mcp-oauth.ts";
 
-export const createMcpCliLogin = async (environment: ParentEnvironment, token: string) => {
+export const createMcpCliLogin = async (
+  environment: ParentEnvironment,
+  token: string,
+  resource: string,
+) => {
   // Recheck the company authorization: a long MCP session must not mint codes after revocation.
-  const claims = await verifyMcpToken(environment, token);
+  const { claims, email } = await verifyMcpAccess(environment, token, resource);
   const { platformUrl } = await readMcpLogin(environment);
 
   // Management keys company accounts by the app identity's subject.
@@ -13,6 +17,8 @@ export const createMcpCliLogin = async (environment: ParentEnvironment, token: s
     organizationId: claims.mcp.organizationId,
     issuer: claims.mcp.identity.issuer,
     subject: claims.mcp.identity.subject,
+    email,
+    name: claims.mcp.identity.name,
   });
 
   return {
