@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services from Claude and other MCP clients.
-lastModified: 2026-11-18
+lastModified: 2026-12-03
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
@@ -93,6 +93,20 @@ effects, so check them before running a script again.
 The `widefleet` skill teaches the client to create and deploy apps with the
 [CLI](/reference/cli). Clients read it through the `skills` tool or as the
 `skill://widefleet/SKILL.md` resource.
+
+### Check apps in a browser
+
+Clients with their own browser, such as ChatGPT, can open your apps and previews
+as you to check their pages. The client calls `browser_login` with the app's
+address and opens the returned link in its browser:
+
+```json
+{ "url": "https://inventory.apps.example.com/orders" }
+```
+
+The link works once within two minutes and signs that browser in to this one app.
+The session lasts until your company sign-in expires; the client then requests a
+new link. Self-hosted installations need Widefleet **0.7.25 or newer**.
 
 ## Choose who can use an app's services
 
