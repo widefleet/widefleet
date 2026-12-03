@@ -1,7 +1,7 @@
 ---
 title: Workflows
 description: Declare durable background work and manage Workflow instances.
-lastModified: 2026-11-18
+lastModified: 2026-12-04
 ---
 
 ## Declare and export a Workflow
@@ -54,6 +54,44 @@ widefleet deploy --skip-build
 ```
 
 `--skip-build` skips a project build script; the CLI still bundles `worker.ts`. For generated framework Workers, use a main-module wrapper that re-exports the generated default handler and your Workflow classes. Ensure the framework build runs before `widefleet deploy`. The platform validates every declared Workflow export before activating a deployment. Cross-script Workflow declarations are not supported; each app owns its bindings.
+
+## Run a Workflow on a schedule
+
+Add `schedules` to the Workflow entry to start an instance at fixed times. This example starts the `report` Workflow at 07:00 UTC on weekdays:
+
+```jsonc
+{
+  "workflows": [
+    {
+      "binding": "REPORT",
+      "name": "report",
+      "class_name": "Report",
+      "schedules": ["0 7 * * MON-FRI"],
+    },
+  ],
+}
+```
+
+Each instance receives the time it was scheduled for in `event.schedule`:
+
+```ts
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+
+export class Report extends WorkflowEntrypoint {
+  async run(event: WorkflowEvent<unknown>, step: WorkflowStep) {
+    return step.do("summarize", async () => ({
+      cron: event.schedule?.cron,
+      day: new Date(event.schedule?.scheduledTime ?? Date.now()).toISOString().slice(0, 10),
+    }));
+  }
+}
+```
+
+Schedules use [Cloudflare's cron syntax](https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions) in UTC, including `L`, `W` and `#`. Name weekdays, as in `MON-FRI`: numbered weekdays count from Sunday, so `1-5` is Sunday to Thursday. `schedules` also accepts a single expression as a string. Deployment reports an invalid expression with the field at fault.
+
+Scheduled instances appear in `widefleet workflows list` and the app's **Workflows** section with IDs such as `scheduled-20261207T0700Z-3f2a9c1b`, which name the scheduled time. Every occurrence starts its own instance, so a run that takes longer than the interval overlaps with the next one. After an interruption, the latest missed occurrence of each schedule runs once. The catalog keeps scheduled instances for 30 days.
+
+A deployment replaces the schedules with those of the new version; a rollback restores the earlier ones. Workflow schedules require CLI, platform and app runtime `0.7.24` or newer.
 
 ## Manage instances
 
@@ -184,6 +222,6 @@ Supported operations are `step.do`, `step.sleep`, `step.sleepUntil` and `step.wa
 
 Short global `setTimeout` waits and `fetch` calls (including response body methods such as `json()` and `text()`) can run between steps while another branch waits for an event. They repeat on replay. Command delivery has a 60-second timeout; use durable steps for longer work. Put other asynchronous I/O, such as direct app service calls, Node APIs and manual stream reads, inside `step.do`, and use `step.sleep` for durable delays.
 
-Function-valued retry delays, step rollback handlers and rollback-on-termination are not supported. Unsupported options are rejected. Workflow scheduling/facets and cross-app bindings are not part of this interface.
+Function-valued retry delays, step rollback handlers and rollback-on-termination are not supported. Unsupported options are rejected. Workflow facets and cross-app bindings are not part of this interface.
 
 Cloudflare's `@cloudflare/dynamic-workflows` helper cannot directly supply this transport on celld 0.6.2: dynamic Workflow entrypoint lookup and native step-object transport are unavailable. The platform preserves the supported app API with its own transport.
