@@ -62,6 +62,9 @@ const identityTargetId = crypto.randomUUID();
 
 const connectorId = crypto.randomUUID();
 
+// An app page that shows whom the proxy signed in.
+const browserAppId = crypto.randomUUID();
+
 // A connector whose launch URL carries the completion URL and caller it was prepared with.
 // Only bob has finished the administrator setup the connector checks.
 const connector = `import {WorkerEntrypoint} from 'cloudflare:workers';
@@ -481,6 +484,8 @@ export default { async fetch(request, env, ctx) {
     if(url.pathname === '/kv') return Response.json(await env.STATE.get(url.searchParams.get('key')));
     if(url.pathname === '/stored-keys') {const result=[];for(const object of (await env.WIDEFLEET_PACKAGES.list({prefix:'app-keys/'})).objects) result.push({key:object.key,value:await (await env.WIDEFLEET_PACKAGES.get(object.key)).json()}); return Response.json(result);}
     if(url.pathname === '/stored') {const result=[];for(const object of (await env.WIDEFLEET_PACKAGES.list({prefix:'app-secrets/'})).objects) result.push(await (await env.WIDEFLEET_PACKAGES.get(object.key)).text()); return Response.json(result);}
+    // A browser's request to any address, with the cookies it holds.
+    if(url.pathname === '/browser') return runtime.fetch(new Request(url.searchParams.get('url'),{headers:request.headers}),env,ctx);
     if(url.pathname === '/web') {const headers=new Headers({cookie:${JSON.stringify(identity.cookie)}}); return runtime.fetch(new Request('https://${targetId}.apps.example.test/',{headers}),env,ctx);}
     if(url.pathname.startsWith('/identity/')) {
       const headers=new Headers(request.headers);
@@ -542,10 +547,14 @@ export default { async fetch(request, env, ctx) {
               { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
               { name: "WIDEFLEET_MCP_RUNNERS", class_name: "McpRunner" },
               { name: "WIDEFLEET_MCP_QUESTIONS", class_name: "McpQuestions" },
+              { name: "WIDEFLEET_BROWSER_LOGINS", class_name: "BrowserLogins" },
             ],
           },
           migrations: [
-            { tag: "v1", new_sqlite_classes: ["AppQuestions", "McpRunner", "McpQuestions"] },
+            {
+              tag: "v1",
+              new_sqlite_classes: ["AppQuestions", "McpRunner", "McpQuestions", "BrowserLogins"],
+            },
           ],
         }),
       );
@@ -851,6 +860,89 @@ export default { async fetch(request, env, ctx) {
         issuer: identityIssuer,
         subject: "alice",
       });
+
+      // A browser the agent controls signs in to one app as the person, once per link.
+      const browser = (url: string, cookie = "") => {
+        const headers = cookie ? { accept: "text/html", cookie } : { accept: "text/html" };
+
+        return (harness ? harness.fetch : fetch)(
+          `${origin}/browser?url=${encodeURIComponent(url)}`,
+          { headers, redirect: "manual" },
+        );
+      };
+
+      const browserApp =
+        "export default {fetch(request){return Response.json({user:request.headers.get('x-auth-request-user'),cookie:request.headers.get('cookie')});}};";
+
+      await publish(browserAppId, browserApp, "v1", {
+        metadata: {
+          ...snapshot(browserAppId, browserApp).metadata,
+          web: true,
+          entrypoints: ["default"],
+        },
+      });
+      const browserPage = `https://${browserAppId}.apps.example.test/orders?status=open`;
+      const browserLogin = await rpc("browser_login", { url: browserPage });
+      expect(browserLogin.isError, browserLogin.content[0]?.text).not.toBe(true);
+
+      const { url: link } = z
+        .object({ url: z.url(), expiresInSeconds: z.literal(120) })
+        .parse(JSON.parse(browserLogin.content[0]?.text ?? "null"));
+
+      expect(
+        link.startsWith(`https://${browserAppId}.apps.example.test/oauth2/browser-login?code=`),
+      ).toBe(true);
+      expect((await browser(browserPage)).status).toBe(302);
+
+      const signedIn = await browser(link);
+      expect(signedIn.status, await signedIn.clone().text()).toBe(302);
+      expect(signedIn.headers.get("location")).toBe(browserPage);
+
+      const browserCookie = signedIn.headers
+        .getSetCookie()
+        .map((cookie) => cookie.split(";")[0] ?? "")
+        .join("; ");
+
+      const page = await browser(browserPage, browserCookie);
+      expect(page.status, await page.clone().text()).toBe(200);
+      // The app sees the person, never the session cookie.
+      expect(await page.json()).toEqual({ user: "alice", cookie: null });
+      expect((await browser(link)).status).toBe(400);
+
+      // Only a code the MCP server signed reaches the login, and a link works once even when
+      // two requests redeem it at the same time.
+      const forgedLink = new URL(link);
+      forgedLink.searchParams.set("code", `${forgedLink.searchParams.get("code") ?? ""}A`);
+      expect((await browser(forgedLink.href)).status).toBe(400);
+
+      const raced = await rpc("browser_login", { url: browserPage });
+
+      const { url: racedLink } = z
+        .object({ url: z.url() })
+        .parse(JSON.parse(raced.content[0]?.text ?? "null"));
+
+      const redeemed = await Promise.all([browser(racedLink), browser(racedLink)]);
+      expect(redeemed.map(({ status }) => status).toSorted((a, b) => a - b)).toEqual([302, 400]);
+
+      // The link names the port apps answer on; another port would reach another service.
+      const otherPort = await rpc("browser_login", {
+        url: `https://${browserAppId}.apps.example.test:8443/`,
+      });
+
+      expect(otherPort.isError).toBe(true);
+
+      // Only people the app's access rules admit get a link.
+      const browserRefused = await rpc(
+        "browser_login",
+        { url: `https://${targetId}.apps.example.test/` },
+        await issue("bob"),
+      );
+
+      expect(browserRefused.isError).toBe(true);
+      expect(browserRefused.content[0]?.text).toContain("You do not have access to this app.");
+
+      const foreign = await rpc("browser_login", { url: "https://unknown.apps.example.test/" });
+      expect(foreign.isError).toBe(true);
 
       // An organization's own address names it. Its tokens serve there, including the CLI
       // sign-in, and nowhere else; the shared address's tokens do not serve there.
@@ -1846,6 +1938,7 @@ export default { async fetch(request, env, ctx) {
           new Set([
             "skills",
             "cli_login",
+            "browser_login",
             "search",
             "describe",
             "call",

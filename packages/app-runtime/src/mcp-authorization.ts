@@ -14,7 +14,7 @@ export const verifyMcpToken = async (
   resource: string,
 ) => (await verifyMcpAccess(environment, token, resource)).claims;
 
-/** The verified token's claims with the company email it was issued for. */
+/** The verified token's claims with the company email and authorization it was issued for. */
 export const verifyMcpAccess = async (
   environment: ParentEnvironment,
   token: string,
@@ -45,7 +45,13 @@ export const verifyMcpAccess = async (
     },
   });
 
-  return { claims, email: access.email };
+  // The company authorization behind the token, for sessions that end with it.
+  return {
+    claims,
+    email: access.email,
+    authorization: { version: access.version, expiresAt: access.expiresAt },
+    configuration,
+  };
 };
 
 /**

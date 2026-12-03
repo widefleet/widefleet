@@ -10,6 +10,7 @@ import {
   decodeConfiguration,
   encodeConfiguration,
 } from "./publication.ts";
+import type { BrowserLogin } from "./browser-login.ts";
 import { createAuthProxy, type AppUserActivity } from "./proxy.ts";
 import {
   encodeMcpLogin,
@@ -258,6 +259,7 @@ export const createAuthHandler = (
   observe?: (
     activity: Omit<AppUserActivity, "hostname"> & { organizationId: string; appId?: string },
   ) => void,
+  browserLogins?: { redeem: (code: string) => Promise<BrowserLogin | null> },
 ) => ({
   async fetch(request: Request) {
     const url = new URL(request.url);
@@ -313,6 +315,7 @@ export const createAuthHandler = (
 
       const proxy = createAuthProxy(installed.configuration, {
         pictures: environment.USER_PICTURES,
+        browserLogins,
         resolve: async (hostname) => {
           const route = await resolve(hostname);
           phase = "authentication";

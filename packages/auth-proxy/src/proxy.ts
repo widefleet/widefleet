@@ -2,6 +2,12 @@ import { appAccessSnapshot, appCaller, hasAppAccess, picturePath } from "@platfo
 import type { WebSocket as HandshakeSocket } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { companyCookie, createAuthentication, cookiePrefix } from "./authentication.ts";
+import {
+  browserIdentity,
+  browserLoginPath,
+  signInBrowser,
+  type BrowserLogin,
+} from "./browser-login.ts";
 import { authConfiguration, type AuthConfiguration } from "./configuration.ts";
 import {
   clearEmbeddedSession,
@@ -29,6 +35,9 @@ interface Apps {
   pictures: PictureStorage;
   fetch: (request: Request, caller: z.infer<typeof appCaller>) => Promise<Response>;
   observe?: (activity: AppUserActivity) => void;
+  // Consumes the pending browser login a link's code names, once. Without it, browser-login
+  // links are not served.
+  browserLogins?: { redeem: (code: string) => Promise<BrowserLogin | null> } | undefined;
 }
 
 // Workers runtimes carry the socket of a WebSocket handshake on its response.
@@ -301,6 +310,27 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
 
       const picture = /^\/oauth2\/pictures\/([^/]+)$/.exec(url.pathname);
 
+      if (url.pathname === browserLoginPath) {
+        if (request.method !== "GET" || !apps.browserLogins) return response(404, "Not found");
+        const code = url.searchParams.get("code");
+        const login = code ? await apps.browserLogins.redeem(code) : null;
+
+        const session = login
+          ? await signInBrowser(configuration, login, url, request.headers)
+          : null;
+
+        if (!login || !session)
+          return response(400, "This sign-in link is invalid, expired or already used.");
+
+        if (!hasAppAccess(access.groups, login.identity.groups))
+          return response(403, "You do not have access to this app.");
+        const headers = new Headers();
+
+        for (const cookie of session.cookies) headers.append("set-cookie", cookie);
+
+        return redirect(session.target.href, headers);
+      }
+
       if (url.pathname.startsWith("/oauth2/") && !picture) {
         if (url.pathname !== "/oauth2/start" || request.method !== "GET")
           return response(404, "Not found");
@@ -364,6 +394,10 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
       // a new host token after they expire.
       if (!user.success && configuration.embeddingOrigins)
         user = proxyIdentity.safeParse(await embeddedIdentity(configuration, request.headers));
+
+      // A browser an agent signed in to this app only, until the person's authorization expires.
+      if (!user.success)
+        user = proxyIdentity.safeParse(await browserIdentity(configuration, url, request.headers));
 
       if (!user.success) {
         return finish(

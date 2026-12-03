@@ -28,6 +28,7 @@
       { "name": "WIDEFLEET_APP_QUESTIONS", "class_name": "AppQuestions" },
       { "name": "WIDEFLEET_MCP_RUNNERS", "class_name": "McpRunner" },
       { "name": "WIDEFLEET_MCP_QUESTIONS", "class_name": "McpQuestions" },
+      { "name": "WIDEFLEET_BROWSER_LOGINS", "class_name": "BrowserLogins" },
     ],
   },
   "migrations": [
@@ -38,6 +39,7 @@
     { "tag": "v5", "new_sqlite_classes": ["HostAuthority"] },
     { "tag": "v6", "new_sqlite_classes": ["AppQuestions"] },
     { "tag": "v7", "new_sqlite_classes": ["McpRunner", "McpQuestions"] },
+    { "tag": "v8", "new_sqlite_classes": ["BrowserLogins"] },
   ],
   "workflows": [
     {
