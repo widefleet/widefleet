@@ -4,7 +4,7 @@ import { withBindings } from "./platform-bindings.ts";
 import { z } from "zod";
 import type { AppValue } from "./app-rpc.ts";
 
-type Properties = { appCaller?: string };
+type Properties = { callerProof?: string };
 
 type Environment = Record<string, AppValue>;
 
@@ -43,7 +43,7 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
       Object.defineProperty(scoped, name, {
         ...descriptor,
         value(arg: AppValue, env: Environment, ctx: ExecutionContext<Properties>) {
-          return withAppCaller(ctx.props.appCaller, () =>
+          return withAppCaller(ctx.props.callerProof, () =>
             method.call(application, arg, withBindings(env), ctx),
           );
         },
@@ -88,7 +88,9 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
       Object.defineProperty(ScopedEntrypoint.prototype, name, {
         ...descriptor,
         value(this: WorkerEntrypoint<Environment, Properties>, ...args: AppValue[]) {
-          return withAppCaller(contexts.get(this)?.props.appCaller, () => method.apply(this, args));
+          return withAppCaller(contexts.get(this)?.props.callerProof, () =>
+            method.apply(this, args),
+          );
         },
       });
     }

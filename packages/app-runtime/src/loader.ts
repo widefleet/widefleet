@@ -320,7 +320,7 @@ const dispatchApp = async (
         props: {
           caller: authenticated ? callerProps(authenticated.caller) : null,
           callerApp: null,
-          appCaller: proof,
+          callerProof: proof,
         },
       })
       .fetch(request, { signal: request.signal }),

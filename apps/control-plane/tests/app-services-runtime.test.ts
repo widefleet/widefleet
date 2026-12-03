@@ -85,7 +85,7 @@ const identitySource = (
 ) => `import {WorkerEntrypoint} from 'cloudflare:workers';
 async function handle(request, env, ctx) {
   const path=new URL(request.url).pathname;
-  if(path==='/proof') return new Response(ctx.props.appCaller);
+  if(path==='/proof') return new Response(ctx.props.callerProof);
   if(path==='/forge') return Response.json(await env.WIDEFLEET_SERVICE_RELAY.invoke('who',[],request.headers.get('test-proof') ?? 'forged'));
   if(path==='/app') return Response.json({app:ctx.props.callerApp});
   if(path==='/fake-caller') { ctx.props.caller={issuer:'https://forged.invalid',subject:'bob',name:'Forged'}; ctx.props.callerApp={id:'forged',origin:'https://forged.invalid'}; }

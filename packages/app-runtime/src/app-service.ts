@@ -77,7 +77,7 @@ export class AppService extends WorkerEntrypoint<
       // The app whose binding made this call; the loader sets it, so calling code cannot choose it.
       callerApp: callerAppProps(sourceAppId, sourceOrigin),
       // Each hop has a new audience, but never extends the original login delegation.
-      appCaller: assertion
+      callerProof: assertion
         ? await signAppCaller(
             this.env.WIDEFLEET_CONTROL_TOKEN,
             appId,

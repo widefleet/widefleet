@@ -269,8 +269,8 @@ export const runMcpService = async (
       worker.getEntrypoint(input.entrypoint === "default" ? undefined : input.entrypoint, {
         ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
         props: input_
-          ? { caller: callerProps(caller), callerApp: null, appCaller: proof, input: input_ }
-          : { caller: callerProps(caller), callerApp: null, appCaller: proof },
+          ? { caller: callerProps(caller), callerApp: null, callerProof: proof, input: input_ }
+          : { caller: callerProps(caller), callerApp: null, callerProof: proof },
       }),
       input.method,
       input.arguments,
