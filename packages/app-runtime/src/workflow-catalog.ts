@@ -1,6 +1,8 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import {
+  nextCronOccurrence,
+  parseCron,
   workflowEventType,
   workflowInstanceId,
   workflowName,
@@ -11,7 +13,8 @@ import {
 import { z } from "zod";
 import { servingApp } from "./hosts.ts";
 import { requireOrganizationAvailability } from "./availability.ts";
-import type { ParentEnvironment } from "./types.ts";
+import { reportRuntimeException } from "./runtime-errors.ts";
+import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import {
   workflowOptions,
   nativeStepName,
@@ -44,6 +47,55 @@ type RecordEntry = {
 };
 
 const key = (workflow: string, id: string) => `instance/${workflow}/${id}`;
+
+const declares = (app: PublishedApp, workflow: string) =>
+  app.metadata.bindings.some(
+    (binding) => binding.type === "workflow" && binding.workflow_name === workflow,
+  );
+
+type Occurrence = { workflow: string; cron: string; at: number };
+
+// The schedules of the version an app serves. `through` is the time up to which
+// occurrences are handled; `due` holds occurrences whose start failed, until it
+// succeeds or a later occurrence of the same schedule replaces it.
+type ScheduleState = { appId: string; hostname: string; through: number; due: Occurrence[] };
+
+const scheduleKey = "schedule";
+
+const retryDelay = 60_000;
+
+// Native Workflows retain finished instances for at most 30 days, so older
+// scheduled entries could only list as expired.
+const scheduledRetention = 30 * 86_400_000;
+
+const schedulesOf = (app: PublishedApp) =>
+  app.metadata.bindings.flatMap((binding) =>
+    binding.type === "workflow"
+      ? (binding.schedules ?? []).map((cron) => ({ workflow: binding.workflow_name, cron }))
+      : [],
+  );
+
+const sameSchedule = (left: Omit<Occurrence, "at">, right: Omit<Occurrence, "at">) =>
+  left.workflow === right.workflow && left.cron === right.cron;
+
+// Scheduled IDs sort by occurrence, so expired entries are found by key range.
+const scheduledPrefix = "scheduled-";
+
+const scheduledTime = (at: number) =>
+  new Date(at)
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\d{2}\.\d{3}Z$/, "Z");
+
+const scheduledId = async (occurrence: Occurrence) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(occurrence.cron));
+
+  const hash = Array.from(new Uint8Array(digest).slice(0, 4), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+
+  return `${scheduledPrefix}${scheduledTime(occurrence.at)}-${hash}`;
+};
 
 const missing = (cause: unknown) =>
   cause instanceof Error && /not.found|does not exist/i.test(cause.message);
@@ -96,6 +148,15 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     if (!app || app.appId !== scope.appId) throw new Error("App is not published");
 
     return app;
+  }
+  private async remove(name: string, record: RecordEntry) {
+    try {
+      await (await this.env.WIDEFLEET_WORKFLOWS.get(record.nativeId)).delete();
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+
+    await this.ctx.storage.delete(name);
   }
   private async confirm(record: RecordEntry) {
     if (!record.started) {
@@ -169,11 +230,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
   private async createInstance(scope: WorkflowScope, options: z.infer<typeof workflowOptions>) {
     const app = await this.active(scope);
 
-    if (
-      !app.metadata.bindings.some(
-        (binding) => binding.type === "workflow" && binding.workflow_name === scope.workflow,
-      )
-    )
+    if (!declares(app, scope.workflow))
       throw new Error("Workflow is not declared by the current deployment");
     const id = options.id ?? crypto.randomUUID();
     const name = key(scope.workflow, id);
@@ -275,13 +332,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     if (!record) throw new Error("Workflow instance not found");
 
     if (action === "delete") {
-      try {
-        await (await this.env.WIDEFLEET_WORKFLOWS.get(record.nativeId)).delete();
-      } catch (error) {
-        if (!missing(error)) throw error;
-      }
-
-      await this.ctx.storage.delete(name);
+      await this.remove(name, record);
 
       return null;
     }
@@ -451,20 +502,181 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       return result;
     });
   }
+  // Sets the alarm for the schedules of the version the app now serves. Publishers
+  // call it after every activation until it succeeds.
+  schedule(appId: string, hostname: string) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const app = (await this.ctx.storage.get<boolean>("deleted"))
+        ? null
+        : await servingApp(this.env, hostname, { appId });
+
+      const schedules = app?.appId === appId ? schedulesOf(app) : [];
+
+      if (schedules.length === 0) {
+        await this.ctx.storage.delete(scheduleKey);
+        await this.ctx.storage.deleteAlarm();
+
+        return null;
+      }
+
+      const previous = await this.ctx.storage.get<ScheduleState>(scheduleKey);
+      const alarm = await this.ctx.storage.getAlarm();
+      const now = Date.now();
+
+      // An alarm that is already due still starts its occurrences. Otherwise
+      // nothing is owed, and new schedules count from now.
+      const through = previous && alarm !== null && alarm <= now ? previous.through : now;
+
+      const due =
+        previous?.due.filter((entry) => schedules.some((item) => sameSchedule(item, entry))) ?? [];
+
+      await this.ctx.storage.put(scheduleKey, { appId, hostname, through, due });
+      await this.arm(schedules, through, due);
+
+      return null;
+    });
+  }
+  private async arm(schedules: Omit<Occurrence, "at">[], through: number, due: Occurrence[]) {
+    let next = due.length ? Date.now() + retryDelay : null;
+
+    for (const { cron } of schedules) {
+      const at = nextCronOccurrence(parseCron(cron), through);
+
+      if (at !== null && (next === null || at < next)) next = at;
+    }
+
+    if (next === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(next);
+  }
+  override async alarm() {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const state = await this.ctx.storage.get<ScheduleState>(scheduleKey);
+
+      if (!state || (await this.ctx.storage.get<boolean>("deleted"))) return;
+      const now = Date.now();
+      let app;
+
+      try {
+        app = await servingApp(this.env, state.hostname, { appId: state.appId });
+      } catch {
+        // The publication is unreadable for now; try again without losing occurrences.
+        await this.ctx.storage.setAlarm(now + retryDelay);
+
+        return;
+      }
+
+      const schedules = app?.appId === state.appId ? schedulesOf(app) : [];
+
+      if (!app || schedules.length === 0) {
+        await this.ctx.storage.delete(scheduleKey);
+
+        return;
+      }
+
+      // Each schedule starts its latest occurrence since the last alarm. After
+      // downtime, earlier occurrences are skipped, as with Cron Triggers.
+      let due = state.due.filter((entry) => schedules.some((item) => sameSchedule(item, entry)));
+
+      for (const schedule of schedules) {
+        const cron = parseCron(schedule.cron);
+        let latest = null;
+
+        for (
+          let at = nextCronOccurrence(cron, state.through);
+          at !== null && at <= now;
+          at = nextCronOccurrence(cron, at)
+        )
+          latest = at;
+
+        if (latest !== null)
+          due = [
+            ...due.filter((entry) => !sameSchedule(entry, schedule)),
+            { ...schedule, at: latest },
+          ];
+      }
+
+      const failed = [];
+
+      for (const occurrence of due) {
+        try {
+          await this.startScheduled(app, occurrence);
+        } catch (cause) {
+          // A suspended organization skips the occurrence instead of starting it later.
+          if (!(cause instanceof WorkflowAdmissionError)) failed.push(occurrence);
+          reportRuntimeException(cause, this.env, {
+            operation: "workflow_schedule",
+            appId: app.appId,
+            deploymentId: app.deploymentId,
+          });
+        }
+      }
+
+      await this.ctx.storage.put(scheduleKey, { ...state, through: now, due: failed });
+      await this.arm(schedules, now, failed);
+
+      try {
+        await this.expire(schedules, now);
+      } catch (cause) {
+        // The next alarm continues where this one stopped.
+        reportRuntimeException(cause, this.env, {
+          operation: "workflow_schedule",
+          appId: app.appId,
+        });
+      }
+    });
+  }
+  private async startScheduled(app: PublishedApp, occurrence: Occurrence) {
+    const id = await scheduledId(occurrence);
+    const name = key(occurrence.workflow, id);
+    const previous = await this.ctx.storage.get<RecordEntry>(name);
+
+    // A start interrupted after its entry was written continues with the same
+    // native ID instead of creating a second instance.
+    if (previous) {
+      if (!previous.started) await this.start(previous);
+
+      return;
+    }
+
+    await this.start({
+      creation: {},
+      id,
+      nativeId: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      started: false,
+      start: {
+        appId: app.appId,
+        hostname: app.hostname,
+        workflow: occurrence.workflow,
+        id,
+        version: app.version,
+        schedule: { cron: occurrence.cron, scheduledTime: occurrence.at },
+      },
+    });
+  }
+  // Removes scheduled entries past native retention, oldest first, a page per alarm.
+  private async expire(schedules: Omit<Occurrence, "at">[], now: number) {
+    for (const workflow of new Set(schedules.map((schedule) => schedule.workflow))) {
+      const prefix = key(workflow, scheduledPrefix);
+
+      const records = await this.ctx.storage.list<RecordEntry>({
+        prefix,
+        end: `${prefix}${scheduledTime(now - scheduledRetention)}`,
+        limit: 100,
+      });
+
+      for (const [name, record] of records) await this.remove(name, record);
+    }
+  }
   purge() {
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.ctx.storage.put("deleted", true);
       const records = await this.ctx.storage.list<RecordEntry>({ prefix: "instance/", limit: 100 });
 
-      for (const [name, record] of records) {
-        try {
-          await (await this.env.WIDEFLEET_WORKFLOWS.get(record.nativeId)).delete();
-        } catch (error) {
-          if (!missing(error)) throw error;
-        }
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.delete(scheduleKey);
 
-        await this.ctx.storage.delete(name);
-      }
+      for (const [name, record] of records) await this.remove(name, record);
 
       const operations = await this.ctx.storage.list({ prefix: "operation/", limit: 100 });
 

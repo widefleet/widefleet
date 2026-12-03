@@ -952,6 +952,52 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     }
   });
 
+  it("carries Workflow schedules as Wrangler declares them, as widefleet deploy does", async () => {
+    const configuration = (schedules: string | readonly string[]) =>
+      post("/bundle", {
+        files: {
+          ...project,
+          "wrangler.jsonc": JSON.stringify({
+            main: "src/app.ts",
+            compatibility_date: "2026-10-01",
+            workflows: [{ binding: "REPORT", name: "report", class_name: "Report", schedules }],
+          }),
+        },
+      });
+
+    for (const [schedules, expected] of [
+      ["0 7 * * MON", ["0 7 * * MON"]],
+      [
+        ["0 5 * * *", "30 17 * * FRI"],
+        ["0 5 * * *", "30 17 * * FRI"],
+      ],
+      [[], undefined],
+    ] as const) {
+      const declared = await configuration(schedules);
+
+      expect(declared.status, await declared.clone().text()).toBe(200);
+      expect(bundleResult.parse(await declared.json()).metadata.bindings).toEqual([
+        {
+          type: "workflow",
+          name: "REPORT",
+          workflow_name: "report",
+          class_name: "Report",
+          schedules: expected,
+        },
+      ]);
+    }
+
+    for (const [schedules, message] of [
+      ["0 7 * * 0", "day of week field has 0 outside 1-7"],
+      [["0 7 * * *", "0 7 * * *"], "Schedules must be unique"],
+    ] as const) {
+      const invalid = await configuration(schedules);
+
+      expect(invalid.status).toBe(422);
+      expect(await failure(invalid)).toContain(message);
+    }
+  });
+
   // As pnpm-workspace.yaml declares them for `pnpm install`.
   const patched = (patches: Record<string, string>, files: Record<string, string> = {}) => ({
     ...project,

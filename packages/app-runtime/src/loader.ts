@@ -238,6 +238,7 @@ const dispatchApp = async (
       version: app.version,
       runtimeVersion: WIDEFLEET_RUNTIME_VERSION,
       services: 1,
+      schedules: 1,
     });
   }
 
@@ -405,7 +406,11 @@ const manageRuntime = async (
           appId: z.uuid(),
           hostname: z.string(),
           requestId: z.uuid(),
-          request: z.union([workflowRequest, z.strictObject({ action: z.literal("purge") })]),
+          request: z.union([
+            workflowRequest,
+            z.strictObject({ action: z.literal("purge") }),
+            z.strictObject({ action: z.literal("schedule") }),
+          ]),
         })
         .parse(await request.json());
 
@@ -414,11 +419,13 @@ const manageRuntime = async (
       const result =
         input.request.action === "purge"
           ? await catalog.purge()
-          : await catalog.manage(
-              { appId: input.appId, hostname: input.hostname, workflow: input.request.workflow },
-              input.requestId,
-              input.request,
-            );
+          : input.request.action === "schedule"
+            ? await catalog.schedule(input.appId, input.hostname)
+            : await catalog.manage(
+                { appId: input.appId, hostname: input.hostname, workflow: input.request.workflow },
+                input.requestId,
+                input.request,
+              );
 
       return Response.json({ result: workflowJson(result) });
     } catch (error) {

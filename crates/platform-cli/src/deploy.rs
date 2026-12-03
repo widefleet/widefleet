@@ -61,6 +61,28 @@ struct Workflow {
     binding: String,
     name: String,
     class_name: String,
+    schedules: Option<Schedules>,
+}
+
+/// Wrangler accepts one cron expression or a list.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Schedules {
+    One(String),
+    Many(Vec<String>),
+}
+
+fn workflow_binding(workflow: Workflow) -> Binding {
+    Binding::Workflow {
+        name: workflow.binding,
+        workflow_name: workflow.name,
+        class_name: workflow.class_name,
+        schedules: match workflow.schedules {
+            None => Vec::new(),
+            Some(Schedules::One(schedule)) => vec![schedule],
+            Some(Schedules::Many(schedules)) => schedules,
+        },
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -601,16 +623,7 @@ async fn publish(
                 queue: producer.queue,
             }),
     );
-    bindings.extend(
-        configuration
-            .workflows
-            .into_iter()
-            .map(|workflow| Binding::Workflow {
-                name: workflow.binding,
-                workflow_name: workflow.name,
-                class_name: workflow.class_name,
-            }),
-    );
+    bindings.extend(configuration.workflows.into_iter().map(workflow_binding));
     let metadata = WorkerMetadata {
         web: Some(web),
         entrypoints,
@@ -1107,6 +1120,35 @@ mod tests {
                 .ok_or_else(|| Error::invalid("Expected an invalid configuration".into()))?;
             assert!(error.to_string().contains(message), "{error}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_schedules_accept_one_expression_or_a_list() -> Result<()> {
+        let schedules = |schedules: serde_json::Value| -> Result<serde_json::Value> {
+            let mut workflow =
+                value!({ "binding": "REPORT", "name": "report", "class_name": "Report" });
+            if !schedules.is_null() {
+                workflow["schedules"] = schedules;
+            }
+            let workflow: Workflow = serde_json::from_value(workflow)?;
+            Ok(serde_json::to_value(workflow_binding(workflow))?)
+        };
+        assert_eq!(
+            schedules(value!("0 7 * * MON"))?["schedules"],
+            value!(["0 7 * * MON"])
+        );
+        assert_eq!(
+            schedules(value!(["0 5 * * *", "30 17 * * FRI"]))?["schedules"],
+            value!(["0 5 * * *", "30 17 * * FRI"])
+        );
+        // Without schedules, the metadata stays as before.
+        assert!(schedules(value!([]))?.get("schedules").is_none());
+        assert!(
+            schedules(serde_json::Value::Null)?
+                .get("schedules")
+                .is_none()
+        );
         Ok(())
     }
 

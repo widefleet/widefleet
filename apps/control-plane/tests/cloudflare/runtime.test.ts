@@ -1827,6 +1827,74 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect(await response.json()).toEqual({ error: message });
   };
 
+  it("starts an instance for each occurrence of a Workflow schedule", async () => {
+    const scheduled = publishedApp.parse({
+      ...app,
+      version: crypto.randomUUID(),
+      metadata: {
+        ...app.metadata,
+        bindings: app.metadata.bindings.map((binding) =>
+          binding.type === "workflow" ? { ...binding, schedules: ["* * * * *"] } : binding,
+        ),
+      },
+    });
+
+    const schedule = () =>
+      fetchApp("/.well-known/widefleet/workflows", {
+        method: "POST",
+        body: JSON.stringify({
+          appId: app.appId,
+          hostname: app.hostname,
+          requestId: crypto.randomUUID(),
+          request: { action: "schedule" },
+        }),
+      });
+
+    const instances = async () =>
+      z
+        .object({ result: z.object({ instances: z.array(z.object({ id: z.string() })) }) })
+        .parse(await (await manageWorkflow({ action: "list" })).json())
+        .result.instances.map((instance) => instance.id)
+        .filter((id) => id.startsWith("scheduled-"));
+
+    await publish(scheduled);
+
+    try {
+      expect(await (await schedule()).json()).toEqual({ result: null });
+      // An occurrence lies at most one minute ahead.
+      await expect.poll(instances, { timeout: 75_000, interval: 1000 }).toHaveLength(1);
+      const [id = ""] = await instances();
+      expect(id).toMatch(/^scheduled-\d{8}T\d{4}Z-[0-9a-f]{8}$/);
+
+      const status = async () =>
+        z
+          .object({ result: z.object({ status: z.string(), output: z.json().optional() }) })
+          .parse(await (await manageWorkflow({ action: "status", id })).json()).result;
+
+      await expect.poll(async () => (await status()).status, { timeout: 15_000 }).toBe("complete");
+
+      const { output } = z
+        .object({
+          output: z.strictObject({
+            schedule: z.strictObject({ cron: z.literal("* * * * *"), scheduledTime: z.number() }),
+            payload: z.null(),
+          }),
+        })
+        .parse(await status());
+
+      // The instance ID names the occurrence it started for.
+      expect(id).toContain(
+        new Date(output.schedule.scheduledTime).toISOString().slice(0, 16).replace(/[-:]/g, ""),
+      );
+      expect(output.schedule.scheduledTime % 60_000).toBe(0);
+    } finally {
+      await publish(app);
+      await schedule();
+
+      for (const id of await instances()) await manageWorkflow({ action: "delete", id });
+    }
+  }, 100_000);
+
   it("blocks Workflow creation through bindings and management, then accepts the same IDs after unblock", async () => {
     const single = crypto.randomUUID();
     const batch = [crypto.randomUUID(), crypto.randomUUID()];

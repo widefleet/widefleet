@@ -29,12 +29,14 @@ import { organizationIdentifier } from "./organizations.ts";
 import { appAccessSnapshot } from "./app-access.ts";
 import { networkDeclaration, networkPolicy, networkSnapshot } from "./network.ts";
 import { migrationEntry } from "./migrations.ts";
-import { workflowName, workflowRequest } from "./workflows.ts";
+import { workflowName, workflowRequest, workflowSchedules } from "./workflows.ts";
 import { templatePath } from "./templates.ts";
 
 export * from "./migrations.ts";
 
 export * from "./workflows.ts";
+
+export * from "./cron.ts";
 
 export * from "./network.ts";
 
@@ -355,6 +357,7 @@ export const workerBinding = z.discriminatedUnion("type", [
     name: bindingName,
     workflow_name: workflowName,
     class_name: bindingName,
+    schedules: workflowSchedules.optional(),
   }),
   z.strictObject({
     type: z.literal("plain_text"),
@@ -548,6 +551,8 @@ export const runtimeRelease = z.strictObject({
   cloudflare: z.literal(1).optional(),
   // The runtime accepts service-index refreshes from publishers.
   search: z.literal(1).optional(),
+  // The runtime starts Workflow schedules once a publisher reports an activation.
+  schedules: z.literal(1).optional(),
   main: z.literal("loader.js"),
   modules: z
     .array(

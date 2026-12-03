@@ -118,6 +118,23 @@ async fn recover(docker: &Docker, configuration: &Configuration, job: &Job) -> R
         for queue in recovery.wake {
             docker::wake_queue(docker, configuration, job, &queue).await?;
         }
+        // The runtime reads the schedules of the version now serving. Until this
+        // succeeds, the journal keeps the activation for the next recovery.
+        if let Some((app_id, hostname)) = recovery.schedule
+            && let Some(token) = execution::schedule_control(configuration, job).await?
+        {
+            docker::ensure(docker, configuration).await?;
+            docker::app_workflow_request(
+                docker,
+                &configuration.runtime_container,
+                &app_id,
+                &hostname,
+                &job.id,
+                &token,
+                value!({ "action": "schedule" }),
+            )
+            .await?;
+        }
         execution::finish_recovery(configuration, job).await?;
     }
     Ok(())

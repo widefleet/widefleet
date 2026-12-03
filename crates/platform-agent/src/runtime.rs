@@ -133,6 +133,7 @@ mod tests {
             workflows: None,
             cloudflare: None,
             search: None,
+            schedules: None,
             main: "loader.js".into(),
             modules: vec![],
         };

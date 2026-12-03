@@ -427,9 +427,32 @@ pub async fn workflow_request(
     token: &str,
     request: Value,
 ) -> Result<Value> {
+    app_workflow_request(
+        docker,
+        container,
+        &job.app_id()?,
+        job.hostname()?,
+        &job.id,
+        token,
+        request,
+    )
+    .await
+}
+
+/// A Workflow request for an app other than the job's, such as one whose
+/// activation an interrupted job left to recovery.
+pub async fn app_workflow_request(
+    docker: &Docker,
+    container: &str,
+    app_id: &uuid::Uuid,
+    hostname: &str,
+    request_id: &uuid::Uuid,
+    token: &str,
+    request: Value,
+) -> Result<Value> {
     // Argument-vector execution: request text is never interpreted by a shell.
     let body = serde_json::to_string(
-        &value!({ "appId": job.app_id()?, "hostname": job.hostname()?, "requestId": job.id, "request": request }),
+        &value!({ "appId": app_id, "hostname": hostname, "requestId": request_id, "request": request }),
     )?;
     let response = execute_json(
         docker,
