@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { building, dev, version } from "$app/env";
-import { userFromHeaders } from "./lib/server/identity.ts";
+import { userFromHeaders } from "#lib/server/identity.ts";
 import { error } from "@sveltejs/kit";
 import type { Handle, HandleServerError } from "@sveltejs/kit/hooks";
-import { captureError } from "./lib/server/capture-error.ts";
-import { receiveBrowserError } from "./lib/server/browser-errors.ts";
+import { captureError } from "#lib/server/capture-error.ts";
+import { receiveBrowserError } from "#lib/server/browser-errors.ts";
 
 export const handle: Handle = async ({ event, resolve }) => {
   event.locals.requestId = crypto.randomUUID();

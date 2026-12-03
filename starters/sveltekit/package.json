@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "imports": {
+    "#lib/*": "./src/lib/*",
     "#sveltekit": "./build/sveltekit.js"
   },
   "scripts": {
