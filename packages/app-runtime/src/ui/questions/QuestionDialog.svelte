@@ -17,8 +17,6 @@
 
   let dialog = $state<HTMLDialogElement>();
 
-  let decision = $state<HTMLDivElement>();
-
   // Request and field names cannot contain dots, so the key is unambiguous.
   const key = (name: string, field: string) => `${name}.${field}`;
 
@@ -35,6 +33,9 @@
       ),
     ),
   );
+
+  // One question shows its fields in the bar with the buttons.
+  const single = $derived(Object.keys(inputRequests).length === 1);
 
   const asksForInput = $derived(
     Object.values(inputRequests).some(
@@ -65,10 +66,26 @@
 
   $effect(() => {
     dialog?.showModal();
-    // Start at the decision, not at a long input that scrolls and so takes focus first.
-    decision?.querySelector<HTMLElement>("input, select, button")?.focus();
+    // Start at the first field or button, not at a long input that scrolls and so takes focus first.
+    dialog?.querySelector<HTMLElement>("input, select, button")?.focus();
   });
 </script>
+
+{#snippet inputs(name: string, request: InputRequest)}
+  {#if Object.keys(request.requestedSchema.properties).length > 0}
+    <Field.Group>
+      {#each Object.entries(request.requestedSchema.properties) as [field, schema] (field)}
+        <InputField
+          id={key(name, field)}
+          name={field}
+          field={schema}
+          required={request.requestedSchema.required?.includes(field) ?? false}
+          bind:value={values[key(name, field)]}
+        />
+      {/each}
+    </Field.Group>
+  {/if}
+{/snippet}
 
 <dialog
   bind:this={dialog}
@@ -105,25 +122,19 @@
               </div>
             {/if}
           {/each}
+          <!-- Several questions keep their fields next to their own message. -->
+          {#if !single}
+            {@render inputs(name, request)}
+          {/if}
         </div>
       {/each}
     </div>
-    <div bind:this={decision} class="bg-muted/50 flex flex-col gap-5 border-t p-5">
-      {#each Object.entries(inputRequests) as [name, request] (name)}
-        {#if Object.keys(request.requestedSchema.properties).length > 0}
-          <Field.Group>
-            {#each Object.entries(request.requestedSchema.properties) as [field, schema] (field)}
-              <InputField
-                id={key(name, field)}
-                name={field}
-                field={schema}
-                required={request.requestedSchema.required?.includes(field) ?? false}
-                bind:value={values[key(name, field)]}
-              />
-            {/each}
-          </Field.Group>
-        {/if}
-      {/each}
+    <div class="bg-muted/50 flex flex-col gap-5 border-t p-5">
+      {#if single}
+        {#each Object.entries(inputRequests) as [name, request] (name)}
+          {@render inputs(name, request)}
+        {/each}
+      {/if}
       <div class="flex justify-end gap-2">
         <Button type="button" variant="outline" onclick={() => reply("decline")}>Decline</Button>
         <Button type="submit">{asksForInput ? "Submit" : "Confirm"}</Button>
