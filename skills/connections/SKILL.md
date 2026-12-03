@@ -26,7 +26,10 @@ A template's methods return a `status`:
   not connected their account yet, or must connect it again or grant more access. They
   connect at `connectUrl` and come back to the same page. When the page cannot work
   without the connection, send the browser there with `location.replace(connectUrl)`;
-  otherwise show `connectUrl` as a link where the data would appear.
+  otherwise show `connectUrl` as a link where the data would appear. When connecting did
+  not finish, the page comes back with `connectionError` in its URL: `failed`, or
+  `access` when the person may not use the other app. Then show the link with the
+  reason instead of sending the browser there again.
 - `declined`: the method changes data, Widefleet asked the person to approve it, and
   they declined, so nothing ran.
 
