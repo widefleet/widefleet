@@ -1,8 +1,8 @@
 diff --git a/experimental/index.d.ts b/experimental/index.d.ts
-index 3eaa8ecde7041b6034f970e6744576f988a15c1c..f39210069b5a932f207fbabdd4512e26c05e09c0 100755
+index 277e0dcb691546ba457760c985ead97054d64b0d..6b3c7fa9aa75d9e0bff2d066af9ad4b82c8e3777 100755
 --- a/experimental/index.d.ts
 +++ b/experimental/index.d.ts
-@@ -16627,9 +16627,22 @@ declare namespace Rpc {
+@@ -16697,11 +16697,24 @@ declare namespace Rpc {
    // Everything else can't be passed over PRC.
    // Technically, we use custom thenables here, but they quack like `Promise`s.
    // Intersecting with `(Maybe)Provider` allows pipelining.
@@ -20,17 +20,21 @@ index 3eaa8ecde7041b6034f970e6744576f988a15c1c..f39210069b5a932f207fbabdd4512e26
    type Result<R> = R extends Stubable
      ? Promise<Stub<R>> & Provider<R>
 -    : R extends Serializable<R>
+-      ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
+-      : never;
 +    : R extends PlainData
 +      ? Promise<R & MaybeDisposable<R>>
 +      : R extends Serializable<R>
-       ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
-       : never;
++        ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
++        : never;
    // Type for method or property on an RPC interface.
+   // For methods, unwrap `Stub`s in parameters, and rewrite returns to be `Result`s.
+   // Unwrapping `Stub`s allows calling with `Stubable` arguments.
 diff --git a/experimental/index.ts b/experimental/index.ts
-index b827b0dd3367d1e2276e7c3e83d36ed1df4fe9cc..76b7455542cb16c371f4b666ba4820070eab8891 100755
+index 3146bff3d5bf98f147a50107a636adc218288f53..0c5a8e680a124a2c778404bdc504c71b68a632b4 100755
 --- a/experimental/index.ts
 +++ b/experimental/index.ts
-@@ -16546,9 +16546,22 @@ export declare namespace Rpc {
+@@ -16610,11 +16610,24 @@ export declare namespace Rpc {
    // Everything else can't be passed over PRC.
    // Technically, we use custom thenables here, but they quack like `Promise`s.
    // Intersecting with `(Maybe)Provider` allows pipelining.
@@ -48,17 +52,21 @@ index b827b0dd3367d1e2276e7c3e83d36ed1df4fe9cc..76b7455542cb16c371f4b666ba482007
    type Result<R> = R extends Stubable
      ? Promise<Stub<R>> & Provider<R>
 -    : R extends Serializable<R>
+-      ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
+-      : never;
 +    : R extends PlainData
 +      ? Promise<R & MaybeDisposable<R>>
 +      : R extends Serializable<R>
-       ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
-       : never;
++        ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
++        : never;
    // Type for method or property on an RPC interface.
+   // For methods, unwrap `Stub`s in parameters, and rewrite returns to be `Result`s.
+   // Unwrapping `Stub`s allows calling with `Stubable` arguments.
 diff --git a/index.d.ts b/index.d.ts
-index e3acc2d5a44a9dd72d71b5a84ef71e5e0180d426..d5040809e4ec106bbc015092a29f80b4cac61c1b 100755
+index ba96a6355c5cef8ce7ca815451060173653414b7..5d3bfb2d1623e19edd8537d3d0e0869dd4196938 100755
 --- a/index.d.ts
 +++ b/index.d.ts
-@@ -16287,9 +16287,22 @@ declare namespace Rpc {
+@@ -16344,11 +16344,24 @@ declare namespace Rpc {
    // Everything else can't be passed over PRC.
    // Technically, we use custom thenables here, but they quack like `Promise`s.
    // Intersecting with `(Maybe)Provider` allows pipelining.
@@ -76,17 +84,21 @@ index e3acc2d5a44a9dd72d71b5a84ef71e5e0180d426..d5040809e4ec106bbc015092a29f80b4
    type Result<R> = R extends Stubable
      ? Promise<Stub<R>> & Provider<R>
 -    : R extends Serializable<R>
+-      ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
+-      : never;
 +    : R extends PlainData
 +      ? Promise<R & MaybeDisposable<R>>
 +      : R extends Serializable<R>
-       ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
-       : never;
++        ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
++        : never;
    // Type for method or property on an RPC interface.
+   // For methods, unwrap `Stub`s in parameters, and rewrite returns to be `Result`s.
+   // Unwrapping `Stub`s allows calling with `Stubable` arguments.
 diff --git a/index.ts b/index.ts
-index 2b78e4e141dc9baf60eecd75886c9ba139ba3128..8c91661384feb17389fee1fcb57d5f8255c56ab6 100755
+index 8abe6fb28ab7d3ebb63338c3ee52af06a0dbdc42..4230022393c1fc651150df0955187bb349e753f7 100755
 --- a/index.ts
 +++ b/index.ts
-@@ -16206,9 +16206,22 @@ export declare namespace Rpc {
+@@ -16257,11 +16257,24 @@ export declare namespace Rpc {
    // Everything else can't be passed over PRC.
    // Technically, we use custom thenables here, but they quack like `Promise`s.
    // Intersecting with `(Maybe)Provider` allows pipelining.
@@ -104,9 +116,13 @@ index 2b78e4e141dc9baf60eecd75886c9ba139ba3128..8c91661384feb17389fee1fcb57d5f82
    type Result<R> = R extends Stubable
      ? Promise<Stub<R>> & Provider<R>
 -    : R extends Serializable<R>
+-      ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
+-      : never;
 +    : R extends PlainData
 +      ? Promise<R & MaybeDisposable<R>>
 +      : R extends Serializable<R>
-       ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
-       : never;
++        ? Promise<Stubify<R> & MaybeDisposable<R>> & MaybeProvider<R>
++        : never;
    // Type for method or property on an RPC interface.
+   // For methods, unwrap `Stub`s in parameters, and rewrite returns to be `Result`s.
+   // Unwrapping `Stub`s allows calling with `Stubable` arguments.

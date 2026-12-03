@@ -28,12 +28,12 @@ patchedDependencies:
   blume@2.1.1: patches/blume@2.1.1.patch
   # Persist terminal workflow failures and prevent steps from starting after pause
   # so local pause/resume and replay match the native workflow contract.
-  miniflare@5.20261001.0-alpha: patches/miniflare@5.20261001.0-alpha.patch
+  miniflare@5.20261019.2-beta: patches/miniflare@5.20261019.2-beta.patch
   # Let SSO sign-in key Entra accounts by object ID, as app sign-in does.
   "@better-auth/sso@1.7.27": patches/@better-auth__sso@1.7.27.patch
   # Pass JSON-like RPC results by value without recursing through the RPC helper types,
   # which never ends for recursive types such as a JSON value (cloudflare/workerd#3063).
-  "@cloudflare/workers-types@5.20261003.1": patches/@cloudflare__workers-types@5.20261003.1.patch
+  "@cloudflare/workers-types@5.20261019.1": patches/@cloudflare__workers-types@5.20261019.1.patch
 
 allowBuilds:
   core-js: false

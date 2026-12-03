@@ -17,9 +17,9 @@
     "zod": "4.6.5"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261003.1",
+    "@cloudflare/workers-types": "5.20261019.1",
     "esbuild": "0.28.2",
-    "miniflare": "5.20261001.0-alpha",
-    "wrangler": "4.147.0"
+    "miniflare": "5.20261019.2-beta",
+    "wrangler": "4.152.0"
   }
 }
