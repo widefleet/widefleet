@@ -13,7 +13,7 @@
     "zod": "4.6.5"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261003.1",
-    "wrangler": "4.147.0"
+    "@cloudflare/workers-types": "5.20261019.1",
+    "wrangler": "4.152.0"
   }
 }

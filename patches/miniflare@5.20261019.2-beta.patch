@@ -1,0 +1,28 @@
+diff --git a/dist/src/workers/workflows/binding.worker.js b/dist/src/workers/workflows/binding.worker.js
+index 89168292de5587cb9f1efdeba4ccbe2196d8e6b1..bb7ca34ab63a0d5f09e951019db4b3e9e6d0569e 100644
+--- a/dist/src/workers/workflows/binding.worker.js
++++ b/dist/src/workers/workflows/binding.worker.js
+@@ -2630,7 +2630,10 @@ var defaultConfig = {
+             rollbackFn,
+             stepContext: forwardStepContext(),
+             rollbackConfig
+-          }), error;
++          }), await this.#state.storage.put({
++            [errorKey]: error,
++            [stepStateKey]: stepState
++          }), await this.#engine.timeoutHandler.release(this.#engine), error;
+         }
+         await this.#state.storage.put(stepStateKey, stepState);
+         let willRetry = stepState.attemptedCount <= config.retries.limit, priorityQueueHash = `${cacheKey}-${stepState.attemptedCount}`, retryDelayMs, delayFailure;
+@@ -2960,7 +2963,10 @@ var ENGINE_TIMEOUT = r("5 minutes"), GracePeriodSemaphore = class {
+         resolveCallback: resolve,
+         rejectCallback: reject
+       });
+-    }), this.#counter == 0 && (this.latestGracePeriodTimestamp = void 0, this.latestGracePeriodAbortController?.abort(), this.latestGracePeriodAbortController = void 0), this.#counter += 1;
++    });
++    if (_engine.pauseController.signal.aborted)
++      throw new Error(ABORT_REASONS.USER_PAUSE);
++    this.#counter == 0 && (this.latestGracePeriodTimestamp = void 0, this.latestGracePeriodAbortController?.abort(), this.latestGracePeriodAbortController = void 0), this.#counter += 1;
+   }
+   async release(engine) {
+     if (this.#counter = Math.max(this.#counter - 1, 0), this.#counter == 0) {
