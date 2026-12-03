@@ -1,4 +1,4 @@
-import type { ApprovalLevel } from "./approval.ts";
+import type { ApprovalChoices } from "./approval.ts";
 import { approvalForm } from "./approval-page.ts";
 import {
   authorizationPage as continuePage,
@@ -13,7 +13,7 @@ export const connectionPage = (
   account: string | null,
   missing: string[],
   failed: boolean,
-  level: ApprovalLevel,
+  approval: ApprovalChoices,
 ) => {
   const setup = `<section><h2>Finish setup</h2>
 <p class="muted">An administrator creates your organization's HubSpot app before anyone can connect. It needs the HubSpot CLI and the Developer tools access permission in HubSpot.</p>
@@ -26,7 +26,7 @@ export const connectionPage = (
   const connected = (name: string) => `<section><h2>Account</h2>
 <div class="card row"><div class="status"><span class="dot" aria-hidden="true"></span><div><strong>${escapeHtml(name)}</strong><p class="muted small">Connected HubSpot user</p></div></div>
 <div class="actions">${missing.length ? "" : '<form method="post" action="/connect"><button class="outline">Reconnect</button></form>'}<form method="post" action="/disconnect"><button class="ghost">Disconnect</button></form></div></div></section>
-${approvalForm(level)}`;
+${approvalForm(approval)}`;
 
   const disconnected = `<section><div class="card stack"><p>Connect your HubSpot user so apps and agents can use HubSpot for you, with your HubSpot permissions.</p>
 <form method="post" action="/connect"><button class="primary">Connect HubSpot</button></form></div></section>`;

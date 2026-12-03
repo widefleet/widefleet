@@ -1,4 +1,4 @@
-import type { ApprovalLevel } from "./approval.ts";
+import type { ApprovalChoices } from "./approval.ts";
 import { approvalForm } from "./approval-page.ts";
 import {
   authorizationPage as continuePage,
@@ -41,7 +41,7 @@ export const connectionPage = (
   missing: string[],
   origin: string,
   failed: boolean,
-  level: ApprovalLevel,
+  approval: ApprovalChoices,
   environments: EnvironmentListing[] | null,
 ) => {
   const setup = `<section><h2>Finish setup</h2>
@@ -56,7 +56,7 @@ export const connectionPage = (
 <div class="card row"><div class="status"><span class="dot" aria-hidden="true"></span><div><strong>${escapeHtml(name)}</strong><p class="muted small">Connected Microsoft account</p></div></div>
 <div class="actions">${missing.length ? "" : '<form method="post" action="/connect"><button class="outline">Reconnect</button></form>'}<form method="post" action="/disconnect"><button class="ghost">Disconnect</button></form></div></div></section>
 ${environmentList(environments)}
-${approvalForm(level)}`;
+${approvalForm(approval)}`;
 
   const disconnected = `<section><div class="card stack"><p>Connect your Microsoft work account so apps and agents can use Dataverse for you, with your security roles.</p>
 <form method="post" action="/connect"><button class="primary">Connect Dataverse</button></form></div></section>`;

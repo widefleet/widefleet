@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { approvalAnswer, approvals, asks, type Change, changeQuestion } from "./approval.ts";
+import { approvalAnswer, approveChange, type Change } from "./approval.ts";
 import { accountConnection } from "./connection.ts";
-import { caller, callerId, type Environment, type Properties } from "./context.ts";
+import { type Environment, type Properties } from "./context.ts";
 import {
   type Arguments,
   boundedJson,
@@ -28,26 +28,19 @@ export const serviceRoot = (url: string) =>
   new URL(new URL(base.replace("{environment}", "environment")).pathname, url);
 
 /**
- * Whether a change may run: null when the user's approval level lets it run or
- * the user approved it, otherwise the question to ask or the declined result.
+ * Whether a change may run: null when the user's approval level or their choice
+ * for the calling app lets it run, or the user approved it, otherwise the
+ * question to ask or the declined result.
  */
-export const approval = async (
+export const approval = (
   environment: Environment,
   properties: DataverseProperties,
   method: string,
   change: Change,
   input: JsonValue,
-) => {
-  const id = await callerId(caller.parse(properties.caller));
-
-  if (!asks(await approvals(environment.DB, id).level(), change)) return null;
-  const answer = approvalAnswer.parse(properties.input)?.inputResponses.approve;
-
+) =>
   // The question shows the input as Dataverse receives it.
-  if (!answer) return changeQuestion("Dataverse", method, change, input);
-
-  return answer.action === "accept" ? null : ({ status: "declined" } as const);
-};
+  approveChange(environment.DB, properties, "Dataverse", method, change, () => input);
 
 /**
  * Runs one Dataverse Web API operation for the current user in their

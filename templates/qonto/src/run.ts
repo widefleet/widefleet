@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { approvals, asks, changeQuestion } from "./approval.ts";
+import { approvals, approveResponse, changeQuestion, rememberApp } from "./approval.ts";
 import { accountConnection } from "./connection.ts";
 import { binaryContent } from "./content.ts";
 import { caller, callerId, type Environment, type Properties } from "./context.ts";
@@ -20,7 +20,7 @@ const callState = z.object({
 const answers = z
   .object({
     inputResponses: z.object({
-      approve: z.object({ action: z.enum(["accept", "decline", "cancel"]) }).optional(),
+      approve: approveResponse.optional(),
       approveInQonto: z.object({ action: z.enum(["accept", "decline", "cancel"]) }).optional(),
     }),
     requestState: callState.nullable().optional(),
@@ -136,12 +136,14 @@ export const run = async <T>(
 
     // An answer stands even when the user's level changed since the question.
     if (answer && answer.action !== "accept") return { status: "declined" };
-    const id = await callerId(caller.parse(properties.caller));
+    const user = approvals(environment.DB, await callerId(caller.parse(properties.caller)));
+    const app = properties.callerApp ?? null;
 
+    if (answer) await rememberApp(user, app, answer);
     // The question shows the input as Qonto receives it.
-    if (!answer && asks(await approvals(environment.DB, id).level(), operation.change))
+    else if (await user.asksBefore(operation.change, app))
       return {
-        ...changeQuestion("Qonto", method, operation.change, definedJson.parse(input)),
+        ...changeQuestion("Qonto", method, operation.change, definedJson.parse(input), app),
         requestState: { idempotencyKey },
       };
   }

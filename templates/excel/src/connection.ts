@@ -317,7 +317,7 @@ export const accountConnection = (environment: Environment, properties: Properti
           config.status === "setup_required" ? config.missing : [],
           url.origin,
           url.searchParams.has("error"),
-          await approvals(environment.DB, id).level(),
+          await approvals(environment.DB, id).choices(),
         );
       }
 

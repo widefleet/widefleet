@@ -66,7 +66,14 @@ describe("SharePoint personal account app", () => {
 
   const browser = (subject: string) => {
     const cookies = new Map<string, string>();
-    const identity = { subject, issuer: "https://identity.example.test", answer: "" };
+
+    const identity = {
+      subject,
+      issuer: "https://identity.example.test",
+      answer: "",
+      app: "",
+      approveApp: false,
+    };
 
     return {
       identity,
@@ -80,6 +87,8 @@ describe("SharePoint personal account app", () => {
             "test-subject": identity.subject,
             "test-issuer": identity.issuer,
             "test-answer": identity.answer,
+            "test-caller-app": identity.app,
+            ...(identity.approveApp && { "test-approve-app": "yes" }),
           },
         });
 
@@ -260,6 +269,144 @@ describe("SharePoint personal account app", () => {
     const bob = browser("bob");
     await connect(bob, "102");
     expect(await (await bob.request("/rpc/create")).json()).toMatchObject({ status: "connected" });
+  });
+
+  it("lets users approve an app once so its changes run without asking", async () => {
+    const alice = browser("alice");
+    await connect(alice, "101");
+    upstream.calls.length = 0;
+
+    // An app's change offers to let that app change without asking from then on.
+    alice.identity.app = "lists";
+    expect(await (await alice.request("/rpc/update-fields")).json()).toEqual({
+      resultType: "input_required",
+      inputRequests: {
+        approve: {
+          message: `Run the SharePoint change "updateItemFields"? It changes existing data.\n\nInput:\n${JSON.stringify({ siteId: "site-1", listId: "Leads", listItemId: "7", body: { Status: "Gewonnen" } }, null, 2)}`,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approveApp: {
+                type: "boolean",
+                title: "Let lists.apps.example.test change SharePoint without asking",
+                description:
+                  "Applies to your account from now on. You can ask again on the SharePoint app's page.",
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // Declining remembers nothing, even when the box was ticked.
+    alice.identity.answer = "decline";
+    alice.identity.approveApp = true;
+    expect(await (await alice.request("/rpc/update-fields")).json()).toEqual({
+      status: "declined",
+    });
+    alice.identity.answer = "";
+    alice.identity.approveApp = false;
+    expect(await (await alice.request("/rpc/update-fields")).json()).toMatchObject({
+      resultType: "input_required",
+    });
+
+    alice.identity.answer = "accept";
+    alice.identity.approveApp = true;
+    expect(await (await alice.request("/rpc/update-fields")).json()).toMatchObject({
+      status: "connected",
+    });
+
+    // A question that waited while the app was approved keeps its answer:
+    // declining it runs nothing.
+    alice.identity.answer = "decline";
+    alice.identity.approveApp = false;
+    expect(await (await alice.request("/rpc/delete")).json()).toEqual({ status: "declined" });
+
+    // From then on the app's changes run at once, deleting too.
+    alice.identity.answer = "";
+    alice.identity.approveApp = false;
+    expect(await (await alice.request("/rpc/update-fields")).json()).toMatchObject({
+      status: "connected",
+    });
+    expect(await (await alice.request("/rpc/delete")).json()).toMatchObject({
+      status: "connected",
+    });
+    expect(upstream.calls.map(({ method }) => method)).toEqual(["PATCH", "PATCH", "DELETE"]);
+
+    // Other apps, calls without an app and other users still ask.
+    alice.identity.app = "reports";
+    expect(await (await alice.request("/rpc/update-fields")).json()).toMatchObject({
+      resultType: "input_required",
+    });
+    // Without an app, such as for an agent's call, there is no app to let change.
+    alice.identity.app = "";
+
+    const unnamed = z
+      .object({
+        inputRequests: z.object({
+          approve: z.object({
+            requestedSchema: z.object({ properties: z.record(z.string(), z.unknown()) }),
+          }),
+        }),
+      })
+      .parse(await (await alice.request("/rpc/update-fields")).json());
+
+    expect(unnamed.inputRequests.approve.requestedSchema.properties).toEqual({});
+    const bob = browser("bob");
+    await connect(bob, "102");
+    bob.identity.app = "lists";
+    expect(await (await bob.request("/rpc/update-fields")).json()).toMatchObject({
+      resultType: "input_required",
+    });
+
+    // The page lists the app, and removing it asks again.
+    expect(await (await alice.request("/")).text()).toContain(
+      '<strong>lists.apps.example.test</strong><button class="ghost" data-app="lists">Remove</button>',
+    );
+
+    const remove = (app: string, requestOrigin = origin) =>
+      runtime.dispatchFetch(`${origin}/approved-apps`, {
+        method: "POST",
+        body: new URLSearchParams({ remove: app }).toString(),
+        headers: {
+          origin: requestOrigin,
+          "content-type": "application/x-www-form-urlencoded",
+          "test-subject": "alice",
+        },
+      });
+
+    expect((await remove("lists", "https://other.example.test")).status).toBe(403);
+    expect((await remove("lists")).status).toBe(204);
+    expect(await (await alice.request("/")).text()).toContain(
+      '<section id="approved-apps" hidden>',
+    );
+    alice.identity.app = "lists";
+    expect(await (await alice.request("/rpc/update-fields")).json()).toMatchObject({
+      resultType: "input_required",
+    });
+  });
+
+  it("asks by the level on a runtime that does not name the calling app", async () => {
+    const alice = browser("alice");
+    await connect(alice, "101");
+
+    const call = (answer = "") =>
+      runtime.dispatchFetch(`${origin}/rpc/update-fields`, {
+        headers: { "test-subject": "alice", "test-answer": answer, "test-older-runtime": "yes" },
+      });
+
+    const question = z
+      .object({
+        inputRequests: z.object({
+          approve: z.object({
+            requestedSchema: z.object({ properties: z.record(z.string(), z.unknown()) }),
+          }),
+        }),
+      })
+      .parse(await (await call()).json());
+
+    expect(question.inputRequests.approve.requestedSchema.properties).toEqual({});
+    expect(await (await call("accept")).json()).toMatchObject({ status: "connected" });
   });
 
   it("lets users choose their approval level on the app's page", async () => {

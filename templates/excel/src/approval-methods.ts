@@ -79,25 +79,29 @@ export const changeApprovalLevel = async (
 };
 
 /**
- * Saves the level a user chooses on the app's page, or returns null for other
- * requests. The user chooses in person, so no further question is asked. A GET
- * returns the stored level, which the page shows again when a save fails.
+ * Answers the app page's requests about approvals, or returns null for other
+ * requests: the level a user chooses, and the apps they let change data
+ * without asking, which they can remove. The user chooses in person, so no
+ * further question is asked. A GET returns the stored state, which the page
+ * shows again when a save fails.
  */
-export const saveApprovalLevel = async (
+export const approvalPageRequest = async (
   environment: Environment,
   properties: Properties,
   request: Request,
 ) => {
   const url = new URL(request.url);
 
-  if (url.pathname !== "/approval-level") return null;
+  if (!["/approval-level", "/approved-apps"].includes(url.pathname)) return null;
 
   if (request.method === "GET") {
     const user = await signedIn(environment, properties);
 
-    return user
+    if (!user) return new Response(null, { status: 401 });
+
+    return url.pathname === "/approval-level"
       ? Response.json({ level: await user.level() })
-      : new Response(null, { status: 401 });
+      : Response.json({ apps: await user.apps() });
   }
 
   if (request.method !== "POST") return null;
@@ -107,8 +111,18 @@ export const saveApprovalLevel = async (
   const user = await signedIn(environment, properties);
 
   if (!user) return new Response(null, { status: 401 });
+  const form = new URLSearchParams(await request.text());
 
-  const level = approvalLevel.safeParse(new URLSearchParams(await request.text()).get("level"));
+  if (url.pathname === "/approved-apps") {
+    const remove = z.string().min(1).safeParse(form.get("remove"));
+
+    if (!remove.success) return new Response("Name the app to remove", { status: 400 });
+    await user.removeApp(remove.data);
+
+    return new Response(null, { status: 204 });
+  }
+
+  const level = approvalLevel.safeParse(form.get("level"));
 
   if (!level.success) return new Response("Unknown approval level", { status: 400 });
   await user.set(level.data);

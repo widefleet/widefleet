@@ -93,12 +93,12 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
         }
       : null;
 
-    const stub: unknown = this.ctx.exports.TestApp({ props: { caller } });
+    const stub: unknown = this.ctx.exports.TestApp({ props: { caller, callerApp: null } });
 
     // SAFETY: TestApp implements every Binding method; the loopback stub calls
     // them over RPC with the same arguments and results.
     const app = stub as Binding;
-    const connection = this.ctx.exports.TestUserConnection({ props: { caller } });
+    const connection = this.ctx.exports.TestUserConnection({ props: { caller, callerApp: null } });
     const url = new URL(request.url);
     const path = url.pathname;
 

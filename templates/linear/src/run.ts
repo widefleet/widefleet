@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { approvalAnswer, approvals, asks, type Change, changeQuestion } from "./approval.ts";
+import { approvalAnswer, approveChange, type Change } from "./approval.ts";
 import { accountConnection } from "./connection.ts";
-import { caller, callerId, type Environment, type Properties } from "./context.ts";
+import { type Environment, type Properties } from "./context.ts";
 import { graphqlRequest, graphqlResult } from "./graphql.ts";
 import { type Arguments, definedJson, type FieldSelection } from "./input.ts";
 import type { LinearResult } from "./results.ts";
@@ -32,22 +32,18 @@ export const run = async <T>(
     const status = await connection.status();
 
     if (status.status !== "connected") return status;
-    const id = await callerId(caller.parse(properties.caller));
 
-    if (asks(await approvals(environment.DB, id).level(), operation.change)) {
-      const answer = approvalAnswer.parse(properties.input)?.inputResponses.approve;
+    // The question shows the input as Linear receives it.
+    const approval = await approveChange(
+      environment.DB,
+      properties,
+      "Linear",
+      operation.field,
+      operation.change,
+      () => definedJson.parse(input),
+    );
 
-      // The question shows the input as Linear receives it.
-      if (!answer)
-        return changeQuestion(
-          "Linear",
-          operation.field,
-          operation.change,
-          definedJson.parse(input),
-        );
-
-      if (answer.action !== "accept") return { status: "declined" };
-    }
+    if (approval) return approval;
   }
 
   const response = await connection.graphql(request);

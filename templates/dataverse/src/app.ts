@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { DataverseApi } from "./api.ts";
 import type { ApprovalLevel } from "./approval.ts";
-import { changeApprovalLevel, readApprovalLevel, saveApprovalLevel } from "./approval-methods.ts";
+import { changeApprovalLevel, readApprovalLevel, approvalPageRequest } from "./approval-methods.ts";
 import { batch, type BatchInput } from "./batch.ts";
 import { searchMethods } from "./search.ts";
 import { accountConnection } from "./connection.ts";
@@ -162,7 +162,7 @@ export default class Dataverse extends DataverseApi {
 
   override async fetch(request: Request) {
     return (
-      (await saveApprovalLevel(this.env, this.ctx.props, request)) ??
+      (await approvalPageRequest(this.env, this.ctx.props, request)) ??
       accountConnection(this.env, this.ctx.props).fetch(request)
     );
   }

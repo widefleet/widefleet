@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { approvalAnswer, approvals, asks, changeQuestion } from "./approval.ts";
+import { approvalAnswer, approveChange } from "./approval.ts";
 import { accountConnection } from "./connection.ts";
-import { caller, callerId, type Environment, type Properties } from "./context.ts";
+import { type Environment, type Properties } from "./context.ts";
 import { type Arguments, boundedJson, definedJson, maximumResponseBytes } from "./input.ts";
 import { binaryContent } from "./content.ts";
 import { restRequest } from "./rest.ts";
@@ -34,17 +34,18 @@ export const run = async <T>(
     const status = await connection.status();
 
     if (status.status !== "connected") return status;
-    const id = await callerId(caller.parse(properties.caller));
 
-    if (asks(await approvals(environment.DB, id).level(), operation.change)) {
-      const answer = approvalAnswer.parse(properties.input)?.inputResponses.approve;
+    // The question shows the input as Graph receives it.
+    const approval = await approveChange(
+      environment.DB,
+      properties,
+      "OneDrive",
+      method,
+      operation.change,
+      () => definedJson.parse(input),
+    );
 
-      // The question shows the input as Graph receives it.
-      if (!answer)
-        return changeQuestion("OneDrive", method, operation.change, definedJson.parse(input));
-
-      if (answer.action !== "accept") return { status: "declined" };
-    }
+    if (approval) return approval;
   }
 
   const sent = await connection.send(request.url, request.init);
