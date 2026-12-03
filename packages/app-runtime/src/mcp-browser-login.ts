@@ -25,10 +25,6 @@ export const createMcpBrowserLogin = async (
     resource,
   );
 
-  if (!email)
-    throw new Error(
-      "This connection's token predates the browser login. Call browser_login again in a few minutes.",
-    );
   const url = new URL(address);
 
   // Apps answer on the port of the organization's sign-in; a link elsewhere would reach another service.
