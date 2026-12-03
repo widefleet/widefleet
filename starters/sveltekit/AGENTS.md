@@ -38,4 +38,4 @@ After reproducing an issue or deploying a fix, inspect `widefleet logs --level e
 
 IT connector bindings expose direct native RPC methods, such as `env.ERP.listCustomers()`. Use the interface supplied by IT. There is no connection initialization or generic invocation API. Inspect existing grants with `widefleet connector bindings`; deployment of app code does not implicitly select a connector.
 
-A call to another app through its binding can return a result with a `connectUrl`, such as `connection_required` while the person has not connected their account yet. Show `connectUrl` as a link instead of an error; the person connects there and comes back to the app.
+A call to another app through its binding can return a result with a `connectUrl`, such as `connection_required` while the person has not connected their account yet. The person connects at `connectUrl` and comes back to the same page. When the page cannot work without the connection, call `location.replace(connectUrl)` in the browser; otherwise show `connectUrl` as a link where the data would appear.

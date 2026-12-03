@@ -2789,6 +2789,37 @@ export default { async fetch(request, env, ctx) {
       expect(launch.searchParams.get("completion")).toBe(`https://${sourceHost}/orders?id=7`);
       expect(launch.searchParams.get("caller")).toBe("bob");
 
+      // Inside a frame, where sign-in pages refuse to show, the person continues in a new tab
+      // that returns to the same page.
+      const framed = await open(`${new URL(link).pathname}?user=bob`, {
+        headers: { ...from("/orders?id=7").headers, "sec-fetch-dest": "iframe" },
+      });
+
+      expect(framed.status).toBe(200);
+      expect(framed.headers.get("cache-control")).toBe("no-store");
+      expect(framed.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
+
+      const page = await framed.text();
+
+      const newTab = new URL(
+        z
+          .string()
+          .parse(/href="([^"]+)" target="_blank"/.exec(page)?.[1])
+          .replaceAll("&amp;", "&"),
+      );
+
+      expect(newTab.pathname).toBe(new URL(link).pathname);
+      expect(page).toContain(`href="https://${sourceHost}/orders?id=7"`);
+
+      const continued = await open(`${newTab.pathname}${newTab.search}`, {
+        headers: { referer: newTab.href },
+      });
+
+      expect(continued.status, await continued.clone().text()).toBe(303);
+      expect(new URL(continued.headers.get("location") ?? "").searchParams.get("completion")).toBe(
+        `https://${sourceHost}/orders?id=7`,
+      );
+
       const landed = await open(
         `${launch.pathname}${launch.search}&user=bob&host=${connectorHost}`,
       );

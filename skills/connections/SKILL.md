@@ -23,9 +23,10 @@ A template's methods return a `status`:
 
 - `connected`: `data` holds the result.
 - `connection_required`, `reconnect_required` or `permission_required`: the person has
-  not connected their account yet, or must connect it again or grant more access. Show
-  `connectUrl` as a link instead of an error; the person connects there and comes back
-  to the app.
+  not connected their account yet, or must connect it again or grant more access. They
+  connect at `connectUrl` and come back to the same page. When the page cannot work
+  without the connection, send the browser there with `location.replace(connectUrl)`;
+  otherwise show `connectUrl` as a link where the data would appear.
 - `declined`: the method changes data, Widefleet asked the person to approve it, and
   they declined, so nothing ran.
 
