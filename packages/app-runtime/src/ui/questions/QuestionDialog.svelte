@@ -5,6 +5,7 @@
   import * as Field from "@platform/ui/field";
   import InputField from "../input-form/InputField.svelte";
   import { answerValue, initialValue, type FieldValue } from "../input-form/fields.ts";
+  import { messageParts } from "./message.ts";
 
   let {
     inputRequests,
@@ -15,6 +16,8 @@
   } = $props();
 
   let dialog = $state<HTMLDialogElement>();
+
+  let decision = $state<HTMLDivElement>();
 
   // Request and field names cannot contain dots, so the key is unambiguous.
   const key = (name: string, field: string) => `${name}.${field}`;
@@ -62,13 +65,15 @@
 
   $effect(() => {
     dialog?.showModal();
+    // Start at the decision, not at a long input that scrolls and so takes focus first.
+    decision?.querySelector<HTMLElement>("input, select, button")?.focus();
   });
 </script>
 
 <dialog
   bind:this={dialog}
   aria-labelledby="widefleet-question-title"
-  class="bg-background text-foreground m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-auto rounded-xl border p-5 shadow-lg backdrop:bg-black/40"
+  class="bg-background text-foreground m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-auto rounded-xl border p-0 shadow-lg backdrop:bg-black/40"
   oncancel={(event) => {
     // Escape dismisses the question without answering it.
     event.preventDefault();
@@ -76,18 +81,35 @@
   }}
 >
   <form
-    class="flex flex-col gap-5"
+    class="flex flex-col"
     onsubmit={(event) => {
       event.preventDefault();
       reply("accept");
     }}
   >
-    <p id="widefleet-question-title" class="text-muted-foreground text-xs font-medium">Widefleet</p>
-    {#each Object.entries(inputRequests) as [name, request] (name)}
-      <Field.Set>
-        <Field.Description class="text-foreground text-sm whitespace-pre-wrap"
-          >{request.message}</Field.Description
-        >
+    <!-- What the question is about above, what the person decides in the bar below. -->
+    <div class="flex flex-col gap-5 p-5">
+      <p id="widefleet-question-title" class="text-muted-foreground text-xs font-medium">
+        Widefleet
+      </p>
+      {#each Object.entries(inputRequests) as [name, request] (name)}
+        <div class="flex flex-col gap-5">
+          {#each messageParts(request.message) as part, index (index)}
+            {#if part.type === "text"}
+              <p class="text-sm whitespace-pre-wrap">{part.text}</p>
+            {:else}
+              <div class="flex flex-col gap-1.5">
+                <p class="text-muted-foreground text-xs">{part.label}</p>
+                <pre
+                  class="bg-background max-h-52 overflow-auto rounded-lg border px-3 py-2.5 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{part.json}</pre>
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/each}
+    </div>
+    <div bind:this={decision} class="bg-muted/50 flex flex-col gap-5 border-t p-5">
+      {#each Object.entries(inputRequests) as [name, request] (name)}
         {#if Object.keys(request.requestedSchema.properties).length > 0}
           <Field.Group>
             {#each Object.entries(request.requestedSchema.properties) as [field, schema] (field)}
@@ -101,11 +123,11 @@
             {/each}
           </Field.Group>
         {/if}
-      </Field.Set>
-    {/each}
-    <div class="flex justify-end gap-2">
-      <Button type="button" variant="outline" onclick={() => reply("decline")}>Decline</Button>
-      <Button type="submit">{asksForInput ? "Submit" : "Confirm"}</Button>
+      {/each}
+      <div class="flex justify-end gap-2">
+        <Button type="button" variant="outline" onclick={() => reply("decline")}>Decline</Button>
+        <Button type="submit">{asksForInput ? "Submit" : "Confirm"}</Button>
+      </div>
     </div>
   </form>
 </dialog>
