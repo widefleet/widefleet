@@ -144,6 +144,16 @@ describe("Hosted resource provisioning", () => {
         mcpHostnames: { "acme-mcp.example.org": "Acme" },
       }),
     ).toThrow();
+
+    // The app domain's hostnames belong to apps; hosts are matched in lowercase.
+    for (const hostname of [
+      "mcp.apps.example.test",
+      "team.apps.example.test",
+      "Acme-MCP.example.org",
+    ])
+      expect(() =>
+        hostedInstallation.parse({ ...installation, mcpHostnames: { [hostname]: "acme" } }),
+      ).toThrow();
   });
 
   it("configures Queue deployment admission without removing existing runtime bindings", async () => {

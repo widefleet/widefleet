@@ -9,7 +9,11 @@ export const mcpScopes = ["mcp:services"];
  * Further hostnames of an installation's MCP server, each serving one organization's address
  * at `https://HOSTNAME/mcp`, named by the organization's slug.
  */
-export const mcpHostnames = z.record(z.hostname(), organizationSlug);
+export const mcpHostnames = z.record(
+  // Lowercase, as request URLs name hosts.
+  z.hostname().regex(/^[a-z0-9.-]+$/, "Use the hostname in lowercase"),
+  organizationSlug,
+);
 
 export const mcpIdentity = appCaller.extend({
   name: z.string().max(4096),

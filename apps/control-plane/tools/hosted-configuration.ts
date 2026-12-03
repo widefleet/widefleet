@@ -49,6 +49,14 @@ export const hostedInstallation = z
   .refine(
     (value) => (value.storageLocation === undefined) !== (value.jurisdiction === undefined),
     "Choose either a storage location or a jurisdiction",
+  )
+  .refine(
+    // Hostnames of the app domain belong to apps and the platform's own services.
+    (value) =>
+      Object.keys(value.mcpHostnames ?? {}).every(
+        (hostname) => hostname !== value.appDomain && !hostname.endsWith(`.${value.appDomain}`),
+      ),
+    "MCP hostnames must be outside the app domain",
   );
 
 export const readHostedInstallation = async (path: string) =>

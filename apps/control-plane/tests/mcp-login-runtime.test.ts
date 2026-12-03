@@ -758,15 +758,22 @@ describe("MCP OAuth in the data plane", () => {
     expect((await identity(`${origin}/mcp/company`)).status).toBe(401);
     expect((await identity(`${origin}/mcp`)).status).toBe(401);
 
-    // A hostname the installation does not list is no resource of it.
-    const unlisted = new URL(auth.url, origin);
-    unlisted.searchParams.set("resource", "https://other-mcp.example.org/mcp");
-    const refused = await send(unlisted.pathname + unlisted.search);
-    expect(refused.status).toBe(303);
+    // A hostname the installation does not list, or another spelling of a listed one, is no
+    // resource of it.
+    for (const other of [
+      "https://other-mcp.example.org/mcp",
+      "https://company-mcp.example.org:443/mcp",
+      "https://company-mcp.example.org/mcp/",
+    ]) {
+      const unlisted = new URL(auth.url, origin);
+      unlisted.searchParams.set("resource", other);
+      const refused = await send(unlisted.pathname + unlisted.search);
+      expect(refused.status, other).toBe(303);
 
-    expect(
-      new URL(z.string().parse(refused.headers.get("location"))).searchParams.get("error"),
-    ).toBe("invalid_target");
+      expect(
+        new URL(z.string().parse(refused.headers.get("location"))).searchParams.get("error"),
+      ).toBe("invalid_target");
+    }
   });
 
   it("connects through an organization's own address without choosing the organization", async () => {

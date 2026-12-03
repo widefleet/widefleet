@@ -22,8 +22,6 @@ export const readMcpConfiguration = (environment: ParentEnvironment) => {
     ),
   );
 
-  if (hostnames.has(url.origin)) throw new Error("An MCP hostname repeats the MCP origin");
-
   return { issuer: url.origin, resource: `${url.origin}/mcp`, hostnames };
 };
 
@@ -35,10 +33,13 @@ type McpLocation = NonNullable<ReturnType<typeof readMcpConfiguration>>;
  * organization's address skips choosing the organization, and its tokens serve only there.
  */
 export const mcpResourceSlug = (location: McpLocation, resource: string) => {
-  const url = URL.parse(resource);
+  // Only the exact address the hostname's metadata names; the token's audience keeps this value.
+  const origin = URL.parse(resource)?.origin;
 
   const named =
-    url && url.href === `${url.origin}/mcp` ? location.hostnames.get(url.origin) : undefined;
+    origin && resource === `${origin}/mcp` && origin !== location.issuer
+      ? location.hostnames.get(origin)
+      : undefined;
 
   if (named) return named;
 
