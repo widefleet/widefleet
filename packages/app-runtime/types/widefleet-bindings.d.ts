@@ -114,14 +114,15 @@ declare global {
     >;
   }
 
-  /**
-   * The signed-in person behind a request or a call to the app's API. `subject` is the same ID
-   * as the user's `id` in the app's pages and in WIDEFLEET_DIRECTORY.
-   */
+  /** The signed-in person behind a request or a call to the app's API. */
   interface WidefleetCaller {
-    issuer: string;
-    subject: string;
+    /** The person's ID, as the user's `id` in the app's pages and in WIDEFLEET_DIRECTORY. */
+    id: string;
     name: string;
+    /** The sign-in that verified the person. */
+    issuer: string;
+    /** The same value as `id`, kept for apps that read it. */
+    subject: string;
   }
 
   /** The person's answer to one of a method's questions. */

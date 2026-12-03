@@ -10,7 +10,7 @@ import { readAuthConfiguration } from "@platform/auth-proxy/worker";
 import { z } from "zod";
 import { requireOrganizationAvailability } from "./availability.ts";
 import { appTarget } from "./service-target.ts";
-import { signAppCaller } from "./app-caller.ts";
+import { callerProps, signAppCaller } from "./app-caller.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import { executionOptions } from "./execution-limits.ts";
@@ -39,7 +39,7 @@ export const userConnection = (
 
     const stub = worker.getEntrypoint(userConnectionEntrypoint, {
       ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
-      props: { caller, appCaller: proof },
+      props: { caller: callerProps(caller), appCaller: proof },
     });
 
     return invokeApp(stub, method, args);

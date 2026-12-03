@@ -2545,8 +2545,16 @@ export default { async fetch(request, env, ctx) {
           metadata: metadata(["default"], true),
           capabilities: { RELAY: grant(relayId, "Relay") },
         });
-        const alice = { issuer: identityIssuer, subject: "pairwise-subject", name: "Example User" };
-        const bob = { ...alice, subject: "bob" };
+
+        // Apps receive the person's ID as `id`, and the same value as `subject`.
+        const alice = {
+          id: "pairwise-subject",
+          issuer: identityIssuer,
+          subject: "pairwise-subject",
+          name: "Example User",
+        };
+
+        const bob = { ...alice, id: "bob", subject: "bob" };
 
         const calls = await Promise.all(
           Array.from({ length: 8 }, async (_, index) => {
@@ -2629,7 +2637,7 @@ export default { async fetch(request, env, ctx) {
       const response = await request("/identity/who?user=bob");
       expect(response.status, await response.clone().text()).toBe(200);
       expect(await response.json()).toEqual({
-        caller: { issuer: identityIssuer, subject: "bob", name: "Example User" },
+        caller: { id: "bob", issuer: identityIssuer, subject: "bob", name: "Example User" },
         marker: "private-field",
       });
     });
@@ -2907,7 +2915,12 @@ export default { async fetch(request, env, ctx) {
       expect(response.status, await response.clone().text()).toBe(200);
       expect(await response.json()).toEqual({
         values: ["async", "arrow", "sync"],
-        caller: { issuer: identityIssuer, subject: "pairwise-subject", name: "Example User" },
+        caller: {
+          id: "pairwise-subject",
+          issuer: identityIssuer,
+          subject: "pairwise-subject",
+          name: "Example User",
+        },
       });
 
       await publish(sourceId, source, "v1", {

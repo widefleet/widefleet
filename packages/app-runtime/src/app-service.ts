@@ -7,7 +7,7 @@ import { servingApp } from "./hosts.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
-import { signAppCaller, verifyAppCaller } from "./app-caller.ts";
+import { callerProps, signAppCaller, verifyAppCaller } from "./app-caller.ts";
 import { answeredInput, requestedInput } from "./service-input.ts";
 import { askPerson } from "./app-questions.ts";
 import { askMcpRun } from "./mcp-runs.ts";
@@ -62,7 +62,7 @@ export class AppService extends WorkerEntrypoint<
     const worker = appWorker(app, this.env, this.ctx);
 
     const props = {
-      caller: assertion?.caller ?? null,
+      caller: assertion ? callerProps(assertion.caller) : null,
       // Each hop has a new audience, but never extends the original login delegation.
       appCaller: assertion
         ? await signAppCaller(
