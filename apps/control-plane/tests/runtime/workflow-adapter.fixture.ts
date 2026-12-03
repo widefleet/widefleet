@@ -72,6 +72,7 @@ export class AppWorkflow extends WorkflowEntrypoint {
       await step.do('first', () => record('first', null));
       return step.do(event.payload.name, () => this.env.OBSERVE.record(id, 'named'));
     }
+    if (mode === 'props') return this.ctx.props;
     if (mode === 'output') return step.do('output', async () => ({ integer: 42n, map: new Map([['key', 7]]) }));
     if (mode === 'resources') {
       await step.do('persist', async () => {

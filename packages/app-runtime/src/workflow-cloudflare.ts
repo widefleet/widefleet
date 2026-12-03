@@ -113,10 +113,11 @@ export class CloudflareAppWorkflow extends WorkflowEntrypoint<ParentEnvironment,
     );
 
     const result = await worker
-      .getEntrypoint<WorkflowRunner>(
-        "WorkflowRunner",
-        executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "workflow"),
-      )
+      // A Workflow has no person or calling app behind it, like other background events.
+      .getEntrypoint<WorkflowRunner>("WorkflowRunner", {
+        ...executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "workflow"),
+        props: { caller: null, callerApp: null },
+      })
       .run(
         appEvent(start, event.timestamp),
         new CloudflareWorkflowSteps(
