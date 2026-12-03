@@ -437,7 +437,7 @@ pub async fn prepare(
         ));
     }
     if packages.runtime.schedules != Some(1)
-        && current.iter().any(|app| {
+        && current.iter().chain(retained.iter()).any(|app| {
             app.artifact.metadata.worker.bindings.iter().any(
                 |binding| matches!(binding, Binding::Workflow { schedules, .. } if !schedules.is_empty()),
             )

@@ -601,13 +601,16 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
         try {
           await this.startScheduled(app, occurrence);
         } catch (cause) {
-          // A suspended organization skips the occurrence instead of starting it later.
-          if (!(cause instanceof WorkflowAdmissionError)) failed.push(occurrence);
-          reportRuntimeException(cause, this.env, {
-            operation: "workflow_schedule",
-            appId: app.appId,
-            deploymentId: app.deploymentId,
-          });
+          // Retried until a later occurrence replaces it. While the organization
+          // is suspended, this works like downtime.
+          failed.push(occurrence);
+
+          if (!(cause instanceof WorkflowAdmissionError))
+            reportRuntimeException(cause, this.env, {
+              operation: "workflow_schedule",
+              appId: app.appId,
+              deploymentId: app.deploymentId,
+            });
         }
       }
 
@@ -654,7 +657,8 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       },
     });
   }
-  // Removes scheduled entries past native retention, oldest first, a page per alarm.
+  // Removes finished scheduled instances past native retention, oldest first,
+  // a page per alarm. Instances started with a chosen ID stay.
   private async expire(schedules: Omit<Occurrence, "at">[], now: number) {
     for (const workflow of new Set(schedules.map((schedule) => schedule.workflow))) {
       const prefix = key(workflow, scheduledPrefix);
@@ -665,7 +669,20 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
         limit: 100,
       });
 
-      for (const [name, record] of records) await this.remove(name, record);
+      for (const [name, record] of records) {
+        if (!record.start.schedule) continue;
+        let status;
+
+        try {
+          ({ status } = await this.readStatus(record));
+        } catch (error) {
+          if (!missing(error)) throw error;
+          status = "expired";
+        }
+
+        if (["complete", "errored", "terminated", "unknown", "expired"].includes(status))
+          await this.remove(name, record);
+      }
     }
   }
   purge() {
