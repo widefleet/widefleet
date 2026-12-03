@@ -1,6 +1,6 @@
 {
   "name": "internal-app-platform",
-  "version": "0.7.23",
+  "version": "0.7.24",
   "private": true,
   "license": "MIT",
   "type": "module",
