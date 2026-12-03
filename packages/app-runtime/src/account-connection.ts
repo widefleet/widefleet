@@ -111,17 +111,15 @@ ${links}
   });
 };
 
-// Once the person has left for the new tab and comes back, the frame reopens the app, which
-// then finds the account connected. Clients that report neither event keep the back link.
+// When the person comes back to the frame, such as from the new tab, it reopens the app, which
+// either finds the account connected or sends them here again. Clients that report neither event
+// keep the back link.
 const returnOnFocus = `const destination = document.querySelector(".secondary").href;
-let opened = false;
 let away = false;
-document.querySelector(".primary").addEventListener("click", () => { opened = true; });
-const leave = () => { if (opened) away = true; };
 const back = () => { if (away && document.visibilityState === "visible") location.replace(destination); };
-addEventListener("blur", leave);
+addEventListener("blur", () => { away = true; });
 addEventListener("focus", back);
-document.addEventListener("visibilitychange", () => (document.hidden ? leave() : back()));`;
+document.addEventListener("visibilitychange", () => (document.hidden ? (away = true) : back()));`;
 
 /**
  * Account providers refuse to show their sign-in inside a frame, such as an app embedded in
@@ -203,7 +201,7 @@ export const connectAccount = async (
     return newTabPage(request, destination, person, frameAncestors);
 
   // A new tab from a frame ends on its own page, and connects only the person from the frame.
-  const fromFrame = url.searchParams.has(returnParameter);
+  const fromFrame = url.searchParams.has(callerParameter);
 
   if (fromFrame && url.searchParams.has(doneParameter)) return donePage(request);
 
