@@ -112,6 +112,12 @@ Every method returns a `status`:
 Inputs and selections are checked against the service's schema before anything
 is sent.
 
+The person connects at `connectUrl` and returns to the page they came from. When
+a page cannot work without the connection, send the browser there with
+`location.replace(connectUrl)`. When only part of the page needs it, show
+`connectUrl` as a link in that place. Inside an embedding such as Microsoft
+Teams, connecting continues in a new tab.
+
 ## Approve changes
 
 Reading never asks. Methods that change data ask the person first, according to
