@@ -5,6 +5,7 @@
   import * as Field from "@platform/ui/field";
   import InputField from "../input-form/InputField.svelte";
   import { answerValue, initialValue, type FieldValue } from "../input-form/fields.ts";
+  import { messageParts } from "./message.ts";
 
   let {
     inputRequests,
@@ -32,6 +33,9 @@
       ),
     ),
   );
+
+  // One question shows its fields in the bar with the buttons.
+  const single = $derived(Object.keys(inputRequests).length === 1);
 
   const asksForInput = $derived(
     Object.values(inputRequests).some(
@@ -62,13 +66,31 @@
 
   $effect(() => {
     dialog?.showModal();
+    // Start at the first field or button, not at a long input that scrolls and so takes focus first.
+    dialog?.querySelector<HTMLElement>("input, select, button")?.focus();
   });
 </script>
+
+{#snippet inputs(name: string, request: InputRequest)}
+  {#if Object.keys(request.requestedSchema.properties).length > 0}
+    <Field.Group>
+      {#each Object.entries(request.requestedSchema.properties) as [field, schema] (field)}
+        <InputField
+          id={key(name, field)}
+          name={field}
+          field={schema}
+          required={request.requestedSchema.required?.includes(field) ?? false}
+          bind:value={values[key(name, field)]}
+        />
+      {/each}
+    </Field.Group>
+  {/if}
+{/snippet}
 
 <dialog
   bind:this={dialog}
   aria-labelledby="widefleet-question-title"
-  class="bg-background text-foreground m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-auto rounded-xl border p-5 shadow-lg backdrop:bg-black/40"
+  class="bg-background text-foreground m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-auto rounded-xl border p-0 shadow-lg backdrop:bg-black/40"
   oncancel={(event) => {
     // Escape dismisses the question without answering it.
     event.preventDefault();
@@ -76,36 +98,47 @@
   }}
 >
   <form
-    class="flex flex-col gap-5"
+    class="flex flex-col"
     onsubmit={(event) => {
       event.preventDefault();
       reply("accept");
     }}
   >
-    <p id="widefleet-question-title" class="text-muted-foreground text-xs font-medium">Widefleet</p>
-    {#each Object.entries(inputRequests) as [name, request] (name)}
-      <Field.Set>
-        <Field.Description class="text-foreground text-sm whitespace-pre-wrap"
-          >{request.message}</Field.Description
-        >
-        {#if Object.keys(request.requestedSchema.properties).length > 0}
-          <Field.Group>
-            {#each Object.entries(request.requestedSchema.properties) as [field, schema] (field)}
-              <InputField
-                id={key(name, field)}
-                name={field}
-                field={schema}
-                required={request.requestedSchema.required?.includes(field) ?? false}
-                bind:value={values[key(name, field)]}
-              />
-            {/each}
-          </Field.Group>
-        {/if}
-      </Field.Set>
-    {/each}
-    <div class="flex justify-end gap-2">
-      <Button type="button" variant="outline" onclick={() => reply("decline")}>Decline</Button>
-      <Button type="submit">{asksForInput ? "Submit" : "Confirm"}</Button>
+    <!-- What the question is about above, what the person decides in the bar below. -->
+    <div class="flex flex-col gap-5 p-5">
+      <p id="widefleet-question-title" class="text-muted-foreground text-xs font-medium">
+        Widefleet
+      </p>
+      {#each Object.entries(inputRequests) as [name, request] (name)}
+        <div class="flex flex-col gap-5">
+          {#each messageParts(request.message) as part, index (index)}
+            {#if part.type === "text"}
+              <p class="text-sm whitespace-pre-wrap">{part.text}</p>
+            {:else}
+              <div class="flex flex-col gap-1.5">
+                <p class="text-muted-foreground text-xs">{part.label}</p>
+                <pre
+                  class="bg-background max-h-52 overflow-auto rounded-lg border px-3 py-2.5 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{part.json}</pre>
+              </div>
+            {/if}
+          {/each}
+          <!-- Several questions keep their fields next to their own message. -->
+          {#if !single}
+            {@render inputs(name, request)}
+          {/if}
+        </div>
+      {/each}
+    </div>
+    <div class="bg-muted/50 flex flex-col gap-5 border-t p-5">
+      {#if single}
+        {#each Object.entries(inputRequests) as [name, request] (name)}
+          {@render inputs(name, request)}
+        {/each}
+      {/if}
+      <div class="flex justify-end gap-2">
+        <Button type="button" variant="outline" onclick={() => reply("decline")}>Decline</Button>
+        <Button type="submit">{asksForInput ? "Submit" : "Confirm"}</Button>
+      </div>
     </div>
   </form>
 </dialog>
