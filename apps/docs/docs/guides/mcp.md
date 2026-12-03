@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services from Claude and other MCP clients.
-lastModified: 2026-11-18
+lastModified: 2026-12-03
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
@@ -14,19 +14,27 @@ Self-hosted installations need Widefleet **0.7.6 or newer** with
 
 ## Connect your client
 
-Add a remote MCP server with your installation's address:
+Add a remote MCP server with your organization's address. **Connect your AI
+assistant** in Widefleet shows it, or build it from your organization's name in
+its Widefleet address:
 
-| Installation    | Server address                                                        |
-| --------------- | --------------------------------------------------------------------- |
-| Widefleet Cloud | `https://mcp.widefleet.app/mcp`                                       |
-| Self-hosted     | `https://mcp.APP_DOMAIN/mcp`, e.g. `https://mcp.apps.example.com/mcp` |
+| Installation    | Server address                                                                          |
+| --------------- | --------------------------------------------------------------------------------------- |
+| Widefleet Cloud | `https://mcp.widefleet.app/mcp/ORGANIZATION`                                            |
+| Self-hosted     | `https://mcp.APP_DOMAIN/mcp/ORGANIZATION`, e.g. `https://mcp.apps.example.com/mcp/acme` |
 
-The client opens the Widefleet connection page in your browser:
+The client opens your organization's connection page in your browser. Choose
+**Continue with** your organization's sign-in and sign in with your company account.
+
+The address without an organization, such as `https://mcp.widefleet.app/mcp`,
+lets you choose one when you connect:
 
 - If you are already signed in to an app, choose **Continue as** your account and organization.
-- Otherwise choose **Google** or **Microsoft** and sign in with your company account.
+- Otherwise enter your work email and sign in with your company account.
   If the account belongs to several organizations, select one.
 - If your organization signs in with another provider, choose **Continue with Widefleet**.
+
+Organization addresses need Widefleet releases after 0.7.23.
 
 The client then shows Widefleet as connected. Ask it which Widefleet services are
 available to you to check the connection.
