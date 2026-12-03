@@ -40,7 +40,7 @@ Keep this variable set for subsequent commands, including `widefleet logout`. Th
 
 - Edit `src/routes` to build your app. Read `locals.user` in server loads and handlers, or `getRequestEvent().locals.user` in remote functions; the server hook validates the platform identity headers.
 - The notes example reads and saves through the remote functions in `src/lib/notes.remote.ts`. `vite.config.ts` enables SvelteKit's `experimental.remoteFunctions` and Svelte's `experimental.async` for them. A shared note appears at once and is marked until the server confirms it; if it cannot be saved, it returns to the form. The browser reduces photos larger than 1600 pixels to JPEG before uploading them.
-- Declare D1, R2, KV, cron schedules, static assets and plain text variables in `wrangler.jsonc`. Resource names remain stable across deployments. The initial names are isolated per app.
+- Declare D1, R2, KV, static assets and plain text variables in `wrangler.jsonc`. Resource names remain stable across deployments. The initial names are isolated per app.
 - `src/worker.ts` is the Worker entry. It serves the SvelteKit app, which adapter-cloudflare builds to `build/sveltekit.js` as configured in `tools/sveltekit.wrangler.jsonc`, and exports the app's API from `src/service.ts`. The CLI bundles it into a single Worker module. The CLI validates configuration before uploading.
 - Agents and other apps call the methods of `Notes` in `src/service.ts`. Widefleet publishes them with their TSDoc comments; see [app services](https://widefleet.com/docs/guides/app-services).
 - Use `locals.user` for the platform's authenticated identity. The platform handles login, strips cookies from app requests and removes `Set-Cookie` from app responses.
@@ -62,13 +62,11 @@ widefleet migrations apply DB
 
 ## Storage and background handlers
 
-Resources are created only when declared in `wrangler.jsonc`. Equal resource names in different apps/previews stay isolated. `d1_databases`, `r2_buckets`, `kv_namespaces` and `triggers.crons` use Wrangler-style configuration. Keep identifiers stable to keep using the same data. Removing a binding does not migrate or erase its native data.
+Resources are created only when declared in `wrangler.jsonc`. Equal resource names in different apps/previews stay isolated. `d1_databases`, `r2_buckets` and `kv_namespaces` use Wrangler-style configuration. Keep identifiers stable to keep using the same data. Removing a binding does not migrate or erase its native data.
 
 Use the normal D1, R2 and KV APIs from `env`. The dynamic runtime's adapters preserve D1 prepared statements/batches/sessions, R2 metadata/ranges/multipart operations, and KV text/JSON/bytes/metadata/listing. See [runtime compatibility](https://widefleet.com/docs/reference/runtime-compatibility) for supported methods and streaming behavior.
 
-To handle `scheduled(controller, env, ctx)`, export a default object from `src/worker.ts` that adds it to the SvelteKit handler. The platform forwards `waitUntil` and `noRetry`.
-
-For App Workflows, declare `workflows` entries with `binding`, `name` and `class_name`, and export the corresponding `WorkflowEntrypoint` classes from `src/worker.ts`. Use `widefleet workflows --help` for management commands. User-defined Durable Object namespaces remain outside the dynamic app contract.
+For App Workflows, declare `workflows` entries with `binding`, `name` and `class_name`, and export the corresponding `WorkflowEntrypoint` classes from `src/worker.ts`. To start instances on a schedule, add cron expressions as `schedules` to the entry; see [Workflow schedules](https://widefleet.com/docs/guides/workflows#run-a-workflow-on-a-schedule). Use `widefleet workflows --help` for management commands. User-defined Durable Object namespaces remain outside the dynamic app contract.
 
 Apps run as Dynamic Workers on the shared fleet. Code rollback retains current data. Runtime updates are managed separately by the operator. External network access requires an explicit platform grant; the backend and browser have separate lists.
 
