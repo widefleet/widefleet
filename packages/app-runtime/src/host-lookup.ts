@@ -1,4 +1,5 @@
 import { publishedApp, publishedHost } from "@platform/contracts";
+import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import { hostLocation, type HostRecord } from "./host-protocol.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 
@@ -15,19 +16,26 @@ export class HostUnavailable extends Error {
 
 export type HostEnvironment = Pick<
   ParentEnvironment,
-  "WIDEFLEET_PACKAGES" | "WIDEFLEET_HOSTS" | "WIDEFLEET_HOST_LOCATION"
+  "WIDEFLEET_PACKAGES" | "WIDEFLEET_HOSTS" | "WIDEFLEET_HOST_LOCATION" | "WIDEFLEET_JURISDICTION"
 >;
 
 // Every caller passes the same hint, so a lookup that reaches a hostname
 // before its first activation places the object where activation would.
+// A jurisdiction bounds the placement itself, so only a configured hint applies there.
 export const authority = (
   namespace: NonNullable<HostEnvironment["WIDEFLEET_HOSTS"]>,
   environment: HostEnvironment,
   hostname: string,
-) =>
-  namespace.getByName(hostname, {
-    locationHint: hostLocation.default("weur").parse(environment.WIDEFLEET_HOST_LOCATION),
-  });
+) => {
+  const locationHint =
+    hostLocation.optional().parse(environment.WIDEFLEET_HOST_LOCATION) ??
+    (environment.WIDEFLEET_JURISDICTION ? undefined : "weur");
+
+  return inJurisdiction(namespace, environment.WIDEFLEET_JURISDICTION).getByName(
+    hostname,
+    locationHint ? { locationHint } : {},
+  );
+};
 
 const versionKey = (appId: string, version: string) => `versions/${appId}/${version}.json`;
 

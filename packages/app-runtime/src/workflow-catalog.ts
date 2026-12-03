@@ -10,6 +10,7 @@ import {
   workflowRestartOptions,
   workflowRestartFrom,
 } from "@platform/contracts";
+import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import { z } from "zod";
 import { servingApp } from "./hosts.ts";
 import { OrganizationSuspended, requireOrganizationAvailability } from "./availability.ts";
@@ -103,9 +104,10 @@ const missing = (cause: unknown) =>
 class WorkflowAdmissionError extends Error {}
 
 export const workflowCatalog = (environment: ParentEnvironment, appId: string) =>
-  environment.WIDEFLEET_WORKFLOW_CATALOG.get(
-    environment.WIDEFLEET_WORKFLOW_CATALOG.idFromName(appId),
-  );
+  inJurisdiction(
+    environment.WIDEFLEET_WORKFLOW_CATALOG,
+    environment.WIDEFLEET_JURISDICTION,
+  ).getByName(appId);
 
 export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
   protected createNative(

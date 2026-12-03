@@ -5,16 +5,32 @@ import {
 } from "../src/lib/server/cloudflare-provisioning.ts";
 import { hostedResourceNames, type hostedInstallation } from "./hosted-configuration.ts";
 
+// Cloudflare fixes a resource's jurisdiction when it creates it. An installation whose
+// resources exist elsewhere would start over with empty ones, so a deployment checks
+// this before it changes anything.
+export const checkHostedJurisdiction = async (
+  installation: z.infer<typeof hostedInstallation>,
+  cloudflare: ReturnType<typeof createCloudflareProvisioner>,
+) => {
+  const deployed = await cloudflare.readNamespace(hostedResourceNames(installation).auth);
+
+  if (deployed && deployed.jurisdiction !== installation.jurisdiction)
+    throw new Error(
+      `The installation's resources are ${deployed.jurisdiction ? `in the ${deployed.jurisdiction} jurisdiction` : "not in a jurisdiction"}. Choose its jurisdiction before the first deployment.`,
+    );
+};
+
 export const provisionHostedResources = async (
   installation: z.infer<typeof hostedInstallation>,
   cloudflare: ReturnType<typeof createCloudflareProvisioner>,
   wrangler: (args: string[]) => Promise<void>,
 ) => {
   const names = hostedResourceNames(installation);
+  const restricted = installation.jurisdiction ? ["--jurisdiction", installation.jurisdiction] : [];
 
   try {
     await cloudflare.call("get R2 bucket", () =>
-      cloudflare.client.r2.buckets.get(names.artifacts, cloudflare.account),
+      cloudflare.client.r2.buckets.get(names.artifacts, cloudflare.buckets),
     );
   } catch (error) {
     if (!(error instanceof CloudflareApiError) || error.status !== 404) throw error;
@@ -23,8 +39,7 @@ export const provisionHostedResources = async (
       "bucket",
       "create",
       names.artifacts,
-      "--location",
-      installation.storageLocation,
+      ...(installation.storageLocation ? ["--location", installation.storageLocation] : restricted),
     ]);
   }
 
@@ -32,7 +47,7 @@ export const provisionHostedResources = async (
     const existing = await cloudflare.findNamespace(name);
 
     if (existing) return existing;
-    await wrangler(["kv", "namespace", "create", name, "--no-update-config"]);
+    await wrangler(["kv", "namespace", "create", name, ...restricted, "--no-update-config"]);
 
     return cloudflare.findNamespace(name);
   };

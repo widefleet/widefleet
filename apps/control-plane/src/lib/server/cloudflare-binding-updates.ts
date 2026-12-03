@@ -76,7 +76,8 @@ export const updateCloudflareBindings = async (
         (resource.type === "d1"
           ? (existing.database_id ?? existing.id) === resource.id
           : resource.type === "r2_bucket"
-            ? existing.bucket_name === resource.bucket_name && !existing.jurisdiction
+            ? existing.bucket_name === resource.bucket_name &&
+              existing.jurisdiction === resource.jurisdiction
             : resource.type === "kv_namespace"
               ? existing.namespace_id === resource.namespace_id && !existing.jurisdiction
               : resource.type === "queue"

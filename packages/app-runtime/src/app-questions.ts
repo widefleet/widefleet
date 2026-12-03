@@ -8,6 +8,7 @@ import {
   type InputRequest,
   type PageQuestion,
 } from "@platform/contracts";
+import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 
@@ -190,7 +191,7 @@ export class AppQuestions extends DurableObject<ParentEnvironment> {
 }
 
 const questions = (environment: ParentEnvironment, appId: string, person: Person) =>
-  environment.WIDEFLEET_APP_QUESTIONS.getByName(
+  inJurisdiction(environment.WIDEFLEET_APP_QUESTIONS, environment.WIDEFLEET_JURISDICTION).getByName(
     JSON.stringify([appId, person.issuer, person.subject]),
   );
 

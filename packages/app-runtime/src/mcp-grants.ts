@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import type { ParentEnvironment } from "./types.ts";
 
 // The OAuth library keeps each grant's current and previous refresh token in
@@ -245,7 +246,10 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
 // remain in KV.
 export const mcpOAuthStorage = (environment: ParentEnvironment) => {
   const kv = environment.AUTH_CONFIG;
-  const objects = environment.WIDEFLEET_MCP_GRANTS;
+
+  const objects =
+    environment.WIDEFLEET_MCP_GRANTS &&
+    inJurisdiction(environment.WIDEFLEET_MCP_GRANTS, environment.WIDEFLEET_JURISDICTION);
 
   if (!objects) return kv;
   const object = (owner: string) => objects.get(objects.idFromName(owner));

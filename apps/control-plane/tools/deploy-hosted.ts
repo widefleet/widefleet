@@ -30,7 +30,7 @@ import {
   hostedResourceNames,
   readHostedInstallation,
 } from "./hosted-configuration.ts";
-import { provisionHostedResources } from "./hosted-resources.ts";
+import { checkHostedJurisdiction, provisionHostedResources } from "./hosted-resources.ts";
 import {
   initializeCloudflareInstallation,
   type InitializationPlatform,
@@ -177,6 +177,7 @@ const cloudflare = createCloudflareProvisioner({
   accountId: secrets.CLOUDFLARE_ACCOUNT_ID,
   token: secrets.CLOUDFLARE_API_TOKEN,
   runtimeName: names.runtime,
+  jurisdiction: installation.jurisdiction,
 });
 
 const childEnvironment = {
@@ -244,6 +245,7 @@ let proxy: Awaited<ReturnType<typeof getPlatformProxy<InitializationPlatform>>> 
 
 try {
   console.info(`Preparing Hosted installation ${installation.name}`);
+  await checkHostedJurisdiction(installation, cloudflare);
   await migrate(database.db, { migrationsFolder: resolve(controlDirectory, "migrations") });
   const initialized = await initializeCloudflareRuntime(database.db);
 
@@ -333,6 +335,7 @@ try {
               path,
               "--content-type",
               contentType,
+              ...(installation.jurisdiction ? ["--jurisdiction", installation.jurisdiction] : []),
               "--remote",
             ]);
           },

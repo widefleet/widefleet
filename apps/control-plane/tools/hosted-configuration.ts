@@ -6,6 +6,7 @@ import { parseConfigFileTextToJson } from "typescript";
 import { z } from "zod";
 import { executionLimits } from "@platform/app-runtime/execution-limits";
 import { hostLocation } from "@platform/app-runtime/hosts";
+import { jurisdiction } from "@platform/contracts/jurisdiction";
 import { runtimeConfigurationSchema } from "../src/lib/server/config.ts";
 import type { Configuration } from "../src/lib/server/config.ts";
 
@@ -27,14 +28,23 @@ export const hostedInstallation = z
       .optional(),
     // The R2 location hint for app artifacts, which the runtime reads when it loads a version.
     // Without it, Cloudflare places the bucket near whoever creates it, such as a CI runner.
-    storageLocation: z.enum(["wnam", "enam", "weur", "eeur", "apac", "oc"]),
+    // A jurisdiction places the bucket instead.
+    storageLocation: z.enum(["wnam", "enam", "weur", "eeur", "apac", "oc"]).optional(),
     // Where each hostname's publication record is placed, which the runtime reads on every
-    // app request. Place it near most app users; the runtime uses `weur` without it.
+    // app request. Place it near most app users; the runtime uses `weur` without it, unless the
+    // installation has a jurisdiction.
     hostLocation: hostLocation.optional(),
+    // Where the installation's resources store and process data. Cloudflare sets a resource's
+    // jurisdiction when it creates the resource, so choose it before the first deployment.
+    jurisdiction: jurisdiction.optional(),
   })
   .refine(
     (value) => value.appDomain === value.appZone || value.appDomain.endsWith(`.${value.appZone}`),
     "The app domain must belong to the configured zone",
+  )
+  .refine(
+    (value) => (value.storageLocation === undefined) !== (value.jurisdiction === undefined),
+    "Choose either a storage location or a jurisdiction",
   );
 
 export const readHostedInstallation = async (path: string) =>
@@ -43,9 +53,9 @@ export const readHostedInstallation = async (path: string) =>
 export const hostedResourceNames = (installation: z.infer<typeof hostedInstallation>) => ({
   runtime: `${installation.name}-app-runtime`,
   controlPlane: `${installation.name}-control-plane`,
-  // Cloudflare honors a location hint only when a bucket name is first created, so the
+  // Cloudflare honors a location only when a bucket name is first created, so the
   // location is part of the name and a new location gets a new bucket.
-  artifacts: `${installation.name}-artifacts-${installation.storageLocation}`,
+  artifacts: `${installation.name}-artifacts-${installation.jurisdiction ?? installation.storageLocation}`,
   auth: `${installation.name}-auth`,
   pictures: `${installation.name}-user-pictures`,
   // The app builder runs once per build phase, so each phase has its own isolate.
@@ -182,10 +192,13 @@ export const hostedConfigurations = async (
     fileURLToPath(new URL("../../../packages/app-ci/", import.meta.url)),
   );
 
+  const restricted = installation.jurisdiction ? { jurisdiction: installation.jurisdiction } : {};
+
   const workflows = (base: typeof runtime) =>
     base.workflows.map((workflow) => ({
       ...workflow,
       name: workflow.name.replace(/^widefleet-/, `${installation.name}-`),
+      ...restricted,
     }));
 
   const service = {
@@ -207,6 +220,9 @@ export const hostedConfigurations = async (
   if (installation.hostLocation)
     executionVariables["WIDEFLEET_HOST_LOCATION"] = installation.hostLocation;
 
+  if (installation.jurisdiction)
+    executionVariables["WIDEFLEET_JURISDICTION"] = installation.jurisdiction;
+
   if (installation.emailFrom) {
     emailBindings.send_email = [
       { name: "EMAIL", allowed_sender_addresses: [installation.emailFrom] },
@@ -224,7 +240,7 @@ export const hostedConfigurations = async (
         { binding: "AUTH_CONFIG", id: ids.auth },
         { binding: "USER_PICTURES", id: ids.pictures },
       ],
-      r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: names.artifacts }],
+      r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: names.artifacts, ...restricted }],
       workflows: workflows(runtime),
       // Retain bindings provisioned by app deployments. This overrides Wrangler's
       // default keep_bindings, so secrets must be included explicitly as well.
@@ -278,7 +294,7 @@ export const hostedConfigurations = async (
       ...emailBindings,
       hyperdrive: [{ binding: "HYPERDRIVE", id: installation.hyperdriveId }],
       kv_namespaces: [{ binding: "AUTH_CONFIG", id: ids.auth }],
-      r2_buckets: [{ binding: "ARTIFACTS", bucket_name: names.artifacts }],
+      r2_buckets: [{ binding: "ARTIFACTS", bucket_name: names.artifacts, ...restricted }],
       ...(installation.placementRegion && { placement: { region: installation.placementRegion } }),
       ...controlOverrides,
       vars: {
@@ -288,6 +304,7 @@ export const hostedConfigurations = async (
         PLATFORM_URL: installation.platformUrl,
         APP_DOMAIN: installation.appDomain,
         WIDEFLEET_QUEUES: String(installation.queues),
+        ...(installation.jurisdiction && { CLOUDFLARE_JURISDICTION: installation.jurisdiction }),
         LOGIN_CODE_DELIVERY: loginCodeDelivery,
         ...emailVariables,
         ...z.record(z.string(), z.json()).optional().parse(controlOverrides["vars"]),
@@ -295,7 +312,15 @@ export const hostedConfigurations = async (
     },
     builder: { ...builder, account_id: ids.account, name: names.builder },
     documenter: { ...builder, account_id: ids.account, name: names.documenter },
-    ci: { ...ci, account_id: ids.account, name: names.ci },
+    ci: {
+      ...ci,
+      account_id: ids.account,
+      name: names.ci,
+      vars: {
+        ...ci.vars,
+        ...(installation.jurisdiction && { WIDEFLEET_JURISDICTION: installation.jurisdiction }),
+      },
+    },
     initialize: await hostedInitializationConfiguration(installation, ids.account),
   };
 };

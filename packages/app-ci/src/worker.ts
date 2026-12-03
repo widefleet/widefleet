@@ -11,6 +11,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { sourceCredential } from "@platform/contracts";
 import { dependencyFileLimits, type dependencyFiles } from "@platform/contracts";
+import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import {
   ciBuildRequest,
   ciBuildResult,
@@ -45,6 +46,8 @@ const instant = z.number().nonnegative();
 
 interface Env {
   BUILDS: DurableObjectNamespace<BuildSandbox>;
+  // The installation's jurisdiction, where builds run.
+  WIDEFLEET_JURISDICTION?: string;
 }
 
 interface OutboundProps {
@@ -678,24 +681,29 @@ export class BuildSandbox extends DurableObject<Env> {
 
 /** The control plane's interface to the CI, by build ID. */
 export class AppCi extends WorkerEntrypoint<Env> {
+  // A build's container runs where its Durable Object runs.
+  #build(id: string) {
+    return inJurisdiction(this.env.BUILDS, this.env.WIDEFLEET_JURISDICTION).getByName(id);
+  }
+
   build(input: z.input<typeof ciBuildRequest>) {
     const request = ciBuildRequest.parse(input);
 
-    return this.env.BUILDS.getByName(request.id).build(request);
+    return this.#build(request.id).build(request);
   }
 
   result(id: string) {
-    return this.env.BUILDS.getByName(id).result();
+    return this.#build(id).result();
   }
 
   lock(input: z.input<typeof ciLockRequest>) {
     const request = ciLockRequest.parse(input);
 
-    return this.env.BUILDS.getByName(request.id).lock(request);
+    return this.#build(request.id).lock(request);
   }
 
   release(id: string) {
-    return this.env.BUILDS.getByName(id).release();
+    return this.#build(id).release();
   }
 }
 

@@ -64,6 +64,7 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
       accountId: configuration.CLOUDFLARE_ACCOUNT_ID,
       token: configuration.CLOUDFLARE_API_TOKEN,
       runtimeName: configuration.APP_RUNTIME_NAME,
+      jurisdiction: bindings.CLOUDFLARE_JURISDICTION,
     },
     transport,
   );

@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builds": "./src/builds.ts",
     "./jsonc": "./src/jsonc.ts",
+    "./jurisdiction": "./src/jurisdiction.ts",
     "./keyring": "./src/keyring.ts"
   },
   "scripts": {

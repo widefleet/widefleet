@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type * as contract from "@platform/contracts";
 import { z } from "zod";
+import { jurisdiction } from "@platform/contracts/jurisdiction";
 
 import { CloudflareApiError, cloudflareCall, createCloudflareClient } from "./cloudflare-client.ts";
 
@@ -10,7 +11,11 @@ const database = z.object({ uuid: z.uuid(), name: z.string() });
 
 const bucket = z.object({ name: z.string() });
 
-const namespace = z.object({ id: z.string(), title: z.string() });
+const namespace = z.object({
+  id: z.string(),
+  title: z.string(),
+  jurisdiction: jurisdiction.nullish().transform((value) => value ?? undefined),
+});
 
 const queue = z.object({ queue_id: z.string(), queue_name: z.string() });
 
@@ -43,18 +48,33 @@ export const cloudflareResource = z.discriminatedUnion("type", [
     entrypoint: z.string(),
   }),
   z.object({ type: z.literal("d1"), name: z.string(), id: z.string() }),
-  z.object({ type: z.literal("r2_bucket"), name: z.string(), bucket_name: z.string() }),
+  z.object({
+    type: z.literal("r2_bucket"),
+    name: z.string(),
+    bucket_name: z.string(),
+    jurisdiction: jurisdiction.optional(),
+  }),
   z.object({ type: z.literal("kv_namespace"), name: z.string(), namespace_id: z.string() }),
   z.object({ type: z.literal("queue"), name: z.string(), queue_name: z.string() }),
 ]);
 
 export const createCloudflareProvisioner = (
-  configuration: { accountId: string; token: string; runtimeName: string },
+  configuration: {
+    accountId: string;
+    token: string;
+    runtimeName: string;
+    jurisdiction?: string | undefined;
+  },
   transport: typeof fetch = fetch,
 ) => {
   const client = createCloudflareClient(configuration.token, transport);
   const account = { account_id: configuration.accountId };
   const call = cloudflareCall;
+  // New resources are created in the installation's jurisdiction.
+  const restricted = jurisdiction.optional().parse(configuration.jurisdiction || undefined);
+  const placement = restricted ? { jurisdiction: restricted } : {};
+  // R2 addresses a bucket by its name within one jurisdiction.
+  const buckets = restricted ? { ...account, "cf-r2-jurisdiction": restricted } : account;
 
   const findDatabase = (name: string) =>
     call("list D1 databases", async () => {
@@ -69,13 +89,15 @@ export const createCloudflareProvisioner = (
       return null;
     });
 
-  const findNamespace = (title: string) =>
+  const readNamespace = (title: string) =>
     call("list KV namespaces", async () => {
       for await (const entry of client.kv.namespaces.list({ ...account, page: 1, per_page: 100 }))
-        if (entry.title === title) return namespace.parse(entry).id;
+        if (entry.title === title) return namespace.parse(entry);
 
       return null;
     });
+
+  const findNamespace = async (title: string) => (await readNamespace(title))?.id ?? null;
 
   const ensureDatabase = async (name: string) => {
     const existing = await findDatabase(name);
@@ -83,7 +105,9 @@ export const createCloudflareProvisioner = (
     if (existing) return existing;
 
     const created = database.parse(
-      await call("create D1 database", () => client.d1.database.create({ ...account, name })),
+      await call("create D1 database", () =>
+        client.d1.database.create({ ...account, name, ...placement }),
+      ),
     );
 
     if (created.name !== name) throw new Error("Cloudflare returned an unexpected database");
@@ -94,7 +118,7 @@ export const createCloudflareProvisioner = (
   const ensureBucket = async (name: string) => {
     try {
       const existing = bucket.parse(
-        await call("get R2 bucket", () => client.r2.buckets.get(name, account)),
+        await call("get R2 bucket", () => client.r2.buckets.get(name, buckets)),
       );
 
       if (existing.name !== name) throw new Error("Cloudflare returned an unexpected bucket");
@@ -102,7 +126,7 @@ export const createCloudflareProvisioner = (
       if (!(error instanceof CloudflareApiError) || error.status !== 404) throw error;
 
       const created = bucket.parse(
-        await call("create R2 bucket", () => client.r2.buckets.create({ ...account, name })),
+        await call("create R2 bucket", () => client.r2.buckets.create({ ...buckets, name })),
       );
 
       if (created.name !== name) throw new Error("Cloudflare returned an unexpected bucket");
@@ -115,7 +139,9 @@ export const createCloudflareProvisioner = (
     if (existing) return existing;
 
     const created = namespace.parse(
-      await call("create KV namespace", () => client.kv.namespaces.create({ ...account, title })),
+      await call("create KV namespace", () =>
+        client.kv.namespaces.create({ ...account, title, ...placement }),
+      ),
     );
 
     if (created.title !== title) throw new Error("Cloudflare returned an unexpected namespace");
@@ -143,7 +169,9 @@ export const createCloudflareProvisioner = (
     if (existing) return existing;
 
     const created = queue.parse(
-      await call("create queue", () => client.queues.create({ ...account, queue_name: name })),
+      await call("create queue", () =>
+        client.queues.create({ ...account, queue_name: name, ...placement }),
+      ),
     );
 
     if (created.queue_name !== name) throw new Error("Cloudflare returned an unexpected queue");
@@ -184,7 +212,7 @@ export const createCloudflareProvisioner = (
         resources.push({ type: "d1", name: native, id: await ensureDatabase(name) });
       } else if (binding.type === "r2_bucket") {
         await ensureBucket(name);
-        resources.push({ type: "r2_bucket", name: native, bucket_name: name });
+        resources.push({ type: "r2_bucket", name: native, bucket_name: name, ...placement });
       } else if (binding.type === "kv_namespace") {
         resources.push({
           type: "kv_namespace",
@@ -216,7 +244,9 @@ export const createCloudflareProvisioner = (
     ensureQueue,
     client,
     account,
+    buckets,
     call,
+    readNamespace,
     findNamespace,
     scope: `${configuration.accountId}/${configuration.runtimeName}`,
     readBindings: async () =>

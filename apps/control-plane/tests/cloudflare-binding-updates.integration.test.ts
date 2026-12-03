@@ -19,6 +19,7 @@ const binding = z.object({
   id: z.string().optional(),
   database_id: z.string().optional(),
   bucket_name: z.string().optional(),
+  jurisdiction: z.string().optional(),
 });
 
 const fixture = () => {
@@ -290,6 +291,28 @@ describe("Durable Cloudflare binding updates", () => {
     expect(cloud.sent).toHaveLength(1);
     expect(independent.sent).toHaveLength(1);
     expect(await state(cloud.create().scope)).toMatchObject({ id: cloud.sent[0] });
+  });
+
+  it("binds a bucket in its jurisdiction and tells it apart from a bucket of the same name", async () => {
+    const cloud = fixture();
+
+    const restricted = cloudflareResource.parse({
+      type: "r2_bucket",
+      name: "FILES",
+      bucket_name: "files",
+      jurisdiction: "eu",
+    });
+
+    await updateCloudflareBindings(environment.database.db, cloud.create(), [restricted]);
+    await updateCloudflareBindings(environment.database.db, cloud.create(), [restricted]);
+    expect(cloud.settings.get("FILES")).toEqual({ ...restricted, type: "r2_bucket" });
+    expect(cloud.sent).toHaveLength(1);
+    await expect(
+      updateCloudflareBindings(environment.database.db, cloud.create(), [
+        cloudflareResource.parse({ type: "r2_bucket", name: "FILES", bucket_name: "files" }),
+      ]),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(cloud.sent).toHaveLength(1);
   });
 
   it("does not overwrite a binding that points at another resource", async () => {

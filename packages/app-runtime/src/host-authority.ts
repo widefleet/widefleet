@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import { importLegacyHost } from "./host-import.ts";
 import {
   hostPublication,
@@ -32,7 +33,12 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
     if (this.ctx.storage.kv.get(recordKey) !== undefined) return;
     const namespace = this.env.WIDEFLEET_HOSTS;
 
-    if (!namespace?.idFromName(hostname).equals(this.ctx.id))
+    if (
+      !namespace ||
+      !inJurisdiction(namespace, this.env.WIDEFLEET_JURISDICTION)
+        .idFromName(hostname)
+        .equals(this.ctx.id)
+    )
       throw new Error("The hostname does not belong to this host authority");
 
     await this.ctx.blockConcurrencyWhile(async () => {
