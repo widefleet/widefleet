@@ -47,6 +47,10 @@ using `deployment.appId` from the result. Then run `widefleet catalog show APP_U
 and check that `description` is set. Details:
 https://widefleet.com/docs/guides/applications.md#show-what-the-app-is-for
 
+To check a deployed app or preview in a browser you control, open the link that
+the Widefleet MCP `browser_login` tool returns for the app's address. It signs that
+browser in to the app as the user.
+
 Before writing the app's code, read Widefleet's app skills: `apps` for sign-in, people
 and groups, bindings and pages that work on phones, and `connections` for other apps,
 company systems and outside services. Read them with the Widefleet MCP's `skills` tool,
