@@ -12,7 +12,7 @@ import {
 } from "@platform/contracts";
 import { z } from "zod";
 import { servingApp } from "./hosts.ts";
-import { requireOrganizationAvailability } from "./availability.ts";
+import { OrganizationSuspended, requireOrganizationAvailability } from "./availability.ts";
 import { reportRuntimeException } from "./runtime-errors.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import {
@@ -601,9 +601,12 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
         try {
           await this.startScheduled(app, occurrence);
         } catch (cause) {
-          // Retried until a later occurrence replaces it. While the organization
-          // is suspended, this works like downtime.
-          failed.push(occurrence);
+          // A suspended organization skips its occurrences. Any other failure is
+          // retried until a later occurrence replaces it.
+          const suspended =
+            cause instanceof WorkflowAdmissionError && cause.cause instanceof OrganizationSuspended;
+
+          if (!suspended) failed.push(occurrence);
 
           if (!(cause instanceof WorkflowAdmissionError))
             reportRuntimeException(cause, this.env, {

@@ -1895,6 +1895,63 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     }
   }, 100_000);
 
+  it("skips the occurrences of a Workflow schedule while the organization is suspended", async () => {
+    // The occurrence lies at least ten seconds ahead, so the suspension is in place before it.
+    const occurrence = Math.ceil((Date.now() + 10_000) / 60_000) * 60_000;
+
+    const cron = `${new Date(occurrence).getUTCMinutes()} * * * *`;
+
+    const scheduled = publishedApp.parse({
+      ...app,
+      version: crypto.randomUUID(),
+      metadata: {
+        ...app.metadata,
+        bindings: app.metadata.bindings.map((binding) =>
+          binding.type === "workflow" ? { ...binding, schedules: [cron] } : binding,
+        ),
+      },
+    });
+
+    const schedule = () =>
+      fetchApp("/.well-known/widefleet/workflows", {
+        method: "POST",
+        body: JSON.stringify({
+          appId: app.appId,
+          hostname: app.hostname,
+          requestId: crypto.randomUUID(),
+          request: { action: "schedule" },
+        }),
+      });
+
+    const until = (at: number) =>
+      new Promise((resolve) => setTimeout(resolve, Math.max(0, at - Date.now())));
+
+    const instances = async () =>
+      z
+        .object({ result: z.object({ instances: z.array(z.object({ id: z.string() })) }) })
+        .parse(await (await manageWorkflow({ action: "list" })).json())
+        .result.instances.map((instance) => instance.id)
+        .filter((id) => id.startsWith("scheduled-"));
+
+    await publish(scheduled);
+
+    try {
+      expect(await (await schedule()).json()).toEqual({ result: null });
+      await availability(JSON.stringify({ blocked: true }));
+      await until(occurrence + 5_000);
+      await availability(JSON.stringify({ blocked: false }));
+      // A retried occurrence would start a minute after it was refused.
+      await until(occurrence + 75_000);
+      expect(await instances()).toEqual([]);
+    } finally {
+      await availability(null);
+      await publish(app);
+      await schedule();
+
+      for (const id of await instances()) await manageWorkflow({ action: "delete", id });
+    }
+  }, 180_000);
+
   it("blocks Workflow creation through bindings and management, then accepts the same IDs after unblock", async () => {
     const single = crypto.randomUUID();
     const batch = [crypto.randomUUID(), crypto.randomUUID()];
