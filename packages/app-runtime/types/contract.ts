@@ -7,7 +7,7 @@ import type { AppSecrets } from "../src/app-secrets.ts";
 import type { managedOAuth } from "../src/oauth.ts";
 import type { WorkloadIdentity } from "../src/workload-identity.ts";
 import type { InputResponse } from "@platform/contracts";
-import type { CallerProps } from "../src/app-caller.ts";
+import type { CallerAppProps, CallerProps } from "../src/app-caller.ts";
 import type { answeredInput } from "../src/service-input.ts";
 
 // Calls through a binding are RPC: they always resolve asynchronously.
@@ -59,6 +59,9 @@ export const checked = [
   // The caller apps receive is exactly what the runtime puts into their props.
   assignable<WidefleetCaller>()<CallerProps>(),
   assignable<CallerProps>()<WidefleetCaller>(),
+  // And so is the app whose binding made a call.
+  assignable<WidefleetCallerApp>()<CallerAppProps>(),
+  assignable<CallerAppProps>()<WidefleetCallerApp>(),
   // So are the answers a method receives in its props after asking the person.
   assignable<WidefleetInputResponse>()<InputResponse>(),
   assignable<InputResponse>()<WidefleetInputResponse>(),

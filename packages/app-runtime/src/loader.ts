@@ -319,6 +319,7 @@ const dispatchApp = async (
         ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
         props: {
           caller: authenticated ? callerProps(authenticated.caller) : null,
+          callerApp: null,
           appCaller: proof,
         },
       })

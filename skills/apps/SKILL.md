@@ -41,7 +41,10 @@ To read or change data in other apps, company systems or outside services, read 
 Server code receives the signed-in person's ID and the IDs of their groups. The
 directory uses the same IDs. A call to the app's API carries the person as
 `this.ctx.props.caller`, or `null` without one. `caller.id` is the same ID as the user's
-`id` in the pages, so data a page stored for a person is found with it. Type the class as
+`id` in the pages, so data a page stored for a person is found with it. A call through
+another app's binding also carries that app as `this.ctx.props.callerApp` with its `id`
+and `origin`, or `null` for pages, MCP calls and background events; key per-app usage
+or limits on `callerApp.id`. Type the class as
 `WorkerEntrypoint<Cloudflare.Env, WidefleetProps>`; an app created before these types gets
 them with `widefleet types`.
 

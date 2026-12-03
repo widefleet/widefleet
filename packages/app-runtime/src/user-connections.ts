@@ -39,7 +39,7 @@ export const userConnection = (
 
     const stub = worker.getEntrypoint(userConnectionEntrypoint, {
       ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
-      props: { caller: callerProps(caller), appCaller: proof },
+      props: { caller: callerProps(caller), callerApp: null, appCaller: proof },
     });
 
     return invokeApp(stub, method, args);
