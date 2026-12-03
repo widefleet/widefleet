@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-11-27
+lastModified: 2026-12-03
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -125,6 +125,11 @@ their approval level on the app's page:
 A method that asks returns `input_required`. MCP clients show the question to the
 person. A calling app shows it itself and answers with `withInput`, as described
 in [Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
+
+When an app you use changes data through a template, its first question also
+offers **Let the app change the service without asking**. Approve with it ticked,
+and that app's changes run at once for you from then on. The template's page lists
+these apps; remove one to be asked again.
 
 ## Customize a template
 

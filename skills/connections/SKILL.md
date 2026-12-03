@@ -30,7 +30,8 @@ A template's methods return a `status`:
   they declined, so nothing ran.
 
 Widefleet asks for such approvals itself, on the person's open pages of the app; the
-app only receives the final result.
+app only receives the final result. The person can let the app change data without
+asking from then on, so an app needs no confirmation step of its own.
 
 Details: https://widefleet.com/docs/guides/app-templates.md#use-from-agents-and-apps and
 https://widefleet.com/docs/guides/app-services.md
