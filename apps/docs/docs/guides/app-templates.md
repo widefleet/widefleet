@@ -118,6 +118,10 @@ a page cannot work without the connection, send the browser there with
 `connectUrl` as a link in that place. Inside an embedding such as Microsoft
 Teams, connecting continues in a new tab.
 
+When connecting did not finish, the page comes back with `connectionError` in its
+URL: `failed`, or `access` when the person may not use the template. Show the
+reason with the link instead of sending the browser to `connectUrl` again.
+
 ## Approve changes
 
 Reading never asks. Methods that change data ask the person first, according to
