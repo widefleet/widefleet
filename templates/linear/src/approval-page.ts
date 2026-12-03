@@ -66,9 +66,17 @@ list.addEventListener("click", async (event) => {
   const next = row.nextSibling;
   row.remove();
   section.hidden = !list.children.length;
+  const app = button.dataset.app;
   try {
-    const response = await fetch("/approved-apps", { method: "POST", body: new URLSearchParams({ remove: button.dataset.app }) });
+    const response = await fetch("/approved-apps", { method: "POST", body: new URLSearchParams({ remove: app }) });
     if (response.ok) return;
+  } catch {}
+  // The removal may have been saved before its answer got lost: only an app
+  // that is still approved comes back.
+  try {
+    const response = await fetch("/approved-apps");
+    const { apps } = response.ok ? await response.json() : {};
+    if (Array.isArray(apps) && !apps.some((approved) => approved.id === app)) return;
   } catch {}
   list.insertBefore(row, next?.parentNode === list ? next : null);
   section.hidden = false;

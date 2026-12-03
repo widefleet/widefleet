@@ -316,6 +316,12 @@ describe("SharePoint personal account app", () => {
       status: "connected",
     });
 
+    // A question that waited while the app was approved keeps its answer:
+    // declining it runs nothing.
+    alice.identity.answer = "decline";
+    alice.identity.approveApp = false;
+    expect(await (await alice.request("/rpc/delete")).json()).toEqual({ status: "declined" });
+
     // From then on the app's changes run at once, deleting too.
     alice.identity.answer = "";
     alice.identity.approveApp = false;
@@ -370,7 +376,7 @@ describe("SharePoint personal account app", () => {
       });
 
     expect((await remove("lists", "https://other.example.test")).status).toBe(403);
-    expect(await (await remove("lists")).json()).toEqual({ apps: [] });
+    expect((await remove("lists")).status).toBe(204);
     expect(await (await alice.request("/")).text()).toContain(
       '<section id="approved-apps" hidden>',
     );

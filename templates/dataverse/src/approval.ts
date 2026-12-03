@@ -212,9 +212,9 @@ export const rememberApp = async (
 };
 
 /**
- * Whether a change may run: null when the user's level or their choice for the
- * calling app lets it run, or when they approved it; otherwise the question to
- * ask or the declined result. The input is read only to ask.
+ * Whether a change may run: null when the person approved it, or when their
+ * level or their choice for the calling app lets it run; otherwise the question
+ * to ask or the declined result. The input is read only to ask.
  */
 export const approveChange = async (
   database: D1Database,
@@ -226,14 +226,18 @@ export const approveChange = async (
 ) => {
   const user = approvals(database, await callerId(caller.parse(properties.caller)));
   const app = properties.callerApp;
-
-  if (!(await user.asksBefore(change, app))) return null;
   const answer = approvalAnswer.parse(properties.input)?.inputResponses.approve;
 
-  if (!answer) return changeQuestion(service, operation, change, input(), app);
+  // An answer stands, even when the person let the app change without asking
+  // while this question waited: a declined change never runs.
+  if (answer) {
+    if (answer.action !== "accept") return { status: "declined" } as const;
+    await rememberApp(user, app, answer);
 
-  if (answer.action !== "accept") return { status: "declined" } as const;
-  await rememberApp(user, app, answer);
+    return null;
+  }
 
-  return null;
+  return (await user.asksBefore(change, app))
+    ? changeQuestion(service, operation, change, input(), app)
+    : null;
 };

@@ -119,7 +119,7 @@ export const approvalPageRequest = async (
     if (!remove.success) return new Response("Name the app to remove", { status: 400 });
     await user.removeApp(remove.data);
 
-    return Response.json({ apps: await user.apps() });
+    return new Response(null, { status: 204 });
   }
 
   const level = approvalLevel.safeParse(form.get("level"));
