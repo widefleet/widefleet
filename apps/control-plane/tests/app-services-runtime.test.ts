@@ -232,7 +232,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
         | { identity: { appId: string; organizationId: string; hostname: string } }
         | { availability: "blocked" | "clear" | "unavailable" }
         | { hostname: string; appId: string; access: z.infer<typeof appAccessSnapshot> }
-        | { subject: string; groups: string[] }
+        | { subject: string; groups: string[]; resource?: string }
         | { hostname: string; refresh: boolean }
         | {
             hostname: string;
@@ -294,6 +294,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
 
       const encrypted = await encodeConfiguration(token, {
         ...identity.configuration,
+        organizationSlug: "widefleet",
         directory: { source: "members" },
       });
 
@@ -419,7 +420,7 @@ export default { async fetch(request, env, ctx) {
   const url = new URL(request.url);
   try {
     const fixture = await mcpFixture(request,env,ctx); if(fixture) return fixture;
-    if(url.pathname === '/mcp' || url.pathname.startsWith('/oauth/') || url.pathname === '/.well-known/oauth-protected-resource/mcp') {
+    if(url.pathname === '/mcp' || url.pathname.startsWith('/mcp/') || url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/oauth-protected-resource/mcp')) {
       const loader={get:env.WIDEFLEET_LOADER.get.bind(env.WIDEFLEET_LOADER),load(){throw new Error('MCP must not create a dynamic worker for scripts');}};
       let routes=env.AUTH_CONFIG;
       if(publishDuringScan) {
@@ -847,6 +848,58 @@ export default { async fetch(request, env, ctx) {
         issuer: identityIssuer,
         subject: "alice",
       });
+
+      // An organization's own address names it. Its tokens serve there, including the CLI
+      // sign-in, and nowhere else; the shared address's tokens do not serve there.
+      const organizationResource = "https://mcp.apps.example.test/mcp/widefleet";
+
+      expect(
+        await (await request("/.well-known/oauth-protected-resource/mcp/widefleet")).json(),
+      ).toMatchObject({
+        resource: organizationResource,
+        authorization_servers: ["https://mcp.apps.example.test"],
+      });
+
+      const issued = await request("/mcp-issue", {
+        subject: "alice",
+        groups: ["readers"],
+        resource: organizationResource,
+      });
+
+      expect(issued.status, await issued.clone().text()).toBe(200);
+
+      const organizationToken = z
+        .object({ access_token: z.string() })
+        .parse(await issued.json()).access_token;
+
+      const post = (
+        path: string,
+        bearer: string,
+        method: string,
+        params: z.infer<ReturnType<typeof z.json>>,
+      ) =>
+        (harness ? harness.fetch : fetch)(`${origin}${path}`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${bearer}`,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-11-25",
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        });
+
+      const organizationLogin = await post("/mcp/widefleet", organizationToken, "tools/call", {
+        name: "cli_login",
+        arguments: {},
+      });
+
+      const loginBody = await organizationLogin.text();
+      expect(organizationLogin.status, loginBody).toBe(200);
+      expect(loginBody).toContain("widefleet login --url https://platform.example.test --code ");
+      expect((await post("/mcp", organizationToken, "tools/list", {})).status).toBe(401);
+      expect((await post("/mcp/widefleet", accessToken, "tools/list", {})).status).toBe(401);
+      expect((await post("/mcp/elsewhere", organizationToken, "tools/list", {})).status).toBe(404);
 
       // Management is one more service, at the control plane's hostname, called as the person.
       const managementService = { hostname: "platform.example.test", entrypoint: "default" };

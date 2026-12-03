@@ -82,6 +82,7 @@ describe("MCP OAuth in the data plane", () => {
       body: JSON.stringify({
         organizationId,
         organizationName: `Example ${organizationId}`,
+        organizationSlug: organizationId,
         provider: { type: "google" },
         scopes,
         clientId: "app-login",
@@ -166,7 +167,7 @@ describe("MCP OAuth in the data plane", () => {
               return Response.json({status:result.status,reads,cancelled});
             }
             if(url.pathname==='/fixture/identity') {
-              try{return Response.json(await verifyMcpToken(env,request.headers.get('authorization')?.slice(7)??''));}
+              try{return Response.json(await verifyMcpToken(env,request.headers.get('authorization')?.slice(7)??'',url.searchParams.get('resource')??env.WIDEFLEET_MCP_ORIGIN+'/mcp'));}
               catch{return new Response('Unauthorized',{status:401});}
             }
             url.pathname='/.well-known/widefleet/auth/'+url.pathname.slice('/fixture/'.length);
@@ -343,7 +344,7 @@ describe("MCP OAuth in the data plane", () => {
     return z.object({ client_id: z.string() }).parse(await registered.json());
   };
 
-  const authorize = async (client?: { client_id: string }) => {
+  const authorize = async (client?: { client_id: string }, resource = `${origin}/mcp`) => {
     client ??= await register();
     const verifier = crypto.randomUUID() + crypto.randomUUID();
 
@@ -353,7 +354,7 @@ describe("MCP OAuth in the data plane", () => {
       response_type: "code",
       scope: "mcp:services",
       state: "client-state",
-      resource: `${origin}/mcp`,
+      resource,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     });
@@ -403,7 +404,12 @@ describe("MCP OAuth in the data plane", () => {
     return send(z.string().parse(bridge.headers.get("location")));
   };
 
-  const exchange = async (callback: string, client: string, verifier: string) => {
+  const exchange = async (
+    callback: string,
+    client: string,
+    verifier: string,
+    resource = `${origin}/mcp`,
+  ) => {
     const url = new URL(callback);
     expect(url.origin).toBe("https://client.example.test");
     expect(url.searchParams.get("state")).toBe("client-state");
@@ -416,7 +422,7 @@ describe("MCP OAuth in the data plane", () => {
         redirect_uri: "https://client.example.test/callback",
         code_verifier: verifier,
         code: z.string().parse(url.searchParams.get("code")),
-        resource: `${origin}/mcp`,
+        resource,
       }).toString(),
       headers: { "content-type": "application/x-www-form-urlencoded" },
     });
@@ -714,6 +720,88 @@ describe("MCP OAuth in the data plane", () => {
     } finally {
       controlPlaneAvailable = true;
     }
+  });
+
+  it("connects through an organization's own address without choosing the organization", async () => {
+    const resource = `${origin}/mcp/company`;
+
+    const identity = (token: string, at = resource) =>
+      send(`/fixture/identity?${new URLSearchParams({ resource: at })}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+    // The page names the organization and offers only its own sign-in.
+    const auth = await authorize(undefined, resource);
+    const page = await (await send(auth.url)).text();
+    expect(page).toContain("Connect to Example company");
+    expect(page).toContain("Continue with Google Workspace");
+    expect(page).not.toContain("Work email");
+    expect(page).not.toContain("Connected before");
+
+    // The organization's own sign-in starts right away.
+    const continued = await continueWith(auth.handle, "organization");
+    expect(continued.status, await continued.clone().text()).toBe(303);
+    const upstream = new URL(z.string().parse(continued.headers.get("location")));
+    expect(upstream.origin).toBe(idp.origin);
+    expect(upstream.searchParams.get("redirect_uri")).toBe(
+      "https://auth.apps.example.test/oauth2/company/callback",
+    );
+    const callback = await companyLogin(upstream.href);
+
+    const result = await exchange(
+      z.string().parse(callback.headers.get("location")),
+      auth.client,
+      auth.verifier,
+      resource,
+    );
+
+    expect(result.status, await result.clone().text()).toBe(200);
+
+    const grant = z
+      .object({ access_token: z.string(), refresh_token: z.string() })
+      .parse(await result.json());
+
+    expect(await (await identity(grant.access_token)).json()).toMatchObject({
+      mcp: { organizationId: "company" },
+    });
+    // The token serves only the address it was issued for.
+    expect((await identity(grant.access_token, `${origin}/mcp`)).status).toBe(401);
+
+    const refreshed = await send("/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: auth.client,
+        refresh_token: grant.refresh_token,
+      }).toString(),
+    });
+
+    expect(refreshed.status, await refreshed.clone().text()).toBe(200);
+
+    // A sign-in to another organization never yields a token for an organization's address.
+    await publish("second", "second.example.test");
+    const crossed = await authorize(undefined, `${origin}/mcp/second`);
+    const company = await continueWithEmail(crossed.handle);
+    const companyCallback = await companyLogin(z.string().parse(company.headers.get("location")));
+
+    const refused = await exchange(
+      z.string().parse(companyCallback.headers.get("location")),
+      crossed.client,
+      crossed.verifier,
+      `${origin}/mcp/second`,
+    );
+
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: "invalid_grant" });
+
+    // An address naming no organization does not sign in.
+    const unknown = await send(
+      `/authorize?${new URLSearchParams({ ...Object.fromEntries(new URL(auth.url, origin).searchParams), resource: `${origin}/mcp/missing` })}`,
+    );
+
+    expect(unknown.status).toBe(400);
+    expect(await unknown.text()).toContain("MCP address is not available");
   });
 
   it("rejects consent from a different browser and keeps the redirect bound to the registered client", async () => {

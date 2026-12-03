@@ -1,17 +1,34 @@
-import { and, eq, gt, isNull, like, lt } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, like, lt } from "drizzle-orm";
+import type { AuthContext } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { z } from "zod";
 import { mcpStatementOrganization, type mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import { providerIssuer } from "../company-identity.ts";
 import type { OrganizationAccess } from "./application-context.ts";
-import { account, deviceCode, member, verification } from "./auth-schema.ts";
+import {
+  account,
+  deviceCode,
+  invitation,
+  member,
+  organization,
+  verification,
+} from "./auth-schema.ts";
 import { cliClientId } from "./auth-options.ts";
 import { authenticationReference } from "./authentication-context.ts";
 import type { Configuration } from "./config.ts";
 import type { DatabaseExecutor } from "./database.ts";
 import type { companyIdentity } from "./company-identity.ts";
+import { admitCompanyMember } from "./domain-access.ts";
+import { InvalidOperation } from "./errors.ts";
+import { ssoDomains } from "./schema.ts";
+import { operatorTrustedSso, ssoPolicy } from "./sso-policy.ts";
 
 const prefix = "mcp-cli-login:";
+
+const unknownDevice = () =>
+  new APIError("BAD_REQUEST", {
+    message: "The CLI's device login is unknown, expired or already used. Run the command again.",
+  });
 
 const invalidCode = () =>
   new APIError("BAD_REQUEST", {
@@ -69,34 +86,123 @@ export const createMcpCliLogin = (
   settings: CliLoginSettings,
   access?: OrganizationAccess,
 ) => {
+  type Accounts = AuthContext["internalAdapter"];
+
+  type Login = z.infer<typeof mcpCliLogin>;
+
+  const pendingInvitation = async (organizationId: string, email: string) => {
+    const [pending] = await database
+      .select({ id: invitation.id })
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.organizationId, organizationId),
+          eq(invitation.email, email.toLowerCase()),
+          eq(invitation.status, "pending"),
+          gt(invitation.expiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+
+    return Boolean(pending);
+  };
+
+  // A first CLI login creates the Widefleet account a first company sign-in would: a new user
+  // with the company account, or, where the operator allows linking by email, the company
+  // account linked to the user with that address. Other cases, such as a pending invitation,
+  // go through the company sign-in in the browser.
+  const createCompanyAccount = async (login: Login, accounts: Accounts) => {
+    const { identity, sso } = await settings.resolve(login.organizationId);
+
+    if (!identity || !sso || providerIssuer(identity.provider) !== login.issuer) return null;
+    const email = login.email.toLowerCase();
+
+    if (await pendingInvitation(login.organizationId, email)) return null;
+    const existing = await accounts.findUserByEmail(email);
+
+    if (existing) {
+      if (!ssoPolicy(configuration, login.organizationId).allowEmailAccountLinking) return null;
+      await accounts.linkAccount({
+        userId: existing.user.id,
+        providerId: sso.providerId,
+        accountId: login.subject,
+      });
+
+      return existing.user.id;
+    }
+
+    const [proven] = await database
+      .select({ domain: ssoDomains.domain })
+      .from(ssoDomains)
+      .where(
+        and(
+          eq(ssoDomains.organizationId, login.organizationId),
+          eq(ssoDomains.domain, email.slice(email.lastIndexOf("@") + 1)),
+          isNotNull(ssoDomains.verifiedAt),
+        ),
+      )
+      .limit(1);
+
+    const trusted = Boolean(proven) || operatorTrustedSso(configuration, login.organizationId);
+
+    const created = await accounts.createOAuthUser(
+      { email, name: login.name || email, emailVerified: trusted },
+      { providerId: sso.providerId, accountId: login.subject },
+    );
+
+    return created.user.id;
+  };
+
+  // Like a company sign-in, the CLI login adds the person to the organization unless an
+  // invitation names their role.
+  const membership = async (login: Login, userId: string) => {
+    const [current] = await database
+      .select({ id: member.id })
+      .from(member)
+      .where(and(eq(member.userId, userId), eq(member.organizationId, login.organizationId)));
+
+    if (current) return true;
+    const { identity } = await settings.resolve(login.organizationId);
+
+    if (!identity || (await pendingInvitation(login.organizationId, login.email))) return false;
+
+    try {
+      await admitCompanyMember(database, login.organizationId, userId);
+    } catch (cause) {
+      if (cause instanceof InvalidOperation) return false;
+      throw cause;
+    }
+
+    return true;
+  };
+
   return {
-    async redeem(code: string, userCode: string) {
+    async redeem(code: string, userCode: string, accounts: Accounts) {
       const organizationId = mcpStatementOrganization(code);
 
       if (!organizationId) throw invalidCode();
       const login = await settings.verifyCliLogin(organizationId, code);
 
       if (!login || login.organizationId !== organizationId) throw invalidCode();
-      const userId = await mcpAccount(database, configuration, settings, login);
 
-      const [membership] = userId
-        ? await database
-            .select({ id: member.id })
-            .from(member)
-            .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId)))
-        : [];
+      // Nothing is written for a CLI whose device request no longer waits.
+      const waiting = and(
+        eq(deviceCode.userCode, userCode),
+        eq(deviceCode.status, "pending"),
+        eq(deviceCode.oauthClientId, cliClientId),
+        isNull(deviceCode.userId),
+        gt(deviceCode.expiresAt, new Date()),
+      );
 
-      if (
-        !userId ||
-        !membership ||
-        (access &&
-          !(await access.filterOrganizations([{ id: organizationId }])).includes(organizationId))
-      )
-        throw new APIError("FORBIDDEN", {
-          message:
-            "No Widefleet account matches this sign-in. Sign in to Widefleet in the browser once, then run cli_login again.",
-        });
+      const [device] = await database
+        .select({ id: deviceCode.id })
+        .from(deviceCode)
+        .where(waiting)
+        .limit(1);
 
+      if (!device) throw unknownDevice();
+
+      // Each code works once, also when a later step fails.
       await database.transaction(async (transaction) => {
         await transaction
           .delete(verification)
@@ -115,34 +221,49 @@ export const createMcpCliLogin = (
 
         // Expired use records are removed above, so an expired code must not claim its ID again.
         if (!used.length || login.expiresAt <= Date.now()) throw invalidCode();
-
-        const approved = await transaction
-          .update(deviceCode)
-          .set({
-            status: "approved",
-            userId,
-            // Like an SSO session, a company login keeps its organization as authority.
-            referenceId: authenticationReference(userId, organizationId),
-            sessionId: null,
-            authTime: new Date(),
-          })
-          .where(
-            and(
-              eq(deviceCode.userCode, userCode),
-              eq(deviceCode.status, "pending"),
-              eq(deviceCode.oauthClientId, cliClientId),
-              isNull(deviceCode.userId),
-              gt(deviceCode.expiresAt, new Date()),
-            ),
-          )
-          .returning({ id: deviceCode.id });
-
-        if (!approved.length)
-          throw new APIError("BAD_REQUEST", {
-            message:
-              "The CLI's device login is unknown, expired or already used. Run the command again.",
-          });
       });
+
+      // The installation must still admit the organization before anything is created in it.
+      const available =
+        !access ||
+        (await access.filterOrganizations([{ id: organizationId }])).includes(organizationId);
+
+      const userId = available
+        ? ((await mcpAccount(database, configuration, settings, login)) ??
+          (await createCompanyAccount(login, accounts)))
+        : null;
+
+      if (!userId || !(await membership(login, userId))) {
+        // A company sign-in in the browser covers the remaining cases, such as accepting a
+        // pending invitation. The link opens that organization's sign-in.
+        const [current] = await database
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, organizationId));
+
+        const signInUrl = new URL("/sign-in", configuration.PLATFORM_URL);
+
+        if (current) signInUrl.searchParams.set("organization", current.slug);
+
+        throw new APIError("FORBIDDEN", {
+          message: `No Widefleet account in this organization matches this sign-in yet. Open ${signInUrl.href} and sign in once, then run cli_login again.`,
+        });
+      }
+
+      const approved = await database
+        .update(deviceCode)
+        .set({
+          status: "approved",
+          userId,
+          // Like an SSO session, a company login keeps its organization as authority.
+          referenceId: authenticationReference(userId, organizationId),
+          sessionId: null,
+          authTime: new Date(),
+        })
+        .where(waiting)
+        .returning({ id: deviceCode.id });
+
+      if (!approved.length) throw unknownDevice();
 
       return { success: true };
     },
@@ -163,7 +284,13 @@ export const mcpCliLoginPlugin = (login: ReturnType<typeof createMcpCliLogin>) =
       async (context) => {
         context.setHeader("cache-control", "no-store");
 
-        return context.json(await login.redeem(context.body.code, context.body.user_code));
+        return context.json(
+          await login.redeem(
+            context.body.code,
+            context.body.user_code,
+            context.context.internalAdapter,
+          ),
+        );
       },
     ),
   },

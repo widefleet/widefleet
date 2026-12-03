@@ -34,6 +34,8 @@ type RunProps = {
   id: string;
   token: string;
   organizationId: string | null;
+  // The MCP resource the run's request addressed, which its token is bound to.
+  resource: string;
   // The claims the request verified. Company tokens are not exchanged again for the run.
   claims: z.infer<typeof mcpClaims>;
 };
@@ -194,8 +196,8 @@ export class McpRunner extends DurableObject<ParentEnvironment> {
 /** Runs one MCP tool call; its questions go to the run's question object. */
 export class McpRun extends WorkerEntrypoint<ParentEnvironment, RunProps> {
   async run(): Promise<Json> {
-    const { run, id, token, organizationId, claims } = this.ctx.props;
-    const credential = mcpCredentialFor(this.env, token, organizationId, claims);
+    const { run, id, token, organizationId, resource, claims } = this.ctx.props;
+    const credential = mcpCredentialFor(this.env, token, organizationId, resource, claims);
     const channel = questions(this.env, id);
     const expiresAt = claims.exp * 1000;
 
@@ -220,8 +222,7 @@ export class McpRun extends WorkerEntrypoint<ParentEnvironment, RunProps> {
 export const startMcpRun = async (
   environment: ParentEnvironment,
   run: McpRunTool,
-  token: string,
-  organizationId: string | null,
+  credential: { token: string; organizationId: string | null; resource: string },
   claims: z.infer<typeof mcpClaims>,
 ) => {
   const id = crypto.randomUUID();
@@ -231,8 +232,9 @@ export const startMcpRun = async (
     .start({
       run,
       id,
-      token,
-      organizationId,
+      token: credential.token,
+      organizationId: credential.organizationId,
+      resource: credential.resource,
       claims,
     });
 

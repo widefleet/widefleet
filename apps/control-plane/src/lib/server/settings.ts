@@ -190,7 +190,7 @@ const createOrganizationSettingsService = (
               const secret = identity.management.clientSecret;
 
               const [company] = await transaction
-                .select({ name: organization.name })
+                .select({ name: organization.name, slug: organization.slug })
                 .from(organization)
                 .where(eq(organization.id, organizationId));
 
@@ -234,13 +234,13 @@ const createOrganizationSettingsService = (
               expectedRevision = await appSignIn.revision(
                 identity,
                 secret,
-                company?.name,
+                company,
                 emailDomains,
                 directory,
               );
 
               if (publish)
-                await appSignIn.publish(identity, secret, company?.name, emailDomains, directory);
+                await appSignIn.publish(identity, secret, company, emailDomains, directory);
             } else if (publish) {
               // With no admitted provider or fallback, remove any earlier grant.
               // Skipping publication would leave app sign-in using stale trust.

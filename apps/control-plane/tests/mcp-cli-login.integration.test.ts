@@ -4,7 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import { settingsInput } from "@platform/contracts";
-import { account, ssoProvider, verification } from "../src/lib/server/auth-schema.ts";
+import {
+  account,
+  invitation,
+  member,
+  ssoProvider,
+  user,
+  verification,
+} from "../src/lib/server/auth-schema.ts";
 import { createMcpCliLogin } from "../src/lib/server/mcp-cli-login.ts";
 import { enrollCompanyUser } from "../src/lib/server/organization.ts";
 import { organizationSettings } from "../src/lib/server/schema.ts";
@@ -69,12 +76,20 @@ describe("CLI sign-in with an MCP login code", () => {
       }),
     );
 
-  const signIn = async (login: { issuer: string; subject: string }) => {
+  // The company identity an MCP sign-in verified, named in each code.
+  const person = (email = `person-${crypto.randomUUID()}@example.test`) => ({
+    email,
+    name: "Example Person",
+  });
+
+  const signIn = async (login: { issuer: string; subject: string; email?: string }) => {
     const device = await startDevice();
 
     const code = await environment.authControl.signCliLogin({
       organizationId: "widefleet",
-      ...login,
+      ...person(login.email),
+      issuer: login.issuer,
+      subject: login.subject,
     });
 
     const redeemed = await redeem(code, device.user_code);
@@ -124,40 +139,127 @@ describe("CLI sign-in with an MCP login code", () => {
     expect((await exchange(replay.device_code)).status).toBe(400);
   });
 
-  it("rejects unknown identities, other issuers, non-members and forged codes", async () => {
-    const outsider = await companyUser("outsider@example.test", false);
-    const outsiderSubject = crypto.randomUUID();
+  it("creates the account and membership a first company sign-in would", async () => {
+    const subject = crypto.randomUUID();
+    const email = `first-${crypto.randomUUID()}@example.test`;
+    const { device, redeemed } = await signIn({ issuer: entraIssuer, subject, email });
 
-    await environment.database.db.insert(account).values({
+    expect(redeemed.status, await redeemed.clone().text()).toBe(200);
+
+    const [created] = await environment.database.db
+      .select({ id: user.id, name: user.name, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.email, email));
+
+    expect(created).toMatchObject({ name: "Example Person", emailVerified: true });
+    const userId = z.string().parse(created?.id);
+
+    expect(
+      await environment.database.db
+        .select({ providerId: account.providerId, accountId: account.accountId })
+        .from(account)
+        .where(eq(account.userId, userId)),
+    ).toEqual([{ providerId: "microsoft", accountId: subject }]);
+
+    expect(
+      await environment.database.db
+        .select({ organizationId: member.organizationId, role: member.role })
+        .from(member)
+        .where(eq(member.userId, userId)),
+    ).toEqual([{ organizationId: "widefleet", role: "member" }]);
+
+    await expectSignedIn(device.device_code, userId);
+
+    // The next login finds the same account.
+    const again = await signIn({ issuer: entraIssuer, subject, email });
+    expect(again.redeemed.status, await again.redeemed.clone().text()).toBe(200);
+    await expectSignedIn(again.device.device_code, userId);
+  });
+
+  it("leaves pending invitations, other issuers and forged codes to the browser sign-in", async () => {
+    const email = `invited-${crypto.randomUUID()}@example.test`;
+
+    await environment.database.db.insert(invitation).values({
       id: crypto.randomUUID(),
-      providerId: "microsoft",
-      accountId: outsiderSubject,
-      userId: outsider.id,
+      organizationId: "widefleet",
+      email,
+      role: "admin",
+      status: "pending",
+      expiresAt: new Date(Date.now() + 3600_000),
+      inviterId: environment.owner.id,
     });
 
-    expect(
-      (await signIn({ issuer: entraIssuer, subject: crypto.randomUUID() })).redeemed.status,
-    ).toBe(403);
-    expect(
-      (await signIn({ issuer: "https://login.example.test/other/v2.0", subject: outsiderSubject }))
-        .redeemed.status,
-    ).toBe(403);
-    expect((await signIn({ issuer: entraIssuer, subject: outsiderSubject })).redeemed.status).toBe(
-      403,
+    // The invitation names the role, so the person accepts it in the browser.
+    const invited = (await signIn({ issuer: entraIssuer, subject: crypto.randomUUID(), email }))
+      .redeemed;
+
+    expect(invited.status).toBe(403);
+    expect(await invited.text()).toContain(
+      `Open ${environment.configuration.PLATFORM_URL}/sign-in?organization=widefleet and sign in once`,
     );
+    expect(await environment.database.db.select().from(user).where(eq(user.email, email))).toEqual(
+      [],
+    );
+
+    expect(
+      (
+        await signIn({
+          issuer: "https://login.example.test/other/v2.0",
+          subject: crypto.randomUUID(),
+        })
+      ).redeemed.status,
+    ).toBe(403);
 
     const device = await startDevice();
 
     const code = await environment.authControl.signCliLogin({
       organizationId: "widefleet",
+      ...person(),
       issuer: entraIssuer,
-      subject: outsiderSubject,
+      subject: crypto.randomUUID(),
     });
 
     const [payload] = code.split(".");
 
     expect((await redeem(`${payload}.forged-signature`, device.user_code)).status).toBe(400);
     expect((await redeem("not-a-code", device.user_code)).status).toBe(400);
+  });
+
+  it("links a user with the same address only where the operator allows it", async () => {
+    const existing = await companyUser(`linked-${crypto.randomUUID()}@example.test`, false);
+    const subject = crypto.randomUUID();
+    const internalAdapter = async () => (await environment.auth.$context).internalAdapter;
+
+    const code = () =>
+      environment.authControl.signCliLogin({
+        organizationId: "widefleet",
+        ...person(existing.email),
+        issuer: entraIssuer,
+        subject,
+      });
+
+    // Like the company sign-in in the browser, the address alone links no account by default.
+    const refused = await signIn({ issuer: entraIssuer, subject, email: existing.email });
+    expect(refused.redeemed.status).toBe(403);
+
+    expect(
+      await environment.database.db
+        .select({ id: account.id })
+        .from(account)
+        .where(eq(account.userId, existing.id)),
+    ).toEqual([]);
+
+    const linking = createMcpCliLogin(
+      environment.database.db,
+      { ...environment.configuration, PLATFORM_SSO_ALLOW_EMAIL_ACCOUNT_LINKING: true },
+      environment.settings,
+    );
+
+    const device = await startDevice();
+    await expect(
+      linking.redeem(await code(), device.user_code, await internalAdapter()),
+    ).resolves.toEqual({ success: true });
+    await expectSignedIn(device.device_code, existing.id);
   });
 
   it("does not approve an unknown device request", async () => {
@@ -167,6 +269,7 @@ describe("CLI sign-in with an MCP login code", () => {
 
     const code = await environment.authControl.signCliLogin({
       organizationId: "widefleet",
+      ...person(),
       issuer: entraIssuer,
       subject: objectId,
     });
@@ -183,6 +286,7 @@ describe("CLI sign-in with an MCP login code", () => {
 
     const code = await environment.authControl.signCliLogin({
       organizationId: "widefleet",
+      ...person(),
       issuer: entraIssuer,
       subject: objectId,
     });
@@ -207,7 +311,9 @@ describe("CLI sign-in with an MCP login code", () => {
     });
 
     const device = await startDevice();
-    await expect(login.redeem(code, device.user_code)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      login.redeem(code, device.user_code, (await environment.auth.$context).internalAdapter),
+    ).rejects.toMatchObject({ statusCode: 400 });
     expect((await exchange(device.device_code)).status).toBe(400);
   });
 
@@ -333,6 +439,8 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
 
     const code = await environment.authControl.signCliLogin({
       organizationId: "widefleet",
+      email: "person@example.test",
+      name: "Example Person",
       issuer,
       subject: entraObjectId,
     });

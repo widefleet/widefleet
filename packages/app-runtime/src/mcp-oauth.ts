@@ -6,7 +6,12 @@ import { decodeMcpLogin, mcpLoginKey } from "@platform/auth-proxy/mcp-login";
 import { mcpClaims, mcpScopes, organizationIdentifier } from "@platform/contracts";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
-import { findMcpOrganization, readMcpConfiguration } from "./mcp-organization.ts";
+import {
+  findMcpOrganization,
+  findResourceOrganization,
+  mcpResourceSlug,
+  readMcpConfiguration,
+} from "./mcp-organization.ts";
 import { mcpOAuthStorage } from "./mcp-grants.ts";
 import { appUserAnalytics } from "./app-user-analytics.ts";
 
@@ -20,6 +25,9 @@ export const mcpAccess = mcpClaims.shape.mcp.extend({
   version: z.string(),
   expiresAt: z.number(),
   provider: mcpGrant.shape.provider,
+  // Only the CLI login reads it; apps receive the identity without it. Tokens issued by
+  // earlier releases lack it until they expire minutes later.
+  email: z.email().optional(),
 });
 
 export const readMcpLogin = async (environment: ParentEnvironment) => {
@@ -77,13 +85,23 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
   const server = new OAuthAuthorizationServer({
     issuer: location.issuer,
     resources: [location.resource],
+    // Each organization's own address is a resource too. Its tokens are issued only to the
+    // organization it names; the token callback checks that on every grant.
+    acceptsResource: (resource) => mcpResourceSlug(location, resource) !== null,
     defaultResource: location.resource,
+    legacyGrantResource: location.resource,
     scopesSupported: mcpScopes,
     clientRegistrationEndpoint: "/oauth/register",
     allowTokenExchangeGrant: false,
     accessTokenTTL,
-    tokenExchangeCallback: async ({ props, grantType }) => {
+    tokenExchangeCallback: async ({ props, grantType, resource }) => {
       const grant = mcpGrant.parse(props);
+      const bound = await findResourceOrganization(environment, resource);
+
+      if (bound !== undefined && bound?.organizationId !== grant.organizationId)
+        throw new OAuthError("invalid_grant", {
+          description: "This connection belongs to another organization",
+        });
 
       const configuration = await readMcpCompanyConfiguration(
         environment,
@@ -164,6 +182,7 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
           },
           version: credential.version,
           expiresAt: credential.authorization.expiresAt,
+          email: identity.email,
         }),
         accessTokenTTL: ttl,
       };

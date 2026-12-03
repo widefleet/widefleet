@@ -25,7 +25,11 @@ import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import { mcpAnalytics } from "./mcp-analytics.ts";
 import { mcpCredential } from "./mcp-authorization.ts";
-import { readMcpConfiguration } from "./mcp-organization.ts";
+import {
+  findResourceOrganization,
+  mcpResourcePath,
+  readMcpConfiguration,
+} from "./mcp-organization.ts";
 import { describeMcpMethods, searchMcpMethods } from "./mcp-services.ts";
 import {
   answerMcpRun,
@@ -68,21 +72,25 @@ const skills = () => (skillCatalog ??= mcpSkillCatalog(WIDEFLEET_SKILLS));
 
 export const mcpRequest = async (request: Request, environment: ParentEnvironment) => {
   const url = new URL(request.url);
-
-  if (!["/mcp", "/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)) return null;
   const configuration = readMcpConfiguration(environment);
+  const addressed = configuration ? mcpResourcePath(configuration, url) : null;
 
-  if (!configuration || url.origin !== new URL(configuration.resource).origin) return null;
-  const metadata = `${url.origin}/.well-known/oauth-protected-resource/mcp`;
+  if (!configuration || !addressed) return null;
+  const { resource } = addressed;
+  // An organization's own address exists only while the organization does.
+  const bound = await findResourceOrganization(environment, resource);
 
-  if (url.pathname !== "/mcp") {
+  if (bound === null) return new Response("Not found", { status: 404 });
+  const metadata = `${url.origin}/.well-known/oauth-protected-resource${new URL(resource).pathname}`;
+
+  if (addressed.metadata) {
     if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405 });
 
     return new Response(
       request.method === "HEAD"
         ? null
         : JSON.stringify({
-            resource: configuration.resource,
+            resource,
             authorization_servers: [configuration.issuer],
             bearer_methods_supported: ["header"],
             scopes_supported: mcpScopes,
@@ -91,11 +99,15 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
     );
   }
 
-  const credential = mcpCredential(environment, request);
+  const credential = mcpCredential(environment, request, resource);
   let claims;
 
   try {
     claims = await credential.verify();
+
+    // A company token names its organization in a header; the address must agree.
+    if (bound && claims.mcp.organizationId !== bound.organizationId)
+      throw new Error("The credential belongs to another organization");
   } catch {
     return new Response("Authentication required", {
       status: 401,
@@ -272,13 +284,7 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
             : undefined;
 
         if (state === undefined) {
-          const id = await startMcpRun(
-            environment,
-            tool,
-            credential.token,
-            credential.organizationId,
-            principal,
-          );
+          const id = await startMcpRun(environment, tool, credential, principal);
 
           return respond(tool.tool, id, await nextMcpEvent(environment, id), declared);
         }
@@ -419,7 +425,8 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
             openWorldHint: false,
           },
         },
-        async () => result(await createMcpCliLogin(environment, credential.token)),
+        async () =>
+          result(await createMcpCliLogin(environment, credential.token, credential.resource)),
       );
 
       instrumentAnalytics?.(server);

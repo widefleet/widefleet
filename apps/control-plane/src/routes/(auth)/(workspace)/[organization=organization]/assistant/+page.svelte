@@ -20,6 +20,10 @@
 
   const setup = $derived(await getAssistantSetup());
 
+  // The organization's own address signs in through its company account without asking for
+  // the organization. The plugin names the installation's shared address instead.
+  const mcpUrl = $derived(`${setup.mcpUrl}/${page.params.organization}`);
+
   type Step = { text: GuidePart[]; copy?: { value: string; label: string } };
 
   type Assistant = {
@@ -35,10 +39,10 @@
     note?: GuidePart[];
   };
 
-  const url = $derived({ value: setup.mcpUrl, label: "Copy MCP URL" });
+  const url = $derived({ value: mcpUrl, label: "Copy MCP URL" });
 
   const signIn: Step = {
-    text: ["Sign in with your company account and choose your organization."],
+    text: ["Sign in with your company account."],
   };
 
   const installLink = (label: string): Step => ({
@@ -79,7 +83,7 @@
           { ui: "Continue" },
           " and ",
           { ui: "Add" },
-          ". Then sign in with your company account and choose your organization.",
+          ". Then sign in with your company account.",
         ],
       },
     ],
@@ -159,7 +163,7 @@
           : {
               text: ["Add Widefleet from your terminal."],
               copy: {
-                value: `claude mcp add --transport http widefleet ${setup.mcpUrl}`,
+                value: `claude mcp add --transport http widefleet ${mcpUrl}`,
                 label: "Copy command",
               },
             },
@@ -182,7 +186,7 @@
       steps: [
         {
           text: ["Add Widefleet from your terminal."],
-          copy: { value: `codex mcp add widefleet --url ${setup.mcpUrl}`, label: "Copy command" },
+          copy: { value: `codex mcp add widefleet --url ${mcpUrl}`, label: "Copy command" },
         },
         {
           text: ["Start the sign-in and sign in with your company account."],
@@ -196,7 +200,7 @@
       method: "Install link",
       logo: { light: cursor, dark: cursorDark },
       link: {
-        href: `cursor://anysphere.cursor-deeplink/mcp/install?name=widefleet&config=${btoa(JSON.stringify({ url: setup.mcpUrl }))}`,
+        href: `cursor://anysphere.cursor-deeplink/mcp/install?name=widefleet&config=${btoa(JSON.stringify({ url: mcpUrl }))}`,
         label: "Open in Cursor",
       },
       steps: [installLink("Open in Cursor"), signIn],
@@ -207,7 +211,7 @@
       method: "Install link",
       logo: { light: vscode, dark: vscode },
       link: {
-        href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: "widefleet", type: "http", url: setup.mcpUrl }))}`,
+        href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: "widefleet", type: "http", url: mcpUrl }))}`,
         label: "Open in VS Code",
       },
       steps: [installLink("Open in VS Code"), signIn],
@@ -264,7 +268,7 @@
   });
 
   const prompt =
-    $derived(`Use Widefleet, which I connected over MCP at ${setup.mcpUrl}. If you can't use Widefleet's tools yet, help me connect it first: add it as a remote MCP server with OAuth if you can, otherwise show me where to add it in your settings, then guide me through the sign-in and check that the tools work.
+    $derived(`Use Widefleet, which I connected over MCP at ${mcpUrl}. If you can't use Widefleet's tools yet, help me connect it first: add it as a remote MCP server with OAuth if you can, otherwise show me where to add it in your settings, then guide me through the sign-in and check that the tools work.
 
 Then walk me through Widefleet and publish my first app with me:
 1. Read Widefleet's workflow at https://widefleet.com/SKILL.md and explain in a few lines what Widefleet does.

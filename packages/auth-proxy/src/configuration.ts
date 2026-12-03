@@ -6,6 +6,7 @@ import {
   googleGroupsScope,
   maxCompanyDomains,
   organizationIdentifier,
+  organizationSlug,
 } from "@platform/contracts";
 import { base64url } from "jose";
 import { z } from "zod";
@@ -41,6 +42,9 @@ export const authConfiguration = z
   .strictObject({
     organizationId: organizationIdentifier,
     organizationName: z.string().min(1).max(256).optional(),
+    // Names the organization's own MCP address. Publications by earlier releases lack it
+    // until the control plane publishes them again.
+    organizationSlug: organizationSlug.optional(),
     provider: companyProvider,
     scopes: z.array(z.string()).optional(),
     clientId: z.string().min(1).max(512),

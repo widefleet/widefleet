@@ -1,7 +1,7 @@
 import { base64url } from "jose";
 import { z } from "zod";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
-import { encodeMcpLogin, mcpLoginKey } from "@platform/auth-proxy/mcp-login";
+import { encodeMcpLogin, mcpLoginKey, mcpSlugKey } from "@platform/auth-proxy/mcp-login";
 import { appAccessSnapshot } from "@platform/contracts";
 import { mcpAuthorizationServer, readMcpOrganization } from "../src/mcp-oauth.ts";
 import { mcpLoginRequest } from "../src/mcp-login.ts";
@@ -29,6 +29,8 @@ export const mcpFixture = async (
         access: input.access,
       }),
     );
+    // The organization's publication indexes its slug for its own MCP address.
+    await environment.AUTH_CONFIG.put(mcpSlugKey("widefleet"), "widefleet");
     // Publishers refresh the search index after changing access.
     await refreshServiceIndex(environment, "widefleet", input.hostname);
 
@@ -103,8 +105,11 @@ export const mcpFixture = async (
   }
 
   const input = z
-    .object({ subject: z.string(), groups: z.array(z.string()) })
+    .object({ subject: z.string(), groups: z.array(z.string()), resource: z.url().optional() })
     .parse(await request.json());
+
+  // Tokens for an organization's own address name that resource instead.
+  if (input.resource) parameters.set("resource", input.resource);
 
   const original = await oauth.parseAuthRequest(
     new Request(`${issuer}/authorize?${parameters.toString()}`),
@@ -142,7 +147,7 @@ export const mcpFixture = async (
         redirect_uri: client.redirectUris[0] ?? "",
         code: new URL(redirectTo).searchParams.get("code") ?? "",
         code_verifier: verifier,
-        resource,
+        resource: input.resource ?? resource,
       }),
     }),
     storage,
