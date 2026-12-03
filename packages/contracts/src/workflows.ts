@@ -1,6 +1,32 @@
 import { z } from "zod";
+import { CronError, parseCron } from "./cron.ts";
 
 export const workflowName = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/);
+
+/**
+ * The cron expressions that start a Workflow, as in the `schedules` field of a Wrangler
+ * `workflows` entry. Each occurrence creates one instance.
+ */
+export const workflowSchedules = z
+  .array(
+    z
+      .string()
+      .max(256)
+      .superRefine((expression, context) => {
+        try {
+          parseCron(expression);
+        } catch (cause) {
+          if (!(cause instanceof CronError)) throw cause;
+          context.addIssue({
+            code: "custom",
+            message: `Invalid schedule "${expression}": ${cause.message}`,
+          });
+        }
+      }),
+  )
+  .min(1)
+  .max(32)
+  .refine((schedules) => new Set(schedules).size === schedules.length, "Schedules must be unique");
 
 export const workflowInstanceId = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/);
 

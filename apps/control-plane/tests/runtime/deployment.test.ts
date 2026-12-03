@@ -2340,6 +2340,65 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     expect((await s3.send(new ListObjectsV2Command(artifactPrefix))).KeyCount).toBe(0);
     expect((await inspect(isolated.id)).items).toEqual([]);
   }, 180000);
+  // Occurrences take real minutes, so the scheduled app is deployed here and checked
+  // after the following tests.
+  let scheduledApp: Awaited<ReturnType<typeof createApp>>;
+  let scheduledDirectory: string;
+
+  const workflowOperation = async (...args: string[]) => {
+    const queued = contract.workflowOperation.parse(
+      JSON.parse((await cli("workflows", ...args, "--no-wait")).stdout),
+    );
+
+    await agent();
+
+    const result = contract.workflowOperation.parse(
+      JSON.parse((await cli("workflows", "operation", queued.id)).stdout),
+    );
+
+    expect(result.state, result.message ?? "Workflow job failed").toBe("succeeded");
+
+    return result.result;
+  };
+
+  it("deploys the schedules of a Workflow", async () => {
+    scheduledDirectory = join(state, "scheduled workflow app");
+    appDirectory = scheduledDirectory;
+    await mkdir(join(appDirectory, "public"), { recursive: true });
+    scheduledApp = await createApp("scheduled-workflow-app");
+
+    const source = `import { WorkflowEntrypoint } from 'cloudflare:workers';
+      export class Example extends WorkflowEntrypoint {
+        async run(event, step) {
+          return step.do('scheduled', async () => ({ schedule: event.schedule ?? null }));
+        }
+      }
+      export default { fetch() { return new Response('scheduled app'); } };`;
+
+    const config = {
+      name: scheduledApp.slug,
+      main: "worker.js",
+      compatibility_date: "2026-10-01",
+      assets: { directory: "public", binding: "ASSETS" },
+      workflows: [
+        { binding: "WORKFLOW", name: "example", class_name: "Example", schedules: "* * * * *" },
+      ],
+    };
+
+    await writeFile(join(appDirectory, "worker.js"), source);
+    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
+    await cli("deploy", scheduledApp.id, "--no-wait");
+    await agent();
+    expect(JSON.parse((await cli("workflows", "definitions")).stdout)).toEqual([
+      {
+        type: "workflow",
+        name: "WORKFLOW",
+        workflow_name: "example",
+        class_name: "Example",
+        schedules: ["* * * * *"],
+      },
+    ]);
+  }, 180_000);
   it("confirms access through the real proxy before selecting new code", async () => {
     const app = await createApp("runtime-app-access");
     const first = await publish(app.id, "one");
@@ -2677,6 +2736,36 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     await agent();
     await expect(appRequest(app.id)).rejects.toThrow();
     expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(0);
+  }, 180_000);
+  it("starts an instance for each occurrence of a Workflow schedule", async () => {
+    appDirectory = scheduledDirectory;
+
+    const scheduled = async () =>
+      z
+        .object({ instances: z.array(z.object({ id: z.string(), status: z.string() })) })
+        .parse(await workflowOperation("list", "example"))
+        .instances.filter((instance) => instance.id.startsWith("scheduled-"));
+
+    // An occurrence lies at most one minute after the deployment.
+    await expect
+      .poll(scheduled, { timeout: 90_000, interval: 5000 })
+      .toContainEqual(expect.objectContaining({ status: "complete" }));
+    const completed = (await scheduled()).find((instance) => instance.status === "complete");
+
+    const { output } = z
+      .object({
+        output: z.strictObject({
+          schedule: z.strictObject({ cron: z.literal("* * * * *"), scheduledTime: z.number() }),
+        }),
+      })
+      .parse(await workflowOperation("status", "example", completed?.id ?? ""));
+
+    // The instance ID names the occurrence it started for.
+    expect(completed?.id).toContain(
+      new Date(output.schedule.scheduledTime).toISOString().slice(0, 16).replace(/[-:]/g, ""),
+    );
+    await cli("delete", scheduledApp.id, "--yes");
+    await agent();
   }, 180_000);
   it("does not retain rejected Workflow versions or block runtime rollback", async () => {
     appDirectory = join(state, "rejected workflow app");

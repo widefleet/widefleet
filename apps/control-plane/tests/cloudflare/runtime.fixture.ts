@@ -7,6 +7,7 @@ import { NonRetryableError } from 'cloudflare:workflows';
 
 export class ExampleWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
+    if (event.schedule) return step.do('scheduled', async () => ({ schedule: event.schedule, payload: event.payload ?? null }));
     const mode = event.payload.mode;
     const record = async (label, context) => {
       await this.env.DB.exec('CREATE TABLE IF NOT EXISTS workflow_attempts (id TEXT, label TEXT, attempt INTEGER)');

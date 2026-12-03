@@ -12,6 +12,7 @@ import type { WorkflowRunner } from "./workflow-runner.ts";
 import { executionOptions } from "./execution-limits.ts";
 import {
   fault,
+  appEvent,
   restore,
   nativeStepName,
   type Start,
@@ -119,12 +120,7 @@ export class AppWorkflow extends WorkflowEntrypoint<CelldWorkflowEnvironment, St
       synchronization = synchronization.then(async () => {
         if (!runner) {
           runner = await this.env.WIDEFLEET_WORKFLOW_SESSIONS.open(start);
-          await runner.begin({
-            payload: start.params,
-            timestamp: event.timestamp,
-            instanceId: start.id,
-            workflowName: start.workflow,
-          });
+          await runner.begin(appEvent(start, event.timestamp));
         }
 
         while (synchronized < history.length) {

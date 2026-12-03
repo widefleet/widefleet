@@ -436,6 +436,17 @@ pub async fn prepare(
             "This organization requires an app runtime with Workflow protocol 1".into(),
         ));
     }
+    if packages.runtime.schedules != Some(1)
+        && current.iter().chain(retained.iter()).any(|app| {
+            app.artifact.metadata.worker.bindings.iter().any(
+                |binding| matches!(binding, Binding::Workflow { schedules, .. } if !schedules.is_empty()),
+            )
+        })
+    {
+        return Err(Error::invalid(
+            "Update the app runtime before deploying Workflow schedules".into(),
+        ));
+    }
     let mut databases = BTreeMap::new();
     let mut buckets = BTreeMap::new();
     let mut namespaces = BTreeMap::new();
@@ -802,6 +813,8 @@ struct Pending {
 pub struct Recovery {
     pub reload: bool,
     pub wake: Vec<String>,
+    /// The app whose activation the runtime still has to schedule.
+    pub schedule: Option<(uuid::Uuid, String)>,
 }
 
 // Leave the journal durable until the caller has reloaded the running node.
@@ -813,6 +826,11 @@ pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<
     };
     let pending: Pending = serde_json::from_slice(&bytes)?;
     let reload = !pending.validated || !pending.next.is_empty();
+    let schedule = pending
+        .app
+        .as_ref()
+        .filter(|_| pending.validated)
+        .map(|app| (app.artifact.app_id, app.hostname.clone()));
     if pending.validated {
         // Detach removed consumers before selecting code that no longer handles
         // them. New/updated attachments follow the selected app snapshot.
@@ -903,6 +921,7 @@ pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<
         } else {
             Vec::new()
         },
+        schedule,
     }))
 }
 
@@ -1039,13 +1058,26 @@ pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
 }
 
 pub async fn workflow_control(configuration: &Configuration, job: &Job) -> Result<Option<String>> {
+    runtime_control(configuration, job, |release| release.workflows == Some(1)).await
+}
+
+/// The control token when the installed runtime starts Workflow schedules.
+pub async fn schedule_control(configuration: &Configuration, job: &Job) -> Result<Option<String>> {
+    runtime_control(configuration, job, |release| release.schedules == Some(1)).await
+}
+
+async fn runtime_control(
+    configuration: &Configuration,
+    job: &Job,
+    supported: impl Fn(&platform_core::model::RuntimeRelease) -> bool,
+) -> Result<Option<String>> {
     let store = configuration.storage.resolve()?.object_store()?;
     let Some(bytes) = read(&store, &format!("{}/installed-packages.json", prefix(job))).await?
     else {
         return Ok(None);
     };
     let installed: RuntimePackages = serde_json::from_slice(&bytes)?;
-    if installed.runtime.workflows != Some(1) {
+    if !supported(&installed.runtime) {
         return Ok(None);
     }
     let token = read(&store, &format!("{}/control-token", prefix(job)))

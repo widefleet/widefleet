@@ -24,6 +24,9 @@ export const readOrganizationAvailability = async (
   }
 };
 
+/** The organization is suspended, as opposed to its availability being unreadable. */
+export class OrganizationSuspended extends Error {}
+
 export const requireOrganizationAvailability = async (
   environment: ParentEnvironment,
   organizationId: string,
@@ -32,5 +35,5 @@ export const requireOrganizationAvailability = async (
 
   if (availability === null) throw new Error("Organization availability could not be read");
 
-  if (availability.blocked) throw new Error("Organization execution is suspended");
+  if (availability.blocked) throw new OrganizationSuspended("Organization execution is suspended");
 };

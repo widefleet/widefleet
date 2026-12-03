@@ -364,8 +364,15 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
                 capabilityRevision: z.literal(capabilities.revision),
                 runtimeVersion: contract.runtimeVersion,
                 services: z.literal(1).optional(),
+                schedules: z.literal(1).optional(),
               })
               .parse(await response.json());
+
+            if (
+              ready.schedules !== 1 &&
+              metadata.bindings.some((binding) => binding.type === "workflow" && binding.schedules)
+            )
+              throw new Error("Upgrade the app runtime before activating Workflow schedules");
 
             if (
               (metadata.web === false ||
@@ -463,6 +470,29 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
 
               if (!activated.committed)
                 throw new Error("The active version changed during activation");
+            }
+
+            // The runtime reads the schedules of the version now serving. A failure
+            // retries the activation, which finds its publication already committed.
+            if (ready.schedules === 1) {
+              const scheduled = await runtime.fetch(
+                `https://${app.hostname}/.well-known/widefleet/workflows`,
+                {
+                  method: "POST",
+                  redirect: "manual",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    appId: app.id,
+                    hostname: app.hostname,
+                    requestId: command.id,
+                    request: { action: "schedule" },
+                  }),
+                },
+              );
+
+              await scheduled.body?.cancel();
+
+              if (!scheduled.ok) throw new Error("Could not schedule the app's Workflows");
             }
 
             if (hasEvents)

@@ -10,7 +10,13 @@ import { workflowApp } from "./workflow-app.ts";
 import { workerCode } from "./worker.ts";
 import { WorkflowCatalog } from "./workflow-catalog.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
-import { restore, type Start, type StepConfig, type StepContext } from "./workflow-protocol.ts";
+import {
+  appEvent,
+  restore,
+  type Start,
+  type StepConfig,
+  type StepContext,
+} from "./workflow-protocol.ts";
 import type { WorkflowRunner } from "./workflow-cloudflare-runner.ts";
 import { workflowObserver } from "./workflow-observation.ts";
 import type { WorkflowObservation } from "./runtime-extension.ts";
@@ -112,12 +118,7 @@ export class CloudflareAppWorkflow extends WorkflowEntrypoint<ParentEnvironment,
         executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "workflow"),
       )
       .run(
-        {
-          payload: start.params,
-          timestamp: event.timestamp,
-          instanceId: start.id,
-          workflowName: start.workflow,
-        },
+        appEvent(start, event.timestamp),
         new CloudflareWorkflowSteps(
           step,
           workflowObserver(this.ctx, this.env, {

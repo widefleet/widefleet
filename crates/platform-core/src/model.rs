@@ -95,6 +95,8 @@ pub enum Binding {
         name: String,
         workflow_name: String,
         class_name: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        schedules: Vec<String>,
     },
     PlainText {
         name: String,
@@ -371,6 +373,8 @@ pub struct RuntimeRelease {
     pub cloudflare: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedules: Option<u32>,
     pub main: String,
     pub modules: Vec<ReleaseModule>,
 }

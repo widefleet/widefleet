@@ -1,7 +1,7 @@
 // Wrangler configuration as `widefleet deploy` reads it
 // (crates/platform-cli/src/deploy.rs and worker.rs), and the Worker metadata
 // it produces.
-import { appDeclaration, requiredSecrets } from "@platform/contracts";
+import { appDeclaration, requiredSecrets, workflowSchedules } from "@platform/contracts";
 import { stripJsonc } from "@platform/contracts/jsonc";
 import { builtWorker } from "@platform/contracts/builds";
 import { z } from "zod";
@@ -52,7 +52,19 @@ export const wranglerConfiguration = z.strictObject({
     })
     .default({ producers: [], consumers: [] }),
   workflows: z
-    .array(z.strictObject({ binding: z.string(), name: z.string(), class_name: z.string() }))
+    .array(
+      z.strictObject({
+        binding: z.string(),
+        name: z.string(),
+        class_name: z.string(),
+        // Wrangler accepts one expression or a list; an empty list schedules nothing.
+        schedules: z
+          .union([z.string().transform((schedule) => [schedule]), z.array(z.string())])
+          .transform((schedules) => (schedules.length ? schedules : undefined))
+          .pipe(workflowSchedules.optional())
+          .optional(),
+      }),
+    )
     .default([]),
   no_bundle: z.boolean().optional(),
   secrets: z.strictObject({ required: requiredSecrets.default([]) }).optional(),
@@ -165,6 +177,7 @@ export const workerMetadata = (
         name: workflow.binding,
         workflow_name: workflow.name,
         class_name: workflow.class_name,
+        schedules: workflow.schedules,
       })),
     ],
     debug,
