@@ -25,8 +25,9 @@ export const mcpAccess = mcpClaims.shape.mcp.extend({
   version: z.string(),
   expiresAt: z.number(),
   provider: mcpGrant.shape.provider,
-  // Only the CLI login reads it; apps receive the identity without it.
-  email: z.email(),
+  // Only the CLI login reads it; apps receive the identity without it. Tokens issued by
+  // earlier releases lack it until they expire minutes later.
+  email: z.email().optional(),
 });
 
 export const readMcpLogin = async (environment: ParentEnvironment) => {

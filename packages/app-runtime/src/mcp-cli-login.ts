@@ -10,6 +10,11 @@ export const createMcpCliLogin = async (
 ) => {
   // Recheck the company authorization: a long MCP session must not mint codes after revocation.
   const { claims, email } = await verifyMcpAccess(environment, token, resource);
+
+  if (!email)
+    throw new Error(
+      "This connection's token predates the CLI login. Run cli_login again in a few minutes.",
+    );
   const { platformUrl } = await readMcpLogin(environment);
 
   // Management keys company accounts by the app identity's subject.
