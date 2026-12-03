@@ -11,9 +11,9 @@
     createToaster,
   } from "@ui-sdk/svelte/toast";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { captureError } from "../lib/capture-error.ts";
-  import { createNote, getNotes } from "../lib/notes.remote.ts";
-  import { shrinkPhoto } from "../lib/shrink-photo.ts";
+  import { captureError } from "#lib/capture-error.ts";
+  import { createNote, getNotes } from "#lib/notes.remote.ts";
+  import { shrinkPhoto } from "#lib/shrink-photo.ts";
 
   const title = "Team-Notizen";
 

@@ -94,17 +94,17 @@ When catching a technical failure intentionally, report it before returning a fa
 
 ```ts
 // In a server handler, pass the SvelteKit request event.
-import { captureError } from "../lib/server/capture-error.ts";
+import { captureError } from "#lib/server/capture-error.ts";
 captureError(cause, event);
 ```
 
 ```ts
 // In browser code, use the browser helper instead.
-import { captureError } from "../lib/capture-error.ts";
+import { captureError } from "#lib/capture-error.ts";
 captureError(cause);
 ```
 
-Adjust relative import paths to your file. Keep the existing authentication hook when extending `hooks.server.ts`. The browser helper deduplicates repeated errors and limits reporting; it does not retry failed delivery. Reporting is best-effort. It omits cookies, headers, request bodies and URL query strings, but exception messages can still contain application data. Avoid putting credentials or sensitive inputs in exception messages.
+Keep the existing authentication hook when extending `hooks.server.ts`. The browser helper deduplicates repeated errors and limits reporting; it does not retry failed delivery. Reporting is best-effort. It omits cookies, headers, request bodies and URL query strings, but exception messages can still contain application data. Avoid putting credentials or sensitive inputs in exception messages.
 
 The build generates source maps for both environments. The CLI uploads `.map` files as private deployment artifacts and excludes them from the public asset manifest. The server map follows esbuild's combined output back through SvelteKit's build maps. Each upload records the SvelteKit build version, which browser reports keep even when an old tab outlives a deployment.
 

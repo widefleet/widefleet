@@ -1,4 +1,4 @@
-import type { AppUser } from "./lib/server/identity.ts";
+import type { AppUser } from "#lib/server/identity.ts";
 
 declare global {
   namespace App {
