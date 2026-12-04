@@ -180,6 +180,8 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
     let mut manifest = AssetManifest::new();
     let mut source_maps = BTreeMap::new();
     let mut files = BTreeMap::new();
+    let mut names = Vec::new();
+    let mut ignore_rules = None;
     let mut total = 0;
     while let Some(directory) = pending.pop() {
         for item in std::fs::read_dir(directory)? {
@@ -210,8 +212,10 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
                 .ok_or_else(|| Error::invalid("Asset paths must be UTF-8".into()))?
                 .replace('\\', "/");
             if name == ".assetsignore" {
-                return Err(Error::invalid("Remove the adapter's build/public/.assetsignore after building; custom asset ignore rules are not supported by this MVP".into()));
+                ignore_rules = Some(std::fs::read_to_string(&path)?);
+                continue;
             }
+            names.push(name.clone());
             let name = format!("/{name}");
             if let Some(generated) = name.strip_suffix(".map") {
                 if item.metadata()?.len() > 20 * 1024 * 1024 || source_maps.len() >= 499 {
@@ -244,6 +248,9 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
             }
         }
     }
+    if let Some(rules) = ignore_rules {
+        check_ignore_rules(&rules, &names)?;
+    }
     let mut assets = AssetFiles {
         manifest,
         files,
@@ -252,6 +259,49 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
     };
     add_app_icons(&mut assets)?;
     Ok(assets)
+}
+
+/// Wrangler leaves the files that `.assetsignore` names out of the upload. Framework
+/// adapters write the file to exclude their own outputs, such as `_worker.js`, which do
+/// not exist in the asset directory, so the file is skipped. Like Wrangler, the runtime
+/// reads the root `_headers` and `_redirects` as rules and never serves them, whether
+/// the file lists them or not. Any other rule that names a built file, or a pattern,
+/// would need ignore matching the deployment does not implement.
+fn check_ignore_rules(rules: &str, names: &[String]) -> Result<()> {
+    let names = names
+        .iter()
+        .filter(|name| !matches!(name.as_str(), "_headers" | "_redirects"));
+    for rule in rules.lines().map(str::trim) {
+        if rule.is_empty() || rule.starts_with('#') {
+            continue;
+        }
+        if rule.contains(['*', '?', '[', '\\']) || rule.starts_with('!') {
+            return Err(Error::invalid(format!(
+                "Patterns in .assetsignore are not supported: {rule}"
+            )));
+        }
+        if let Some(name) = names.clone().find(|name| ignore_rule_names(rule, name)) {
+            return Err(Error::invalid(format!(
+                ".assetsignore excludes the built asset {name}; remove the rule or leave the file out of the build"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// A rule with a slash names a path from the asset directory; one without names a file
+/// or directory at any depth.
+fn ignore_rule_names(rule: &str, name: &str) -> bool {
+    let rule = rule.strip_suffix('/').unwrap_or(rule);
+    if rule.contains('/') {
+        let rule = rule.strip_prefix('/').unwrap_or(rule);
+        name == rule
+            || name
+                .strip_prefix(rule)
+                .is_some_and(|rest| rest.starts_with('/'))
+    } else {
+        name.split('/').any(|segment| segment == rule)
+    }
 }
 
 /// Home screens need PNG icons; an app that ships only its SVG icon gets them rendered.
@@ -1259,6 +1309,54 @@ mod tests {
         let assets = collect_assets(directory.path())?;
         assert!(assets.generated.is_empty());
         assert!(!assets.manifest.contains_key("/apple-touch-icon.png"));
+        Ok(())
+    }
+
+    #[test]
+    fn asset_inventory_skips_ignore_rules_for_files_outside_the_build() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        std::fs::write(directory.path().join("app.js"), b"app")?;
+        std::fs::write(
+            directory.path().join("_headers"),
+            b"/app.js\n  X-Fixture: kept",
+        )?;
+        std::fs::write(
+            directory.path().join(".assetsignore"),
+            b"\n_worker.js\n_routes.json\n_headers\n_redirects",
+        )?;
+        let assets = collect_assets(directory.path())?;
+        assert_eq!(
+            assets.manifest.keys().collect::<Vec<_>>(),
+            ["/_headers", "/app.js"]
+        );
+
+        // A nested file of the same name is an ordinary asset that Wrangler would exclude.
+        std::fs::create_dir(directory.path().join("docs"))?;
+        std::fs::write(directory.path().join("docs/_headers"), b"text")?;
+        assert!(collect_assets(directory.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn asset_inventory_rejects_ignore_rules_it_would_not_apply() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        std::fs::create_dir(directory.path().join("drafts"))?;
+        std::fs::write(directory.path().join("drafts/notes.txt"), b"draft")?;
+        for rule in [
+            "drafts",
+            "drafts/",
+            "/drafts/notes.txt",
+            "notes.txt",
+            "*.txt",
+            "!keep",
+        ] {
+            std::fs::write(directory.path().join(".assetsignore"), rule)?;
+            assert!(collect_assets(directory.path()).is_err(), "{rule}");
+        }
+        for rule in ["notes", "/notes.txt", "drafts/notes", "# drafts"] {
+            std::fs::write(directory.path().join(".assetsignore"), rule)?;
+            assert!(collect_assets(directory.path()).is_ok(), "{rule}");
+        }
         Ok(())
     }
 
