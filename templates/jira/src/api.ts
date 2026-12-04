@@ -78,7 +78,6 @@ export type AddGroupBean = {
 };
 
 export type AddIssueTypesToContext = {
-  defaultValue?: CustomFieldContextDefaultValue;
   /**
    * Whether to replace applicability with all issue types. Mutually exclusive with specific issueTypeIds. Defaults to false.
    */
@@ -3322,7 +3321,7 @@ export type CustomFieldContextDefaultValueForgeUserField = {
    */
   contextId: string;
   type: string;
-  userFilter: UserFilter;
+  userFilter?: UserFilter;
 };
 
 /**
@@ -3398,10 +3397,6 @@ export type CustomFieldContextDefaultValueMultipleVersionPicker = {
    * The IDs of the default versions.
    */
   versionIds: string[];
-  /**
-   * The order the pickable versions are displayed in. If not provided, the released-first order is used. Available version orders are `"releasedFirst"` and `"unreleasedFirst"`.
-   */
-  versionOrder?: string;
 };
 
 /**
@@ -3492,10 +3487,6 @@ export type CustomFieldContextDefaultValueSingleVersionPicker = {
    * The ID of the default version.
    */
   versionId: string;
-  /**
-   * The order the pickable versions are displayed in. If not provided, the released-first order is used. Available version orders are `"releasedFirst"` and `"unreleasedFirst"`.
-   */
-  versionOrder?: string;
 };
 
 /**
@@ -3619,7 +3610,7 @@ export type CustomFieldContextSingleUserPickerDefaults = {
    */
   contextId: string;
   type: string;
-  userFilter: UserFilter;
+  userFilter?: UserFilter;
 };
 
 /**
@@ -15566,6 +15557,10 @@ export type ServerInformation = {
    */
   displayUrl?: string;
   /**
+   * The display URL of the CSM support site.
+   */
+  displayUrlCSMHelpSeeker?: string;
+  /**
    * The display URL of Confluence.
    */
   displayUrlConfluence?: string;
@@ -19676,6 +19671,24 @@ export type WorkflowCapabilityPayload = {
 } | null;
 
 /**
+ * A description of the changes that a workflow update made, provided by a user.
+ */
+export type WorkflowChangeSummary = {
+  /**
+   * The workflow version that the update was made from.
+   */
+  fromVersion?: number;
+  /**
+   * The description of the changes.
+   */
+  summary?: string;
+  /**
+   * The timestamp when the description was last written.
+   */
+  writtenAt?: string;
+};
+
+/**
  * The copy workflow payload.
  */
 export type WorkflowCopyRequest = {
@@ -19755,6 +19768,10 @@ export type WorkflowCreateValidateRequest = {
  * The workflow stored for the specified version.
  */
 export type WorkflowDocumentDTO = {
+  /**
+   * The description of the changes made by the update that created this workflow version. This is omitted if no description was provided.
+   */
+  changeSummary?: WorkflowChangeSummary;
   created?: string;
   description?: string;
   id?: string;
@@ -19822,6 +19839,10 @@ export type WorkflowElementReference = {
  * A single entry in the WorkflowHistoryPage.
  */
 export type WorkflowHistoryItemDTO = {
+  /**
+   * The description of the changes made by the update that created this workflow version. This is omitted if no description was provided, or if the version is an intermediate workflow state.
+   */
+  changeSummary?: WorkflowChangeSummary;
   /**
    * Whether the version is an intermediate workflow state, sometimes created during workflow updates.
    */
@@ -20726,6 +20747,10 @@ export type WorkflowTrigger = {
  * The details of the workflows to update.
  */
 export type WorkflowUpdate = {
+  /**
+   * A description of the changes made by this update, shown against the new version in the workflow's history. It can't contain control characters, and a blank value is treated as not provided.
+   */
+  changeSummary?: string | null;
   /**
    * The mapping of old to new status ID.
    */
@@ -25847,7 +25872,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
    *
    * Each context includes its base default with `isAnyIssueType=true`, even in a restricted context or when unset (`value: null`). Additional entries are explicitly stored issue-type overrides. Inherited defaults are not duplicated. Pagination is by context. Filtering by \{@code issueTypeId\} limits only the returned overrides; each returned context still includes its base default, even when none of its overrides match the filter.
    *
-   * The value object on each entry is the same polymorphic `CustomFieldContextDefaultValueBean` exposed by the deprecated `GET /defaultValue` endpoint - its concrete subtype depends on the custom field's type (see the list of supported types on that endpoint).
+   * The value object on each entry is the same polymorphic `CustomFieldContextDefaultValueBean` exposed by the deprecated `GET /defaultValue` endpoint - its concrete subtype depends on the custom field's type (see the list of supported types on that endpoint). The response omits the picker settings `versionOrder` and `userFilter`.
    *
    * Only tenants enrolled in the early access program (EAP) can access this resource. See the [EAP announcement](https://ecosystem.atlassian.net/browse/CHANGE-3082) for details.
    *
@@ -25889,7 +25914,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
    *
    * Only tenants enrolled in the early access program (EAP) can access this resource. See the [EAP announcement](https://ecosystem.atlassian.net/browse/CHANGE-3082) for details.
    *
-   * Each entry targets either one issue type through \{@code issueTypeId\}, or the catch-all configuration through \{@code isAnyIssueType=true\}. Null clears the base default. Each context group requires defaultValues. In merge mode (the default), omitted defaults are preserved. In replace mode, omitted defaults are cleared and removeOverride is invalid. Each scope may appear only once. The operation defaults to \{@code set\}, which requires a value. \{@code operation="removeOverride"\} requires issueTypeId and allows the value property to be omitted or null. The contextId belongs on the context group; setting contextId inside the value object is invalid.
+   * Each entry targets either one issue type through \{@code issueTypeId\}, or the catch-all configuration through \{@code isAnyIssueType=true\}. Null clears the base default. The value may omit `versionOrder` and `userFilter` or supply null. A non-null setting rejects the entire request with HTTP 400. Each context group requires defaultValues. In merge mode (the default), omitted defaults are preserved. In replace mode, omitted defaults are cleared and removeOverride is invalid. Each scope may appear only once. The operation defaults to \{@code set\}, which requires a value. \{@code operation="removeOverride"\} requires issueTypeId and allows the value property to be omitted or null. The contextId belongs on the context group; setting contextId inside the value object is invalid.
    *
    * Asks the user first unless their approval level is `none`.
    */
@@ -26077,9 +26102,9 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
    *
    * Adds issue types to a custom field context, appending the issue types to the issue types list.
    *
-   * A custom field context without any issue types applies to all issue types. Adding issue types replaces the any-issue-type mapping unless \{@code isAnyIssueType\} is true. For sites that support defaults per issue type, a supplied \{@code defaultValue\} sets overrides for added IDs or the base default for all issue types. Omitted or null defaults leave stored defaults unchanged. Specific IDs and \{@code isAnyIssueType=true\} are mutually exclusive. Applicability and defaults update atomically.
+   * A custom field context without any issue types applies to all issue types. Adding issue types replaces the any-issue-type mapping unless \{@code isAnyIssueType\} is true. Specific IDs and \{@code isAnyIssueType=true\} are mutually exclusive.
    *
-   * If any of the issue types exists in the custom field context, the operation fails and no issue types are added. Requesting \{@code isAnyIssueType=true\} when the context already applies to all issue types also returns HTTP 400, even when a default is supplied.
+   * If any of the issue types exists in the custom field context, the operation fails and no issue types are added. Requesting \{@code isAnyIssueType=true\} when the context already applies to all issue types also returns HTTP 400.
    *
    * This API will not allow adding issue types to the global context from April 2026. Instead, an HTTP 400 response will be returned. See [CHANGE-3019](https://developer.atlassian.com/changelog/#CHANGE-3019)
    *
@@ -33658,11 +33683,11 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
      */
     status?: ("live" | "archived" | "deleted")[];
     /**
-     * EXPERIMENTAL. A list of project properties to return for the project. This parameter accepts a comma-separated list.
+     * A list of project properties to return for the project. This parameter accepts a comma-separated list.
      */
     properties?: string[];
     /**
-     * EXPERIMENTAL. A query string used to search properties. The query string cannot be specified using a JSON object. For example, to search for the value of `nested` from `{"something":{"nested":1,"other":2}}` use `[thepropertykey].something.nested=1`. Note that the propertyQuery key is enclosed in square brackets to enable searching where the propertyQuery key includes dot (.) or equals (=) characters. Note that `thepropertykey` is only returned when included in `properties`.
+     * A query string used to search properties. The query string cannot be specified using a JSON object. For example, to search for the value of `nested` from `{"something":{"nested":1,"other":2}}` use `[thepropertykey].something.nested=1`. Note that the propertyQuery key is enclosed in square brackets to enable searching where the propertyQuery key includes dot (.) or equals (=) characters. Note that `thepropertykey` is only returned when included in `properties`.
      */
     propertyQuery?: string;
     /**
@@ -35675,7 +35700,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
      * The project key.
      */
     key?: string;
-  }): Promise<JiraResult<string>> {
+  }): Promise<JiraResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getValidProjectKey", input);
   }
 
@@ -35695,7 +35720,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
      * The project name.
      */
     name: string;
-  }): Promise<JiraResult<string>> {
+  }): Promise<JiraResult<BinaryContent>> {
     return run(this.env, this.ctx.props, "getValidProjectName", input);
   }
 

@@ -83,6 +83,12 @@ const downloads = new Set([
   "getAvatarImageByOwner",
 ]);
 
+// Answers Jira sends as bare text although the descriptions name a JSON
+// string: a free project key or name, such as `WF` without quotes.
+const plainText = { "text/plain": { schema: { type: "string" } } };
+
+const textAnswers = new Set(["getValidProjectKey", "getValidProjectName"]);
+
 const imageUploads = new Set(["createIssueTypeAvatar", "createProjectAvatar", "storeAvatar"]);
 
 // Lists Jira Software describes as objects: the values, joined with commas.
@@ -131,7 +137,11 @@ const completed = (entry: z.infer<typeof operation>) => {
 
   const responses = entry.responses ?? {};
 
-  if (downloads.has(entry.operationId)) {
+  if (textAnswers.has(entry.operationId)) {
+    const answer = responses["200"];
+
+    if (answer !== undefined) responses["200"] = { ...record.parse(answer), content: plainText };
+  } else if (downloads.has(entry.operationId)) {
     for (const code of ["200", "206"]) {
       const answer = responses[code];
 
