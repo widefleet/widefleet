@@ -22,6 +22,12 @@ export type UploadContent =
   | { mimeType: string; text: string }
   | { mimeType: string; base64: string };
 
+/**
+ * A file a multipart form uploads: its content and media type, and the name
+ * the API keeps it under, such as an attachment's file name.
+ */
+export type FormFile = UploadContent & { name?: string };
+
 // Spreading a whole file into fromCharCode would exceed the argument limit.
 const chunkBytes = 0x8000;
 

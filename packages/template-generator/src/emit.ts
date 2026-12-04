@@ -33,6 +33,7 @@ export const importedNames = (service: {
   service.properties,
   "BinaryContent",
   "UploadContent",
+  "FormFile",
   "run",
   "Exact",
   "JsonObject",

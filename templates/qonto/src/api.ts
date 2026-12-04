@@ -4,7 +4,7 @@
 //   pnpm --filter @platform/template-generator generate qonto
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
-import type { BinaryContent, UploadContent } from "./content.ts";
+import type { BinaryContent, FormFile } from "./content.ts";
 import type { QontoResult } from "./results.ts";
 import { type QontoProperties, run } from "./run.ts";
 import type { JsonObject } from "./selection.ts";
@@ -8441,7 +8441,7 @@ export class QontoApi extends WorkerEntrypoint<TemplateEnvironment, QontoPropert
        * You have to specify multipart form data in order to attach the file to the request. When using `curl` it will look like that: ``` curl --request POST \ --url https://thirdparty.qonto.com/v2/attachments \ -H "Content-Type: multipart/form-data" \ -H "Authorization: {Auth}" \ -F file="@path/to/a/file.jpg" ```
        */
       body?: {
-        file?: UploadContent;
+        file?: FormFile;
       };
     } = {},
   ): Promise<
@@ -8567,7 +8567,7 @@ export class QontoApi extends WorkerEntrypoint<TemplateEnvironment, QontoPropert
      * You have to specify multipart form data in order to attach the file to the request. When using `curl` it will look like that: ``` curl --request POST \ --url https://thirdparty.qonto.com/v2/transactions/{id}/attachments \ -H "Content-Type: multipart/form-data" \ -H "Authorization: {Auth}" \ -F file="@path/to/a/file.jpg" ```
      */
     body?: {
-      file?: UploadContent;
+      file?: FormFile;
     };
   }): Promise<QontoResult<null>> {
     return run(this.env, this.ctx.props, "uploadTransactionAttachment", input);
@@ -11690,7 +11690,7 @@ export class QontoApi extends WorkerEntrypoint<TemplateEnvironment, QontoPropert
        *
        * Each file must not exceed 5 MB, and the whole request must not exceed 15 MB.
        */
-      client_invoices: UploadContent[];
+      client_invoices: FormFile[];
       /**
        * Set to `true` to link each imported invoice to a client. Qonto first tries to match the client extracted from the invoice to an existing client of the organization, and creates a new client only if no matching client is found.
        * Applies to **all files** in the request.
@@ -11740,7 +11740,7 @@ export class QontoApi extends WorkerEntrypoint<TemplateEnvironment, QontoPropert
        * - JPEG (.jpeg, .jpg)
        * - PNG (.png)
        */
-      client_invoices_upload: UploadContent;
+      client_invoices_upload: FormFile;
     };
   }): Promise<
     QontoResult<{
@@ -12801,7 +12801,7 @@ export class QontoApi extends WorkerEntrypoint<TemplateEnvironment, QontoPropert
      */
     body:
       | {
-          "supplier_invoices[][file]": UploadContent;
+          "supplier_invoices[][file]": FormFile;
           /**
            * A unique key for the invoice, such as a UUID, which keeps Qonto from creating it twice.
            */
@@ -13624,7 +13624,7 @@ export class QontoApi extends WorkerEntrypoint<TemplateEnvironment, QontoPropert
       /**
        * The PDF file to upload
        */
-      file: UploadContent;
+      file: FormFile;
       /**
        * the name of the file
        */

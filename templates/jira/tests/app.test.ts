@@ -298,7 +298,7 @@ describe("Jira personal account app", () => {
     expect(await (await bob.request("/rpc/create")).json()).toMatchObject({ status: "connected" });
   });
 
-  it("uploads attachments as files with Jira's XSRF header and downloads their content", async () => {
+  it("uploads attachments as files under their names with Jira's XSRF header and downloads their content", async () => {
     const alice = browser("alice");
     await connect(alice, "account-101");
     const bytes = [0, 255, 128, 10, 13, 0x7f, 0xc3, 0x28];
@@ -311,7 +311,12 @@ describe("Jira personal account app", () => {
       ).json(),
     ).toMatchObject({ status: "connected", data: [{ id: "10100" }, { id: "10101" }] });
     expect(upstream.uploads).toEqual([
-      { name: "file", type: "text/plain", bytes: [...new TextEncoder().encode("Grüße ✓")] },
+      {
+        name: "Grüße an Jürgen.txt",
+        type: "text/plain",
+        bytes: [...new TextEncoder().encode("Grüße ✓")],
+      },
+      // A file without a name goes under the form's default.
       { name: "file", type: "application/octet-stream", bytes },
     ]);
 
