@@ -1,7 +1,7 @@
 ---
 title: CLI
 description: Common Widefleet commands, app selection, authentication and deployment output.
-lastModified: 2026-11-16
+lastModified: 2026-12-04
 ---
 
 For installation and your first deployment, start with [CLI setup](/getting-started/installation).
@@ -15,6 +15,7 @@ Each command also accepts `--help`; newer commands require matching platform com
 | `PLATFORM_URL` / `--url URL`                        | Explicit management origin; overrides saved and managed configuration.                                    |
 | `widefleet login`                                   | Sign in through your browser; requests `platform:read platform:write` by default.                         |
 | `widefleet login --email EMAIL` / `--domain DOMAIN` | Discover the installation using a work email or company domain, then log in.                              |
+| `widefleet login --url URL --code CODE`             | Sign in with a one-time code from the MCP `cli_login` tool, without a browser.                            |
 | `widefleet config show`                             | Inspect the selected platform URL, its source and configuration paths.                                    |
 | `widefleet config set-url URL` / `unset-url`        | Save or clear the platform URL without changing credentials.                                              |
 | `PLATFORM_CONFIG_FILE` / `--config-file PATH`       | Use one explicit configuration file instead of the user and managed defaults.                             |
@@ -79,7 +80,7 @@ IDs with `widefleet apps` and deployment IDs and artifact IDs with `widefleet hi
 | `widefleet access`                                   | Inspect app usage rules; `set` changes the group list.                 |
 | `widefleet network`                                  | Inspect external destinations; `allow` and `deny` change grants.       |
 | `widefleet services`                                 | Browse apps and their service entrypoints.                             |
-| `widefleet services describe APP`                    | Read an app’s active API documentation as JSON (slug or UUID).         |
+| `widefleet services describe APP`                    | List an app’s API methods as JSON; `--method` describes selected ones. |
 | `widefleet connect TARGET --as BINDING`              | Grant the current app access to another app's API.                     |
 | `widefleet disconnect BINDING`                       | Revoke an app connection.                                              |
 | `widefleet secret list` / `put NAME` / `delete NAME` | Manage the selected app's private secrets.                             |
@@ -123,12 +124,14 @@ bindings and the next deployment.
 
 ## Deployment flags and output
 
+`deploy` and `preview` run the project's `build` script when package.json defines
+one, then bundle the Worker entry configured in `wrangler.jsonc`.
+
 These flags apply to both `deploy` and `preview`:
 
 | Flag                      | Behavior                                                                                                       |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `--config PATH`           | Read another Wrangler configuration; project paths are relative to that file.                                  |
-| `--skip-build`            | Upload the existing build instead of running the app build.                                                    |
 | `--no-source`             | Deploy without saving source to Widefleet Git. Conflicts with `--source-branch` and `--allow-branch-mismatch`. |
 | `--source-branch BRANCH`  | Identify a Git preview's branch in a detached CI checkout.                                                     |
 | `--allow-branch-mismatch` | Allow this command to publish the main app from a different local branch or a checkout without a branch.       |

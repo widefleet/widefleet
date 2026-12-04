@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
 description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-11-15
+lastModified: 2026-12-04
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -29,11 +29,11 @@ Company SSO must return the invited email, and your account's email must be veri
 
 With one available organization, app commands work without an explicit selection.
 With several, use [organization selection](/reference/cli-configuration#select-an-organization).
-You can now [deploy an app](/guides/deployments) or open a shared app from the catalog.
+You can now [deploy an app](/guides/deployments) or open a shared app from Home.
 
 ## Opening published apps
 
-Open an app from **App catalog** or follow the link a colleague shared with you.
+Open an app from **Home** or follow the link a colleague shared with you.
 Sign in with your company account when prompted. If your organization does not
 use company SSO, use your Widefleet login.
 

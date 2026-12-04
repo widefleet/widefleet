@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-11-27
+lastModified: 2026-12-04
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -13,16 +13,16 @@ create apps in it.
 
 ## Install from the catalog
 
-1. Open **App catalog → Templates** in the control plane.
+1. Open **Manage** and choose **Create app**.
 2. Choose a template and read its setup steps.
 3. Enter any required secrets, such as an OAuth client ID, and select **Install**.
 
 The template page lists the external services the app connects to. Installing
 allows them and deploys the app. Choose **Open** to go to the installed app.
 
-To let your agent do the setup, copy the prompt under **Set up with your agent**
-and paste it into your agent. It installs the template with the CLI, reuses a
-suitable existing app and guides you through the remaining steps.
+To let your AI assistant do the setup, copy the prompt under **Set up with your AI
+assistant** and paste it into your assistant. It installs the template with the
+CLI, reuses a suitable existing app and guides you through the remaining steps.
 
 ## Install from the CLI
 
@@ -117,14 +117,20 @@ is sent.
 Reading never asks. Methods that change data ask the person first, according to
 their approval level on the app's page:
 
-- **Ask before every change**
-- **Ask before changing, deleting or sending** (default): creating new items,
-  such as a draft or a label, runs at once.
+- **Always ask**
+- **Ask except for** what the template creates at once, such as
+  **Ask except for drafts and labels** in Gmail (default)
 - **Never ask**
 
-A method that asks returns `input_required`. MCP clients show the question to the
-person. A calling app shows it itself and answers with `withInput`, as described
-in [Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
+Widefleet asks the person where they work: in their AI client, or in a dialog on
+the calling app's open page. The app receives the method's result once they
+answered, as described in
+[Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
+
+When an app you use changes data through a template, its question also offers to
+let that app change the service without asking. Approve with it ticked, and that
+app's changes run at once for you from then on. Remove the app on the template's
+page to be asked again.
 
 ## Customize a template
 
@@ -140,38 +146,24 @@ pnpm test
 widefleet deploy
 ```
 
-To deploy the source as a new app, create it and save the secrets the template
-requires first, such as for Gmail:
+To deploy the source as a new app, set its name in `wrangler.jsonc`, such as
+`my-gmail`. Then create the app and save the secrets the template requires, from
+files outside the project:
 
 ```sh
 widefleet create my-gmail --name "My Gmail"
-widefleet secret put GOOGLE_CLIENT_ID --file ./client-id
-widefleet secret put GOOGLE_CLIENT_SECRET --file ./client-secret
+widefleet secret put GOOGLE_CLIENT_ID --file /secure/path/client-id
+widefleet secret put GOOGLE_CLIENT_SECRET --file /secure/path/client-secret
 widefleet deploy
 ```
 
-Set the same name in `wrangler.jsonc`. See [saving and recovering source code](/guides/source-code)
+See [saving and recovering source code](/guides/source-code)
 to continue from another session or machine.
-
-Template methods are generated from the service's published API description. To
-pick up the service's latest API, run the generator from a checkout of the
-[Widefleet repository](https://github.com/widefleet/widefleet) with your app's
-directory:
-
-```sh
-pnpm --filter @platform/template-generator generate /path/to/your/app
-```
-
-`scripts/operations.ts` lists the offered operations and whether each one
-creates, updates, deletes or sends. The generator rewrites `src/api.ts`,
-`src/schema.ts` and the shared runtime files, so keep your own code in other
-files. When the service adds an operation that changes data, add it to
-`scripts/operations.ts`. Review the diff before deploying.
 
 ## Create an app for another use case
 
-Open **App not here? Create one with your agent** below the templates. Copy the
-prompt and describe what you need. Your agent can also read this prompt from
+Copy the prompt under **Build it with your AI assistant** above the templates and
+describe what you need. Your assistant can also read this prompt from
 `widefleet catalog templates list` as `createPrompt`.
 
 The [app development guide](/guides/app-development) covers building and

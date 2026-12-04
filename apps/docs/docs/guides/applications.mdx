@@ -1,7 +1,7 @@
 ---
 title: Applications
-description: Give colleagues access to a deployed app and publish it in the app catalog.
-lastModified: 2026-12-02
+description: Give colleagues access to a deployed app and publish it on Home.
+lastModified: 2026-12-04
 ---
 
 Use this guide to share a deployed app with your team. You need app-owner or
@@ -84,17 +84,18 @@ The result contains `description` and `about`.
 
 ## Make the app discoverable
 
-Replace `APP_UUID` with the app ID shown by `widefleet apps`:
+Publish an app so colleagues find it on **Home**:
 
-```sh
-widefleet catalog publish APP_UUID
-widefleet catalog list
-```
+- On **Home**, your unlisted apps come first. Choose **Publish** on the app's card.
+- In the CLI, use the app ID that `widefleet apps` shows:
 
-Original apps with an active deployment can be listed. Colleagues can
-find them in **App catalog** and follow their launch URLs, subject to the app's
-SSO and group rules. Management permissions remain separate. Use
-`widefleet catalog unpublish APP_UUID` to withdraw the listing without deleting the app.
+  ```sh
+  widefleet catalog publish APP_UUID
+  widefleet catalog list
+  ```
+
+The app's access groups decide who can open it. To unlist it, choose
+**Unpublish** on its card or run `widefleet catalog unpublish APP_UUID`.
 
 ## Install it as an app
 

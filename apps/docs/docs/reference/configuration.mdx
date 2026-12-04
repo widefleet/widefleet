@@ -9,35 +9,23 @@ supported fields below. The CLI validates the configuration and rejects unknown 
 
 ## Minimal app configuration
 
-The SvelteKit starter builds the Worker and assets at the paths shown here:
-
 ```jsonc
 {
   "name": "my-app",
-  "main": "build/worker.js",
-  "compatibility_date": "2026-10-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
   "assets": { "directory": "build/public", "binding": "ASSETS" },
 }
 ```
 
-The TanStack Start starter uses `build/server/index.js` as `main` and the same
-`build/public` asset directory. Its Vite configuration selects `src/server.ts`
-as the source entry during development and build. Keep the generated Wrangler
-configuration pointed at the built entry for `widefleet deploy`.
-
-The included notes app also needs its generated `DB` and `FILES` bindings. Keep
-those declarations while using that example; the minimal configuration above is
-for app code that does not use storage.
-
-| Field                                 | Meaning                                                                                                                                                                       |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                                | App identifier within the selected installation. Use 1–48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. `auth` is reserved. |
-| `main`                                | Built Worker entry module, relative to the configuration file.                                                                                                                |
-| `compatibility_date`                  | Worker compatibility date; see [runtime compatibility](/reference/runtime-compatibility) for supported APIs.                                                                  |
-| `compatibility_flags`                 | Supported flags are `nodejs_compat` and `nodejs_als`; see [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility).                                     |
-| `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                             |
-| `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                         |
+| Field                                 | Meaning                                                                                                                                                                                                    |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                | App identifier within the selected installation. Use 1–48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. `auth` is reserved.                              |
+| `main`                                | Worker entry module, relative to the configuration file. The CLI runs the project's `build` script and bundles this module.                                                                                |
+| `compatibility_date`                  | Worker compatibility date; see [runtime compatibility](/reference/runtime-compatibility) for supported APIs.                                                                                               |
+| `compatibility_flags`                 | Optional. Supported flags are `nodejs_compat` and `nodejs_als`; dates from `2026-08-04` include Node.js compatibility. See [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility). |
+| `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                                                          |
+| `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                                                      |
 
 Service entrypoints come from the Worker module exports; there is no additional
 service declaration in `wrangler.jsonc`. Workflow classes declared in `workflows`
@@ -60,8 +48,7 @@ platform URL to select the installation; see [CLI configuration](/reference/cli-
 
 Resources are scoped to each app or preview. Keep resource identifiers stable to
 preserve access to existing data. Native data remains after a declaration is removed.
-For Queue or Workflow handlers, export them from a custom entry module
-alongside the generated starter's HTTP handler.
+Export Queue and Workflow handlers from the Worker entry module.
 
 ### Queue deployment availability
 

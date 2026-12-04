@@ -1,7 +1,7 @@
 ---
 title: Workflows
 description: Declare durable background work and manage Workflow instances.
-lastModified: 2026-11-18
+lastModified: 2026-12-04
 ---
 
 ## Declare and export a Workflow
@@ -12,7 +12,7 @@ Add a standard `workflows` entry to the app's Wrangler configuration:
 {
   "name": "example",
   "main": "worker.ts",
-  "compatibility_date": "2026-10-01",
+  "compatibility_date": "2026-12-01",
   "assets": { "directory": "public", "binding": "ASSETS" },
   "workflows": [{ "binding": "PROCESS", "name": "process", "class_name": "Process" }],
 }
@@ -50,10 +50,10 @@ For this standalone example, save the files as `wrangler.jsonc` and `worker.ts`,
 
 ```sh
 mkdir -p public
-widefleet deploy --skip-build
+widefleet deploy
 ```
 
-`--skip-build` skips a project build script; the CLI still bundles `worker.ts`. For generated framework Workers, use a main-module wrapper that re-exports the generated default handler and your Workflow classes. Ensure the framework build runs before `widefleet deploy`. The platform validates every declared Workflow export before activating a deployment. Cross-script Workflow declarations are not supported; each app owns its bindings.
+The CLI runs the project's `build` script when package.json defines one, then bundles `worker.ts`. For generated framework Workers, use a main-module wrapper that re-exports the generated default handler and your Workflow classes, and generate the framework Worker in the `build` script. The platform validates every declared Workflow export before activating a deployment. Cross-script Workflow declarations are not supported; each app owns its bindings.
 
 ## Manage instances
 
