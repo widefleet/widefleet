@@ -181,7 +181,7 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
     let mut source_maps = BTreeMap::new();
     let mut files = BTreeMap::new();
     let mut names = Vec::new();
-    let mut ignore_rules = None;
+    let mut ignore_rules = String::new();
     let mut total = 0;
     while let Some(directory) = pending.pop() {
         for item in std::fs::read_dir(directory)? {
@@ -211,8 +211,10 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
                 .to_str()
                 .ok_or_else(|| Error::invalid("Asset paths must be UTF-8".into()))?
                 .replace('\\', "/");
-            if name == ".assetsignore" {
-                ignore_rules = Some(std::fs::read_to_string(&path)?);
+            // Wrangler always leaves this file out, matching its name case-insensitively.
+            if name.eq_ignore_ascii_case(".assetsignore") {
+                ignore_rules.push_str(&std::fs::read_to_string(&path)?);
+                ignore_rules.push('\n');
                 continue;
             }
             names.push(name.clone());
@@ -248,9 +250,6 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
             }
         }
     }
-    if let Some(rules) = ignore_rules {
-        check_ignore_rules(&rules, &names)?;
-    }
     let mut assets = AssetFiles {
         manifest,
         files,
@@ -258,6 +257,14 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
         generated: BTreeMap::new(),
     };
     add_app_icons(&mut assets)?;
+    names.extend(
+        assets
+            .manifest
+            .iter()
+            .filter(|(_, asset)| assets.generated.contains_key(&asset.hash))
+            .map(|(name, _)| name.trim_start_matches('/').to_owned()),
+    );
+    check_ignore_rules(&ignore_rules, &names)?;
     Ok(assets)
 }
 
@@ -271,8 +278,13 @@ fn check_ignore_rules(rules: &str, names: &[String]) -> Result<()> {
     let names = names
         .iter()
         .filter(|name| !matches!(name.as_str(), "_headers" | "_redirects"));
-    for rule in rules.lines().map(str::trim) {
-        if rule.is_empty() || rule.starts_with('#') {
+    for line in rules.lines() {
+        if line.starts_with('#') {
+            continue;
+        }
+        // Wrangler's matcher drops a byte order mark and trailing whitespace only.
+        let rule = line.strip_prefix('\u{feff}').unwrap_or(line).trim_end();
+        if rule.trim_start().is_empty() {
             continue;
         }
         if rule.contains(['*', '?', '[', '\\']) || rule.starts_with('!') {
@@ -290,17 +302,27 @@ fn check_ignore_rules(rules: &str, names: &[String]) -> Result<()> {
 }
 
 /// A rule with a slash names a path from the asset directory; one without names a file
-/// or directory at any depth.
+/// or directory at any depth. A trailing slash names directories only. Like Wrangler,
+/// matching ignores case.
 fn ignore_rule_names(rule: &str, name: &str) -> bool {
-    let rule = rule.strip_suffix('/').unwrap_or(rule);
+    let rule = rule.to_lowercase();
+    let name = name.to_lowercase();
+    let (rule, directory) = match rule.strip_suffix('/') {
+        Some(rule) => (rule, true),
+        None => (rule.as_str(), false),
+    };
     if rule.contains('/') {
         let rule = rule.strip_prefix('/').unwrap_or(rule);
-        name == rule
-            || name
-                .strip_prefix(rule)
-                .is_some_and(|rest| rest.starts_with('/'))
+        name.strip_prefix(rule)
+            .is_some_and(|rest| rest.starts_with('/') || (!directory && rest.is_empty()))
     } else {
-        name.split('/').any(|segment| segment == rule)
+        let mut segments = name.split('/').peekable();
+        while let Some(segment) = segments.next() {
+            if segment == rule && (!directory || segments.peek().is_some()) {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -1288,13 +1310,12 @@ mod tests {
         Ok(())
     }
 
+    const SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>"#;
+
     #[test]
     fn asset_inventory_renders_png_icons_from_an_svg_icon() -> Result<()> {
         let directory = tempfile::tempdir()?;
-        std::fs::write(
-            directory.path().join("favicon.svg"),
-            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>"#,
-        )?;
+        std::fs::write(directory.path().join("favicon.svg"), SVG)?;
         let assets = collect_assets(directory.path())?;
         for (name, _, _) in platform_app_icons::ICONS {
             let asset = assets
@@ -1342,21 +1363,45 @@ mod tests {
         let directory = tempfile::tempdir()?;
         std::fs::create_dir(directory.path().join("drafts"))?;
         std::fs::write(directory.path().join("drafts/notes.txt"), b"draft")?;
+        std::fs::write(directory.path().join("readme"), b"text")?;
         for rule in [
             "drafts",
             "drafts/",
+            "/DRAFTS/",
             "/drafts/notes.txt",
-            "notes.txt",
+            "Notes.TXT",
+            "\u{feff}notes.txt",
+            "notes.txt \r",
             "*.txt",
             "!keep",
+            // Generated from the SVG icon below.
+            "/apple-touch-icon.png",
         ] {
             std::fs::write(directory.path().join(".assetsignore"), rule)?;
-            assert!(collect_assets(directory.path()).is_err(), "{rule}");
+            std::fs::write(directory.path().join("favicon.svg"), SVG)?;
+            assert!(collect_assets(directory.path()).is_err(), "{rule:?}");
         }
-        for rule in ["notes", "/notes.txt", "drafts/notes", "# drafts"] {
+        std::fs::remove_file(directory.path().join("favicon.svg"))?;
+        for rule in [
+            "notes",
+            "/notes.txt",
+            "drafts/notes",
+            "# drafts",
+            " notes.txt",
+            "readme/",
+            "/readme/",
+        ] {
             std::fs::write(directory.path().join(".assetsignore"), rule)?;
-            assert!(collect_assets(directory.path()).is_ok(), "{rule}");
+            assert!(collect_assets(directory.path()).is_ok(), "{rule:?}");
         }
+
+        // Wrangler leaves every case variant of the ignore file out and reads its rules.
+        std::fs::remove_file(directory.path().join(".assetsignore"))?;
+        std::fs::write(directory.path().join(".AssetsIgnore"), b"readme")?;
+        assert!(collect_assets(directory.path()).is_err());
+        std::fs::write(directory.path().join(".AssetsIgnore"), b"_worker.js")?;
+        let assets = collect_assets(directory.path())?;
+        assert!(!assets.manifest.contains_key("/.AssetsIgnore"));
         Ok(())
     }
 
