@@ -11,7 +11,9 @@ const base64url = (value: Uint8Array) =>
 const encode = (value: string) => base64url(new TextEncoder().encode(value));
 
 // Synthetic providers check PKCE, callback URI, credentials and one-use codes.
-export const oauthProvider = (kind: "google" | "github" | "microsoft" | "linear" | "notion") => {
+export const oauthProvider = (
+  kind: "google" | "github" | "microsoft" | "linear" | "notion" | "atlassian",
+) => {
   const codes = new Map<string, { user: string; challenge: string | null; redirect: string }>();
   const access = new Map<string, string>();
   const refresh = new Map<string, string>();
@@ -35,6 +37,8 @@ export const oauthProvider = (kind: "google" | "github" | "microsoft" | "linear"
     linear: "read write",
     // Notion's integration settings decide its access; it grants no scopes.
     notion: "",
+    atlassian:
+      "read:me offline_access read:jira-user read:jira-work write:jira-work manage:jira-project manage:jira-configuration manage:jira-webhook",
   };
 
   const tokenURLs = {
@@ -43,6 +47,7 @@ export const oauthProvider = (kind: "google" | "github" | "microsoft" | "linear"
     microsoft: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     linear: "https://api.linear.app/oauth/token",
     notion: "https://api.notion.com/v1/oauth/token",
+    atlassian: "https://auth.atlassian.com/oauth/token",
   };
 
   // RFC 7009 revocation, where the provider offers it.
@@ -119,9 +124,11 @@ export const oauthProvider = (kind: "google" | "github" | "microsoft" | "linear"
         owner: { type: "user", user: { object: "user", id: user } },
       });
 
-    // Linear's token responses carry no ID token without the openid scope.
+    // Linear's and Atlassian's token responses carry no ID token.
     return Response.json(
-      kind === "linear" ? result : { ...result, id_token: `${unsigned}.${signature}` },
+      kind === "linear" || kind === "atlassian"
+        ? result
+        : { ...result, id_token: `${unsigned}.${signature}` },
     );
   };
 
@@ -131,6 +138,16 @@ export const oauthProvider = (kind: "google" | "github" | "microsoft" | "linear"
     authorize(location: string, user: string) {
       const url = new URL(location);
       const redirect = z.url().parse(url.searchParams.get("redirect_uri"));
+
+      // Atlassian issues tokens for its API gateway and shows the consent
+      // screen, where the person picks a site, only when asked to.
+      if (
+        kind === "atlassian" &&
+        (url.searchParams.get("audience") !== "api.atlassian.com" ||
+          url.searchParams.get("prompt") !== "consent" ||
+          !url.searchParams.get("scope")?.split(" ").includes("read:me"))
+      )
+        throw new Error("Atlassian needs audience=api.atlassian.com, prompt=consent and read:me");
 
       // Linear OAuth applications make PKCE optional; Better Auth's Linear provider
       // omits it. Notion has no PKCE.
@@ -284,6 +301,13 @@ export const oauthProvider = (kind: "google" | "github" | "microsoft" | "linear"
 
       if (url.href === "https://api.notion.com/v1/search")
         return Response.json({ object: "list", results: [], next_cursor: null, has_more: false });
+
+      // Atlassian's gateway: the account and Jira's issue search on a site.
+      if (url.href === "https://api.atlassian.com/me")
+        return Response.json({ account_id: user, name: user, email: `${user}@example.test` });
+
+      if (url.pathname.startsWith("/ex/jira/") && url.pathname.endsWith("/rest/api/3/search/jql"))
+        return Response.json({ issues: [], isLast: true });
 
       throw new Error(`Unexpected request: ${url.origin}${url.pathname}`);
     },

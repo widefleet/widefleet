@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { oauthProvider } from "../fixtures/oauth-provider.ts";
 import { testKeyring } from "../fixtures/keyring.ts";
+import { jiraScopes } from "../../../templates/jira/src/oauth.ts";
 
 const appId = "00000000-0000-4000-8000-000000000001";
 
@@ -73,6 +74,14 @@ const clients = {
     revocationUrl: "https://api.notion.com/v1/oauth/revoke",
     revocationEndpointAuthMethod: "client_secret_basic",
   },
+  // Atlassian shows its consent screen, where the person picks a site, only
+  // with `prompt=consent`, and offers apps no revocation endpoint.
+  atlassian: {
+    provider: "atlassian",
+    scopes: [...jiraScopes],
+    hosts: ["https://api.atlassian.com"],
+    options: { prompt: "consent", disableDefaultScope: true },
+  },
 };
 
 // Origins the synthetic providers serve, as an app's network policy allows them.
@@ -83,6 +92,8 @@ const origins = [
   "https://graph.microsoft.com",
   "https://api.linear.app",
   "https://api.notion.com",
+  "https://auth.atlassian.com",
+  "https://api.atlassian.com",
 ];
 
 for (const [template, kind, prefix] of [
@@ -94,6 +105,7 @@ for (const [template, kind, prefix] of [
   ["sharepoint", "microsoft", "MICROSOFT"],
   ["linear", "linear", "LINEAR"],
   ["notion", "notion", "NOTION"],
+  ["jira", "atlassian", "JIRA"],
 ] as const)
   describe(`${template} managed OAuth`, () => {
     const origin = `https://${template}.example.test:25453`;

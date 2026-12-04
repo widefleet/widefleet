@@ -1,0 +1,8 @@
+{
+  // The provider origins this connector calls: Atlassian's token endpoint and
+  // the API gateway that reaches Jira sites. Deploying requests them; the app's
+  // owner or an administrator allows them.
+  "network": {
+    "backend": ["https://auth.atlassian.com", "https://api.atlassian.com"],
+  },
+}
