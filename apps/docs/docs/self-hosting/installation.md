@@ -210,7 +210,7 @@ Use matching 0.7.6 control-plane, agent, CLI and app runtime releases. The nativ
 
 Check the selected and active versions with `widefleet runtime status`. Use the [runtime commands](/reference/runtime#versions-and-updates) to update or roll back with an administrator login. Updating container images and activating a runtime remain separate actions.
 
-Widefleet 0.7.6 serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved; move an existing app with that name before upgrading.
+Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved.
 
 ## Management members and app collaboration
 

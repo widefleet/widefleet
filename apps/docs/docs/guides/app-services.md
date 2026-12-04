@@ -237,10 +237,9 @@ the answers and the `requestState` it returned:
 
 - [MCP clients](/guides/mcp) show the question to the person and send the answers
   back on their own. The agent cannot answer in their place.
-- When another app calls the method as the person, Widefleet asks where the person
-  is: in their agent's client when an agent called that app, or in a dialog on their
-  open pages of the calling app. The calling app awaits the method and receives its
-  result once the person answered:
+- When another app calls the method, Widefleet asks the person in their AI client
+  or in a dialog on the calling app's open page. The calling app receives the
+  result once they answered:
 
 ```ts
 const result = await env.OFFERS.send(offerId);

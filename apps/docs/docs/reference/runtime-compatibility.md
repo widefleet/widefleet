@@ -56,14 +56,10 @@ Widefleet integrates the native runtime as follows:
 
 As in Cloudflare Workers, Node.js compatibility is on for compatibility dates of
 `2026-08-04` or later. For earlier dates, add `"compatibility_flags": ["nodejs_compat"]`.
-Builtins such as `node:buffer`, `node:crypto` and bare imports such as
-`path` remain for celld to resolve. npm dependencies are bundled locally with Worker
-export conditions; bundled CommonJS dependencies can require runtime builtins.
 
 Supported APIs are listed in the [pinned celld Node API reference](https://github.com/widefleet/celld/blob/v0.6.3-widefleet.1/docs/cloudflare-compat.md#nodejs-compatibility).
 Crypto ciphers and child processes are unavailable, and `fs` uses celld's virtual
-filesystem. Node.js compatibility configures Widefleet's bundling; celld exposes
-its implemented Node APIs independently. The agent deploys the code bundled locally.
+filesystem.
 
 ## Browser isolation comparison
 

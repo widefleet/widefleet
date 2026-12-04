@@ -29,13 +29,7 @@ The client opens your organization's connection page. Choose **Continue with**
 your organization's sign-in and sign in with your company account.
 
 The address without an organization, such as `https://mcp.widefleet.app/mcp`,
-lets you choose one when you connect:
-
-- Choose an organization you are signed in to or connected before.
-- Or enter your work email and choose **Continue with email** to open your company
-  sign-in.
-- As a guest, or when your organization signs in with Widefleet, choose
-  **Continue with Widefleet**.
+finds your organization from your work email when you connect.
 
 The client then shows Widefleet as connected. Ask it which Widefleet services are
 available to you to check the connection.
