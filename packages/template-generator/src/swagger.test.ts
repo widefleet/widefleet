@@ -234,8 +234,8 @@ describe("Swagger descriptions", () => {
       /body: \{\n(?:.*\n)*?\s+name: string;\n(?:.*\n)*?\s+elapsed_time\?: number;/,
     );
     expect(schema).toContain('"body":"multipart","bodyRequired":false,"response":null');
-    expect(types).toContain("file?: UploadContent;");
-    expect(types).toContain('import type { BinaryContent, UploadContent } from "./content.ts";');
+    expect(types).toContain("file?: FormFile;");
+    expect(types).toContain('import type { BinaryContent, FormFile } from "./content.ts";');
     // A JSON body and the answers' schemas, from the sibling files.
     expect(schema).toContain('"body":"json","bodyRequired":false,"response":"json"');
     expect(types).toContain("body?: Activity;");
@@ -414,7 +414,7 @@ describe("Swagger lists, paths and references", () => {
         "",
       ).files["src/api.ts"] ?? "";
 
-    expect(types).toMatch(/body\?: \{\n\s+file\?: UploadContent;\n\s+name\?: string;\n\s+\};/);
+    expect(types).toMatch(/body\?: \{\n\s+file\?: FormFile;\n\s+name\?: string;\n\s+\};/);
     expect(types).toContain("export type File = string;");
     expect(types).toContain("Promise<ExampleResult<Upload>>");
   });

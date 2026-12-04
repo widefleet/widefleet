@@ -4,7 +4,7 @@
 //   pnpm --filter @platform/template-generator generate jira
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
-import type { BinaryContent, UploadContent } from "./content.ts";
+import type { BinaryContent, FormFile, UploadContent } from "./content.ts";
 import type { JiraResult } from "./results.ts";
 import { type JiraProperties, run } from "./run.ts";
 import type { JsonObject, JsonValue } from "./selection.ts";
@@ -21769,7 +21769,7 @@ export class JiraApi extends WorkerEntrypoint<TemplateEnvironment, JiraPropertie
       /**
        * The files to attach, each with its name.
        */
-      file: UploadContent[];
+      file: FormFile[];
     };
   }): Promise<JiraResult<Attachment[]>> {
     return run(this.env, this.ctx.props, "addAttachment", input);

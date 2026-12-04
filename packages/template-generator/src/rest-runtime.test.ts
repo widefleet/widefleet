@@ -258,7 +258,7 @@ describe("REST requests", () => {
 
     const uploaded = restRequest(base, "upload", multipart, {
       body: {
-        file: { mimeType: "application/gpx+xml", text: "<gpx/>" },
+        file: { mimeType: "application/gpx+xml", text: "<gpx/>", name: "Morgenrunde.gpx" },
         bytes: { mimeType: "application/octet-stream", base64: btoa("\x00\xff") },
         data_type: "gpx",
       },
@@ -268,9 +268,15 @@ describe("REST requests", () => {
     // Fetch writes the media type with the form's boundary.
     expect(uploaded.init.headers).toBeUndefined();
     expect(sent.get("data_type")).toBe("gpx");
-    const file = z.instanceof(Blob).parse(sent.get("file"));
-    expect([file.type, await file.text()]).toEqual(["application/gpx+xml", "<gpx/>"]);
-    const bytes = z.instanceof(Blob).parse(sent.get("bytes"));
+    const file = z.instanceof(File).parse(sent.get("file"));
+    expect([file.name, file.type, await file.text()]).toEqual([
+      "Morgenrunde.gpx",
+      "application/gpx+xml",
+      "<gpx/>",
+    ]);
+    // A file without a name goes as the form's default, `blob`.
+    const bytes = z.instanceof(File).parse(sent.get("bytes"));
+    expect(bytes.name).toBe("blob");
     expect([...new Uint8Array(await bytes.arrayBuffer())]).toEqual([0x00, 0xff]);
 
     // Objects, and each object of a list, are JSON parts, as OpenAPI encodes them by default.
