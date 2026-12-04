@@ -4,11 +4,11 @@ description: Runtime versions, activation, recovery, storage and supported app A
 lastModified: 2026-12-04
 ---
 
-The installation's celld runtime runs apps and previews as separate Dynamic Workers. The installer manages one node. Starting with platform 0.4.0, apps and agents belong directly to an organization with one execution configuration. Registering, disabling or replacing an agent does not change that ownership. A replacement agent reuses the same Docker host, persistent node state, routing directory and runtime storage.
+The installation's celld runtime runs apps and previews as separate Dynamic Workers. The installer manages one node. Apps and agents belong directly to an organization with one execution configuration. Registering, disabling or replacing an agent does not change that ownership. A replacement agent reuses the same Docker host, persistent node state, routing directory and runtime storage.
 
 ## Versions and updates
 
-Use platform, CLI and runtime **0.5.0 or newer** for app services. The app runtime shares the Widefleet version. `widefleet runtime update VERSION` downloads the runtime package from the matching `vVERSION` GitHub release, verifies its checksum and activates it through the management API. Use the Widefleet release version for `VERSION`; runtime activation remains independent of container updates.
+The app runtime shares the Widefleet version. `widefleet runtime update VERSION` downloads the runtime package from the matching `vVERSION` GitHub release, verifies its checksum and activates it through the management API. Use the Widefleet release version for `VERSION`; runtime activation remains independent of container updates.
 
 ```sh
 widefleet login
@@ -23,7 +23,7 @@ The control plane keeps package bytes in Object Storage and only checksums/versi
 
 If an update returns `409: Runtime versions are immutable`, the installation already stores different bytes under that version. This can happen when a source checkout builds a modified runtime without changing its version, including changes to bundled license notices. Use a matching published platform build or a newly versioned runtime release; do not overwrite stored packages or edit their checksums. `runtime rollback` selects the installation's existing package, not the download from GitHub.
 
-Widefleet 0.7.6 includes app runtime 0.7.6 and celld 0.6.3-widefleet.1. Use matching control-plane, agent and CLI releases. The platform checks runtime compatibility before activation. [MCP](/guides/mcp) requires app runtime 0.7.6 or newer.
+Widefleet 0.7.24 includes app runtime 0.7.24 and celld 0.6.3-widefleet.2. Use matching control-plane, agent and CLI releases. The platform checks runtime compatibility before activation.
 
 Runtime 0.2.1 forwards incoming HTTP request cancellation explicitly to the loaded app. If the client disconnects before response headers, the app's `request.signal` is aborted. App code must pass that signal to any downstream requests it wants to cancel, for example `env.SERVICE.fetch(url, { signal: request.signal })`. A timeout after a fetch has returned still needs explicit cancellation of the response body.
 
@@ -48,7 +48,7 @@ The [celld/Cloudflare comparison](/reference/runtime-compatibility) separates na
 | KV               | Text, JSON, bytes, metadata, bulk reads and listing are supported. Streams use the native HTTP service-binding transport because celld 0.6.1 cannot clone streams through custom RPC; celld still buffers values internally.                   |
 | Queues           | Declared consumers call the app's `queue` handler, including `waitUntil`, acknowledgment and retry decisions.                                                                                                                                  |
 | Telemetry        | App HTTP tails provide console logs and exceptions. celld's Dynamic Worker tails do not cover RPC, Cron or Queue executions; native distributed traces are not exported through this app channel. See [telemetry](/self-hosting/runtime-logs). |
-| Dynamic capacity | celld 0.6.1 has a native limit of 256 loaded dynamic instances per process, with at most 255 from one loader generation. The limit counts loaded instances; unreferenced instances are eligible for collection.                                |
+| Dynamic capacity | celld has a native limit of 256 loaded dynamic instances per process, with at most 255 from one loader generation. The limit counts loaded instances; unreferenced instances are eligible for collection.                                      |
 | Scaling          | One managed node initially; no automatic node provisioning or load balancing. A node failure affects all apps on it.                                                                                                                           |
 
 [App Workflows](/guides/workflows) require a compatible agent and runtime with Workflow support. Native Durable Object namespaces inside dynamic apps are not part of this app contract. [App services](/guides/app-services) use the same app runtime and resource declarations. The trusted loader enforces [backend network permissions and browser CSP](/guides/network).

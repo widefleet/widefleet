@@ -4,7 +4,7 @@ description: Install, configure and recover a company installation.
 lastModified: 2026-12-04
 ---
 
-This guide installs Widefleet **0.7.6** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
+This guide installs Widefleet **0.7.24** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
 
 This page describes local PostgreSQL, RustFS and operator-provided certificates. [External services and automatic HTTPS](/self-hosting/external-services) use the same maintained base configuration with selectable service files.
 
@@ -44,9 +44,15 @@ Customer administrators can change their own SSO and directory settings without 
 
 Company sign-in automatically enrolls users admitted by the organization's provider as Members who can create apps, including external guests. Restrict the shared IdP registration to the intended users. Existing memberships keep their roles, and pending invitations retain their acceptance flow. Without company SSO, customers join through invitations. Apps enforce their own access rules and business permissions using the verified user and group context.
 
+By default, `PLATFORM_SSO_TRUST_PROVIDER=true` trusts the installation's configured
+provider without DNS verification. `PLATFORM_SSO_ALLOW_EMAIL_ACCOUNT_LINKING=true`
+also lets it link existing accounts by matching email, for every address it
+supplies, including guests.
+
 Existing accounts with a matching email in the verified company domain are linked automatically, retaining their membership and role. External guests admitted by the provider can join, but a different email domain does not establish trusted linking to an existing account. See [company sign-in settings](/reference/company-sign-in) for CLI configuration and provider replacement.
 
-Known runtime limitation: celld `0.6.2` drops incoming header values containing non-ASCII bytes. Display names can therefore be empty in Workers; the stable user identifier remains available for authorization.
+Display names with non-ASCII characters can arrive empty in app code; the user's
+ID is always available for authorization.
 
 If sign-in returns `429`, wait for the delay in the `X-Retry-After` header before retrying.
 Users behind a shared proxy share an IP-based request limit.
@@ -124,7 +130,28 @@ PostgreSQL database. Protect and back up the runtime state containing those cred
 
 ### Secrets and administrator recovery
 
-Entered provider secrets are encrypted in PostgreSQL. `PLATFORM_ENCRYPTION_KEY` or `PLATFORM_ENCRYPTION_KEY_FILE` can supply an operator-managed key; otherwise Widefleet creates `encryption.key` in `platform-state`. Use one source. The database and the same key are both required for restoration.
+Entered provider secrets are encrypted in PostgreSQL with a keyring. Widefleet
+creates it as `encryption.keys` in `platform-state`. To manage it yourself, set
+`PLATFORM_ENCRYPTION_KEYS` in the deployment environment to a JWK Set, active key
+first, including every key from `encryption.keys`:
+
+```json
+{ "keys": [{ "kty": "oct", "kid": "2026-12", "k": "BASE64URL_32_BYTES" }] }
+```
+
+Generate a key with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`. To rotate,
+put a new key first in `PLATFORM_ENCRYPTION_KEYS`, keep the previous ones, recreate
+the control plane and re-encrypt:
+
+```sh
+docker compose ... up -d control-plane
+docker compose ... exec control-plane node tools/secret-encryption.ts reencrypt
+```
+
+The output shows the new key as `activeKeyVersion` and how many values each key
+version holds in `keyVersions`. Remove an old key once no stored value or backup
+needs it; a key from `platform-state/encryption.keys` goes once that file is removed.
+Restore the database together with its keyring.
 
 Enter and replace provider secrets through Settings or the settings API/CLI. The one-time bootstrap accepts initial values too. Saving applies the change directly.
 
@@ -158,7 +185,7 @@ directory.
 
 ## Pull the release images
 
-Release 0.7.6 provides three public Linux amd64 images on Docker Hub. Pulling them does not require a registry login:
+Release 0.7.24 provides three public Linux amd64 images on Docker Hub. Pulling them does not require a registry login:
 
 | Image                               | Purpose                                                |
 | ----------------------------------- | ------------------------------------------------------ |
@@ -166,14 +193,14 @@ Release 0.7.6 provides three public Linux amd64 images on Docker Hub. Pulling th
 | `docker.io/widefleet/agent`         | Deployment agent and matching celld publish executable |
 | `docker.io/widefleet/runtime`       | Shared celld runtime, including app sign-in            |
 
-All three images and the bundled app runtime use version `0.7.6`. Installation pins container images by digest using the release manifest.
+All three images and the bundled app runtime use version `0.7.24`. Installation pins container images by digest using the release manifest.
 
-Open [release v0.7.6](https://github.com/widefleet/widefleet/releases/tag/v0.7.6) and download `widefleet-images-0.7.6.env` and `widefleet-images-0.7.6.env.sha256` into the repository root. Select the matching configuration and verify the manifest:
+Open [release v0.7.24](https://github.com/widefleet/widefleet/releases/tag/v0.7.24) and download `widefleet-images-0.7.24.env` and `widefleet-images-0.7.24.env.sha256` into the repository root. Select the matching configuration and verify the manifest:
 
 ```sh
-git checkout v0.7.6
-sha256sum --check widefleet-images-0.7.6.env.sha256
-docker compose --env-file widefleet-images-0.7.6.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent pull
+git checkout v0.7.24
+sha256sum --check widefleet-images-0.7.24.env.sha256
+docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent pull
 ```
 
 Keep the image manifest with the private deployment environment and supply both files to Compose. The pull includes the three Widefleet images and the PostgreSQL, RustFS and Traefik dependencies. Compose starts the `runtime` service directly; app sign-in runs inside it.
@@ -187,8 +214,8 @@ docker run --rm --user 0 \
   -v /absolute/data/path/objects:/data \
   debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 \
   chown 10001:10001 /data
-docker compose --env-file widefleet-images-0.7.6.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
-docker compose --env-file widefleet-images-0.7.6.env --env-file /absolute/path/deployment.env -f infra/compose.yaml ps --all
+docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
+docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml ps --all
 ```
 
 Compose starts PostgreSQL and storage, then runs the one-time `initialize` service to prepare storage, the database schema, keys and edge/runtime configuration. The runtime starts after initialization succeeds; management waits for the runtime health check. Expect `initialize` to exit successfully and `runtime` and `control-plane` to become healthy. If startup fails, inspect `docker compose ... logs initialize runtime control-plane`. Open `PLATFORM_URL` and complete [first setup](#infrastructure-and-first-start). Infrastructure changes such as domains or TLS mode require recreating the affected services through Compose.
@@ -196,7 +223,7 @@ Compose starts PostgreSQL and storage, then runs the one-time `initialize` servi
 Sign in to management, register an agent, and copy its one-time token into `PLATFORM_AGENT_TOKEN`. Start it with:
 
 ```sh
-docker compose --env-file widefleet-images-0.7.6.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent up -d agent
+docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent up -d agent
 ```
 
 Apps belong to the installation organization. Agent registration authorizes an executor for that organization while preserving app and storage identities. Use the same Docker host, node-state directory, routing directory and storage configuration when replacing an executor. A replacement can claim pending or expired jobs without changing apps. The installer manages one runtime node.
@@ -207,7 +234,7 @@ The reference installation is designed for trusted company app creators. Its ins
 
 ## Versions and updates
 
-Use matching 0.7.6 control-plane, agent, CLI and app runtime releases. The native runtime is celld 0.6.3-widefleet.1. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
+Use matching 0.7.24 control-plane, agent, CLI and app runtime releases. The native runtime is celld 0.6.3-widefleet.2. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
 
 Check the selected and active versions with `widefleet runtime status`. Use the [runtime commands](/reference/runtime#versions-and-updates) to update or roll back with an administrator login. Updating container images and activating a runtime remain separate actions.
 
@@ -253,7 +280,7 @@ Use an operator-managed, encrypted backup outside this host. Back up a **stopped
 
 1. Stop incoming traffic at the proxy, stop new deploy submissions and wait for active deployment jobs to finish. Record the organization ID, active runtime version and deployed app versions.
 2. Stop the agent and control plane. Stop the `runtime` service gracefully, allowing its configured 45-second shutdown period. If enabled, stop the OpenTelemetry Collector and ClickHouse; then stop PostgreSQL and RustFS.
-3. Archive the complete `PLATFORM_DATA_DIRECTORY` and the `platform-state`, `edge-config`, `runtime-config`, `runtime-state` and optional `acme` volumes, preserving ownership and permissions. Include the Compose project name and overrides, private environment, image manifest and any externally supplied encryption key or infrastructure secrets. The database and its encryption key must be restored together. Do not run `docker compose down --volumes`.
+3. Archive the complete `PLATFORM_DATA_DIRECTORY` and the `platform-state`, `edge-config`, `runtime-config`, `runtime-state` and optional `acme` volumes, preserving ownership and permissions. Include the Compose project name and overrides, private environment, image manifest and any externally supplied encryption keyring or infrastructure secrets. The database and its keyring must be restored together. With external object storage, back up the complete bucket too; it holds the runtime's keyring for app secrets. Do not run `docker compose down --volumes`.
 4. Copy the encrypted archive off-host. Start the control plane through Compose, which starts its storage, initialization and runtime dependencies. Start any telemetry services and the agent, then the proxy. Verify an existing database record and its associated file.
 
 To restore on the existing host, stop the same services, restore the complete matching snapshot and environment, and restart with the recorded source and image versions. Do not mix database, object-store or runtime-state snapshots. Do not copy live PostgreSQL data files.
@@ -261,31 +288,3 @@ To restore on the existing host, stop the same services, restore the complete ma
 On a replacement host, restore the same absolute data path, Compose project name, named volumes and ownership before starting services. Restore the saved agent credential in the private environment. Start management and its dependencies, then telemetry and the agent. Restrict proxy access to the restore operator while checking sign-in, `widefleet runtime status`, an existing app, a database record and the corresponding private file. The restored runtime state and routes retain the installed deployments. Enable general access after these checks pass. Never run the old and restored runtime against the same storage simultaneously.
 
 Before relying on the backup, complete a restore drill using the installation's actual storage and backup target.
-
-## Upgrade from connectors to app services
-
-Widefleet **0.5.0** replaces connectors with [app services](/guides/app-services)
-and requires runtime protocol 3. Upgrade the control plane, CLI, agent and runtime
-together. Back up PostgreSQL, its encryption key and runtime state before applying
-this breaking upgrade.
-
-The database migration deletes connector records and connector jobs, removes
-legacy bindings and clears their pending activation state. There is no importer
-or compatibility mode. Before preparing the first app deployment, Widefleet also
-removes legacy grants from stored host and version snapshots so they cannot block
-redeployment. The versioned Cloudflare Worker migration deletes the
-connector Durable Object classes and their state. Retained storage objects are
-not converted into app resources.
-
-Recreate integrations as apps, re-enter their secrets and grant connections to
-callers. Redeploy callers before verifying them. Former connector browser URLs and
-Durable Object APIs are no longer available. Apps use their own browser URLs and
-receive the verified user through `ctx.props.caller`; see
-[app caller identity](/guides/app-services#user-identity). Users reconnect their
-personal accounts in the recreated provider apps.
-Hosted configuration uses `WIDEFLEET_SECRETS_KEY` and the `service` execution-limit
-profile. Follow the normal versioned deployment process for these changes.
-
-An application-only code rollback cannot reverse this database or Worker
-migration. Recovery requires restoring compatible platform versions and backups;
-a PostgreSQL backup alone does not restore deleted Durable Object state.
