@@ -13,10 +13,11 @@ that uses the service works with it as you.
 1. Open **My connections**.
 2. Choose **Connect** beside a service and sign in with your account.
 
-**My connections** then shows the connected account. Choose **Reconnect** to grant
-new permissions or switch accounts, or **Disconnect account** to remove it.
+**My connections** then shows the connected account. Its **…** menu offers
+**Reconnect** to grant new permissions or switch accounts, and **Disconnect** to
+remove it.
 
-A service appears here once an administrator [installs its template](/guides/app-templates).
+A service appears here once someone [installs its template](/guides/app-templates).
 
 ## Use the CLI
 

@@ -36,7 +36,7 @@ the [CLI or settings API](/reference/company-sign-in) through that process.
 4. Under **API permissions**, ensure Microsoft Graph's delegated **User.Read**
    permission is present. Grant consent according to your tenant's policy.
 5. In Widefleet, enter these values and your **Company email domain**, then
-   choose **Continue**.
+   choose **Save and continue**.
 
 | Widefleet field | Value from Entra                                                                                         |
 | --------------- | -------------------------------------------------------------------------------------------------------- |
@@ -94,7 +94,7 @@ connection.
    from Widefleet under **Authorized redirect URIs**.
 3. In Widefleet, enter the OAuth client's **Client ID** and **Client secret** and
    your Workspace's primary domain as **Company email domain**, then choose
-   **Continue**.
+   **Save and continue**.
 
 ### Connect the Google Workspace directory
 
@@ -104,13 +104,13 @@ groups.
 
 1. In the OAuth client's Google Cloud project, enable the **Admin SDK API** and
    the **Cloud Identity API** under **APIs & Services → Library**.
-2. Under **Google Auth platform → Clients**, create another **Web application**
-   client. Add the **Directory redirect URI** shown in Widefleet under
+2. In Widefleet, choose **Edit configuration**, open **Advanced settings** and
+   enable **Connect Google Workspace directory**.
+3. Under **Google Auth platform → Clients**, create another **Web application**
+   client. Add the **Directory redirect URI** that Widefleet shows under
    **Authorized redirect URIs**.
-3. In Widefleet, choose **Edit configuration**, open **Advanced settings** and
-   enable **Connect Google Workspace directory**. Enter the new client's ID and
-   secret, then choose **Save**.
-4. Sign in at Google with the account that can read users and groups and allow
+4. Enter the new client's ID and secret in Widefleet and choose **Save**.
+5. Sign in at Google with the account that can read users and groups and allow
    access.
 
 Widefleet shows **Connected as** that account. Person fields work as with Entra,
@@ -169,7 +169,7 @@ Continue with [verify and activate](#verify-and-activate).
    tokens. Under **Claim mappings → App groups**, enter that field's name;
    the default is `groups`. Adjust **Name** and **Email** only if your provider
    uses different fields.
-5. Choose **Continue**.
+5. Choose **Save and continue**.
 
 ## Verify and activate
 
@@ -185,9 +185,9 @@ verified company email addresses keep their memberships and roles. Colleagues wh
 use the CLI run `widefleet login` again.
 
 Addresses on your verified domains sign in with company SSO everywhere in
-Widefleet, also in other organizations they belong to. To allow other sign-in
-methods for them, turn off **Company addresses use SSO only** on the
-**Company sign-in** page.
+Widefleet, also in other organizations they belong to. To let them use other
+sign-in methods in other organizations, turn off **Company addresses use SSO only**
+on the **Company sign-in** page.
 
 ### Add more email domains
 

@@ -47,7 +47,8 @@ Check groups in server code for every protected action:
 if (!locals.user.groups.includes("GROUP_ID")) error(403, "Only purchasing can approve orders");
 ```
 
-`widefleet people search` and `widefleet groups search` show what apps receive.
+`widefleet people search --json` and `widefleet groups search --json` show what
+apps receive.
 
 Run `pnpm check` before deployment. In TanStack Start, `pnpm types` regenerates route and Worker binding types after adding routes or changing configuration. Use `pnpm build` for production builds so browser and Worker errors share the deployment's build version; do not invoke Vite's build directly. JavaScript must be enabled to submit the TanStack example's note form.
 

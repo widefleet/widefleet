@@ -26,7 +26,7 @@ supported fields below. The CLI validates the configuration and rejects unknown 
 | `compatibility_flags`                 | Optional. Supported flags are `nodejs_compat` and `nodejs_als`; dates from `2026-08-04` include Node.js compatibility. See [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility). |
 | `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                                                          |
 | `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                                                      |
-| `secrets.required`                    | Secrets every deployment needs. Deployments start once each one is set with `widefleet secret put` or on the app's **Secrets** tab.                                                                        |
+| `secrets.required`                    | Secrets every deployment needs. Set them with `widefleet secret put` or on the app's **Secrets** tab before deploying.                                                                                     |
 
 Service entrypoints come from the Worker module exports; there is no additional
 service declaration in `wrangler.jsonc`. Workflow classes declared in `workflows`

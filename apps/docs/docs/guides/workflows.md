@@ -74,7 +74,7 @@ Add `schedules` to start an instance at fixed times, here at 07:00 UTC on weekda
 
 Schedules use [Cloudflare's cron syntax](https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions)
 in UTC. Name weekdays, as in `MON-FRI`. Each instance receives its scheduled time in
-`event.schedule.scheduledTime` and appears in `widefleet workflows list` with an ID
+`event.schedule.scheduledTime` and appears in `widefleet workflows list report` with an ID
 such as `scheduled-20261207T0700Z-3f2a9c1b`.
 
 ## Manage instances

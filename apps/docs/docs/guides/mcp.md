@@ -97,7 +97,7 @@ effects, so check them before running a script again.
 A result can hold images and files as MCP blocks, such as
 `{ type: "image", mimeType, data }` with base64 `data`, or
 `{ type: "resource", resource: { uri, mimeType, blob } }` for a file. The model sees
-images directly. A result carries up to 1 MiB of JSON plus 5 MiB of images and files.
+images directly. A result carries up to 1 MiB of JSON plus 5 MiB of base64-encoded images and files.
 
 ### Build apps
 

@@ -182,8 +182,7 @@ and `{ "domain": "example.com" }`. `POST /api/v1/settings/domain-verification` r
 each pending domain's TXT record in `records`, and `POST /api/v1/settings/verify-domain`
 verifies the published ones. `POST /api/v1/settings/activate-sso` makes company SSO
 required once a domain is verified and the administrator signed in through company
-SSO once. `PUT /api/v1/settings/domain-sso` with `{ "enabled": false }` lets company
-addresses use other sign-in methods. These operations accept the
+SSO once. `PUT /api/v1/settings/domain-sso` with `{ "enabled": false }` lets company addresses use other sign-in methods in other organizations. These operations accept the
 same browser or CLI write credentials as settings changes and operate on the selected organization.
 See [company sign-in setup](/guides/company-sign-in#verify-and-activate) and the
 [settings reference](/reference/company-sign-in) for CLI and API configuration.

@@ -70,7 +70,8 @@ The new login replaces CLI credentials authorized through email sign-in.
 `widefleet account` shows the account's company-link status and browser URL.
 
 Company addresses on your verified domains then sign in with company SSO in every
-organization they belong to. To let them use other sign-in methods:
+organization they belong to. To let them use other sign-in methods in other
+organizations:
 
 ```sh
 widefleet settings domain-sso false

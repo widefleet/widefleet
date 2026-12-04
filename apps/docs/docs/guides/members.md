@@ -15,8 +15,8 @@ Administrators connecting a provider for the first time should follow
 
 ## Join with your company email
 
-Sign in with your work email. Organizations open to your email domain appear on the
-organization page, each with a colleague who already uses it. Choose **Join**.
+Sign in with your work email. Organizations open to your email domain appear on
+the organization page. Choose **Join**.
 
 ```sh
 widefleet organizations joinable

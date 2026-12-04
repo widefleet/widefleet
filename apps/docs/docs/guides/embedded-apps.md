@@ -44,10 +44,9 @@ Administrators using the CLI or API set the same list as
 
 ## Answer sign-in requests
 
-Show the app's launch URL in a frame, such as
-`<iframe src="https://ledger.apps.example.com/">`. When a colleague needs to
-sign in, Widefleet's sign-in page in that frame asks your page for a token.
-Answer with a token from Teams:
+Show the app's launch URL in a frame. When a colleague needs to sign in,
+Widefleet's sign-in page in that frame asks your page for a token. Register the
+listener before you set the frame's address, and answer with a token from Teams:
 
 ```js
 import { app, authentication } from "@microsoft/teams-js";
@@ -71,6 +70,8 @@ addEventListener("message", async (event) => {
     );
   }
 });
+
+document.querySelector("iframe").src = "https://ledger.apps.example.com/";
 ```
 
 Keep the listener active while the frame is shown.
