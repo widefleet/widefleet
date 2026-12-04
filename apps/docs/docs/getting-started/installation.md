@@ -16,8 +16,8 @@ confirm the six-digit code sent to your inbox.
 
 Choose an organization or select **Create organization** when offered. Enter a
 name and a URL name using lowercase letters, numbers and hyphens; the URL name
-appears in app addresses. **Manage** then opens. Choose **Create app** to start
-from a template or copy a prompt for your AI assistant. If setup asks you to retry, repeat
+appears in app addresses. **Manage** then opens. Start from a template or copy
+a prompt for your AI assistant. If setup asks you to retry, repeat
 the action to finish preparing that organization.
 
 Installing Widefleet yourself? Start with
