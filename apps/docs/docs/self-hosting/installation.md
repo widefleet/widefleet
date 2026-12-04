@@ -45,8 +45,9 @@ Customer administrators can change their own SSO and directory settings without 
 Company sign-in automatically enrolls users admitted by the organization's provider as Members who can create apps, including external guests. Restrict the shared IdP registration to the intended users. Existing memberships keep their roles, and pending invitations retain their acceptance flow. Without company SSO, customers join through invitations. Apps enforce their own access rules and business permissions using the verified user and group context.
 
 By default, `PLATFORM_SSO_TRUST_PROVIDER=true` trusts the installation's configured
-provider without DNS verification. To let it link existing
-accounts by matching email, also set `PLATFORM_SSO_ALLOW_EMAIL_ACCOUNT_LINKING=true`.
+provider without DNS verification. `PLATFORM_SSO_ALLOW_EMAIL_ACCOUNT_LINKING=true`
+also lets it link existing accounts by matching email, for every address it
+supplies, including guests.
 
 Existing accounts with a matching email in the verified company domain are linked automatically, retaining their membership and role. External guests admitted by the provider can join, but a different email domain does not establish trusted linking to an existing account. See [company sign-in settings](/reference/company-sign-in) for CLI configuration and provider replacement.
 
@@ -139,15 +140,18 @@ first, including every key from `encryption.keys`:
 ```
 
 Generate a key with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`. To rotate,
-put a new key first and run the re-encryption in the control-plane container:
+put a new key first in `PLATFORM_ENCRYPTION_KEYS`, keep the previous ones, recreate
+the control plane and re-encrypt:
 
 ```sh
+docker compose ... up -d control-plane
 docker compose ... exec control-plane node tools/secret-encryption.ts reencrypt
 ```
 
-`status` instead of `reencrypt` shows which key versions stored values still use.
-Remove an old key once no stored value or backup needs it. Restore the database
-together with its keyring.
+The output shows the new key as `activeKeyVersion` and how many values each key
+version holds in `keyVersions`. Remove an old key once no stored value or backup
+needs it; a key from `platform-state/encryption.keys` goes once that file is removed.
+Restore the database together with its keyring.
 
 Enter and replace provider secrets through Settings or the settings API/CLI. The one-time bootstrap accepts initial values too. Saving applies the change directly.
 
@@ -276,7 +280,7 @@ Use an operator-managed, encrypted backup outside this host. Back up a **stopped
 
 1. Stop incoming traffic at the proxy, stop new deploy submissions and wait for active deployment jobs to finish. Record the organization ID, active runtime version and deployed app versions.
 2. Stop the agent and control plane. Stop the `runtime` service gracefully, allowing its configured 45-second shutdown period. If enabled, stop the OpenTelemetry Collector and ClickHouse; then stop PostgreSQL and RustFS.
-3. Archive the complete `PLATFORM_DATA_DIRECTORY` and the `platform-state`, `edge-config`, `runtime-config`, `runtime-state` and optional `acme` volumes, preserving ownership and permissions. Include the Compose project name and overrides, private environment, image manifest and any externally supplied encryption keyring or infrastructure secrets. The database and its keyring must be restored together. Do not run `docker compose down --volumes`.
+3. Archive the complete `PLATFORM_DATA_DIRECTORY` and the `platform-state`, `edge-config`, `runtime-config`, `runtime-state` and optional `acme` volumes, preserving ownership and permissions. Include the Compose project name and overrides, private environment, image manifest and any externally supplied encryption keyring or infrastructure secrets. The database and its keyring must be restored together. With external object storage, back up the complete bucket too; it holds the runtime's keyring for app secrets. Do not run `docker compose down --volumes`.
 4. Copy the encrypted archive off-host. Start the control plane through Compose, which starts its storage, initialization and runtime dependencies. Start any telemetry services and the agent, then the proxy. Verify an existing database record and its associated file.
 
 To restore on the existing host, stop the same services, restore the complete matching snapshot and environment, and restart with the recorded source and image versions. Do not mix database, object-store or runtime-state snapshots. Do not copy live PostgreSQL data files.
