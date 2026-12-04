@@ -152,17 +152,18 @@ pnpm test
 widefleet deploy
 ```
 
-To deploy the source as a new app, create it and save the secrets the template
-requires first, such as for Gmail:
+To deploy the source as a new app, set its name in `wrangler.jsonc`, such as
+`my-gmail`. Then create the app and save the secrets the template requires, from
+files outside the project:
 
 ```sh
 widefleet create my-gmail --name "My Gmail"
-widefleet secret put GOOGLE_CLIENT_ID --file ./client-id
-widefleet secret put GOOGLE_CLIENT_SECRET --file ./client-secret
+widefleet secret put GOOGLE_CLIENT_ID --file /secure/path/client-id
+widefleet secret put GOOGLE_CLIENT_SECRET --file /secure/path/client-secret
 widefleet deploy
 ```
 
-Set the same name in `wrangler.jsonc`. See [saving and recovering source code](/guides/source-code)
+See [saving and recovering source code](/guides/source-code)
 to continue from another session or machine.
 
 Template methods are generated from the service's published API description. To
