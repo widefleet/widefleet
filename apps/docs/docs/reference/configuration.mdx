@@ -9,9 +9,6 @@ supported fields below. The CLI validates the configuration and rejects unknown 
 
 ## Minimal app configuration
 
-The SvelteKit starter uses `src/worker.ts` as its Worker entry and builds its
-assets at the path shown here:
-
 ```jsonc
 {
   "name": "my-app",
@@ -20,19 +17,6 @@ assets at the path shown here:
   "assets": { "directory": "build/public", "binding": "ASSETS" },
 }
 ```
-
-`src/worker.ts` serves the SvelteKit app and exports the app's API from
-`src/service.ts`.
-
-The TanStack Start starter uses `build/server/index.js` as `main` and the same
-`build/public` asset directory. Its Vite configuration selects `src/server.ts`
-as the source entry during development and build; that file also exports the
-app's API from `src/service.ts`. Keep the generated Wrangler configuration
-pointed at the built entry for `widefleet deploy`.
-
-The included notes app also needs its generated `DB` and `FILES` bindings. Keep
-those declarations while using that example; the minimal configuration above is
-for app code that does not use storage.
 
 | Field                                 | Meaning                                                                                                                                                                                                    |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -64,8 +48,7 @@ platform URL to select the installation; see [CLI configuration](/reference/cli-
 
 Resources are scoped to each app or preview. Keep resource identifiers stable to
 preserve access to existing data. Native data remains after a declaration is removed.
-Export Queue and Workflow handlers from the Worker entry: `src/worker.ts` in the
-SvelteKit starter, `src/server.ts` in the TanStack Start starter.
+Export Queue and Workflow handlers from the Worker entry module.
 
 ### Queue deployment availability
 

@@ -160,23 +160,6 @@ widefleet deploy
 See [saving and recovering source code](/guides/source-code)
 to continue from another session or machine.
 
-Template methods are generated from the service's published API description. To
-pick up the service's latest API, run the generator from a checkout of the
-[Widefleet repository](https://github.com/widefleet/widefleet) with your app's
-directory:
-
-```sh
-pnpm --filter @platform/template-generator generate /path/to/your/app
-```
-
-`scripts/operations.ts` lists the offered operations and whether each one
-creates, updates, deletes or sends. The generator rewrites `src/api.ts`,
-`src/schema.ts` and the helper files the generated methods call, so keep your
-own code in other files. It leaves the app's page in `src/page.ts` and its
-approval levels in `src/approval-levels.ts` as you wrote them. When the service
-adds an operation that changes data, add it to `scripts/operations.ts`. Review
-the diff before deploying.
-
 ## Create an app for another use case
 
 Copy the prompt under **Build it with your AI assistant** above the templates and
