@@ -10,8 +10,6 @@ It can also manage your organization and build apps with you. You sign in with
 your company account, and each app's existing access rules apply.
 
 You need an MCP client that supports remote servers with OAuth sign-in.
-Self-hosted installations need Widefleet **0.7.6 or newer** with
-[the matching app runtime active](/reference/runtime#versions-and-updates).
 
 ## Connect your client
 
@@ -134,29 +132,16 @@ next to app services, at your installation's Widefleet address, such as
 - "Let the warehouse-readers group use the inventory app."
 - "Roll the inventory app back to yesterday's deployment."
 
-The methods follow the CLI commands:
-
-| Area         | Methods                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------- |
-| Apps         | `apps`, `app`, `findApp`, `rename`, `setDescription`, `setAbout`, `source`, `removeApp`           |
-| Deployments  | `history`, `events`, `logs`, `build`, `builds`, `buildDetails`, `rollback`                        |
-| Access       | `access`, `setAccess`, `grant`, `revoke`, `network`, `changeNetwork`                              |
-| People       | `searchPeople`, `getPeople`, `searchGroups`, `getGroups`, `getGroupMembers`                       |
-| Members      | `members`, `setRole`, `removeMember`, `invitations`, `invite`, `cancelInvitation`                 |
-| Connections  | `connections`, `bindings`, `bind`, `unbind`, `secrets`, `deleteSecret`                            |
-| Workflows    | `workflows`, `queryWorkflows`, `manageWorkflows`, `workflowOperation`                             |
-| Catalog      | `catalog`, `catalogApp`, `setListing`, `templates`, `template`, `installTemplate`                 |
-| Organization | `settings`, `domainAccess`, `addDomain`, `verifyDomain`, `activateSso`, `addJoinDomain`, and more |
-| You          | `whoami`, `account`, `myConnections`, `connectMyAccount`, `disconnectMyAccount`                   |
-| Installation | `agents`, `disableAgent`, `runtime`, `rollbackRuntime`, `reporting`, `setReporting`               |
+The methods cover what the CLI does: apps, deployments and logs, access, people
+and groups, members, connections and secrets, Workflows, templates, organization
+settings and the installation.
 
 Each call acts as you, so your [role](/guides/members) decides what succeeds, as
 in the CLI. Before a change that deletes something, changes who has access,
 switches what is live or changes how people sign in, the client shows you the
 change to confirm, in the same dialog or form as a service's question.
 
-Set secret values and install templates that need them in Widefleet or with the
-CLI. Deploy your own code with the CLI.
+Clients deploy your own code and save secret values with the CLI.
 
 ## Choose who can use an app's services
 
