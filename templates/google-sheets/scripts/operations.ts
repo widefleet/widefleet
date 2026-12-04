@@ -17,6 +17,9 @@ export const generator = {
     result: "GoogleSheetsResult",
     properties: "GoogleSheetsProperties",
   },
+  // Method names lead with the resource, such as `valuesAppend`; approval questions name
+  // changes by their descriptions instead.
+  actionLabels: "description",
 } as const;
 
 /**

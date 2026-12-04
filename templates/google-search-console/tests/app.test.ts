@@ -186,7 +186,7 @@ describe("Google Search Console personal account app", () => {
       .parse(await (await alice.request("/rpc/submit")).json());
 
     expect(asked.inputRequests.approve.message).toContain(
-      'Run the Google Search Console change "sitemapsSubmit"? It changes existing data.',
+      "Run this Google Search Console action? Submits a sitemap for a site.\nIt changes existing data.",
     );
     expect(upstream.calls).toEqual([]);
 

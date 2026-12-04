@@ -194,20 +194,7 @@ describe("Strava personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Strava change "createActivity"? It sends something to other people.\n\nInput:\n${JSON.stringify(
-            {
-              body: {
-                name: "Lunch run",
-                sport_type: "Run",
-                start_date_local: "2026-11-23T12:00:00Z",
-                elapsed_time: 1800,
-                distance: 5000,
-                visibility: "only_me",
-              },
-            },
-            null,
-            2,
-          )}`,
+          message: `Run this Strava action? Create activity.\nIt can send something to other people.\n\nInput:\nName: Lunch run\nSport type: Run\nStart date local: 2026-11-23T12:00:00Z\nElapsed time: 1800\nDistance: 5000\nVisibility: only_me`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

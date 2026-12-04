@@ -20,6 +20,9 @@ export const generator = {
     result: "GoogleDriveResult",
     properties: "GoogleDriveProperties",
   },
+  // Method names lead with the resource, such as `filesCopy`; approval questions name
+  // changes by their descriptions instead.
+  actionLabels: "description",
 } as const;
 
 /** Full access to the user's files, which every offered method accepts. */

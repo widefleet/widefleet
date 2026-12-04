@@ -186,7 +186,7 @@ describe("Qonto personal account app", () => {
       .parse(await (await alice.request("/rpc/transfer")).json());
 
     expect(asked.inputRequests.approve.message).toContain(
-      'Run the Qonto change "createSepaTransfer"? It sends something to other people.',
+      "Run this Qonto action? Create sepa transfer.\nIt can send something to other people.",
     );
     expect(upstream.calls).toEqual([]);
 
@@ -384,7 +384,7 @@ describe("Qonto personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Qonto change "revokeAccess"? It deletes or replaces data.\n\nInput:\n${JSON.stringify({}, null, 2)}`,
+          message: `Run this Qonto action? Revoke access.\nIt deletes or replaces data.`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

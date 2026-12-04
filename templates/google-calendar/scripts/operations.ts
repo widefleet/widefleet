@@ -18,6 +18,9 @@ export const generator = {
     result: "GoogleCalendarResult",
     properties: "GoogleCalendarProperties",
   },
+  // Method names lead with the resource, such as `eventsInsert`; approval questions name
+  // changes by their descriptions instead.
+  actionLabels: "description",
 } as const;
 
 /** Why a method is not offered. */
