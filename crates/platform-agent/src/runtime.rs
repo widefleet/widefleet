@@ -99,7 +99,8 @@ pub fn configuration(
         "durable_objects": { "bindings": [
             { "name": "WIDEFLEET_APP_QUESTIONS", "class_name": "AppQuestions" },
             { "name": "WIDEFLEET_MCP_RUNNERS", "class_name": "McpRunner" },
-            { "name": "WIDEFLEET_MCP_QUESTIONS", "class_name": "McpQuestions" }
+            { "name": "WIDEFLEET_MCP_QUESTIONS", "class_name": "McpQuestions" },
+            { "name": "WIDEFLEET_BROWSER_LOGINS", "class_name": "BrowserLogins" }
         ] },
     });
     if let Some(domain) = app_domain {

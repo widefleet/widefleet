@@ -54,6 +54,7 @@ const tools = {
   call: "Invoke a permitted app service with positional JSON arguments.",
   execute: "Run JavaScript that calls app services with tools.call and returns JSON.",
   cli_login: "Sign in the CLI as the current user.",
+  browser_login: "Sign in a browser you control to one app as the current user.",
 };
 
 const serve = async () => {

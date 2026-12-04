@@ -23,6 +23,7 @@ export { AppOAuth } from "./app-oauth.ts";
 
 import { callerProps, signAppCaller } from "./app-caller.ts";
 import { appUserAnalytics } from "./app-user-analytics.ts";
+import { redeemBrowserLogin } from "./browser-logins.ts";
 import type { appCaller } from "@platform/contracts";
 
 export { AppKeys } from "./app-keys.ts";
@@ -79,6 +80,8 @@ export { McpGrants } from "./mcp-grants.ts";
 export { AppQuestions } from "./app-questions.ts";
 
 export { McpQuestions, McpRun, McpRunner } from "./mcp-runs.ts";
+
+export { BrowserLogins } from "./browser-logins.ts";
 
 export { HostAuthority } from "./host-authority.ts";
 
@@ -517,6 +520,7 @@ export default {
           }),
         ),
       appUserAnalytics(environment),
+      { redeem: (id) => redeemBrowserLogin(environment, id) },
     ).fetch(request);
   },
   async scheduled(

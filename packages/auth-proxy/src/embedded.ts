@@ -1,17 +1,16 @@
-import {
-  EncryptJWT,
-  base64url,
-  createRemoteJWKSet,
-  errors,
-  jwtDecrypt,
-  jwtVerify,
-  type JWTVerifyGetKey,
-} from "jose";
+import { base64url, createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 import { cookiePrefix } from "./authentication.ts";
-import { sessionVersion, type AuthConfiguration } from "./configuration.ts";
+import type { AuthConfiguration } from "./configuration.ts";
 import { graphGroups, issuer, proxyIdentity } from "./identity.ts";
 import { fetchGraphPicture, type PictureStore } from "./picture.ts";
+import {
+  SessionTooLarge,
+  clearSession,
+  openSession,
+  sealSession,
+  type SessionCookie,
+} from "./session-cookie.ts";
 
 // A page embedding apps proves the user's identity with a token from its own host,
 // such as Microsoft Teams. The resulting session is partitioned by the top-level
@@ -221,72 +220,17 @@ export const entraIdentity = async (
   return { identity: identity.data, expiresAt: claims.exp * 1000 };
 };
 
-const sessionKey = async (configuration: AuthConfiguration) => {
-  const secret = await crypto.subtle.importKey(
-    "raw",
-    new Uint8Array(base64url.decode(configuration.cookieSecret)),
-    "HKDF",
-    false,
-    ["deriveBits"],
-  );
-
-  return new Uint8Array(
-    await crypto.subtle.deriveBits(
-      {
-        name: "HKDF",
-        hash: "SHA-256",
-        salt: new Uint8Array(),
-        info: new TextEncoder().encode("widefleet embedded app session"),
-      },
-      secret,
-      256,
-    ),
-  );
-};
-
-const embeddedSession = z.object({
-  identity: proxyIdentity,
-  version: z.string(),
+const embeddedCookie = (configuration: AuthConfiguration): SessionCookie => ({
+  name: embeddedSessionCookie(configuration),
+  purpose: "widefleet embedded app session",
+  issuer: new URL(configuration.redirectUrl).origin,
+  audience: configuration.organizationId,
+  attributes: (maxAge) =>
+    `Domain=${configuration.domain}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=None; Partitioned`,
 });
 
-const cookieAttributes = (configuration: AuthConfiguration, maxAge: number) =>
-  `Domain=${configuration.domain}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=None; Partitioned`;
-
-// Like regular sessions, a value above Safari's ~4 KB per-cookie floor spans
-// numbered cookies, so identities with many groups still fit.
-const maxCookieValue = 3_800;
-
-const maxCookieChunks = 20;
-
-const requestCookies = (headers: Headers) =>
-  (headers.get("cookie") ?? "").split(";").map((cookie) => {
-    const separator = cookie.indexOf("=");
-
-    return separator < 0
-      ? { name: cookie.trim(), value: "" }
-      : { name: cookie.slice(0, separator).trim(), value: cookie.slice(separator + 1).trim() };
-  });
-
-const sessionPart = (name: string, candidate: string) =>
-  candidate === name ||
-  (candidate.startsWith(`${name}.`) &&
-    /^(?:0|[1-9][0-9]?)$/.test(candidate.slice(name.length + 1)));
-
-const expire = (configuration: AuthConfiguration, name: string) =>
-  `${name}=; ${cookieAttributes(configuration, 0)}`;
-
-export const clearEmbeddedSession = (configuration: AuthConfiguration, headers: Headers) => {
-  const name = embeddedSessionCookie(configuration);
-
-  return [
-    ...new Set([
-      name,
-      ...requestCookies(headers)
-        .map((cookie) => cookie.name)
-        .filter((candidate) => sessionPart(name, candidate)),
-    ]),
-  ].map((part) => expire(configuration, part));
-};
+export const clearEmbeddedSession = (configuration: AuthConfiguration, headers: Headers) =>
+  clearSession(embeddedCookie(configuration), headers);
 
 export const signInEmbedded = async (
   configuration: AuthConfiguration,
@@ -295,96 +239,27 @@ export const signInEmbedded = async (
   pictures: PictureStore,
 ) => {
   const { identity, expiresAt } = await entraIdentity(configuration, token, pictures);
-  const callback = new URL(configuration.redirectUrl);
 
-  const value = await new EncryptJWT({
-    identity,
-    version: await sessionVersion(configuration),
-  })
-    .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
-    .setIssuer(callback.origin)
-    .setAudience(configuration.organizationId)
-    .setIssuedAt()
-    .setExpirationTime(Math.floor(expiresAt / 1000))
-    .encrypt(await sessionKey(configuration));
-
-  const name = embeddedSessionCookie(configuration);
-  const count = Math.ceil(value.length / maxCookieValue);
-
-  if (count > maxCookieChunks) {
+  try {
+    return {
+      identity,
+      cookies: await sealSession(
+        configuration,
+        embeddedCookie(configuration),
+        identity,
+        expiresAt,
+        headers,
+      ),
+    };
+  } catch (cause) {
+    if (!(cause instanceof SessionTooLarge)) throw cause;
     console.error("Embedded sign-in failed", { stage: "session", groups: identity.groups.length });
     throw new EmbeddedSignInFailure(403, "session_too_large");
   }
-
-  const parts =
-    count === 1
-      ? [{ name, value }]
-      : Array.from({ length: count }, (_, index) => ({
-          name: `${name}.${index}`,
-          value: value.slice(index * maxCookieValue, (index + 1) * maxCookieValue),
-        }));
-
-  const attributes = cookieAttributes(configuration, Math.floor((expiresAt - Date.now()) / 1000));
-  const written = new Set(parts.map((part) => part.name));
-
-  return {
-    identity,
-    cookies: [
-      ...parts.map((part) => `${part.name}=${part.value}; ${attributes}`),
-      // A shorter session must not leave chunks of the previous one behind.
-      ...requestCookies(headers)
-        .map((cookie) => cookie.name)
-        .filter((candidate) => sessionPart(name, candidate) && !written.has(candidate))
-        .map((stale) => expire(configuration, stale)),
-    ],
-  };
 };
 
-const sessionValue = (headers: Headers, name: string) => {
-  const cookies = requestCookies(headers);
-
-  const single = (candidate: string) => {
-    const matches = cookies.filter((cookie) => cookie.name === candidate);
-
-    return matches.length === 1 ? matches[0]?.value : undefined;
-  };
-
-  const whole = single(name);
-
-  if (whole) return whole;
-  const parts: string[] = [];
-
-  for (let index = 0; index < maxCookieChunks; index++) {
-    const part = single(`${name}.${index}`);
-
-    if (!part) break;
-    parts.push(part);
-  }
-
-  return parts.length ? parts.join("") : undefined;
-};
-
-export const embeddedIdentity = async (configuration: AuthConfiguration, headers: Headers) => {
-  const value = sessionValue(headers, embeddedSessionCookie(configuration));
-
-  if (!value) return null;
-
-  try {
-    const { payload } = await jwtDecrypt(value, await sessionKey(configuration), {
-      issuer: new URL(configuration.redirectUrl).origin,
-      audience: configuration.organizationId,
-      keyManagementAlgorithms: ["dir"],
-      contentEncryptionAlgorithms: ["A256GCM"],
-    });
-
-    const session = embeddedSession.parse(payload);
-
-    // Changing the identity provider or client invalidates embedded sessions too.
-    return session.version === (await sessionVersion(configuration)) ? session.identity : null;
-  } catch {
-    return null;
-  }
-};
+export const embeddedIdentity = (configuration: AuthConfiguration, headers: Headers) =>
+  openSession(configuration, embeddedCookie(configuration), headers);
 
 const script = (input: { target: string; origins: string[]; endpoint: string; check: string }) => `
 const config = ${JSON.stringify(input).replaceAll("<", "\\u003c")};

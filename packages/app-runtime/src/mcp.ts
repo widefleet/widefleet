@@ -45,6 +45,7 @@ import {
 import { inputFormMeta, inputFormUri } from "./mcp-input-form.ts";
 import { mcpResult } from "./mcp-media.ts";
 import { createMcpCliLogin } from "./mcp-cli-login.ts";
+import { createMcpBrowserLogin } from "./mcp-browser-login.ts";
 import { mcpInstructions, mcpSkillCatalog } from "./mcp-skills.ts";
 
 const resultSchema = z.json().transform(mcpResult);
@@ -427,6 +428,24 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
         },
         async () =>
           result(await createMcpCliLogin(environment, credential.token, credential.resource)),
+      );
+      server.registerTool(
+        "browser_login",
+        {
+          description:
+            "Sign in a browser you control to one app or preview as the current user, to check its pages and behavior. Pass the address to open. Returns a link that works once and expires after two minutes; open it in that browser. The session covers only that app and ends with the user's company sign-in; when the app shows its sign-in page again, call browser_login for a new link.",
+          inputSchema: { url: z.url().max(4096) },
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false,
+          },
+        },
+        async ({ url }) =>
+          result(
+            await createMcpBrowserLogin(environment, credential.token, credential.resource, url),
+          ),
       );
 
       instrumentAnalytics?.(server);
