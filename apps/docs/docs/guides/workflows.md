@@ -12,7 +12,7 @@ Add a standard `workflows` entry to the app's Wrangler configuration:
 {
   "name": "example",
   "main": "worker.ts",
-  "compatibility_date": "2026-10-01",
+  "compatibility_date": "2026-12-01",
   "assets": { "directory": "public", "binding": "ASSETS" },
   "workflows": [{ "binding": "PROCESS", "name": "process", "class_name": "Process" }],
 }

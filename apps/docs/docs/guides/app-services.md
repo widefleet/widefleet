@@ -47,7 +47,7 @@ Configure `wrangler.jsonc`:
 {
   "name": "inventory-api",
   "main": "src/worker.ts",
-  "compatibility_date": "2026-10-01",
+  "compatibility_date": "2026-12-01",
 }
 ```
 
