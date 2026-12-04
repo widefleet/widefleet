@@ -111,7 +111,7 @@ To read selected methods with their parameter and return types, descriptions,
 examples and the types they use, name the entrypoint and the methods:
 
 ```sh
-widefleet services describe inventory-api --entrypoint Reader --method findItems
+widefleet services describe inventory-api --entrypoint Reader --method status
 ```
 
 The command accepts an app slug or UUID and reads the active deployment. Redeploy
@@ -132,13 +132,9 @@ target accepts an app slug or UUID, including apps that the catalog does not lis
 entrypoint; the provider must export a default Worker handler or `WorkerEntrypoint` class.
 
 In the UI, open the caller's **Connections** tab, choose **Browse app APIs** and
-then **Set up connection** for the provider.
-Choose an app you manage and continue to the connection settings. Select the API
-entrypoint, enter a binding name and choose **Connect API**. The result page shows
-whether the connection is saved, activating, active or needs attention.
-
-Starting from the caller app's **Connections → Browse app APIs** keeps that app
-selected and skips the app-selection step. The UI, CLI and API show the same
+then **Connect** beside the provider. Select the API entrypoint, enter a binding
+name and choose **Connect API**. The result page shows whether the connection is
+saved, activating, active or needs attention. The UI, CLI and API show the same
 desired and active grants.
 
 Call the binding from server-side app code:
@@ -255,9 +251,9 @@ the answers and the `requestState` it returned:
 const result = await env.OFFERS.send(offerId);
 ```
 
-When the person does not answer within five minutes, or no page of the calling app
-is open, the method is called with every question cancelled (`action: "cancel"`)
-and returns its own result for that case.
+When the person does not answer within five minutes, or a call from the calling
+app's pages finds none of them open, the method is called with every question
+cancelled (`action: "cancel"`) and returns its own result for that case.
 
 Widefleet keeps `requestState` private to the service. Answers reach only the same
 method with the same arguments, for the same caller, and accepted content matches

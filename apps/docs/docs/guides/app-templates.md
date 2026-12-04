@@ -135,7 +135,7 @@ app receives the method's result once the person answered, as described in
 
 When an app you use changes data through a template, its question also offers to
 let that app change the service without asking. Approve with it ticked, and that
-app's changes run at once for you from then on. The template's page lists these
+app's changes run at once for you from then on, whatever your approval level. The template's page lists these
 apps; remove one to be asked again.
 
 ## Customize a template
