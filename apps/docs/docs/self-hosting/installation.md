@@ -1,7 +1,7 @@
 ---
 title: Single-host installation
 description: Install, configure and recover a company installation.
-lastModified: 2026-11-18
+lastModified: 2026-12-04
 ---
 
 This guide installs Widefleet **0.7.6** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
@@ -210,7 +210,7 @@ Use matching 0.7.6 control-plane, agent, CLI and app runtime releases. The nativ
 
 Check the selected and active versions with `widefleet runtime status`. Use the [runtime commands](/reference/runtime#versions-and-updates) to update or roll back with an administrator login. Updating container images and activating a runtime remain separate actions.
 
-Widefleet 0.7.6 serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved; move an existing app with that name before upgrading. To offer Google and Microsoft in the MCP connection page, add the [MCP redirect addresses](/reference/social-sign-in#configure-an-installation).
+Widefleet 0.7.6 serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved; move an existing app with that name before upgrading.
 
 ## Management members and app collaboration
 
@@ -230,7 +230,7 @@ The first administrator is created by setup or the bootstrap file. Subsequent co
 
 ## App access
 
-The **App catalog** link opens the catalog for all signed-in management members. An app's owner or an administrator can publish it to the catalog from its management page and remove it again. Apps start unlisted; only active apps with a deployed version appear. Previews and apps being deleted are excluded. Catalog entries link directly to the running app and do not grant management or app permissions.
+**Home** shows published apps to all signed-in members. An app's owner or an administrator publishes it from its card on Home or its settings. Apps start unlisted; active apps with a deployed version appear once published. Home links directly to the running app; management and app permissions stay with their own rules.
 
 The CLI offers the same operations as JSON: `widefleet catalog list`, `widefleet catalog publish APP_UUID` and `widefleet catalog unpublish APP_UUID`. The corresponding authenticated API endpoints are `GET /api/v1/catalog` and `PUT /api/v1/apps/{appId}/catalog` with `{ "listed": true }` or `{ "listed": false }`. Publication requires the app owner or an administrator through every interface.
 

@@ -1,7 +1,7 @@
 ---
 title: Install apps on phones and computers
 description: Every Widefleet app installs on iPhone, iPad, Android, Mac and Windows with its own icon.
-lastModified: 2026-11-29
+lastModified: 2026-12-04
 ---
 
 Every app you deploy on Widefleet is a web app that colleagues can install on
@@ -47,4 +47,4 @@ the app's address can see them. Everything else stays behind sign-in.
 ## Next step
 
 [Choose who can open the app](/guides/applications#choose-who-can-open-it), then
-share its address or [publish it in the app catalog](/guides/applications#make-the-app-discoverable).
+share its address or [publish it on Home](/guides/applications#make-the-app-discoverable).

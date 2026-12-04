@@ -1,7 +1,7 @@
 ---
 title: Previews
 description: Preview names, flags, isolation, DNS and cleanup.
-lastModified: 2026-11-16
+lastModified: 2026-12-04
 ---
 
 Run these commands from an existing app project:
@@ -57,7 +57,7 @@ Use the URL returned by the server or CLI.
 
 ## Flags and cleanup
 
-`--config PATH`, `--skip-build`, `--no-wait` and `--json` have the same meaning as with `widefleet deploy`. JSON output includes the preview's `appId`, deployment status and URL. Build and progress logs go to stderr. With `--no-wait`, the result reports the queued deployment; activation follows asynchronously.
+`--config PATH`, `--no-wait` and `--json` have the same meaning as with `widefleet deploy`. JSON output includes the preview's `appId`, deployment status and URL. Build and progress logs go to stderr. With `--no-wait`, the result reports the queued deployment; activation follows asynchronously.
 
 ```sh
 widefleet preview --json

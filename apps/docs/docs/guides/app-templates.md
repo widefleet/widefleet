@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-11-27
+lastModified: 2026-12-04
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -13,16 +13,16 @@ create apps in it.
 
 ## Install from the catalog
 
-1. Open **App catalog → Templates** in the control plane.
+1. Open **Manage** and choose **Create app**.
 2. Choose a template and read its setup steps.
 3. Enter any required secrets, such as an OAuth client ID, and select **Install**.
 
 The template page lists the external services the app connects to. Installing
 allows them and deploys the app. Choose **Open** to go to the installed app.
 
-To let your agent do the setup, copy the prompt under **Set up with your agent**
-and paste it into your agent. It installs the template with the CLI, reuses a
-suitable existing app and guides you through the remaining steps.
+To let your AI assistant do the setup, copy the prompt under **Set up with your AI
+assistant** and paste it into your assistant. It installs the template with the
+CLI, reuses a suitable existing app and guides you through the remaining steps.
 
 ## Install from the CLI
 
@@ -115,16 +115,28 @@ is sent.
 ## Approve changes
 
 Reading never asks. Methods that change data ask the person first, according to
-their approval level on the app's page:
+their approval level on the app's page. Each template names its levels after what
+they cover in that service:
 
-- **Ask before every change**
-- **Ask before changing, deleting or sending** (default): creating new items,
-  such as a draft or a label, runs at once.
-- **Never ask**
+- **Always ask**: every change asks first.
+- **Ask except for** new items (default): the level names what is created at
+  once, such as **Ask except for drafts and labels** in Gmail. Changing,
+  deleting and sending ask first.
+- **Never ask**: every change runs at once.
 
-A method that asks returns `input_required`. MCP clients show the question to the
-person. A calling app shows it itself and answers with `withInput`, as described
-in [Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
+Templates that create nothing without asking, such as Strava and Teams, offer
+**Always ask** and **Never ask** and always ask by default.
+
+MCP clients show the question to the person, also when an agent calls an app that
+calls the template. When a person works in an app that calls the template,
+Widefleet shows the question in a dialog on the app's open page. Either way the
+app receives the method's result once the person answered, as described in
+[Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
+
+When an app you use changes data through a template, its question also offers to
+let that app change the service without asking. Approve with it ticked, and that
+app's changes run at once for you from then on. The template's page lists these
+apps; remove one to be asked again.
 
 ## Customize a template
 
@@ -164,14 +176,16 @@ pnpm --filter @platform/template-generator generate /path/to/your/app
 
 `scripts/operations.ts` lists the offered operations and whether each one
 creates, updates, deletes or sends. The generator rewrites `src/api.ts`,
-`src/schema.ts` and the shared runtime files, so keep your own code in other
-files. When the service adds an operation that changes data, add it to
-`scripts/operations.ts`. Review the diff before deploying.
+`src/schema.ts` and the helper files the generated methods call, so keep your
+own code in other files. It leaves the app's page in `src/page.ts` and its
+approval levels in `src/approval-levels.ts` as you wrote them. When the service
+adds an operation that changes data, add it to `scripts/operations.ts`. Review
+the diff before deploying.
 
 ## Create an app for another use case
 
-Open **App not here? Create one with your agent** below the templates. Copy the
-prompt and describe what you need. Your agent can also read this prompt from
+Copy the prompt under **Build it with your AI assistant** above the templates and
+describe what you need. Your assistant can also read this prompt from
 `widefleet catalog templates list` as `createPrompt`.
 
 The [app development guide](/guides/app-development) covers building and
