@@ -25,10 +25,8 @@ organization's address:
 | Widefleet Cloud | `https://mcp.widefleet.app/mcp/ORGANIZATION`                                            |
 | Self-hosted     | `https://mcp.APP_DOMAIN/mcp/ORGANIZATION`, e.g. `https://mcp.apps.example.com/mcp/acme` |
 
-`ORGANIZATION` is the name that starts your organization's Widefleet address, such
-as `acme` in `/acme/apps`. The client opens your organization's connection page.
-Choose **Continue with** your organization's sign-in and sign in with your company
-account.
+The client opens your organization's connection page. Choose **Continue with**
+your organization's sign-in and sign in with your company account.
 
 The address without an organization, such as `https://mcp.widefleet.app/mcp`,
 lets you choose one when you connect:
@@ -55,8 +53,7 @@ The client gets these tools:
 | `skills`    | Read the skills about writing an app's code.             |
 | `cli_login` | Sign in the Widefleet CLI in the client's shell as you.  |
 
-A client typically searches for a method, describes it and then calls it. Search
-with a service's hostname and entrypoint to list all of its methods. For a service
+A client typically searches for a method, describes it and then calls it. For a service
 with a `Reader.status()` method, the `call` arguments are:
 
 ```json
@@ -103,45 +100,31 @@ effects, so check them before running a script again.
 
 ### Build apps
 
-Clients create and deploy apps with the [CLI](/reference/cli), following the
-workflow at https://widefleet.com/SKILL.md, which the Widefleet plugin also brings.
-Before writing an app's code, they read the `apps` skill for sign-in, people and
-groups, bindings and pages for phones, and the `connections` skill for other apps
-and services. Clients read both through the `skills` tool or as the
-`skill://apps/SKILL.md` and `skill://connections/SKILL.md` resources; the docs
-publish them at `/docs/.well-known/agent-skills/`.
+Clients build and deploy apps with the [CLI](/reference/cli), following
+https://widefleet.com/SKILL.md. For the app's code, the `skills` tool gives them
+the `apps` and `connections` skills.
 
-When the CLI has no session, for example in a new sandbox, the client calls
-`cli_login` and runs the command it returns:
+When the CLI has no session, the client calls `cli_login` and runs the command it
+returns:
 
 ```sh
 widefleet login --url https://app.widefleet.com --code CODE
 ```
 
-The CLI signs in as you for the organization you connected, without opening a
-browser. Each code works once within two minutes.
+The CLI is then signed in as you, without a browser.
 
 ## Manage your organization
 
-The same tools manage Widefleet itself. `search` lists the management methods
-next to app services, at your installation's Widefleet address, such as
-`widefleet.example.com`. Ask the client, for example:
+The same tools manage Widefleet itself. Ask the client, for example:
 
 - "Why did the last deployment of the inventory app fail?"
 - "Show the inventory app's errors from the last hour."
 - "Let the warehouse-readers group use the inventory app."
 - "Roll the inventory app back to yesterday's deployment."
 
-The methods cover what the CLI does: apps, deployments and logs, access, people
-and groups, members, connections and secrets, Workflows, templates, organization
-settings and the installation.
-
-Each call acts as you, so your [role](/guides/members) decides what succeeds, as
-in the CLI. Before a change that deletes something, changes who has access,
-switches what is live or changes how people sign in, the client shows you the
-change to confirm, in the same dialog or form as a service's question.
-
-Clients deploy your own code and save secret values with the CLI.
+The client can do what the CLI does, as you and with your
+[role](/guides/members). Before changes such as deleting, changing access or
+rolling back, it asks you to confirm.
 
 ## Choose who can use an app's services
 

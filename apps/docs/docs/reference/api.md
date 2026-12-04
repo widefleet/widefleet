@@ -47,13 +47,6 @@ With no available organization or no choice among several, requests return
 `403 ORGANIZATION_REQUIRED`. An invalid or unavailable selection fails with `403`
 and never falls back to another organization.
 
-Workspace pages start with their organization's URL name, for example
-`/acme/apps`, so links and bookmarks always open the same organization. Each tab
-works in the organization its address names, so you can keep several
-organizations open side by side. Switch from the organization menu in the
-sidebar or at `/organizations`. Addresses without an organization, such as `/`,
-open your organization directly and let you choose when you belong to several.
-
 `GET /api/v1/me` returns the selected context under `application`:
 `organizationId` and `admin`. The nested `admin` field marks an administrator of
 that organization. The top-level `admin` field remains installation

@@ -132,9 +132,7 @@ entrypoint; the provider must export a default Worker handler or `WorkerEntrypoi
 
 In the UI, open the caller's **Connections** tab, choose **Browse app APIs** and
 then **Connect** beside the provider. Select the API entrypoint, enter a binding
-name and choose **Connect API**. The result page shows whether the connection is
-saved, activating, active or needs attention. The UI, CLI and API show the same
-desired and active grants.
+name and choose **Connect API**.
 
 Call the binding from server-side app code:
 
@@ -173,10 +171,8 @@ export class Profile extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps> {
 }
 ```
 
-`caller.id` is the person's ID, the same as the user's `id` on the app's pages and in
-the directory, so it finds what the person stored through the pages. Names and email
-addresses are display data. `WidefleetProps` and `WidefleetCaller` come with the app's
-`src/widefleet-env.d.ts`; `widefleet types` adds them to an existing app.
+`caller.id` identifies the person, with the same ID as on the app's pages and in
+the directory.
 
 The trusted runtime verifies the caller at each app boundary;
 request headers, method arguments and changes to the caller object cannot select
@@ -250,9 +246,8 @@ the answers and the `requestState` it returned:
 const result = await env.OFFERS.send(offerId);
 ```
 
-When the person does not answer within five minutes, or a call from the calling
-app's pages finds none of them open, the method is called with every question
-cancelled (`action: "cancel"`) and returns its own result for that case.
+Without an answer, the method is called with the questions cancelled
+(`action: "cancel"`).
 
 Widefleet keeps `requestState` private to the service. Answers reach only the same
 method with the same arguments, for the same caller, and accepted content matches
@@ -267,8 +262,7 @@ that the offer was sent, so a repeated answer has no second effect.
 ## Disconnect a caller
 
 On the caller's **Connections** tab, expand a binding and choose **Disconnect**, or
-use `widefleet disconnect INVENTORY --app CALLER` for a caller you manage. Personal
-OAuth sign-in to an external service is separate from the connection.
+use `widefleet disconnect INVENTORY --app CALLER` for a caller you manage.
 
 ## Activation and updates
 

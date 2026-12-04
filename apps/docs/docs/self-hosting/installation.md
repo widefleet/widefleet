@@ -230,7 +230,7 @@ The first administrator is created by setup or the bootstrap file. Subsequent co
 
 ## App access
 
-**Home** shows published apps to all signed-in members. An app's owner or an administrator publishes it from its card on Home or its settings. Apps start unlisted; active apps with a deployed version appear once published. Home links directly to the running app; management and app permissions stay with their own rules.
+App owners and administrators publish apps on **Home**, where members find them.
 
 The CLI offers the same operations as JSON: `widefleet catalog list`, `widefleet catalog publish APP_UUID` and `widefleet catalog unpublish APP_UUID`. The corresponding authenticated API endpoints are `GET /api/v1/catalog` and `PUT /api/v1/apps/{appId}/catalog` with `{ "listed": true }` or `{ "listed": false }`. Publication requires the app owner or an administrator through every interface.
 

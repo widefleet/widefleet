@@ -115,28 +115,22 @@ is sent.
 ## Approve changes
 
 Reading never asks. Methods that change data ask the person first, according to
-their approval level on the app's page. Each template names its levels after what
-they cover in that service:
+their approval level on the app's page:
 
-- **Always ask**: every change asks first.
-- **Ask except for** new items (default): the level names what is created at
-  once, such as **Ask except for drafts and labels** in Gmail. Changing,
-  deleting and sending ask first.
-- **Never ask**: every change runs at once.
+- **Always ask**
+- **Ask except for** what the template creates at once, such as
+  **Ask except for drafts and labels** in Gmail (default)
+- **Never ask**
 
-Templates that create nothing without asking, such as Strava and Teams, offer
-**Always ask** and **Never ask** and always ask by default.
-
-MCP clients show the question to the person, also when an agent calls an app that
-calls the template. When a person works in an app that calls the template,
-Widefleet shows the question in a dialog on the app's open page. Either way the
-app receives the method's result once the person answered, as described in
+Widefleet asks the person where they work: in their AI client, or in a dialog on
+the calling app's open page. The app receives the method's result once they
+answered, as described in
 [Ask the user before continuing](/guides/app-services#ask-the-user-before-continuing).
 
 When an app you use changes data through a template, its question also offers to
 let that app change the service without asking. Approve with it ticked, and that
-app's changes run at once for you from then on, whatever your approval level. The template's page lists these
-apps; remove one to be asked again.
+app's changes run at once for you from then on. Remove the app on the template's
+page to be asked again.
 
 ## Customize a template
 
