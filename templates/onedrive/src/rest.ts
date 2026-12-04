@@ -56,16 +56,17 @@ const upload = z
   .union([textFile, bytesFile])
   .transform((file) => new Blob([contentOf(file)], { type: file.mimeType }));
 
-// A file a multipart form uploads, under its name when it has one.
+// A file a multipart form uploads, under its name when it has one. An empty
+// name goes as none: a part with an empty file name reads as a text field.
 const formFile = z
   .union([
     textFile.extend({ name: z.string().optional() }),
     bytesFile.extend({ name: z.string().optional() }),
   ])
   .transform(({ name, ...file }) =>
-    name === undefined
-      ? new Blob([contentOf(file)], { type: file.mimeType })
-      : new File([contentOf(file)], name, { type: file.mimeType }),
+    name
+      ? new File([contentOf(file)], name, { type: file.mimeType })
+      : new Blob([contentOf(file)], { type: file.mimeType }),
   );
 
 // An object a multipart form sends as a JSON part, as OpenAPI's default encoding does.

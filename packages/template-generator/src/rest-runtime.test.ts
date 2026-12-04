@@ -259,7 +259,7 @@ describe("REST requests", () => {
     const uploaded = restRequest(base, "upload", multipart, {
       body: {
         file: { mimeType: "application/gpx+xml", text: "<gpx/>", name: "Morgenrunde.gpx" },
-        bytes: { mimeType: "application/octet-stream", base64: btoa("\x00\xff") },
+        bytes: { mimeType: "application/octet-stream", base64: btoa("\x00\xff"), name: "" },
         data_type: "gpx",
       },
     });
@@ -274,7 +274,7 @@ describe("REST requests", () => {
       "application/gpx+xml",
       "<gpx/>",
     ]);
-    // A file without a name goes as the form's default, `blob`.
+    // A file without a name, or with an empty one, goes as the form's default, `blob`.
     const bytes = z.instanceof(File).parse(sent.get("bytes"));
     expect(bytes.name).toBe("blob");
     expect([...new Uint8Array(await bytes.arrayBuffer())]).toEqual([0x00, 0xff]);
