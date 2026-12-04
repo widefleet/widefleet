@@ -47,8 +47,8 @@ widefleet access
 The command waits for activation by default. To allow all authenticated users
 again, run `widefleet access set --all-authenticated`.
 
-With Entra directory search configured, `widefleet groups search "Finance"` finds
-group IDs from the CLI.
+With a connected directory, `widefleet groups search "Finance"` finds group IDs
+from the CLI.
 
 Permission to edit an app does not bypass its access rules. Business permissions
 inside the app remain the app author's responsibility.
@@ -58,11 +58,17 @@ inside the app remain the app author's responsibility.
 Every app has a page that colleagues see before they open it, and that you see as
 its **Overview**. Fill it before you share the app:
 
-| Part        | Where it comes from                                                             |
-| ----------- | ------------------------------------------------------------------------------- |
-| Icon        | `/favicon.svg` among the app's static assets                                    |
-| Description | One sentence of up to 200 characters, set with `widefleet catalog describe`     |
-| Longer text | Optional Markdown of up to 2,000 characters, set with `widefleet catalog about` |
+| Part        | Where it comes from                                                               |
+| ----------- | --------------------------------------------------------------------------------- |
+| Icon        | `/favicon.svg` among the app's static assets                                      |
+| Description | One sentence of up to 200 characters, set with `widefleet catalog describe`       |
+| Longer text | Optional Markdown of up to 2,000 characters, set with `widefleet catalog about`   |
+| Screenshots | Up to ten `.png`, `.jpg` or `.webp` images of up to 2 MiB each, named `1` to `10` |
+
+Screenshots ship with the deployment, like the icon. Save them as
+`static/screenshots/1.png` and so on in a SvelteKit app, or under
+`public/screenshots/` in a TanStack Start app. Take them from the app running
+with demo data.
 
 Deploy, then set the texts with the app ID that `widefleet apps` shows:
 
@@ -74,13 +80,24 @@ widefleet catalog about APP_UUID "Shows every open order with its approver.
 - Approve or reject in one click"
 ```
 
-An empty text removes the description or the longer text. Check the page:
+You can also edit both texts on the app's page. An empty text removes them.
+Check the page:
 
 ```sh
 widefleet catalog show APP_UUID
 ```
 
-The result contains `description` and `about`.
+The result contains `description`, `about` and the numbers of the screenshots.
+
+## Rename the app
+
+Choose the app's name on its page and edit it, or use the CLI:
+
+```sh
+widefleet rename APP_UUID "Purchasing"
+```
+
+The app's address and the `name` in `wrangler.jsonc` stay the same.
 
 ## Make the app discoverable
 

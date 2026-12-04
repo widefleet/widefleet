@@ -134,12 +134,19 @@ In the UI, open the caller's **Connections** tab, choose **Browse app APIs** and
 then **Connect** beside the provider. Select the API entrypoint, enter a binding
 name and choose **Connect API**.
 
-Call the binding from server-side app code:
+Generate the binding's types from the provider's API documentation:
+
+```sh
+widefleet services types inventory-api --entrypoint Reader --as INVENTORY --output src/inventory.d.ts
+```
+
+Add `--check` in CI to catch a provider change. Call the binding from server-side
+app code:
 
 ```ts
-type Environment = {
-  INVENTORY: { status(): Promise<{ configured: boolean }> };
-};
+import type { INVENTORY } from "./inventory.d.ts";
+
+type Environment = { INVENTORY: INVENTORY };
 
 export default {
   async fetch(_request: Request, env: Environment) {
@@ -172,7 +179,9 @@ export class Profile extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps> {
 ```
 
 `caller.id` identifies the person, with the same ID as on the app's pages and in
-the directory.
+the directory. A call through another app's binding also carries that app in
+`ctx.props.callerApp`, with its `id` and `origin`, for example to count usage per
+app.
 
 The trusted runtime verifies the caller at each app boundary;
 request headers, method arguments and changes to the caller object cannot select
@@ -311,12 +320,6 @@ serving snapshot intact; repeat the edit to retry.
 changes wait for activation unless `--no-wait` is set and report known activation
 failures with a nonzero exit status. Resumed workflows use the current secrets
 while retaining their pinned code version.
-
-Back up PostgreSQL with its installation encryption key. Also preserve runtime
-object storage and its encryption key. Hosted operators supply
-`WIDEFLEET_SECRETS_KEY`, 32 random bytes encoded as 64 lowercase hexadecimal
-characters, through their deployment configuration. Self-hosted runtimes persist
-the generated key in their runtime state. Retained snapshots require that key.
 
 ## Runtime limits and troubleshooting
 

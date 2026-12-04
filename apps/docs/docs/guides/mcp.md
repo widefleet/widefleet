@@ -92,6 +92,13 @@ through `tools.call`. A script can make up to 32 calls, run for 30 seconds and
 return up to 1 MiB of JSON. Calls that completed before an error keep their
 effects, so check them before running a script again.
 
+### Return images and files
+
+A result can hold images and files as MCP blocks, such as
+`{ type: "image", mimeType, data }` with base64 `data`, or
+`{ type: "resource", resource: { uri, mimeType, blob } }` for a file. The model sees
+images directly. A result carries up to 1 MiB of JSON plus 5 MiB of base64-encoded images and files.
+
 ### Build apps
 
 Clients build and deploy apps with the [CLI](/reference/cli), following

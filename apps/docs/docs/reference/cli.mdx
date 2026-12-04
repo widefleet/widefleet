@@ -66,29 +66,35 @@ the browser URL for company sign-in. Accounts with matching verified company ema
 `APP_UUID`, `DEPLOYMENT_UUID` and `ARTIFACT_UUID` below are placeholders. Find app
 IDs with `widefleet apps` and deployment IDs and artifact IDs with `widefleet history APP_UUID`.
 
-| Command                                              | Purpose                                                                |
-| ---------------------------------------------------- | ---------------------------------------------------------------------- |
-| `widefleet init DIRECTORY [--template TEMPLATE]`     | Create an independent app; defaults to SvelteKit. No login required.   |
-| `widefleet apps`                                     | List apps you can manage.                                              |
-| `widefleet deploy [APP_UUID]`                        | Build and deploy; normally selects the configured app name.            |
-| `widefleet preview`                                  | Build and deploy an isolated preview of an existing app.               |
-| `widefleet history APP_UUID`                         | Read deployment history as JSON.                                       |
-| `widefleet events APP_UUID DEPLOYMENT_UUID`          | Read deployment events.                                                |
-| `widefleet rollback APP_UUID ARTIFACT_UUID`          | Activate a retained code artifact.                                     |
-| `widefleet logs --level error --since 1h`            | Query app runtime errors; `--follow` keeps polling.                    |
-| `widefleet migrations list DB` / `apply DB`          | Inspect or explicitly apply SQL migrations to a deployed D1 binding.   |
-| `widefleet access`                                   | Inspect app usage rules; `set` changes the group list.                 |
-| `widefleet network`                                  | Inspect external destinations; `allow` and `deny` change grants.       |
-| `widefleet services`                                 | Browse apps and their service entrypoints.                             |
-| `widefleet services describe APP`                    | List an app’s API methods as JSON; `--method` describes selected ones. |
-| `widefleet connect TARGET --as BINDING`              | Grant the current app access to another app's API.                     |
-| `widefleet disconnect BINDING`                       | Revoke an app connection.                                              |
-| `widefleet secret list` / `put NAME` / `delete NAME` | Manage the selected app's private secrets.                             |
-| `widefleet connections`                              | Inspect desired and active app connections and deployed app resources. |
-| `widefleet catalog list`                             | List published app launch URLs.                                        |
-| `widefleet catalog templates list [--search TEXT]`   | Find available app templates and a prompt for creating your own app.   |
-| `widefleet catalog templates show ID`                | Read a template's source, Markdown instructions and setup prompt.      |
-| `widefleet delete APP_UUID --yes`                    | Request removal of an app and all its previews.                        |
+| Command                                              | Purpose                                                                 |
+| ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| `widefleet init DIRECTORY [--template TEMPLATE]`     | Create an independent app; defaults to SvelteKit. No login required.    |
+| `widefleet apps`                                     | List apps you can manage.                                               |
+| `widefleet deploy [APP_UUID]`                        | Build and deploy; normally selects the configured app name.             |
+| `widefleet preview`                                  | Build and deploy an isolated preview of an existing app.                |
+| `widefleet history APP_UUID`                         | Read deployment history as JSON.                                        |
+| `widefleet events APP_UUID DEPLOYMENT_UUID`          | Read deployment events.                                                 |
+| `widefleet rollback APP_UUID ARTIFACT_UUID`          | Activate a retained code artifact.                                      |
+| `widefleet logs --level error --since 1h`            | Query app runtime errors; `--follow` keeps polling.                     |
+| `widefleet migrations list DB` / `apply DB`          | Inspect or explicitly apply SQL migrations to a deployed D1 binding.    |
+| `widefleet access`                                   | Inspect app usage rules; `set` changes the group list.                  |
+| `widefleet network`                                  | Inspect external destinations; `allow` and `deny` change grants.        |
+| `widefleet services`                                 | Browse apps and their service entrypoints.                              |
+| `widefleet services describe APP`                    | List an app’s API methods as JSON; `--method` describes selected ones.  |
+| `widefleet connect TARGET --as BINDING`              | Grant the current app access to another app's API.                      |
+| `widefleet disconnect BINDING`                       | Revoke an app connection.                                               |
+| `widefleet secret list` / `put NAME` / `delete NAME` | Manage the selected app's private secrets.                              |
+| `widefleet connections`                              | Inspect desired and active app connections and deployed app resources.  |
+| `widefleet rename APP_UUID NAME`                     | Change the name people see; the app's address stays.                    |
+| `widefleet catalog describe APP_UUID TEXT`           | Set the one-sentence description of an app.                             |
+| `widefleet catalog about APP_UUID TEXT`              | Set the longer Markdown text on an app's page.                          |
+| `widefleet catalog list`                             | List published app launch URLs.                                         |
+| `widefleet my-connections list`                      | List your connected accounts; `connect` and `disconnect` change them.   |
+| `widefleet people search` / `groups search`          | Find people and groups as apps receive them.                            |
+| `widefleet types`                                    | Update `src/widefleet-env.d.ts` with the types of Widefleet's bindings. |
+| `widefleet catalog templates list [--search TEXT]`   | Find available app templates and a prompt for creating your own app.    |
+| `widefleet catalog templates show ID`                | Read a template's source, Markdown instructions and setup prompt.       |
+| `widefleet delete APP_UUID --yes`                    | Request removal of an app and all its previews.                         |
 
 The target is the selected platform URL, organization context and `name` in `wrangler.jsonc`. The first deploy creates that app; subsequent deploys update it after checking the user's app permissions. A changed name selects a different app. The server assigns the host, and existing apps keep their host and data.
 Logs, access, network, connections and migrations also use project context; history, events and

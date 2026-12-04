@@ -25,6 +25,31 @@ export const getCurrentUser = createServerFn().handler(({ context }) => context.
 
 Preserve the generated authentication and error hooks. In TanStack Start, keep the CSRF middleware in `src/start.ts`; the verified identity comes from `src/server.ts`. App SSO strips request cookies and response `Set-Cookie` headers, so apps cannot use their own server-side cookie sessions.
 
+## People and groups
+
+The signed-in person has an `id`, `name`, `email`, `picture` and the IDs of their
+`groups`. To let people choose colleagues or teams, for example to assign a task,
+use the `WIDEFLEET_DIRECTORY` binding in server code. Every app has it:
+
+```ts
+const { people } = await env.WIDEFLEET_DIRECTORY.searchPeople({ query: "Ali" });
+const { groups } = await env.WIDEFLEET_DIRECTORY.searchGroups({ query: "Purch" });
+```
+
+Store a person's or group's `id`. `getPeople` and `getGroups` return current names
+for stored IDs, and `getGroupMembers` lists a group's people. Each person also has
+`jobTitle`, `department` and the [person fields](/guides/company-sign-in#connect-the-entra-directory)
+your administrators add. Show `picture` in an `<img>`.
+
+Check groups in server code for every protected action:
+
+```ts
+if (!locals.user.groups.includes("GROUP_ID")) error(403, "Only purchasing can approve orders");
+```
+
+`widefleet people search --json` and `widefleet groups search --json` show what
+apps receive.
+
 Run `pnpm check` before deployment. In TanStack Start, `pnpm types` regenerates route and Worker binding types after adding routes or changing configuration. Use `pnpm build` for production builds so browser and Worker errors share the deployment's build version; do not invoke Vite's build directly. JavaScript must be enabled to submit the TanStack example's note form.
 
 Declare resources in `wrangler.jsonc`; deploys preserve resource IDs and names inside the app's fleet. Use `widefleet migrations list DB` and `widefleet migrations apply DB` for explicit app-schema migrations. See [D1 migrations](/guides/migrations) for SQL files and Drizzle configuration. Code rollback does not restore older database or file contents.

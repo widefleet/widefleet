@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-12-02
+lastModified: 2026-12-04
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -55,8 +55,8 @@ widefleet access show --app inventory
 widefleet access set --all-authenticated
 ```
 
-With Entra directory search configured, `widefleet groups search "Finance"`
-returns group IDs. For Google, use the group address directly, for example
+With a connected directory, `widefleet groups search "Finance"` returns group IDs.
+Google groups also work by address, for example
 `widefleet access set --group finance@example.com`.
 
 `set` replaces the complete list. Every existing and future preview inherits the

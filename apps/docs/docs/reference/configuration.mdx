@@ -26,6 +26,7 @@ supported fields below. The CLI validates the configuration and rejects unknown 
 | `compatibility_flags`                 | Optional. Supported flags are `nodejs_compat` and `nodejs_als`; dates from `2026-08-04` include Node.js compatibility. See [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility). |
 | `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                                                          |
 | `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                                                      |
+| `secrets.required`                    | Secrets every deployment needs. Set them with `widefleet secret put` or on the app's **Secrets** tab before deploying.                                                                                     |
 
 Service entrypoints come from the Worker module exports; there is no additional
 service declaration in `wrangler.jsonc`. Workflow classes declared in `workflows`
@@ -38,13 +39,13 @@ platform URL to select the installation; see [CLI configuration](/reference/cli-
 
 ## Resources
 
-| Configuration                           | Resource                                                                                                                                               |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `d1_databases`                          | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                                |
-| `r2_buckets`                            | File storage bindings with `binding` and `bucket_name`.                                                                                                |
-| `kv_namespaces`                         | Key-value bindings with `binding` and `id`.                                                                                                            |
-| `queues.producers` / `queues.consumers` | Queue producers and Worker queue handlers.                                                                                                             |
-| `workflows`                             | Named Workflow classes with `binding`, `name` and `class_name`; requires CLI and platform `0.3.0` or newer and a runtime advertising Workflow support. |
+| Configuration                           | Resource                                                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `d1_databases`                          | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                 |
+| `r2_buckets`                            | File storage bindings with `binding` and `bucket_name`.                                                                                 |
+| `kv_namespaces`                         | Key-value bindings with `binding` and `id`.                                                                                             |
+| `queues.producers` / `queues.consumers` | Queue producers and Worker queue handlers.                                                                                              |
+| `workflows`                             | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
 
 Resources are scoped to each app or preview. Keep resource identifiers stable to
 preserve access to existing data. Native data remains after a declaration is removed.

@@ -6,11 +6,22 @@ lastModified: 2026-12-04
 
 Use your work account to join your organization and open apps shared with you.
 If your company has connected its sign-in provider, you can join on your first
-company sign-in when that provider allows access. Otherwise, ask an Owner or
-Admin for an invitation.
+company sign-in when that provider allows access. If your organization is open to
+your email domain, [join it directly](#join-with-your-company-email). Otherwise,
+ask an Owner or Admin for an invitation.
 
 Administrators connecting a provider for the first time should follow
 [Set up company sign-in](/guides/company-sign-in).
+
+## Join with your company email
+
+Sign in with your work email. Organizations open to your email domain appear on
+the organization page. Choose **Join**.
+
+```sh
+widefleet organizations joinable
+widefleet organizations join ORGANIZATION_ID
+```
 
 ## Accept an invitation
 
@@ -86,6 +97,23 @@ Use the IDs returned by these commands for `widefleet members role MEMBER_ID adm
 Recipients can use `widefleet invitations show INVITATION_ID` and
 `widefleet invitations accept INVITATION_ID` after authenticating
 with their verified email. These commands require the normal read/write login scopes.
+
+## Let colleagues join by email domain
+
+Owners and Admins can let everyone with an address on the company email domain
+join without an invitation. Sign in with Google Workspace or a Microsoft work
+account on that domain, then choose **Let anyone with a @example.com address join**
+under **Join by email domain** on **Members**. New organizations offer the same as
+**Enable access for example.com**.
+
+After you [verify your company domain](/guides/company-sign-in#verify-and-activate),
+**Reserve new organizations for administrators** lets only your Owners and Admins
+create organizations for addresses on that domain.
+
+```sh
+widefleet settings add-join-domain example.com
+widefleet settings restrict-organization-creation true
+```
 
 ## Activate company SSO
 

@@ -1,7 +1,7 @@
 ---
 title: Company sign-in settings
 description: Configure company sign-in through the CLI or API, manage credentials and check OpenID Connect requirements.
-lastModified: 2026-11-15
+lastModified: 2026-12-04
 ---
 
 For setup through the browser, follow [Set up company sign-in](/guides/company-sign-in).
@@ -52,7 +52,7 @@ widefleet settings domain-verification
 ```
 
 If the plan requires it, add `--acknowledge-restart` to the apply command.
-Publish the returned TXT record in your company's DNS, then verify it:
+Publish each returned TXT record at your DNS provider, then verify them:
 
 ```sh
 widefleet settings verify-domain
@@ -69,9 +69,13 @@ widefleet login
 The new login replaces CLI credentials authorized through email sign-in.
 `widefleet account` shows the account's company-link status and browser URL.
 
-A company login grants access within that organization. Selecting another
-organization does not extend that login's authority; an organization with a
-different company provider requires its own company sign-in.
+Company addresses on your verified domains then sign in with company SSO in every
+organization they belong to. To let them use other sign-in methods in other
+organizations:
+
+```sh
+widefleet settings domain-sso false
+```
 
 ## Provider values
 
@@ -81,15 +85,15 @@ different company provider requires its own company sign-in.
 | `google`          | `https://accounts.google.com`                      | Cloud Identity API with optional user consent, direct membership only |
 | `oidc` (default)  | Your provider's issuer URL                         | The ID-token field named by `oidcConfig.mapping.extraFields.groups`   |
 
-`domain` is the company email domain, without a URL or wildcard. For Google it
-must match the user's Workspace domain. For generic OIDC, the default name, email
+`domain` lists the company email domains, separated by commas, without a URL or
+wildcard. Omit it in an update to keep the current domains. For generic OIDC, the default name, email
 and group fields are `name`, `email` and `groups`; its mapping is shared by workspace
 and app sign-in. Google app identity uses its standard verified email, name and
 subject claims.
 
 ### Directory credentials
 
-For optional Entra group search, set the exported `directory` field to:
+To connect the Entra directory, set the exported `directory` field to:
 
 ```json
 {
@@ -99,19 +103,29 @@ For optional Entra group search, set the exported `directory` field to:
 ```
 
 The registration must be in the same tenant and have the Microsoft Graph
-`GroupMember.Read.All` application permission with administrator consent.
+`User.Read.All` and `GroupMember.Read.All` application permissions with
+administrator consent.
 App membership checks use the sign-in registration's delegated `User.Read`
 permission independently of this search connection.
 
-This Entra connection supports `widefleet groups search "Finance" --json` and
-`GET /api/v1/groups?query=Finance`. Results contain `id`, `name`, `description`,
-`source` and a `hasMore` flag. Narrow the query when `hasMore` is true.
-API access requires `platform:read`.
+With a connected directory, `widefleet people search "Ana" --json` and
+`widefleet groups search "Finance" --json` find people and groups as apps receive
+them. Without a query, they list everyone. Pass the returned `cursor` with
+`--cursor` to read the next page.
+
+`directoryFields` sets the person fields apps receive:
+
+```json
+[{ "name": "personnelNumber", "source": "employeeId" }]
+```
+
+`source` is a user property of the directory, or a value inside it after a dot.
 
 ### Optional Google group access
 
-Set `appIdentityType` to `google`, use `https://accounts.google.com` as the issuer
-and leave `directory` as `null`. For sign-in only, use the default scopes:
+Set `appIdentityType` to `google` and use `https://accounts.google.com` as the
+issuer. Connect the [Google Workspace directory](/guides/company-sign-in#connect-the-google-workspace-directory)
+in the browser. For sign-in only, use the default scopes:
 
 ```json
 { "scopes": ["openid", "profile", "email"] }
@@ -139,8 +153,19 @@ the runtime makes no group request and the user's app identity contains no group
 
 Groups must allow the user to view their membership lists. Only direct groups
 returned by Google's [searchDirectGroups API](https://docs.cloud.google.com/identity/docs/reference/rest/v1/groups.memberships/searchDirectGroups)
-can grant access. Company-wide Google group-name search is not supported; enter
-group addresses directly through the UI, CLI or app access API.
+can grant access.
+
+### Embedding hosts
+
+To [show apps in Microsoft Teams](/guides/embedded-apps) or another portal, list
+every page origin that may contain an app frame in `embeddingOrigins`:
+
+```json
+["https://teams.microsoft.com", "https://*.teams.microsoft.com", "https://*.cloud.microsoft"]
+```
+
+A leading `*.` includes all subdomains. A settings file without `embeddingOrigins`
+keeps the saved list.
 
 ## Change credentials or providers
 

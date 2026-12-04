@@ -109,6 +109,11 @@ Every method returns a `status`:
 | `declined`                                     | The person declined the change; nothing ran.                         |
 | an error of the service, such as `gmail_error` | The service's own error message and details.                         |
 
+Show `connectUrl` as a link, such as `<a href={result.connectUrl}>Connect Gmail</a>`.
+The person connects their account and comes back to the page they started on. If
+connecting did not finish, that page receives `connectionError=access` when the
+person may not use the template, or `connectionError=failed`.
+
 Inputs and selections are checked against the service's schema before anything
 is sent.
 
@@ -134,19 +139,20 @@ page to be asked again.
 
 ## Customize a template
 
-Open **View source** on the template page and copy the template's directory into
-your project. Keep `pnpm-workspace.yaml` and `patches/` with the source.
-
-To change an installed template app, set `name` in `wrangler.jsonc` to the app's
-name and deploy. The app keeps its secrets and connected accounts:
+An installed template app keeps the template's project as its source. Clone it,
+change it and deploy. The app keeps its secrets and connected accounts:
 
 ```sh
+widefleet source clone APP_UUID my-gmail
+cd my-gmail
 pnpm install
 pnpm test
 widefleet deploy
 ```
 
-To deploy the source as a new app, set its name in `wrangler.jsonc`, such as
+To build a new app from a template, open **View source** on the template page and
+copy the template's directory, including `pnpm-workspace.yaml` and `patches/`. Set
+the app's name in `wrangler.jsonc`, such as
 `my-gmail`. Then create the app and save the secrets the template requires, from
 files outside the project:
 
