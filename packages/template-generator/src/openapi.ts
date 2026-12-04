@@ -575,6 +575,7 @@ export const generateOpenapi = (
   // Whether binary strings are being typed as files a multipart body uploads.
   let uploads = false;
   let usesUpload = false;
+  let usesFormFile = false;
   // The schemas a multipart body's type writes out, which a schema may not repeat.
   const inlined: string[] = [];
 
@@ -788,9 +789,9 @@ export const generateOpenapi = (
         return `boolean${nullable}`;
       case "string":
         if (uploads && value.format === "binary") {
-          usesUpload = true;
+          usesFormFile = true;
 
-          return `UploadContent${nullable}`;
+          return `FormFile${nullable}`;
         }
 
         return `string${nullable}`;
@@ -1415,7 +1416,7 @@ export const generateOpenapi = (
     files: {
       "src/api.ts": `${header}import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
-${usesBinary || usesUpload ? `import type { ${[...(usesBinary ? ["BinaryContent"] : []), ...(usesUpload ? ["UploadContent"] : [])].join(", ")} } from "./content.ts";\n` : ""}import type { ${service.result} } from "./results.ts";
+${usesBinary || usesUpload || usesFormFile ? `import type { ${[...(usesBinary ? ["BinaryContent"] : []), ...(usesFormFile ? ["FormFile"] : []), ...(usesUpload ? ["UploadContent"] : [])].join(", ")} } from "./content.ts";\n` : ""}import type { ${service.result} } from "./results.ts";
 import { type ${service.properties}, run } from "./run.ts";
 ${["JsonObject", "JsonValue"].some(used) ? `import type { ${["JsonObject", "JsonValue"].filter(used).join(", ")} } from "./selection.ts";\n` : ""}
 ${typeText}
