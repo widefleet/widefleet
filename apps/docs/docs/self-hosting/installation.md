@@ -149,11 +149,12 @@ Follow [Set up another OpenID Connect provider](/guides/company-sign-in#another-
 The [provider requirements](/reference/company-sign-in#openid-connect-requirements)
 cover the configuration needed to keep users signed in and update their groups.
 
-### Optional group search
+### Optional directory connection
 
-To let app owners search Entra groups by name, follow
-[Enable searching for groups by name](/guides/company-sign-in#enable-searching-for-groups-by-name).
-For Google Workspace, enter the group's primary email address in the app's allowed groups.
+To let apps find colleagues and groups, connect the
+[Entra](/guides/company-sign-in#connect-the-entra-directory) or
+[Google Workspace](/guides/company-sign-in#connect-the-google-workspace-directory)
+directory.
 
 ## Pull the release images
 

@@ -1,7 +1,7 @@
 ---
 title: Set up company sign-in
 description: Connect Microsoft Entra, Google Workspace or another identity provider, then check that colleagues can sign in and open the right apps.
-lastModified: 2026-12-02
+lastModified: 2026-12-04
 ---
 
 Connect your company's login so colleagues can use their work accounts for
@@ -14,12 +14,10 @@ that should be allowed to open it and one that should not.
 
 ## Start in Widefleet
 
-1. Select the organization you want to configure and open **Settings → Company sign-in**.
-2. Choose **Configure company SSO** if no connection exists yet.
-3. Enter your **Company email domain**, such as `example.com`.
-4. Copy the **Workspace redirect URI** and **App redirect URI**. Your provider
-   needs both so people can sign in to Widefleet and open published apps.
-5. Complete the section for [Microsoft Entra](#microsoft-entra),
+1. Open **Settings → Company sign-in** and choose **Set up company SSO**.
+2. Choose your provider. Widefleet shows the **Workspace redirect URI** and
+   **App redirect URI**; your provider needs both.
+3. Follow the section for [Microsoft Entra](#microsoft-entra),
    [Google Workspace](#google-workspace) or [another OpenID Connect provider](#another-openid-connect-provider).
 
 If the settings are read-only, your organization manages them externally. Use
@@ -37,8 +35,8 @@ the [CLI or settings API](/reference/company-sign-in) through that process.
    for the next step; the secret's ID is not the value Widefleet needs.
 4. Under **API permissions**, ensure Microsoft Graph's delegated **User.Read**
    permission is present. Grant consent according to your tenant's policy.
-5. In Widefleet, choose **Microsoft Entra** under **App identity provider**.
-   Fill in the following fields, then choose **Save**.
+5. In Widefleet, enter these values and your **Company email domain**, then
+   choose **Continue**.
 
 | Widefleet field | Value from Entra                                                                                         |
 | --------------- | -------------------------------------------------------------------------------------------------------- |
@@ -62,17 +60,22 @@ Microsoft's [assignment guide](https://learn.microsoft.com/en-us/entra/identity/
 People admitted by this application can join your Widefleet organization as
 Members. You will choose who may open each published app separately.
 
-### Enable searching for groups by name
+### Connect the Entra directory
 
-This is optional. Without it, app owners can enter group IDs from Entra when
-setting app access.
+Connect the directory so apps can find colleagues and groups, for example to
+assign tasks, and app owners choose groups by name.
 
 1. Choose an app registration in the same tenant; you can use the Widefleet
-   registration above. Add Microsoft Graph's **GroupMember.Read.All** application
-   permission and grant administrator consent.
+   registration above. Add Microsoft Graph's **User.Read.All** and
+   **GroupMember.Read.All** application permissions and grant administrator consent.
 2. Create a client secret for that registration.
-3. In Widefleet, expand **Directory search** and enable **Connect Microsoft Graph**.
+3. In Widefleet, open **Advanced settings**, find **Directory** and enable
+   **Connect Microsoft Graph**.
 4. Enter its **Directory client ID** and **Directory client secret**, then **Save**.
+
+Apps receive each person's name, email address, job title and department. To add
+more, such as a personnel number, choose **Add field** under **Person fields** and
+enter the name apps use and the Microsoft Graph user property, such as `employeeId`.
 
 Continue with [verify and activate](#verify-and-activate).
 
@@ -89,13 +92,29 @@ connection.
    your Workspace organization. See Google's [consent setup](https://developers.google.com/workspace/guides/configure-oauth-consent).
 2. Under **Clients**, create a **Web application** client. Add both redirect URIs
    from Widefleet under **Authorized redirect URIs**.
-3. In Widefleet, select **Google Workspace** under **App identity provider**.
-   This fills **Issuer URL** with `https://accounts.google.com`.
-4. Enter the OAuth client's **Client ID** and **Client secret**. Set **Company
-   email domain** to the Workspace domain your users belong to. Keep **OAuth
-   scopes** at `openid profile email` for sign-in only.
-5. Choose **Save**. If all signed-in colleagues should be able to open your apps,
-   continue with [verify and activate](#verify-and-activate).
+3. In Widefleet, enter the OAuth client's **Client ID** and **Client secret** and
+   your Workspace's primary domain as **Company email domain**, then choose
+   **Continue**.
+
+### Connect the Google Workspace directory
+
+Connect the directory so apps can find colleagues and groups, and app owners
+choose groups by name. You need a Workspace account that can read users and
+groups.
+
+1. In the OAuth client's Google Cloud project, enable the **Admin SDK API** and
+   the **Cloud Identity API** under **APIs & Services → Library**.
+2. Under **Google Auth platform → Clients**, create another **Web application**
+   client. Add the **Directory redirect URI** shown in Widefleet under
+   **Authorized redirect URIs**.
+3. In Widefleet, choose **Edit configuration**, open **Advanced settings** and
+   enable **Connect Google Workspace directory**. Enter the new client's ID and
+   secret, then choose **Save**.
+4. Sign in at Google with the account that can read users and groups and allow
+   access.
+
+Widefleet shows **Connected as** that account. Person fields work as with Entra,
+with a Workspace property such as `externalIds.organization`.
 
 ### Allow app access by Google group
 
@@ -119,9 +138,9 @@ the relevant groups' settings. No service account or private key is needed.
    Who can view members**, allow **Group members** to view the membership list.
    If you cannot change that setting, ask a group owner or Workspace administrator.
    See Google's [group permissions guide](https://support.google.com/groups/answer/2464975).
-5. Add the intended users **directly** to that group and copy its primary email
-   address, such as `finance@example.com`. You will enter that address in the
-   app's allowed groups; Google group-name search is not available in Widefleet.
+5. Add the intended users **directly** to that group. Choose it by name in the
+   app's allowed groups, or enter its primary email address, such as
+   `finance@example.com`.
 
 At sign-in, users may be asked to allow Widefleet to read their Google groups.
 If your organization blocks that request, a Workspace administrator needs to
@@ -144,28 +163,37 @@ Continue with [verify and activate](#verify-and-activate).
 2. Enable refresh tokens so people can stay signed in. Check the
    [provider requirements](/reference/company-sign-in#openid-connect-requirements)
    with your identity administrator.
-3. In Widefleet, select **OpenID Connect** under **App identity provider**.
-   Enter the provider's issuer URL, client ID and client secret.
+3. In Widefleet, enter the provider's issuer URL, client ID, client secret and
+   your company email domain.
 4. To restrict apps by group, configure the provider to include groups in ID
    tokens. Under **Claim mappings → App groups**, enter that field's name;
    the default is `groups`. Adjust **Name** and **Email** only if your provider
    uses different fields.
-5. Choose **Save**, then continue below.
+5. Choose **Continue**.
 
 ## Verify and activate
 
-1. Choose **Get verification record**. Add the displayed TXT record to your
-   company domain's DNS, then choose **Verify domain**.
-2. Choose **Test company sign-in**. Use the company account with the same email
-   as your Widefleet administrator account.
-3. Check that Widefleet reports **Company sign-in and administrator access
-   verified successfully**. Resolve any error before continuing.
-4. Choose **Activate company SSO**. Check that the page reports **Company SSO is
-   required for this organization** and that app sign-in activation succeeds.
+1. Under **Verify email domain**, add the displayed TXT record at your DNS provider
+   and choose **Verify**.
+2. Choose **Test company sign-in** and sign in with the company account that has
+   your Widefleet administrator's email. Widefleet reports **Company sign-in and
+   administrator access verified successfully**.
+3. Choose **Activate company SSO**.
 
-Members must now use the company provider for this organization. Existing
-accounts with matching verified company email addresses keep their memberships
-and roles. Colleagues who use the CLI need to run `widefleet login` again.
+Members now sign in with their company account. Existing accounts with matching
+verified company email addresses keep their memberships and roles. Colleagues who
+use the CLI run `widefleet login` again.
+
+Addresses on your verified domains sign in with company SSO everywhere in
+Widefleet, also in other organizations they belong to. To allow other sign-in
+methods for them, turn off **Company addresses use SSO only** on the
+**Company sign-in** page.
+
+### Add more email domains
+
+If people sign in with addresses on several domains, choose **Add domain** under
+**Email domains** on the **Company sign-in** page for each one, then add its TXT
+record and choose **Verify domain**.
 
 ## Check app access
 
@@ -185,6 +213,7 @@ expected result. Next, [share the app with colleagues](/guides/applications).
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Redirect URI mismatch                                | Copy both redirect URIs from Widefleet again and register them exactly, including the path, on the same provider client.                                                                        |
 | Domain verification fails                            | Check the displayed DNS name and TXT value. Allow the DNS change to propagate, then choose **Verify domain** again.                                                                             |
+| Domain is already verified by another organization   | Each domain belongs to one organization. Ask that organization's administrator to remove it, then verify it again.                                                                              |
 | Google group access is unavailable                   | Check that Cloud Identity API is enabled in the OAuth client's project, the group scope is configured, and your organization permits it.                                                        |
 | Google sign-in works, but group access is denied     | Check the group's primary email address, direct membership and **Who can view members** setting. If the user declined group permission, repeat sign-in in a fresh browser profile and allow it. |
 | Sign-in works, but a colleague cannot open the app   | Check the app's allowed groups and the colleague's membership. Repeat the test in a fresh browser profile.                                                                                      |

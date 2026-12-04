@@ -141,6 +141,10 @@ Pass the returned ID in `X-Widefleet-Organization` for subsequent requests.
 A `409` response explains whether to retry incomplete setup or choose an available
 slug. A `403` response means creation is disabled or the account is ineligible.
 
+Add `"allowDomainJoin": true` to let colleagues on your company email domain join.
+`GET /api/v1/organizations/joinable` lists organizations open to your domain, and
+`POST /api/v1/organizations/{organizationId}/join` joins one.
+
 ## Members, invitations and company sign-in
 
 These endpoints require platform **0.4.0 or newer**.
@@ -173,14 +177,35 @@ An active company provider requires SSO authority for organization access; email
 receive `403` with code `SSO_REQUIRED`. The organization list includes `ssoRequired` when
 the current credential must sign in through that organization's provider.
 
-Organization administrators use `POST /api/v1/settings/domain-verification` to obtain
-`{ "name": "_better-auth-token-PROVIDER_ID.example.com", "type": "TXT", "value": "..." }`.
-After publishing the record, `POST /api/v1/settings/verify-domain` verifies ownership.
-`POST /api/v1/settings/activate-sso` separately makes company SSO required; it requires
-verified DNS but does not require a completed test login. These operations accept the
+Organization administrators add email domains with `POST /api/v1/settings/domains`
+and `{ "domain": "example.com" }`. `POST /api/v1/settings/domain-verification` returns
+each pending domain's TXT record in `records`, and `POST /api/v1/settings/verify-domain`
+verifies the published ones. `POST /api/v1/settings/activate-sso` makes company SSO
+required once a domain is verified and the administrator signed in through company
+SSO once. `PUT /api/v1/settings/domain-sso` with `{ "enabled": false }` lets company
+addresses use other sign-in methods. These operations accept the
 same browser or CLI write credentials as settings changes and operate on the selected organization.
 See [company sign-in setup](/guides/company-sign-in#verify-and-activate) and the
 [settings reference](/reference/company-sign-in) for CLI and API configuration.
+
+## Server builds
+
+Widefleet can build and deploy an app's saved source, so a client without a local
+build, such as a chat assistant, can publish an app. Save the source, for example
+with a Git push to the app's repository, then start a build:
+
+```http
+POST /api/v1/apps/{appId}/builds
+Content-Type: application/json
+
+{}
+```
+
+The build uses the latest commit of the app's branch and the project directory of
+the active deployment; `directory` chooses another one. Follow it with
+`GET /api/v1/apps/{appId}/builds/{buildId}`, whose `status` moves from `queued` and
+`running` to `succeeded` with a `deploymentId`, or to `failed` with a `message` and
+the build `log`. `GET /api/v1/apps/{appId}/builds` lists recent builds.
 
 ## App source repositories
 

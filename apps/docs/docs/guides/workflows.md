@@ -55,6 +55,28 @@ widefleet deploy
 
 The CLI runs the project's `build` script when package.json defines one, then bundles `worker.ts`. For generated framework Workers, use a main-module wrapper that re-exports the generated default handler and your Workflow classes, and generate the framework Worker in the `build` script. The platform validates every declared Workflow export before activating a deployment. Cross-script Workflow declarations are not supported; each app owns its bindings.
 
+## Run a Workflow on a schedule
+
+Add `schedules` to start an instance at fixed times, here at 07:00 UTC on weekdays:
+
+```jsonc
+{
+  "workflows": [
+    {
+      "binding": "REPORT",
+      "name": "report",
+      "class_name": "Report",
+      "schedules": ["0 7 * * MON-FRI"],
+    },
+  ],
+}
+```
+
+Schedules use [Cloudflare's cron syntax](https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions)
+in UTC. Name weekdays, as in `MON-FRI`. Each instance receives its scheduled time in
+`event.schedule.scheduledTime` and appears in `widefleet workflows list` with an ID
+such as `scheduled-20261207T0700Z-3f2a9c1b`.
+
 ## Manage instances
 
 App code can use `create`, `createBatch`, `get`, `deleteBatch`, and instance `status`, `sendEvent`, `pause`, `resume`, `restart`, `terminate`, and `delete`. Batch methods accept 1–100 entries. Instance IDs are scoped to an app and Workflow name. Creation supports native retention and location options.
@@ -184,6 +206,6 @@ Supported operations are `step.do`, `step.sleep`, `step.sleepUntil` and `step.wa
 
 Short global `setTimeout` waits and `fetch` calls (including response body methods such as `json()` and `text()`) can run between steps while another branch waits for an event. They repeat on replay. Command delivery has a 60-second timeout; use durable steps for longer work. Put other asynchronous I/O, such as direct app service calls, Node APIs and manual stream reads, inside `step.do`, and use `step.sleep` for durable delays.
 
-Function-valued retry delays, step rollback handlers and rollback-on-termination are not supported. Unsupported options are rejected. Workflow scheduling/facets and cross-app bindings are not part of this interface.
+Function-valued retry delays, step rollback handlers and rollback-on-termination are not supported. Unsupported options are rejected. Workflow facets and cross-app bindings are not part of this interface.
 
 Cloudflare's `@cloudflare/dynamic-workflows` helper cannot directly supply this transport on celld 0.6.2: dynamic Workflow entrypoint lookup and native step-object transport are unavailable. The platform preserves the supported app API with its own transport.
