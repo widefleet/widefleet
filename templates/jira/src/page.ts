@@ -1,4 +1,4 @@
-import type { ApprovalLevel } from "./approval.ts";
+import type { ApprovalChoices } from "./approval.ts";
 import { approvalForm } from "./approval-page.ts";
 import {
   authorizationPage as continuePage,
@@ -15,7 +15,7 @@ export const connectionPage = (
   missing: string[],
   origin: string,
   failed: boolean,
-  level: ApprovalLevel,
+  approval: ApprovalChoices,
 ) => {
   const setup = `<section><h2>Finish setup</h2>
 <p class="muted">An administrator creates an Atlassian OAuth 2.0 app for this app before anyone can connect.</p>
@@ -30,7 +30,7 @@ export const connectionPage = (
   const connected = (name: string) => `<section><h2>Account</h2>
 <div class="card row"><div class="status"><span class="dot" aria-hidden="true"></span><div><strong>${escapeHtml(name)}</strong><p class="muted small">Connected Atlassian account</p></div></div>
 <div class="actions">${missing.length ? "" : '<form method="post" action="/connect"><button class="outline">Add a site</button></form>'}<form method="post" action="/disconnect"><button class="ghost">Disconnect</button></form></div></div></section>
-${approvalForm(level)}`;
+${approvalForm(approval)}`;
 
   const disconnected = `<section><div class="card stack"><p>Connect your Atlassian account so apps and agents can use Jira for you. Atlassian then asks which site to connect.</p>
 <form method="post" action="/connect"><button class="primary">Connect Jira</button></form></div></section>`;
