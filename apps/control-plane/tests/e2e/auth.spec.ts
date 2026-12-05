@@ -55,6 +55,7 @@ import { storedAppSecrets } from "../../src/lib/server/app-secrets.ts";
 import { parseJsonc } from "@platform/contracts/jsonc";
 import { bundleResult } from "@platform/contracts/builds";
 import { memoryPictures } from "../memory-pictures.fixture.ts";
+import { openAppPage } from "./app-page.ts";
 
 // A remote function's redirect arrives as a result whose serialized data names the location.
 // A query names its page's organization. SvelteKit sends a query argument as URL-safe Base64 of
@@ -386,7 +387,7 @@ test(`lets members connect any API in their organization`, async ({ browser }, t
       .update(apps)
       .set({ capabilityError: "Synthetic activation failure" })
       .where(eq(apps.id, source.id));
-    await page.goto(`/widefleet/apps/${source.id}/connections`);
+    await openAppPage(page, `/widefleet/apps/${source.id}/connections`);
     await page.locator("summary").filter({ hasText: "ERP" }).click();
 
     for (const width of [1280, 390]) {
@@ -723,12 +724,13 @@ test(`lets owners allow and remove network origins beside the app's connections`
     await expect(allowed.getByText("partner.example.test")).toBeVisible();
     await environment.database.db.update(apps).set({ state: "active" }).where(eq(apps.id, appId));
 
-    // The page picks up a failed activation without a reload. Retry applies the server's lists
-    // again, so an origin removed elsewhere in the meantime stays removed.
+    // Retry applies the server's lists again, so an origin removed elsewhere in the meantime stays
+    // removed. The test records the failure itself, which signals no open page, so it refreshes.
     await environment.database.db
       .update(apps)
       .set({ networkError: "Synthetic activation failure" })
       .where(eq(apps.id, appId));
+    await page.getByRole("button", { name: "Refresh app", exact: true }).click();
     await expect(page.getByText("Synthetic activation failure", { exact: false })).toBeVisible({
       timeout: 10_000,
     });
@@ -757,6 +759,7 @@ test(`lets owners allow and remove network origins beside the app's connections`
         networkError: "Synthetic activation failure",
       })
       .where(eq(apps.id, appId));
+    await page.getByRole("button", { name: "Refresh app", exact: true }).click();
     await expect(allowed).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByText("Synthetic activation failure", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
@@ -2165,13 +2168,13 @@ test("manages organization roles and app access by name while members create the
     await page.getByRole("button", { name: "Find member" }).click();
     await page.getByRole("button", { name: "Grant access" }).click();
     await expect(page.locator("#access").getByRole("status")).toHaveText("App access saved.");
-    await memberPage.goto(appPath);
+    await openAppPage(memberPage, appPath);
     await expect(memberPage.getByRole("heading", { level: 1 })).toHaveText("Team Notes");
     await expect(memberPage.getByRole("button", { name: "Grant access" })).toHaveCount(0);
     await page.getByRole("button", { name: "Revoke access" }).click();
     await expect(page.locator("#access").getByRole("status")).toHaveText("App access saved.");
-    await memberPage.getByRole("link", { name: "Connections", exact: true }).click();
-    await expect(memberPage.getByRole("heading", { name: "Nothing here yet." })).toBeVisible();
+    // The member's open page hears of the change and leaves for the app's catalog page.
+    await expect(memberPage).toHaveURL(/\/widefleet\/catalog\/apps\//);
     expect((await memberContext.request.get(appPath)).status()).toBe(404);
   } finally {
     await memberContext.close();
@@ -2340,7 +2343,7 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
     .update(apps)
     .set({ state: "active", activeDeploymentId: deploymentId })
     .where(eq(apps.id, record.id));
-  await page.goto(`/widefleet/apps/${record.id}/workflows`, { waitUntil: "networkidle" });
+  await openAppPage(page, `/widefleet/apps/${record.id}/workflows`);
   await page.getByLabel("Action", { exact: true }).selectOption("restartFrom");
   await page.getByLabel("Instance ID", { exact: true }).fill("run-1");
   await page.getByLabel("Step name", { exact: true }).fill("approval");
@@ -2438,7 +2441,7 @@ test("confirms discarded workflow drafts on section, history and document naviga
 
   expect(created.ok()).toBe(true);
   const record = app.parse(await created.json());
-  await page.goto(`/widefleet/apps/${record.id}`, { waitUntil: "networkidle" });
+  await openAppPage(page, `/widefleet/apps/${record.id}`);
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/widefleet/apps/${record.id}/workflows$`));
   await page.getByLabel("Action", { exact: true }).selectOption("create");
@@ -2506,6 +2509,76 @@ test("confirms discarded workflow drafts on section, history and document naviga
   expect(dialogs).toEqual([]);
 });
 
+test("shows changes made elsewhere on an open app page, and on a hidden one once it returns", async ({
+  page,
+  context,
+}) => {
+  const session = await environment.users.login({ userId: environment.owner.id });
+
+  await context.addCookies(
+    session.cookies.map((cookie) => ({
+      ...cookie,
+      domain: "localhost",
+      sameSite: "Lax",
+      secure: false,
+    })),
+  );
+
+  const created = await context.request.post("/api/v1/apps", {
+    headers: { origin: environment.configuration.PLATFORM_URL },
+    data: { slug: "live-changes", displayName: "Live Changes" },
+  });
+
+  expect(created.ok()).toBe(true);
+  const record = app.parse(await created.json());
+
+  // Like the CLI or an agent, another client renames the app while the page stays open.
+  const rename = async (displayName: string) => {
+    const response = await context.request.put(`/api/v1/apps/${record.id}/name`, {
+      headers: { origin: environment.configuration.PLATFORM_URL },
+      data: { displayName },
+    });
+
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+
+  const visibility = (state: "hidden" | "visible") =>
+    page.evaluate((visibilityState) => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: visibilityState,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+
+  const heading = page.getByRole("heading", { level: 1 });
+
+  await openAppPage(page, `/widefleet/apps/${record.id}`);
+  await rename("Renamed Elsewhere");
+  await expect(heading).toHaveText("Renamed Elsewhere");
+
+  await visibility("hidden");
+  const refreshes: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/getAppDetails")) refreshes.push(request.url());
+  });
+  await rename("Renamed While Hidden");
+  // Give a refresh the chance to start before checking that none did.
+  await page.waitForTimeout(500);
+  expect(refreshes).toEqual([]);
+  await expect(heading).toHaveText("Renamed Elsewhere");
+
+  await visibility("visible");
+  await expect(heading).toHaveText("Renamed While Hidden");
+
+  // Moving between the app's sections keeps listening.
+  const sections = page.getByRole("navigation", { name: "App sections" });
+  await sections.getByRole("link", { name: /^Deployments/ }).click();
+  await sections.getByRole("link", { name: "Overview", exact: true }).click();
+  await rename("Renamed After Sections");
+  await expect(heading).toHaveText("Renamed After Sections");
+});
+
 test("refreshes queued rollbacks and distinguishes pending requests from accepted jobs", async ({
   page,
   context,
@@ -2554,7 +2627,7 @@ test("refreshes queued rollbacks and distinguishes pending requests from accepte
     });
   }
 
-  await page.goto(`/widefleet/apps/${record.id}/deployments`);
+  await openAppPage(page, `/widefleet/apps/${record.id}/deployments`);
   const rollback = page.getByRole("button", { name: "Restore version", exact: true });
   const requestId = await page.locator('input[name^="requestId/"]').first().inputValue();
   let release: (() => void) | undefined;
@@ -3111,7 +3184,7 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
     const picker = page.getByRole("combobox", { name: "Add a group" });
     const rows = page.getByRole("list", { name: "Allowed groups" });
 
-    await page.goto(`/widefleet/apps/${parent.id}/access`, { waitUntil: "networkidle" });
+    await openAppPage(page, `/widefleet/apps/${parent.id}/access`);
     await picker.fill("Fin");
     await page.getByRole("option", { name: /^Finance/ }).click();
     await expect(rows.getByRole("listitem")).toHaveText([/Finance/]);
@@ -3197,7 +3270,7 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
     await expect(picker).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Remove Ops" })).toHaveCount(0);
 
-    await page.goto(`/widefleet/apps/${parent.id}/access`, { waitUntil: "networkidle" });
+    await openAppPage(page, `/widefleet/apps/${parent.id}/access`);
     await page.getByRole("button", { name: "Remove Ops", exact: true }).click();
     await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
     await expect.poll(() => groups(preview.id)).toEqual([]);

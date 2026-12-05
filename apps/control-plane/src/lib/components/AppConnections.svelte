@@ -171,12 +171,16 @@
             <div class="divide-y px-4">
               {#each names as name (name)}
                 {@const item = binding(name)}
+                <!-- Opens to show a failed action. A refresh leaves it as the person left it. -->
                 <details
                   class="group"
-                  open={Boolean(
-                    disconnectApp.for(name).fields.allIssues()?.length ||
-                    connectApp.for(`retry-${name}`).fields.allIssues()?.length,
-                  )}
+                  {@attach (details) => {
+                    if (
+                      disconnectApp.for(name).fields.allIssues()?.length ||
+                      connectApp.for(`retry-${name}`).fields.allIssues()?.length
+                    )
+                      details.open = true;
+                  }}
                 >
                   <summary class="flex cursor-pointer items-center gap-2 py-4">
                     <span class="min-w-0 flex-1"

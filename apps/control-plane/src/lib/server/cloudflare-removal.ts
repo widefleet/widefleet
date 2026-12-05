@@ -205,12 +205,15 @@ export const createCloudflareRemover = (
         }),
       ),
     fail: (id: string, message: string) =>
-      withCloudflareDatabase(bindings, async ({ db }) => {
-        await db
-          .update(cloudflareOperations)
-          .set({ error: message, finishedAt: new Date() })
-          .where(eq(cloudflareOperations.id, id));
-      }),
+      withCloudflareDatabase(bindings, ({ db }) =>
+        // A transaction, so the app's open pages hear of the failure.
+        db.transaction(async (transaction) => {
+          await transaction
+            .update(cloudflareOperations)
+            .set({ error: message, finishedAt: new Date() })
+            .where(eq(cloudflareOperations.id, id));
+        }),
+      ),
   };
 };
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { getAppDetails, getApps, getAppSource } from "#lib/apps.remote";
+  import { getAppDetails, getApps, getAppSource, watchApp } from "#lib/apps.remote";
   import { getAppConnections } from "#lib/connections.remote";
   import { getAppNetwork } from "#lib/network.remote";
   import { getAppServices, getServiceDescription } from "#lib/services.remote";
@@ -14,7 +14,7 @@
   import { appDescriptionLength, appNameLength } from "@platform/contracts";
   import AppStatus from "#shadcn/components/AppStatus.svelte";
   import Feedback from "#shadcn/components/Feedback.svelte";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { setAppContext } from "#lib/app-context";
   import type { LayoutProps } from "./$types";
   import { getWorkspaceContext } from "#lib/workspace-context";
@@ -45,6 +45,9 @@
 
   let refreshing = $state(false);
 
+  // A change that arrives during a refresh may come after the refresh read it.
+  let changedDuringRefresh = false;
+
   const rollbackRequests = $state<Record<string, { requestId: string; pending: boolean }>>({});
 
   const workflowOperations = $state<Record<string, Awaited<ReturnType<typeof manageWorkflow>>>>({});
@@ -74,52 +77,64 @@
         Boolean(getApps({ organizationId: workspace.organizationId }).error)),
   );
 
+  const refreshShown = async () => {
+    await details.refresh();
+
+    // A deployment can change the apps this one calls, which its page shows.
+    if (activeTab === "overview")
+      await getAppListing({
+        organizationId: workspace.organizationId,
+        appId: route.appId,
+      }).refresh();
+
+    // Previews appear, change state and disappear beside the app's own history.
+    if (activeTab === "deployments")
+      await getApps({ organizationId: workspace.organizationId }).refresh();
+
+    if (activeTab === "source")
+      await getAppSource({
+        organizationId: workspace.organizationId,
+        appId: route.appId,
+      }).refresh();
+
+    // A deployment can add the app to the organization's APIs or change what it exposes.
+    if (activeTab === "api")
+      await Promise.all([
+        getAppServices({ organizationId: workspace.organizationId }).refresh(),
+        getServiceDescription({
+          organizationId: workspace.organizationId,
+          service: route.appId,
+        }).refresh(),
+      ]);
+
+    // Activation and new deployments change both the bindings and the network permissions.
+    if (activeTab === "connections")
+      await Promise.all([
+        getAppConnections({
+          organizationId: workspace.organizationId,
+          appId: route.appId,
+        }).refresh(),
+        getAppNetwork({
+          organizationId: workspace.organizationId,
+          appId: route.appId,
+        }).refresh(),
+      ]);
+  };
+
   const refresh = async () => {
-    if (refreshing) return;
+    if (refreshing) {
+      changedDuringRefresh = true;
+
+      return;
+    }
+
     refreshing = true;
 
     try {
-      await details.refresh();
-
-      // A deployment can change the apps this one calls, which its page shows.
-      if (activeTab === "overview")
-        await getAppListing({
-          organizationId: workspace.organizationId,
-          appId: route.appId,
-        }).refresh();
-
-      // Previews appear, change state and disappear beside the app's own history.
-      if (activeTab === "deployments")
-        await getApps({ organizationId: workspace.organizationId }).refresh();
-
-      if (activeTab === "source")
-        await getAppSource({
-          organizationId: workspace.organizationId,
-          appId: route.appId,
-        }).refresh();
-
-      // A deployment can add the app to the organization's APIs or change what it exposes.
-      if (activeTab === "api")
-        await Promise.all([
-          getAppServices({ organizationId: workspace.organizationId }).refresh(),
-          getServiceDescription({
-            organizationId: workspace.organizationId,
-            service: route.appId,
-          }).refresh(),
-        ]);
-
-      // Activation and new deployments change both the bindings and the network permissions.
-      if (activeTab === "connections")
-        await Promise.all([
-          getAppConnections({
-            organizationId: workspace.organizationId,
-            appId: route.appId,
-          }).refresh(),
-          getAppNetwork({
-            organizationId: workspace.organizationId,
-            appId: route.appId,
-          }).refresh(),
-        ]);
+      do {
+        changedDuringRefresh = false;
+        await refreshShown();
+      } while (changedDuringRefresh);
     } catch {
       // The query exposes the failure without replacing the last confirmed result.
     } finally {
@@ -127,12 +142,95 @@
     }
   };
 
-  onMount(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 5000);
+  // The server tells the open page when the app changes, such as when a deployment started
+  // elsewhere finishes. The page listens once it runs in the browser.
+  let listening = $state(false);
 
-    return () => clearInterval(timer);
+  onMount(() => {
+    listening = true;
+  });
+
+  // A string, so that moving between the app's sections keeps its stream.
+  const watchedApp = $derived(params.appId);
+
+  const changes = $derived(
+    listening
+      ? watchApp({ organizationId: workspace.organizationId, appId: watchedApp })
+      : undefined,
+  );
+
+  // Server failures in a row, after which the page waits longer before it listens again.
+  let failedStreams = 0;
+
+  $effect(() => {
+    // Each value is a change, or a new connection, which may have missed one.
+    if (changes?.current === undefined) return;
+
+    untrack(() => {
+      failedStreams = 0;
+      void refresh();
+    });
+  });
+
+  // A hidden tab closes its stream, since a browser opens only a few connections to one server
+  // over HTTP/1.1. On return, the new stream's first value refreshes the page, which also shows
+  // changes that send no signal, such as a push to the app's repository.
+  const listenWhileVisible = () => {
+    const stream = changes;
+
+    if (!stream) return;
+
+    if (document.visibilityState === "visible") void stream.resume().catch(() => {});
+    else void stream.disconnect();
+  };
+
+  $effect(() => {
+    const stream = changes;
+
+    if (!stream) return;
+
+    untrack(() => {
+      // A page opened in a background tab waits for its tab to show; an app opened again resumes
+      // the stream it closed when the page left it.
+      if (document.visibilityState === "hidden") void stream.disconnect();
+      else void stream.resume().catch(() => {});
+    });
+
+    // Another app, or leaving the app, closes this stream at once rather than when the browser
+    // collects it.
+    return () => void stream.disconnect();
+  });
+
+  $effect(() => {
+    const stream = changes;
+
+    if (!stream?.done) return;
+
+    const failure = stream.error;
+
+    // The server ends each stream after a while; the next one checks access again.
+    if (!failure) {
+      untrack(() => void stream.reconnect().catch(() => {}));
+
+      return;
+    }
+
+    // The page's queries show why the stream stopped. Without access it stays stopped.
+    untrack(() => void refresh());
+
+    if (failure.status < 500) return;
+
+    const delay = Math.min(60_000, 1000 * 2 ** untrack(() => failedStreams++));
+
+    // A hidden tab listens again once it returns.
+    const timer = setTimeout(
+      () => {
+        if (document.visibilityState === "visible") void stream.reconnect().catch(() => {});
+      },
+      delay * (0.8 + Math.random() * 0.4),
+    );
+
+    return () => clearTimeout(timer);
   });
 
   setAppContext({
@@ -178,6 +276,7 @@
 </script>
 
 <svelte:head><title>{data.app.displayName} · Widefleet</title></svelte:head>
+<svelte:document onvisibilitychange={listenWhileVisible} />
 <a
   href={workspace.path("/apps")}
   class="text-muted-foreground hover:text-foreground mb-6 inline-flex items-center gap-2 text-xs"

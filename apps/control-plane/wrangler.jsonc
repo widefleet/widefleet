@@ -68,6 +68,9 @@
       "class_name": "BuildWorkflow",
     },
   ],
+  // Open pages hear of changes through one object per app; see src/change-topic.ts.
+  "durable_objects": { "bindings": [{ "name": "CHANGE_TOPICS", "class_name": "ChangeTopic" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChangeTopic"] }],
   "services": [
     {
       "binding": "APP_RUNTIME",

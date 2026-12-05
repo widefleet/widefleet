@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import adapter from "@sveltejs/adapter-node";
 import cloudflare from "@sveltejs/adapter-cloudflare";
@@ -27,9 +28,17 @@ if (extension) aliases["#runtime-extension"] = extension;
 
 if (clientExtension) aliases["#auth-client-extension"] = clientExtension;
 
+// Wrangler resolves the package's `workerd` import condition for the Workflows it bundles; the
+// Worker that Vite builds needs the same change hub.
+const changeHub = fileURLToPath(
+  new URL("./src/lib/server/change-hub-cloudflare.ts", import.meta.url),
+);
+
 export const controlPlaneConfig = (target: "node" | "cloudflare") =>
   defineConfig({
-    resolve: { alias: aliases },
+    resolve: {
+      alias: target === "cloudflare" ? { ...aliases, "#change-hub": changeHub } : aliases,
+    },
     // vite-plugin-svelte inlines better-auth because it has a Svelte peer, while its
     // plugins stay external. They then load a second better-auth with separate request
     // state, which loses the pending OAuth request across social sign-in.

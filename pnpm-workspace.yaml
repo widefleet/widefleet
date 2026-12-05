@@ -34,6 +34,8 @@ patchedDependencies:
   # Pass JSON-like RPC results by value without recursing through the RPC helper types,
   # which never ends for recursive types such as a JSON value (cloudflare/workerd#3063).
   "@cloudflare/workers-types@5.20261019.1": patches/@cloudflare__workers-types@5.20261019.1.patch
+  # Let a page close a live query's stream while it is hidden and resume it on return.
+  "@sveltejs/kit@3.0.0": patches/@sveltejs__kit@3.0.0.patch
 
 allowBuilds:
   core-js: false

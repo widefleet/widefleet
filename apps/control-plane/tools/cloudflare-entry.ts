@@ -18,6 +18,7 @@ import { createRuntimeExtension } from ${JSON.stringify(extension)};
 import { runScheduledExtension } from "../../src/lib/server/scheduled-extension.ts";
 export { DeploymentWorkflow } from "../../src/deployment-workflow.ts";
 export { AppOperationWorkflow } from "../../src/app-operation-workflow.ts";
+export { ChangeTopic } from "../../src/change-topic.ts";
 import { createBuildWorkflow } from "../../src/build-workflow.ts";
 export const BuildWorkflow = createBuildWorkflow(createRuntimeExtension);
 export default {

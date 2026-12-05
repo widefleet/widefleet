@@ -25,6 +25,7 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { createTestEnvironment } from "../environment.ts";
+import { openAppPage } from "./app-page.ts";
 
 let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
 
@@ -383,9 +384,7 @@ test(`preserves multiline secrets and offers failed disconnection retries`, asyn
         capabilityError: "Synthetic disconnection failure",
       })
       .where(eq(apps.id, id));
-    await page.goto(`/${alpha}/apps/${id}/connections`);
-
-    await page.waitForLoadState("networkidle");
+    await openAppPage(page, `/${alpha}/apps/${id}/connections`);
     await page.locator("summary").filter({ hasText: "API" }).click();
     await page.getByRole("button", { name: "Retry disconnection", exact: true }).click();
     await expect(page).toHaveURL(
@@ -507,8 +506,7 @@ test(`chooses app access groups by name and shows who is in them`, async ({ brow
       )[0]?.groups;
 
     const page = await context.newPage();
-    await page.goto(`/${alpha}/apps/${id}/access`);
-    await page.waitForLoadState("networkidle");
+    await openAppPage(page, `/${alpha}/apps/${id}/access`);
     await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
 
     await page.getByRole("combobox", { name: "Add a group" }).fill("Field");
@@ -586,9 +584,8 @@ test(`renames an app in the organization a tab shows while another tab opens ano
     });
     const first = await context.newPage();
     const second = await context.newPage();
-    await first.goto(`/${alpha}/apps/${id}`);
+    await openAppPage(first, `/${alpha}/apps/${id}`);
     await expect(first.getByRole("link", { name: "Choose organization: Alpha" })).toBeVisible();
-    await first.waitForLoadState("networkidle");
     await first.getByRole("button", { name: "Edit name" }).click();
     const name = first.getByRole("textbox", { name: "Name", exact: true });
     await expect(
@@ -825,9 +822,8 @@ test("keeps an open tab on its organization after another tab switches", async (
     });
     const first = await context.newPage();
     const second = await context.newPage();
-    await first.goto(`/${alpha}/apps/${id}`);
+    await openAppPage(first, `/${alpha}/apps/${id}`);
     await expect(first.getByRole("link", { name: "Choose organization: Alpha" })).toBeVisible();
-    await first.waitForLoadState("networkidle");
     await first.getByRole("button", { name: "Edit name" }).click();
     const name = first.getByRole("textbox", { name: "Name", exact: true });
     await name.fill("Unfinished Alpha app");

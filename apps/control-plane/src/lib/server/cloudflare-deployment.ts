@@ -105,11 +105,14 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
       withCloudflareDatabase(bindings, async ({ db }) => {
         const record = value(await registerCloudflareOperation(db, command));
 
+        // A transaction, so the app's open pages hear that the deployment runs.
         if (command.kind === "deploy" && (!record.finishedAt || record.error))
-          await db
-            .update(deployments)
-            .set({ status: "running", finishedAt: null, message: null })
-            .where(and(eq(deployments.id, command.id), ne(deployments.status, "succeeded")));
+          await db.transaction(async (transaction) => {
+            await transaction
+              .update(deployments)
+              .set({ status: "running", finishedAt: null, message: null })
+              .where(and(eq(deployments.id, command.id), ne(deployments.status, "succeeded")));
+          });
 
         return {
           command: deploymentCommand.parse(record.command),

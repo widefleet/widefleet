@@ -15,6 +15,10 @@
     "#server/*": "./src/lib/server/*.ts",
     "#shadcn/*": "./src/lib/*",
     "#runtime-extension": "./src/lib/server/runtime-extension.ts",
+    "#change-hub": {
+      "workerd": "./src/lib/server/change-hub-cloudflare.ts",
+      "default": "./src/lib/server/change-hub-node.ts"
+    },
     "#auth-client-extension": "./src/lib/auth-client-extension.ts"
   },
   "exports": {

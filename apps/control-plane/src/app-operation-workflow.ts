@@ -51,19 +51,22 @@ export class AppOperationWorkflow extends WorkflowEntrypoint<
       } as const;
 
       const finish = (result: z.infer<ReturnType<typeof z.json>>, error: string | null) =>
-        withCloudflareDatabase(this.env, async ({ db }) => {
-          await db
-            .update(cloudflareOperations)
-            .set({ result: { value: result }, error, finishedAt: new Date() })
-            .where(
-              and(
-                eq(cloudflareOperations.id, command.id),
-                eq(cloudflareOperations.appId, command.appId),
-                sql`${cloudflareOperations.command} = ${JSON.stringify(command)}::jsonb`,
-                error === null ? undefined : isNull(cloudflareOperations.finishedAt),
-              ),
-            );
-        });
+        withCloudflareDatabase(this.env, ({ db }) =>
+          // A transaction, so the app's open pages hear of the result.
+          db.transaction(async (transaction) => {
+            await transaction
+              .update(cloudflareOperations)
+              .set({ result: { value: result }, error, finishedAt: new Date() })
+              .where(
+                and(
+                  eq(cloudflareOperations.id, command.id),
+                  eq(cloudflareOperations.appId, command.appId),
+                  sql`${cloudflareOperations.command} = ${JSON.stringify(command)}::jsonb`,
+                  error === null ? undefined : isNull(cloudflareOperations.finishedAt),
+                ),
+              );
+          }),
+        );
 
       const execute = async () => {
         const app = await withCloudflareDatabase(this.env, async ({ db }) => {
@@ -172,11 +175,14 @@ export class AppOperationWorkflow extends WorkflowEntrypoint<
           const record = await withCloudflareDatabase(this.env, async ({ db }) => {
             const registered = await registerCloudflareAppOperation(db, command);
 
+            // A transaction, so the app's open pages hear that the operation runs again.
             if (registered.isOk() && registered.value.error !== null)
-              await db
-                .update(cloudflareOperations)
-                .set({ finishedAt: null, error: null, result: { value: null } })
-                .where(eq(cloudflareOperations.id, command.id));
+              await db.transaction(async (transaction) => {
+                await transaction
+                  .update(cloudflareOperations)
+                  .set({ finishedAt: null, error: null, result: { value: null } })
+                  .where(eq(cloudflareOperations.id, command.id));
+              });
 
             return registered;
           });
