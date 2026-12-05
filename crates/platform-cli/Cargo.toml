@@ -21,6 +21,7 @@ uuid.workspace = true
 keyring.workspace = true
 jsonc-parser.workspace = true
 tempfile.workspace = true
+ignore.workspace = true
 system-resolver.workspace = true
 
 platform-service-docs.workspace = true

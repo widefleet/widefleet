@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
@@ -21,6 +20,3 @@ const [code] = z
   .parse(await once(child, "exit"));
 
 if (code !== 0) throw new Error("App build failed");
-
-// This upload exclusion file is specific to Wrangler; celld does not interpret it.
-await rm(new URL("../build/public/.assetsignore", import.meta.url), { force: true });

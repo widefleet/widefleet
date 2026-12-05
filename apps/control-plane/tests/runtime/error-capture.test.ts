@@ -104,7 +104,6 @@ describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("production starter err
         cwd: directory,
         maxBuffer: 8 * 1024 * 1024,
       });
-      await execute(process.execPath, ["tools/prepare.ts"], { cwd: directory });
       await execute(
         join(root, "node_modules/.bin/esbuild"),
         [
