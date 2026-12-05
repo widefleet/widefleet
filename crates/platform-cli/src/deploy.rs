@@ -1,5 +1,6 @@
 use crate::{auth, installation, preview, source, upload};
 use clap::Args;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use platform_core::{
     Error, FailureReason, Result, asset_hash,
     http::{Api, json},
@@ -176,18 +177,27 @@ pub async fn run(
 }
 
 fn collect_assets(root: &Path) -> Result<AssetFiles> {
+    let ignore = AssetIgnore::new(root)?;
     let mut pending = vec![root.to_owned()];
     let mut manifest = AssetManifest::new();
     let mut source_maps = BTreeMap::new();
     let mut files = BTreeMap::new();
-    let mut names = Vec::new();
-    let mut ignore_rules = String::new();
     let mut total = 0;
     while let Some(directory) = pending.pop() {
         for item in std::fs::read_dir(directory)? {
             let item = item?;
             let kind = item.file_type()?;
             let path = item.path();
+            let relative = path
+                .strip_prefix(root)
+                .map_err(|error| Error::invalid(error.to_string()))?;
+            let name = relative
+                .to_str()
+                .ok_or_else(|| Error::invalid("Asset paths must be UTF-8".into()))?
+                .replace('\\', "/");
+            if ignore.excludes(&name, kind.is_dir()) {
+                continue;
+            }
             if kind.is_symlink() {
                 return Err(Error::invalid(format!(
                     "Asset symlinks are not supported: {}",
@@ -204,20 +214,7 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
                     path.display()
                 )));
             }
-            let relative = path
-                .strip_prefix(root)
-                .map_err(|error| Error::invalid(error.to_string()))?;
-            let name = relative
-                .to_str()
-                .ok_or_else(|| Error::invalid("Asset paths must be UTF-8".into()))?
-                .replace('\\', "/");
-            // Wrangler always leaves this file out, matching its name case-insensitively.
-            if name.eq_ignore_ascii_case(".assetsignore") {
-                ignore_rules.push_str(&std::fs::read_to_string(&path)?);
-                ignore_rules.push('\n');
-                continue;
-            }
-            names.push(name.clone());
+            ignore.check_worker(&name)?;
             let name = format!("/{name}");
             if let Some(generated) = name.strip_suffix(".map") {
                 if item.metadata()?.len() > 20 * 1024 * 1024 || source_maps.len() >= 499 {
@@ -256,78 +253,70 @@ fn collect_assets(root: &Path) -> Result<AssetFiles> {
         source_maps,
         generated: BTreeMap::new(),
     };
-    add_app_icons(&mut assets)?;
-    names.extend(
-        assets
-            .manifest
-            .iter()
-            .filter(|(_, asset)| assets.generated.contains_key(&asset.hash))
-            .map(|(name, _)| name.trim_start_matches('/').to_owned()),
-    );
-    check_ignore_rules(&ignore_rules, &names)?;
+    add_app_icons(&mut assets, |name| {
+        !ignore.excludes(name.trim_start_matches('/'), false)
+    })?;
     Ok(assets)
 }
 
-/// Wrangler leaves the files that `.assetsignore` names out of the upload. Framework
-/// adapters write the file to exclude their own outputs, such as `_worker.js`, which do
-/// not exist in the asset directory, so the file is skipped. Like Wrangler, the runtime
-/// reads the root `_headers` and `_redirects` as rules and never serves them, whether
-/// the file lists them or not. Any other rule that names a built file, or a pattern,
-/// would need ignore matching the deployment does not implement.
-fn check_ignore_rules(rules: &str, names: &[String]) -> Result<()> {
-    let names = names
-        .iter()
-        .filter(|name| !matches!(name.as_str(), "_headers" | "_redirects"));
-    for line in rules.lines() {
-        if line.starts_with('#') {
-            continue;
-        }
-        // Wrangler's matcher drops a byte order mark and trailing whitespace only.
-        let rule = line.strip_prefix('\u{feff}').unwrap_or(line).trim_end();
-        if rule.trim_start().is_empty() {
-            continue;
-        }
-        if rule.contains(['*', '?', '[', '\\']) || rule.starts_with('!') {
-            return Err(Error::invalid(format!(
-                "Patterns in .assetsignore are not supported: {rule}"
-            )));
-        }
-        if let Some(name) = names.clone().find(|name| ignore_rule_names(rule, name)) {
-            return Err(Error::invalid(format!(
-                ".assetsignore excludes the built asset {name}; remove the rule or leave the file out of the build"
-            )));
-        }
-    }
-    Ok(())
+/// Wrangler's asset upload rules. Framework adapters write `.assetsignore` for them, and
+/// developers add their own lines in gitignore syntax.
+struct AssetIgnore {
+    rules: Gitignore,
+    file: bool,
 }
 
-/// A rule with a slash names a path from the asset directory; one without names a file
-/// or directory at any depth. A trailing slash names directories only. Like Wrangler,
-/// matching ignores case.
-fn ignore_rule_names(rule: &str, name: &str) -> bool {
-    let rule = rule.to_lowercase();
-    let name = name.to_lowercase();
-    let (rule, directory) = match rule.strip_suffix('/') {
-        Some(rule) => (rule, true),
-        None => (rule.as_str(), false),
-    };
-    if rule.contains('/') {
-        let rule = rule.strip_prefix('/').unwrap_or(rule);
-        name.strip_prefix(rule)
-            .is_some_and(|rest| rest.starts_with('/') || (!directory && rest.is_empty()))
-    } else {
-        let mut segments = name.split('/').peekable();
-        while let Some(segment) = segments.next() {
-            if segment == rule && (!directory || segments.peek().is_some()) {
-                return true;
-            }
+impl AssetIgnore {
+    fn new(root: &Path) -> Result<Self> {
+        let invalid = |error: ignore::Error| Error::invalid(format!(".assetsignore: {error}"));
+        let mut builder = GitignoreBuilder::new(root);
+        // Wrangler's matcher ignores case.
+        builder.case_insensitive(true).map_err(invalid)?;
+        for line in ["/.assetsignore", "/_headers", "/_redirects"] {
+            builder.add_line(None, line).map_err(invalid)?;
         }
-        false
+        let path = root.join(".assetsignore");
+        let file = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => true,
+            Ok(_) => {
+                return Err(Error::invalid(
+                    ".assetsignore must be a regular file".into(),
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        if file && let Some(error) = builder.add(&path) {
+            return Err(invalid(error));
+        }
+        Ok(Self {
+            rules: builder.build().map_err(invalid)?,
+            file,
+        })
+    }
+
+    /// Whether the upload leaves out this path relative to the asset directory. The
+    /// runtime reads the root `_headers` and `_redirects` from the manifest as rules and
+    /// never serves them, as Wrangler reads them as configuration.
+    fn excludes(&self, name: &str, directory: bool) -> bool {
+        !matches!(name, "_headers" | "_redirects")
+            && self.rules.matched(name, directory).is_ignore()
+    }
+
+    /// Like Wrangler, refuse to publish a Pages worker unless `.assetsignore` exists and
+    /// therefore states which files are meant to be public.
+    fn check_worker(&self, name: &str) -> Result<()> {
+        if !self.file && (name == "_worker.js" || name.starts_with("_worker.js/")) {
+            return Err(Error::invalid(
+                "Refusing to publish _worker.js as a static asset because it could expose server code. Remove it, or add a .assetsignore file that lists _worker.js; an empty .assetsignore publishes it".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
 /// Home screens need PNG icons; an app that ships only its SVG icon gets them rendered.
-fn add_app_icons(assets: &mut AssetFiles) -> Result<()> {
+fn add_app_icons(assets: &mut AssetFiles, allowed: impl Fn(&str) -> bool) -> Result<()> {
     let Some(path) = assets
         .manifest
         .get(platform_app_icons::SOURCE)
@@ -350,6 +339,9 @@ fn add_app_icons(assets: &mut AssetFiles) -> Result<()> {
         }
     }
     for (name, png) in rendered {
+        if !allowed(name) {
+            continue;
+        }
         let hash = asset_hash(name, &png);
         assets.manifest.insert(
             name.to_owned(),
@@ -1333,75 +1325,79 @@ mod tests {
         Ok(())
     }
 
+    fn manifest_names(root: &Path) -> Result<Vec<String>> {
+        Ok(collect_assets(root)?.manifest.into_keys().collect())
+    }
+
     #[test]
-    fn asset_inventory_skips_ignore_rules_for_files_outside_the_build() -> Result<()> {
+    fn asset_inventory_applies_the_adapter_ignore_file() -> Result<()> {
         let directory = tempfile::tempdir()?;
-        std::fs::write(directory.path().join("app.js"), b"app")?;
+        let root = directory.path();
+        std::fs::write(root.join("app.js"), b"app")?;
+        std::fs::write(root.join("_headers"), b"/app.js\n  X-Fixture: kept")?;
+        std::fs::write(root.join("_worker.js"), b"server")?;
         std::fs::write(
-            directory.path().join("_headers"),
-            b"/app.js\n  X-Fixture: kept",
-        )?;
-        std::fs::write(
-            directory.path().join(".assetsignore"),
+            root.join(".assetsignore"),
             b"\n_worker.js\n_routes.json\n_headers\n_redirects",
         )?;
-        let assets = collect_assets(directory.path())?;
-        assert_eq!(
-            assets.manifest.keys().collect::<Vec<_>>(),
-            ["/_headers", "/app.js"]
-        );
-
-        // A nested file of the same name is an ordinary asset that Wrangler would exclude.
-        std::fs::create_dir(directory.path().join("docs"))?;
-        std::fs::write(directory.path().join("docs/_headers"), b"text")?;
-        assert!(collect_assets(directory.path()).is_err());
+        assert_eq!(manifest_names(root)?, ["/_headers", "/app.js"]);
         Ok(())
     }
 
     #[test]
-    fn asset_inventory_rejects_ignore_rules_it_would_not_apply() -> Result<()> {
+    fn asset_inventory_leaves_out_what_ignore_rules_name() -> Result<()> {
         let directory = tempfile::tempdir()?;
-        std::fs::create_dir(directory.path().join("drafts"))?;
-        std::fs::write(directory.path().join("drafts/notes.txt"), b"draft")?;
-        std::fs::write(directory.path().join("readme"), b"text")?;
-        for rule in [
-            "drafts",
-            "drafts/",
-            "/DRAFTS/",
-            "/drafts/notes.txt",
-            "Notes.TXT",
-            "\u{feff}notes.txt",
-            "notes.txt \r",
-            "*.txt",
-            "!keep",
-            // Generated from the SVG icon below.
-            "/apple-touch-icon.png",
+        let root = directory.path();
+        for name in [
+            "drafts/keep.txt",
+            "drafts/notes.txt",
+            "docs/guide.txt",
+            "docs/keep.txt",
         ] {
-            std::fs::write(directory.path().join(".assetsignore"), rule)?;
-            std::fs::write(directory.path().join("favicon.svg"), SVG)?;
-            assert!(collect_assets(directory.path()).is_err(), "{rule:?}");
+            std::fs::create_dir_all(root.join(name).parent().unwrap_or(root))?;
+            std::fs::write(root.join(name), name)?;
         }
-        std::fs::remove_file(directory.path().join("favicon.svg"))?;
-        for rule in [
-            "notes",
-            "/notes.txt",
-            "drafts/notes",
-            "# drafts",
-            " notes.txt",
-            "readme/",
-            "/readme/",
-        ] {
-            std::fs::write(directory.path().join(".assetsignore"), rule)?;
-            assert!(collect_assets(directory.path()).is_ok(), "{rule:?}");
+        std::fs::write(root.join("app.js"), b"app")?;
+        // Ignored source maps never count against the deployment limit.
+        for index in 0..600 {
+            std::fs::write(root.join(format!("chunk-{index}.js.map")), b"{}")?;
         }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hosts", root.join("drafts/link"))?;
+        std::fs::write(
+            root.join(".assetsignore"),
+            "\u{feff}DRAFTS/\n!drafts/keep.txt\n*.MAP\ndocs/*.txt\n!docs/keep.txt\n",
+        )?;
+        let assets = collect_assets(root)?;
+        assert!(assets.source_maps.is_empty());
+        assert_eq!(
+            assets.manifest.into_keys().collect::<Vec<_>>(),
+            ["/app.js", "/docs/keep.txt"]
+        );
+        Ok(())
+    }
 
-        // Wrangler leaves every case variant of the ignore file out and reads its rules.
-        std::fs::remove_file(directory.path().join(".assetsignore"))?;
-        std::fs::write(directory.path().join(".AssetsIgnore"), b"readme")?;
-        assert!(collect_assets(directory.path()).is_err());
-        std::fs::write(directory.path().join(".AssetsIgnore"), b"_worker.js")?;
-        let assets = collect_assets(directory.path())?;
-        assert!(!assets.manifest.contains_key("/.AssetsIgnore"));
+    #[test]
+    fn asset_inventory_generates_no_icons_that_ignore_rules_exclude() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        std::fs::write(root.join("favicon.svg"), SVG)?;
+        std::fs::write(root.join(".assetsignore"), b"/apple-touch-icon.png")?;
+        let names = manifest_names(root)?;
+        assert!(!names.contains(&"/apple-touch-icon.png".to_owned()));
+        assert!(names.len() > 1);
+        Ok(())
+    }
+
+    #[test]
+    fn asset_inventory_publishes_a_pages_worker_only_with_an_ignore_file() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        std::fs::create_dir(root.join("_worker.js"))?;
+        std::fs::write(root.join("_worker.js/index.js"), b"server")?;
+        assert!(collect_assets(root).is_err());
+        std::fs::write(root.join(".assetsignore"), b"")?;
+        assert_eq!(manifest_names(root)?, ["/_worker.js/index.js"]);
         Ok(())
     }
 
