@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import type { Configuration } from "./config.ts";
 import * as schema from "./schema.ts";
+import { publishAppChanges, recordedAppChanges } from "./app-changes.ts";
 
 type SpanEnd = (error?: Error) => void;
 
@@ -124,7 +125,32 @@ export const createDatabase = (
     console.error("PostgreSQL connection failed", error.message);
   });
 
-  return { db: drizzle(pool, { schema }), close: () => pool.end() };
+  const db = drizzle(pool, { schema });
+  const transaction = db.transaction.bind(db);
+
+  // Each transaction reads the apps its writes changed before it commits, and signals their open
+  // pages after. Writes outside a transaction signal nothing.
+  const transactAndSignal: typeof transaction = async (operation, config) => {
+    let changed: string[] = [];
+
+    const result = await transaction(async (executor) => {
+      const value = await operation(executor);
+
+      // A failure here aborts the transaction, so it must fail the write too: PostgreSQL would
+      // roll back the commit that followed.
+      changed = await recordedAppChanges(executor);
+
+      return value;
+    }, config);
+
+    await publishAppChanges(changed);
+
+    return result;
+  };
+
+  db.transaction = transactAndSignal;
+
+  return { db, close: () => pool.end() };
 };
 
 export type Database = ReturnType<typeof createDatabase>["db"];

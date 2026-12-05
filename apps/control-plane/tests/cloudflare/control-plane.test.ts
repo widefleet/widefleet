@@ -9,6 +9,7 @@ import {
   expect as browserExpect,
   request,
   type APIRequestContext,
+  type Page,
 } from "@playwright/test";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
@@ -30,6 +31,12 @@ import { createTestEnvironment } from "../environment.ts";
 import { editableSettings } from "../settings-input.ts";
 import { observeOAuthResourceWrites } from "../oauth-resource-writes.ts";
 import { expectRateLimitedBurst } from "../rate-limit.ts";
+
+// An app page hears of changes through a stream it opens once it runs in the browser.
+const changeStream = (page: Page) =>
+  page.waitForResponse((response) =>
+    Boolean(response.headers()["content-type"]?.startsWith("text/event-stream")),
+  );
 
 describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("Cloudflare control plane", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
@@ -74,6 +81,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("Cloudflare control 
       entry,
       `
       import application from ${JSON.stringify(configuration.main)};
+      export { ChangeTopic } from ${JSON.stringify(configuration.main)};
       import { manageAuthConfiguration } from ${JSON.stringify(fileURLToPath(import.meta.resolve("@platform/auth-proxy/worker")))};
       import { WorkerEntrypoint, WorkflowEntrypoint } from 'cloudflare:workers';
       export class AppRuntime extends WorkerEntrypoint {
@@ -135,6 +143,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("Cloudflare control 
           },
         ],
         kv_namespaces: [{ binding: "AUTH_CONFIG", id: "auth-config" }],
+        durable_objects: { bindings: [{ name: "CHANGE_TOPICS", class_name: "ChangeTopic" }] },
+        migrations: [{ tag: "v1", new_sqlite_classes: ["ChangeTopic"] }],
         workflows: [
           { binding: "DEPLOYMENTS", name: "fixture-deployments", class_name: "AcceptedDeployment" },
         ],
@@ -755,9 +765,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("Cloudflare control 
       });
 
       expect(created.status(), await created.text()).toBe(200);
+      // The pencil opens the field only once the page runs in the browser, which its change
+      // stream shows.
+      const listening = changeStream(page);
       await page.goto(`${page.url()}/${contract.app.parse(await created.json()).id}`);
-      // The pencil opens the field only once the page has attached its handlers.
-      await page.waitForLoadState("networkidle");
+      await listening;
       await page.getByRole("button", { name: "Edit name" }).click();
       await page.getByRole("textbox", { name: "Name", exact: true }).fill("Worker Browser App");
       await page.keyboard.press("Enter");
@@ -767,6 +779,44 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("Cloudflare control 
       await page.getByRole("button", { name: /^Account:/ }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
       await browserExpect(page).toHaveURL(/\/sign-in$/);
+    } finally {
+      await browser.close();
+    }
+  }, 30_000);
+
+  it("shows a change made elsewhere on an open app page", async () => {
+    const browser = await chromium.launch();
+
+    try {
+      const page = await browser.newPage();
+      await page.goto(`${origin}/sign-in`);
+      await page.getByLabel("Email", { exact: true }).fill("sso@example.test");
+      await page.getByRole("button", { name: "Continue with email", exact: true }).click();
+      await page.getByRole("button", { name: /sso@example.test/ }).click();
+      await browserExpect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+      await page.getByRole("link", { name: "Manage", exact: true }).click();
+      await page.waitForURL(/\/apps$/);
+
+      const created = await page.request.post(`${origin}/api/v1/apps`, {
+        headers: { origin },
+        data: { slug: "worker-live-app", displayName: "Live App" },
+      });
+
+      expect(created.status(), await created.text()).toBe(200);
+      const app = contract.app.parse(await created.json());
+      const listening = changeStream(page);
+      await page.goto(`${page.url()}/${app.id}`);
+      await listening;
+      await browserExpect(page.getByRole("heading", { level: 1 })).toHaveText("Live App");
+
+      // Like the CLI or an agent, another client changes the app while the page stays open.
+      const renamed = await page.request.put(`${origin}/api/v1/apps/${app.id}/name`, {
+        headers: { origin },
+        data: { displayName: "Renamed Elsewhere" },
+      });
+
+      expect(renamed.status(), await renamed.text()).toBe(200);
+      await browserExpect(page.getByRole("heading", { level: 1 })).toHaveText("Renamed Elsewhere");
     } finally {
       await browser.close();
     }

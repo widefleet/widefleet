@@ -65,6 +65,8 @@ describe("Database tracing", () => {
       ["select $1::text as value", undefined],
       ["begin", undefined],
       ["select 1", undefined],
+      // Before it commits, a transaction reads the apps it changed, whose pages it signals.
+      [expect.stringContaining("widefleet.changed_apps"), undefined],
       ["commit", undefined],
       ["select * from missing_table", { type: "42P01" }],
       ["select $1::integer", { type: "22P02" }],

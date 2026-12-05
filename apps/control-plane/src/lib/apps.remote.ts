@@ -12,6 +12,7 @@ import { InvalidOperation } from "#server/errors";
 import { createAppPrompt } from "#server/app-templates";
 import { formValue, queryValue, remoteContext } from "#server/remote-support";
 import { workspacePath } from "#lib/workspace-path";
+import { appChanges } from "#server/app-changes";
 
 const appTarget = appPath.extend(organizationSelection.shape);
 
@@ -44,6 +45,25 @@ export const getAppDetails = query(appQuery, async ({ appId, search, organizatio
   // The rollback form sends this key so a repeated submission starts only one deployment. It
   // comes with the data so the server-rendered form and the hydrated page share it.
   return { app, history, access, source, requestId: crypto.randomUUID() };
+});
+
+// A stream checks the session and access when it connects. It ends after this long, so a page that
+// lost either stops hearing of changes; a page that kept both opens the next stream.
+const changeStreamLifetime = 15 * 60_000;
+
+/**
+ * Yields a new value whenever the app may have changed, starting with the connection, after
+ * which the page refreshes what it shows. The page's own queries read and authorize the data.
+ */
+export const watchApp = query.live(appTarget, async function* ({ appId, organizationId }) {
+  const { runtime, principal, request } = await remoteContext({ organizationId });
+
+  // Writes signal the app by its stored ID, which the address may spell in other letter case.
+  const { id } = queryValue(await runtime.apps.get(principal, appId));
+
+  const lifetime = AbortSignal.any([request.signal, AbortSignal.timeout(changeStreamLifetime)]);
+
+  for await (const _ of appChanges(id, lifetime)) yield crypto.randomUUID();
 });
 
 export const getAppSource = query(appTarget, async ({ appId, organizationId }) => {

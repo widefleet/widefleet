@@ -1,0 +1,138 @@
+diff --git a/src/runtime/app/server/public.d.ts b/src/runtime/app/server/public.d.ts
+index 8ad4728407b5d1b3e2791aff80e5b71270cc48fb..f9de78b2c38c683c4ef9e0c4ee8c13d7c7425dca 100644
+--- a/src/runtime/app/server/public.d.ts
++++ b/src/runtime/app/server/public.d.ts
+@@ -460,6 +460,10 @@ export type RemoteLiveQuery<T> = RemoteResource<T> &
+ 		readonly done: boolean;
+ 		/** Reconnects the live stream immediately. */
+ 		reconnect(): Promise<void>;
++		/** Closes the live stream without ending the query, such as while the page is hidden. Only `resume()` opens it again. */
++		disconnect(): Promise<void>;
++		/** Opens a live stream that `disconnect()` closed. */
++		resume(): Promise<void>;
+ 	};
+ 
+ export type RemoteQueryOverride = () => void;
+diff --git a/src/runtime/app/server/remote/query.js b/src/runtime/app/server/remote/query.js
+index d37993361d41db1f30bd3be560649efd6ec07281..7bb127c5ae0baffae6b300f66e59bc02abb514f8 100644
+--- a/src/runtime/app/server/remote/query.js
++++ b/src/runtime/app/server/remote/query.js
+@@ -571,6 +571,13 @@ function create_live_query_resource(__, payload, event, state, get_generator) {
+ 
+ 			return Promise.resolve();
+ 		},
++		// A server resource holds no connection.
++		disconnect() {
++			return Promise.resolve();
++		},
++		resume() {
++			return Promise.resolve();
++		},
+ 		/** @type {Promise<any>['then']} */
+ 		then(onfulfilled, onrejected) {
+ 			return get_promise().then(onfulfilled, onrejected);
+diff --git a/src/runtime/client/remote-functions/query-live/instance.svelte.js b/src/runtime/client/remote-functions/query-live/instance.svelte.js
+index bb37fabdb0f0819f5f4600c9c488d69c7f3b96ce..634b03f6c1dc6f51b49ee9e0b208257601fadc8f 100644
+--- a/src/runtime/client/remote-functions/query-live/instance.svelte.js
++++ b/src/runtime/client/remote-functions/query-live/instance.svelte.js
+@@ -41,6 +41,10 @@ export class LiveQuery {
+ 	 */
+ 	#interrupt = null;
+ 	#attempt = 0;
++	/** Set by `disconnect()` until `resume()`, so that no automatic reconnect reopens the stream. */
++	#paused = false;
++	/** @type {Promise<void> | null} */
++	#reconnecting = null;
+ 
+ 	/**
+ 	 * Fan-out for `for await` consumers attached to this LiveQuery's shared
+@@ -120,6 +124,8 @@ export class LiveQuery {
+ 	async #main({ on_connect, on_connect_failed } = { on_connect: noop, on_connect_failed: noop }) {
+ 		// this means we're already running the main loop
+ 		if (this.#interrupt) return;
++		// `disconnect()` closed the stream on purpose; only `reconnect()` opens it again
++		if (this.#paused) return;
+ 
+ 		/** @type {PromiseWithResolvers<void>} */
+ 		const { promise: stopped, resolve: on_stop } = with_resolvers();
+@@ -350,8 +356,37 @@ export class LiveQuery {
+ 		return this.#done;
+ 	}
+ 
+-	async reconnect() {
++	/**
++	 * Close the current connection and stop automatic reconnection without marking the query
++	 * done. Only `resume()` opens it again; other reconnects, such as `refreshAll()`, leave it
++	 * closed.
++	 */
++	async disconnect() {
++		this.#paused = true;
+ 		await this.#interrupt?.();
++	}
++
++	/** Open a connection that `disconnect()` closed. */
++	async resume() {
++		if (!this.#paused) return;
++		this.#paused = false;
++		await this.reconnect();
++	}
++
++	reconnect() {
++		if (this.#paused) return Promise.resolve();
++		// Callers that reconnect at the same time, such as `resume()` and `refreshAll()`, share
++		// one new connection: a second main loop would return at once and leave its caller waiting.
++		this.#reconnecting ??= this.#replace_connection().finally(() => {
++			this.#reconnecting = null;
++		});
++		return this.#reconnecting;
++	}
++
++	async #replace_connection() {
++		await this.#interrupt?.();
++		// `disconnect()` may have run while the previous connection closed
++		if (this.#paused) return;
+ 		/** @type {PromiseWithResolvers<void>} */
+ 		const { promise, resolve: on_connect, reject: on_connect_failed } = with_resolvers();
+ 		promise.catch(noop);
+@@ -368,6 +403,7 @@ export class LiveQuery {
+ 		await promise;
+ 	}
+ 
++
+ 	/** @param {T} value */
+ 	set(value) {
+ 		this.#ready = true;
+diff --git a/src/runtime/client/remote-functions/query-live/proxy.js b/src/runtime/client/remote-functions/query-live/proxy.js
+index ebe283cbb2790b0b954f7b2de890c5962cadec0d..a4a3295faf1773ab0ffef2aa2a4ac1c6d628ded1 100644
+--- a/src/runtime/client/remote-functions/query-live/proxy.js
++++ b/src/runtime/client/remote-functions/query-live/proxy.js
+@@ -78,6 +78,14 @@ export class LiveQueryProxy {
+ 		return this.#get_cached_query().reconnect();
+ 	}
+ 
++	disconnect() {
++		return this.#get_cached_query().disconnect();
++	}
++
++	resume() {
++		return this.#get_cached_query().resume();
++	}
++
+ 	/**
+ 	 * @returns {AsyncGenerator<T, void, void>}
+ 	 */
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 803b627036359c39501d3ab9e1e58b9013e13907..ab00c8cb5153ee02825230ca8370d86e869e4446 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -3442,6 +3442,10 @@ declare module '$app/server' {
+ 			readonly done: boolean;
+ 			/** Reconnects the live stream immediately. */
+ 			reconnect(): Promise<void>;
++			/** Closes the live stream without ending the query, such as while the page is hidden. Only `resume()` opens it again. */
++			disconnect(): Promise<void>;
++			/** Opens a live stream that `disconnect()` closed. */
++			resume(): Promise<void>;
+ 		};
+ 
+ 	export type RemoteQueryOverride = () => void;

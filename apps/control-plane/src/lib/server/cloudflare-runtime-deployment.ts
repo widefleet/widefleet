@@ -51,14 +51,17 @@ export const executeCloudflareRuntime = async (
   } as const;
 
   const fail = (message: string) =>
-    withCloudflareDatabase(bindings, async ({ db }) => {
-      await db
-        .update(cloudflareOperations)
-        .set({ finishedAt: new Date(), error: message })
-        .where(
-          and(eq(cloudflareOperations.id, command.id), isNull(cloudflareOperations.finishedAt)),
-        );
-    });
+    withCloudflareDatabase(bindings, ({ db }) =>
+      // A transaction, so the apps' open pages hear of the failure.
+      db.transaction(async (transaction) => {
+        await transaction
+          .update(cloudflareOperations)
+          .set({ finishedAt: new Date(), error: message })
+          .where(
+            and(eq(cloudflareOperations.id, command.id), isNull(cloudflareOperations.finishedAt)),
+          );
+      }),
+    );
 
   const apply = async (confirm: boolean) => {
     try {
@@ -142,12 +145,15 @@ export const executeCloudflareRuntime = async (
           const registered = await registerCloudflareRuntime(db, storage, command);
 
           if (registered.isErr()) throw registered.error;
-          await db
-            .update(cloudflareOperations)
-            .set({ finishedAt: null, error: null })
-            .where(
-              and(eq(cloudflareOperations.id, command.id), isNotNull(cloudflareOperations.error)),
-            );
+          // A transaction, so the apps' open pages hear that the release runs again.
+          await db.transaction(async (transaction) => {
+            await transaction
+              .update(cloudflareOperations)
+              .set({ finishedAt: null, error: null })
+              .where(
+                and(eq(cloudflareOperations.id, command.id), isNotNull(cloudflareOperations.error)),
+              );
+          });
         }),
       ),
     );

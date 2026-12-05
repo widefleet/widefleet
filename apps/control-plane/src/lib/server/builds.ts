@@ -351,11 +351,14 @@ export const executeBuild = async (
     // The request that started the build may not have committed yet; the run is retried.
     if (!recorded) throw new Error("The build is not recorded");
 
-    const [record] = await database
-      .update(appBuilds)
-      .set({ status: "running" })
-      .where(and(eq(appBuilds.id, id), inArray(appBuilds.status, ["queued", "running"])))
-      .returning();
+    // A transaction, so the app's open pages hear that the build runs.
+    const [record] = await database.transaction((transaction) =>
+      transaction
+        .update(appBuilds)
+        .set({ status: "running" })
+        .where(and(eq(appBuilds.id, id), inArray(appBuilds.status, ["queued", "running"])))
+        .returning(),
+    );
 
     if (!record) return undefined;
 

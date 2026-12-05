@@ -69,9 +69,10 @@ delete patches[`blume@${docs.dependencies.blume}`];
 // The app builder is a separate Worker, outside the packaged server.
 delete patches[`@cloudflare/worker-bundler@${builder.dependencies["@cloudflare/worker-bundler"]}`];
 
-// Miniflare is used by Wrangler during development, not by the packaged server.
+// Miniflare is used by Wrangler during development, and SvelteKit is compiled into the build;
+// the packaged server installs neither.
 for (const name of Object.keys(patches)) {
-  if (name.startsWith("miniflare@")) delete patches[name];
+  if (name.startsWith("miniflare@") || name.startsWith("@sveltejs/kit@")) delete patches[name];
 }
 
 await execute("pnpm", [
