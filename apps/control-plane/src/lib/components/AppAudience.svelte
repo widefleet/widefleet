@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { appAccessGroup } from "@platform/contracts";
   import { toast } from "@platform/ui/sonner";
@@ -33,12 +33,15 @@
   } from "#lib/app-access.remote";
   import { failureMessage } from "#lib/sso-setup.svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
+  import { getAppContext } from "#lib/app-context";
   import CapabilityStatus from "./CapabilityStatus.svelte";
   import Feedback from "./Feedback.svelte";
   import GroupMemberList from "./GroupMemberList.svelte";
   import GroupMembersSummary from "./GroupMembersSummary.svelte";
 
   const workspace = getWorkspaceContext();
+
+  const app = getAppContext();
 
   let { appId }: { appId: string } = $props();
 
@@ -67,12 +70,23 @@
 
   let refreshing = $state(false);
 
+  // A change that arrives during a refresh may come after the refresh read the rules.
+  let changedDuringRefresh = false;
+
   const refresh = async () => {
-    if (refreshing) return;
+    if (refreshing) {
+      changedDuringRefresh = true;
+
+      return;
+    }
+
     refreshing = true;
 
     try {
-      await access.refresh();
+      do {
+        changedDuringRefresh = false;
+        await access.refresh();
+      } while (changedDuringRefresh);
     } catch {
       // Keep the last confirmed result; the query exposes the refresh error.
     } finally {
@@ -80,16 +94,14 @@
     }
   };
 
-  onMount(() => {
-    const timer = setInterval(() => {
-      if (
-        document.visibilityState === "visible" &&
-        (data.state === "pending" || data.previews.some((preview) => preview.state === "pending"))
-      )
-        void refresh();
-    }, 5000);
+  let seenChanges = untrack(() => app.changes);
 
-    return () => clearInterval(timer);
+  $effect(() => {
+    // The app's changes include rules taking effect, here or in a preview, and other people's
+    // edits.
+    if (app.changes === seenChanges) return;
+    seenChanges = app.changes;
+    untrack(() => void refresh());
   });
 
   // The directory names each allowed group; a group it does not know keeps its ID.

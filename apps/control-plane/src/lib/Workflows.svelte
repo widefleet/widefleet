@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getWorkspaceContext } from "#lib/workspace-context";
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { workflowRequest } from "@platform/contracts";
   import { z } from "zod";
   import { getWorkflows, getWorkflowOperation, manageWorkflow } from "#lib/workflows.remote";
@@ -73,19 +73,28 @@
 
   let fingerprint = "";
 
-  onMount(() => {
-    let disposed = false;
-    let refreshing = false;
+  let refreshing = false;
 
-    const refresh = async () => {
-      const current = operation;
-      const currentAppId = appId;
+  // A change that arrives during a refresh may come after the refresh read the request.
+  let changedDuringRefresh = false;
 
-      if (refreshing || !current || (current.state !== "queued" && current.state !== "running"))
-        return;
-      refreshing = true;
+  const refresh = async () => {
+    if (refreshing) {
+      changedDuringRefresh = true;
 
-      try {
+      return;
+    }
+
+    refreshing = true;
+
+    try {
+      do {
+        changedDuringRefresh = false;
+        const current = operation;
+        const currentAppId = appId;
+
+        if (!current || (current.state !== "queued" && current.state !== "running")) return;
+
         const query = getWorkflowOperation({
           organizationId: workspace.organizationId,
           appId: currentAppId,
@@ -93,29 +102,21 @@
         });
 
         await query.refresh();
-        const updated = await query;
+        app.rememberWorkflowOperation(currentAppId, await query);
+        message = "";
+      } while (changedDuringRefresh);
+    } catch (error) {
+      message = error instanceof Error ? error.message : "Could not refresh the workflow request.";
+    } finally {
+      refreshing = false;
+    }
+  };
 
-        if (!disposed) {
-          app.rememberWorkflowOperation(currentAppId, updated);
-          message = "";
-        }
-      } catch (error) {
-        if (!disposed)
-          message =
-            error instanceof Error ? error.message : "Could not refresh the workflow request.";
-      } finally {
-        refreshing = false;
-      }
-    };
-
-    // Resume tracking an accepted request when returning to this section.
-    void refresh();
-    const timer = setInterval(() => void refresh(), 1000);
-
-    return () => {
-      disposed = true;
-      clearInterval(timer);
-    };
+  $effect(() => {
+    // Resumes tracking an accepted request when this section opens, then follows the app's
+    // changes, such as the agent's confirmation.
+    void app.changes;
+    untrack(() => void refresh());
   });
 
   const submit = async (event: SubmitEvent) => {
@@ -169,6 +170,8 @@
       // The operation is now accepted; leaving the page does not cancel it.
       submitted = draft;
       requestId = null;
+      // It may have finished before this answer arrived, and its signal found nothing to follow.
+      void refresh();
     } catch (error) {
       message = error instanceof Error ? error.message : "The workflow request failed.";
     } finally {

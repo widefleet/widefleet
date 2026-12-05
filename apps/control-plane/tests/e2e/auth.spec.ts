@@ -55,7 +55,7 @@ import { storedAppSecrets } from "../../src/lib/server/app-secrets.ts";
 import { parseJsonc } from "@platform/contracts/jsonc";
 import { bundleResult } from "@platform/contracts/builds";
 import { memoryPictures } from "../memory-pictures.fixture.ts";
-import { openAppPage } from "./app-page.ts";
+import { openAppPage, setVisibility } from "./app-page.ts";
 
 // A remote function's redirect arrives as a result whose serialized data names the location.
 // A query names its page's organization. SvelteKit sends a query argument as URL-safe Base64 of
@@ -2542,22 +2542,13 @@ test("shows changes made elsewhere on an open app page, and on a hidden one once
     expect(response.ok(), await response.text()).toBe(true);
   };
 
-  const visibility = (state: "hidden" | "visible") =>
-    page.evaluate((visibilityState) => {
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        value: visibilityState,
-      });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, state);
-
   const heading = page.getByRole("heading", { level: 1 });
 
   await openAppPage(page, `/widefleet/apps/${record.id}`);
   await rename("Renamed Elsewhere");
   await expect(heading).toHaveText("Renamed Elsewhere");
 
-  await visibility("hidden");
+  await setVisibility(page, "hidden");
   const refreshes: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.endsWith("/getAppDetails")) refreshes.push(request.url());
@@ -2568,7 +2559,7 @@ test("shows changes made elsewhere on an open app page, and on a hidden one once
   expect(refreshes).toEqual([]);
   await expect(heading).toHaveText("Renamed Elsewhere");
 
-  await visibility("visible");
+  await setVisibility(page, "visible");
   await expect(heading).toHaveText("Renamed While Hidden");
 
   // Moving between the app's sections keeps listening.
@@ -3227,7 +3218,10 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
     await shown("QA", "Ops");
     expect(await groups(parent.id)).toEqual(both);
 
-    // Removing a group never opens the app by accident: here another change removed Ops first.
+    // Removing a group never opens the app by accident: here another change removed Ops first,
+    // while the tab was in the background and had not shown it yet.
+    await setVisibility(page, "hidden");
+
     const current = z
       .object({ revision: z.number() })
       .parse(await (await context.request.get(`/api/v1/apps/${parent.id}/access`)).json());
@@ -3240,6 +3234,7 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
     expect(removed.status()).toBe(200);
     await page.getByRole("button", { name: "Remove QA", exact: true }).click();
     await expect(page.getByText("Could not remove QA.")).toBeVisible();
+    await setVisibility(page, "visible");
     await shown("QA");
     expect(await groups(parent.id)).toEqual([qa]);
 

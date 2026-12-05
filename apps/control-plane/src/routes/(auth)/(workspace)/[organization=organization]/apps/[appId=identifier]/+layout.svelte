@@ -3,8 +3,8 @@
   import { getAppDetails, getApps, getAppSource, watchApp } from "#lib/apps.remote";
   import { getAppConnections } from "#lib/connections.remote";
   import { getAppNetwork } from "#lib/network.remote";
-  import { getAppServices, getServiceDescription } from "#lib/services.remote";
-  import type { manageWorkflow } from "#lib/workflows.remote";
+  import { getAppSecrets, getAppServices, getServiceDescription } from "#lib/services.remote";
+  import { getWorkflows, type manageWorkflow } from "#lib/workflows.remote";
   import { Button } from "@platform/ui/button";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
@@ -107,6 +107,20 @@
         }).refresh(),
       ]);
 
+    // Secret changes redeploy the app, and a deployment can require other secrets.
+    if (activeTab === "secrets")
+      await getAppSecrets({
+        organizationId: workspace.organizationId,
+        appId: route.appId,
+      }).refresh();
+
+    // A deployment can add or remove the app's Workflows.
+    if (activeTab === "workflows")
+      await getWorkflows({
+        organizationId: workspace.organizationId,
+        appId: route.appId,
+      }).refresh();
+
     // Activation and new deployments change both the bindings and the network permissions.
     if (activeTab === "connections")
       await Promise.all([
@@ -162,13 +176,21 @@
   // Server failures in a row, after which the page waits longer before it listens again.
   let failedStreams = 0;
 
+  // Sections that read their own data follow this count.
+  let changeCount = $state(0);
+
+  const showChanges = () => {
+    changeCount += 1;
+    void refresh();
+  };
+
   $effect(() => {
     // Each value is a change, or a new connection, which may have missed one.
     if (changes?.current === undefined) return;
 
     untrack(() => {
       failedStreams = 0;
-      void refresh();
+      showChanges();
     });
   });
 
@@ -216,7 +238,7 @@
     }
 
     // The page's queries show why the stream stopped. Without access it stays stopped.
-    untrack(() => void refresh());
+    untrack(showChanges);
 
     if (failure.status < 500) return;
 
@@ -245,6 +267,9 @@
     },
     get rollbackPending() {
       return rollbackRequests[route.appId]?.pending ?? false;
+    },
+    get changes() {
+      return changeCount;
     },
     workflowOperations,
     rememberWorkflowOperation(appId, operation) {
@@ -295,7 +320,7 @@
       aria-label="Refresh app"
       title="Refresh"
       disabled={refreshing}
-      onclick={refresh}
+      onclick={showChanges}
       ><RefreshCw class={refreshing ? "animate-spin motion-reduce:animate-none" : ""} /></Button
     >{#if data.app.state === "active" && data.app.web}<Button
         href={data.app.url}

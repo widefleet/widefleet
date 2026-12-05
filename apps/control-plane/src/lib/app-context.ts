@@ -7,6 +7,8 @@ export const [getAppContext, setAppContext] = createContext<{
   readonly search: string;
   readonly requestId: string;
   readonly rollbackPending: boolean;
+  /** Counts the times the app may have changed while the page is open, so sections can follow. */
+  readonly changes: number;
   readonly workflowOperations: Readonly<Record<string, Awaited<ReturnType<typeof manageWorkflow>>>>;
   rememberWorkflowOperation: (
     appId: string,

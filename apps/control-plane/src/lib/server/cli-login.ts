@@ -7,6 +7,7 @@ import type { Configuration } from "./config.ts";
 import type { DatabaseExecutor } from "./database.ts";
 import { discoveredPlatformUrl } from "./platform-discovery.ts";
 import { cloudPlatformUrl } from "../cli-command.ts";
+import { publishCliLoginChange } from "./changes.ts";
 
 const prefix = "cli-routing:";
 
@@ -132,6 +133,7 @@ export const createCliLogin = (database: DatabaseExecutor, configuration: Config
 
       const value = { ...login.value, platformUrl };
       await save(login, value);
+      await publishCliLoginChange(id);
 
       return inspect(value);
     },
@@ -148,7 +150,11 @@ export const createCliLogin = (database: DatabaseExecutor, configuration: Config
       if (login.value.userCode && login.value.userCode !== parsed)
         throw new APIError("CONFLICT", { message: "This login already has a device code" });
 
-      if (!login.value.userCode) await save(login, { ...login.value, userCode: parsed });
+      if (!login.value.userCode) {
+        await save(login, { ...login.value, userCode: parsed });
+        // The browser waits for this code to continue at the installation.
+        await publishCliLoginChange(id);
+      }
 
       return { success: true };
     },

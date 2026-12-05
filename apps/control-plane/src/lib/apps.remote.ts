@@ -12,7 +12,7 @@ import { InvalidOperation } from "#server/errors";
 import { createAppPrompt } from "#server/app-templates";
 import { formValue, queryValue, remoteContext } from "#server/remote-support";
 import { workspacePath } from "#lib/workspace-path";
-import { appChanges } from "#server/app-changes";
+import { appChanges, changeStreamLifetime } from "#server/changes";
 
 const appTarget = appPath.extend(organizationSelection.shape);
 
@@ -46,10 +46,6 @@ export const getAppDetails = query(appQuery, async ({ appId, search, organizatio
   // comes with the data so the server-rendered form and the hydrated page share it.
   return { app, history, access, source, requestId: crypto.randomUUID() };
 });
-
-// A stream checks the session and access when it connects. It ends after this long, so a page that
-// lost either stops hearing of changes; a page that kept both opens the next stream.
-const changeStreamLifetime = 15 * 60_000;
 
 /**
  * Yields a new value whenever the app may have changed, starting with the connection, after

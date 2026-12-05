@@ -5,6 +5,10 @@ import type { Transaction } from "./transactions.ts";
 
 const appTopic = (appId: string) => `app:${appId}`;
 
+// A stream checks the session or link and access when it connects. It ends after this long, so a
+// page that lost them stops hearing of changes; a page that kept them opens the next stream.
+export const changeStreamLifetime = 15 * 60_000;
+
 const changedApp = z.object({ id: z.uuid() });
 
 /**
@@ -29,18 +33,28 @@ export const recordedAppChanges = async (transaction: Transaction) => {
     .map(({ id }) => id);
 };
 
-/** Tells the apps' open pages to refresh. Call it only after the changes have committed. */
-export const publishAppChanges = async (appIds: readonly string[]) => {
-  if (!appIds.length) return;
+const publish = async (topics: readonly string[]) => {
+  if (!topics.length) return;
 
   try {
-    await changeHub.publish(appIds.map(appTopic));
+    await changeHub.publish(topics);
   } catch (cause) {
     // The write has committed; a page that misses the signal shows it after its next one.
-    console.error("Open pages could not be told about an app change", cause);
+    console.error("Open pages could not be told about a change", cause);
   }
 };
+
+/** Tells the apps' open pages to refresh. Call it only after the changes have committed. */
+export const publishAppChanges = (appIds: readonly string[]) => publish(appIds.map(appTopic));
 
 /** Yields once subscribed, then whenever the app may have changed, until the signal aborts. */
 export const appChanges = (appId: string, signal: AbortSignal) =>
   changeHub.subscribe(appTopic(appId), signal);
+
+const cliLoginTopic = (id: string) => `cli-login:${id}`;
+
+/** Tells the browser that waits on a CLI sign-in that the CLI or the person moved it on. */
+export const publishCliLoginChange = (id: string) => publish([cliLoginTopic(id)]);
+
+export const cliLoginChanges = (id: string, signal: AbortSignal) =>
+  changeHub.subscribe(cliLoginTopic(id), signal);
