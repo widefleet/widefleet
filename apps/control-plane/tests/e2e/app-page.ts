@@ -13,3 +13,13 @@ export const openAppPage = async (page: Page, path: string) => {
   await page.goto(path);
   await refreshed;
 };
+
+/** Hides or shows the page as switching browser tabs does. */
+export const setVisibility = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate((visibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: visibilityState,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);

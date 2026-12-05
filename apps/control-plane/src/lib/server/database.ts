@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import type { Configuration } from "./config.ts";
 import * as schema from "./schema.ts";
-import { publishAppChanges, recordedAppChanges } from "./app-changes.ts";
+import { publishAppChanges, recordedAppChanges } from "./changes.ts";
 
 type SpanEnd = (error?: Error) => void;
 

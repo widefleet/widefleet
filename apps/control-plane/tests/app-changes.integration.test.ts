@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { appChanges } from "../src/lib/server/app-changes.ts";
+import { appChanges } from "../src/lib/server/changes.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
 import {
   apps,
