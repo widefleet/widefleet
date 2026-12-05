@@ -4,7 +4,7 @@
 //   pnpm --filter @platform/template-generator generate strava
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
-import type { BinaryContent, UploadContent } from "./content.ts";
+import type { BinaryContent, FormFile } from "./content.ts";
 import type { StravaResult } from "./results.ts";
 import { type StravaProperties, run } from "./run.ts";
 
@@ -1965,7 +1965,7 @@ export class StravaApi extends WorkerEntrypoint<TemplateEnvironment, StravaPrope
         /**
          * The uploaded file.
          */
-        file?: UploadContent;
+        file?: FormFile;
         /**
          * The desired name of the resulting activity.
          */

@@ -89,7 +89,7 @@ describe("OpenAPI 3.1 descriptions", () => {
       "",
     ).files;
 
-    expect(generated["src/api.ts"]).toContain("file?: UploadContent;");
+    expect(generated["src/api.ts"]).toContain("file?: FormFile;");
     expect(generated["src/schema.ts"]).toContain('"body":"multipart"');
 
     // A form rule replaces the form with variants, and the rules require the body.
@@ -120,7 +120,7 @@ describe("OpenAPI 3.1 descriptions", () => {
     ).files["src/api.ts"];
 
     expect(variants).toMatch(
-      /\* A file or a link\n\s+\*\/\n\s+body: \{\n\s+file: UploadContent;\n\s+\} \| \{\n\s+url: string;\n\s+\};/,
+      /\* A file or a link\n\s+\*\/\n\s+body: \{\n\s+file: FormFile;\n\s+\} \| \{\n\s+url: string;\n\s+\};/,
     );
     expect(variants).toContain("async upload(input: {");
 

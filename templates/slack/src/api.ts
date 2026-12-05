@@ -4,7 +4,7 @@
 //   pnpm --filter @platform/template-generator generate slack
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
-import type { UploadContent } from "./content.ts";
+import type { FormFile } from "./content.ts";
 import type { SlackResult } from "./results.ts";
 import { type SlackProperties, run } from "./run.ts";
 import type { JsonObject, JsonValue } from "./selection.ts";
@@ -9339,7 +9339,7 @@ export class SlackApi extends WorkerEntrypoint<TemplateEnvironment, SlackPropert
         /**
          * File contents via `multipart/form-data`.
          */
-        image?: UploadContent;
+        image?: FormFile;
       };
     } = {},
   ): Promise<

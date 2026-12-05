@@ -244,7 +244,7 @@ export default class Host extends WorkerEntrypoint<TestEnvironment> {
           issueIdOrKey: "WF-1",
           body: {
             file: [
-              { mimeType: "text/plain", text: "Grüße ✓" },
+              { mimeType: "text/plain", text: "Grüße ✓", name: "Grüße an Jürgen.txt" },
               {
                 mimeType: "application/octet-stream",
                 base64: url.searchParams.get("base64") ?? "",

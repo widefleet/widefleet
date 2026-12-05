@@ -4,7 +4,7 @@
 //   pnpm --filter @platform/template-generator generate notion
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
-import type { UploadContent } from "./content.ts";
+import type { FormFile } from "./content.ts";
 import type { NotionResult } from "./results.ts";
 import { type NotionProperties, run } from "./run.ts";
 import type { JsonObject, JsonValue } from "./selection.ts";
@@ -10863,7 +10863,7 @@ export class NotionApi extends WorkerEntrypoint<TemplateEnvironment, NotionPrope
       /**
        * The file's bytes, or one part of them for a multi-part upload.
        */
-      file: UploadContent;
+      file: FormFile;
       /**
        * For a multi-part upload, the number of this part, an integer from 1 to 1,000.
        */
@@ -15717,7 +15717,7 @@ export class NotionApi extends WorkerEntrypoint<TemplateEnvironment, NotionPrope
       /**
        * The skill directory as a gzip-compressed tar archive, up to 20 MiB.
        */
-      file: UploadContent;
+      file: FormFile;
     };
   }): Promise<
     NotionResult<{

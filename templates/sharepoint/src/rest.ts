@@ -41,22 +41,32 @@ const scalar = z.union([z.string(), z.number(), z.boolean()]);
 
 const text = scalar.transform(String);
 
-// A file a multipart form uploads: text, sent as UTF-8, or bytes as base64.
+// File content: text, sent as UTF-8, or bytes as base64.
+const textFile = z.strictObject({ mimeType: z.string().min(1), text: z.string() });
+
+const bytesFile = z.strictObject({ mimeType: z.string().min(1), base64: z.base64() });
+
+const contentOf = (file: z.infer<typeof textFile> | z.infer<typeof bytesFile>) =>
+  "text" in file
+    ? file.text
+    : Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+
+// A file sent as the request's body.
 const upload = z
+  .union([textFile, bytesFile])
+  .transform((file) => new Blob([contentOf(file)], { type: file.mimeType }));
+
+// A file a multipart form uploads, under its name when it has one. An empty
+// name goes as none: a part with an empty file name reads as a text field.
+const formFile = z
   .union([
-    z.strictObject({ mimeType: z.string().min(1), text: z.string() }),
-    z.strictObject({ mimeType: z.string().min(1), base64: z.base64() }),
+    textFile.extend({ name: z.string().optional() }),
+    bytesFile.extend({ name: z.string().optional() }),
   ])
-  .transform(
-    (file) =>
-      new Blob(
-        [
-          "text" in file
-            ? file.text
-            : Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0)),
-        ],
-        { type: file.mimeType },
-      ),
+  .transform(({ name, ...file }) =>
+    name
+      ? new File([contentOf(file)], name, { type: file.mimeType })
+      : new Blob([contentOf(file)], { type: file.mimeType }),
   );
 
 // An object a multipart form sends as a JSON part, as OpenAPI's default encoding does.
@@ -198,7 +208,7 @@ export const restRequest = (
       method,
       operation,
       body,
-      z.union([text, upload, jsonPart]),
+      z.union([text, formFile, jsonPart]),
       "values, lists, files and objects",
     ))
       form.append(name, item);
