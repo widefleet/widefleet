@@ -299,14 +299,14 @@ impl AssetIgnore {
     /// runtime reads the root `_headers` and `_redirects` from the manifest as rules and
     /// never serves them, as Wrangler reads them as configuration.
     fn excludes(&self, name: &str, directory: bool) -> bool {
-        !matches!(name, "_headers" | "_redirects")
+        (directory || !matches!(name, "_headers" | "_redirects"))
             && self.rules.matched(name, directory).is_ignore()
     }
 
-    /// Like Wrangler, refuse to publish a Pages worker unless `.assetsignore` exists and
-    /// therefore states which files are meant to be public.
+    /// Like Wrangler, refuse to publish a Pages worker, or a copy such as `_worker.js.bak`,
+    /// unless `.assetsignore` exists and therefore states which files are meant to be public.
     fn check_worker(&self, name: &str) -> Result<()> {
-        if !self.file && (name == "_worker.js" || name.starts_with("_worker.js/")) {
+        if !self.file && name.starts_with("_worker.js") {
             return Err(Error::invalid(
                 "Refusing to publish _worker.js as a static asset because it could expose server code. Remove it, or add a .assetsignore file that lists _worker.js; an empty .assetsignore publishes it".into(),
             ));
@@ -1341,6 +1341,12 @@ mod tests {
             b"\n_worker.js\n_routes.json\n_headers\n_redirects",
         )?;
         assert_eq!(manifest_names(root)?, ["/_headers", "/app.js"]);
+
+        // Only the root rule files are kept, not directories of the same name.
+        std::fs::remove_file(root.join("_headers"))?;
+        std::fs::create_dir(root.join("_headers"))?;
+        std::fs::write(root.join("_headers/private.txt"), b"private")?;
+        assert_eq!(manifest_names(root)?, ["/app.js"]);
         Ok(())
     }
 
@@ -1398,6 +1404,10 @@ mod tests {
         assert!(collect_assets(root).is_err());
         std::fs::write(root.join(".assetsignore"), b"")?;
         assert_eq!(manifest_names(root)?, ["/_worker.js/index.js"]);
+        std::fs::remove_file(root.join(".assetsignore"))?;
+        std::fs::remove_dir_all(root.join("_worker.js"))?;
+        std::fs::write(root.join("_worker.js.bak"), b"server")?;
+        assert!(collect_assets(root).is_err());
         Ok(())
     }
 
