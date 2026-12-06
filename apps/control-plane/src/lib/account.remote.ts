@@ -1,5 +1,4 @@
 import { command, query, getRequestEvent } from "$app/server";
-import { error } from "@sveltejs/kit";
 import { assistantConnectionInput, organizationSelection } from "@platform/contracts";
 import { InvalidOperation } from "#server/errors";
 import { commandContext, remoteContext } from "#server/remote-support";
@@ -29,8 +28,8 @@ export const disconnectAssistantConnection = command(
     try {
       await disconnectAssistant(runtime, principal, id);
     } catch (cause) {
-      if (cause instanceof InvalidOperation) error(404, cause.message);
-      throw cause;
+      // Already disconnected, for example from the CLI: the refreshed list shows it is gone.
+      if (!(cause instanceof InvalidOperation)) throw cause;
     }
 
     await getAssistantConnections(selection).refresh();

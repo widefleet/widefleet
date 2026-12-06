@@ -6,7 +6,7 @@ import type { Principal } from "./identity.ts";
 import type { Runtime } from "./runtime.ts";
 import { readOrganizationSlug } from "./organization.ts";
 import { workspacePath } from "../workspace-path.ts";
-import { mcpSubject } from "./mcp-cli-login.ts";
+import { mcpSubjects } from "./mcp-cli-login.ts";
 import { InvalidOperation } from "./errors.ts";
 
 export const readCompanyAccount = async (
@@ -52,9 +52,9 @@ export const readSettingsAccount = async (
   platformUrl: runtime.configuration.PLATFORM_URL,
 });
 
-// The issuer and subject the person's MCP authorizations in this organization are kept under.
-const assistantSubject = (runtime: Runtime, principal: Principal) =>
-  mcpSubject(
+// The issuers and subjects the person's MCP authorizations in this organization are kept under.
+const assistantSubjects = (runtime: Runtime, principal: Principal) =>
+  mcpSubjects(
     runtime.database.db,
     runtime.configuration,
     runtime.settings,
@@ -63,24 +63,20 @@ const assistantSubject = (runtime: Runtime, principal: Principal) =>
   );
 
 // The AI assistants the person connected to this organization over MCP.
-export const readAssistantConnections = async (runtime: Runtime, principal: Principal) => {
-  const subject = await assistantSubject(runtime, principal);
-
-  return subject
-    ? runtime.settings.mcpConnections(principal.application.organizationId, subject)
-    : [];
-};
+export const readAssistantConnections = async (runtime: Runtime, principal: Principal) =>
+  (
+    await Promise.all(
+      (await assistantSubjects(runtime, principal)).map((person) =>
+        runtime.settings.mcpConnections(principal.application.organizationId, person),
+      ),
+    )
+  ).flat();
 
 // The runtime only revokes a connection the person could see listed.
 export const disconnectAssistant = async (runtime: Runtime, principal: Principal, id: string) => {
-  const subject = await assistantSubject(runtime, principal);
+  for (const person of await assistantSubjects(runtime, principal))
+    if (await runtime.settings.disconnectMcp(principal.application.organizationId, person, id))
+      return;
 
-  if (
-    !subject ||
-    !(await runtime.settings.disconnectMcp(principal.application.organizationId, subject, id))
-  )
-    throw new InvalidOperation({
-      code: "NOT_FOUND",
-      message: "This AI assistant is not connected.",
-    });
+  throw new InvalidOperation({ code: "NOT_FOUND", message: "This AI assistant is not connected." });
 };

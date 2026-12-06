@@ -14,8 +14,11 @@ import type { ParentEnvironment } from "./types.ts";
 
 const grantPrefix = "grant:";
 
-// A disconnected grant's marker, kept beside its owner's grants so every check reads it current.
-const revokedPrefix = "revoked:";
+// Facts about a grant the library does not store, such as its disconnection, kept beside its
+// owner's grants so every check reads them current.
+const markPrefix = "mark:";
+
+export type GrantMark = "revoked" | "source";
 
 // Set once per owner and never removed, so grants deleted from KV can never be
 // imported again.
@@ -135,11 +138,11 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
     return this.ctx.storage.list<Entry>(range);
   }
 
-  // Grants and revocation markers, which the alarm deletes once they expire.
+  // Grants and their marks, which the alarm deletes once they expire.
   private async expiring() {
     return [
       ...(await this.entries()).entries(),
-      ...(await this.entries({ prefix: revokedPrefix })).entries(),
+      ...(await this.entries({ prefix: markPrefix })).entries(),
     ];
   }
 
@@ -175,7 +178,8 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
     await this.load(owner);
 
     // A refresh that read the grant before it was disconnected must not write it back.
-    if (await this.revoked(owner, name)) throw new Error("OAuth grant was disconnected");
+    if ((await this.marked(owner, name, "revoked")) !== null)
+      throw new Error("OAuth grant was disconnected");
     await this.ctx.storage.put(name, entry);
     await this.schedule();
   }
@@ -187,21 +191,21 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
     await this.schedule();
   }
 
-  async revoke(owner: string, name: string, expiration: number) {
+  async mark(owner: string, name: string, mark: GrantMark, value: string, expiration: number) {
     this.owned(owner, name);
-    await this.ctx.storage.put<Entry>(`${revokedPrefix}${name}`, {
-      value: "",
+    await this.ctx.storage.put<Entry>(`${markPrefix}${mark}:${name}`, {
+      value,
       expiration,
       metadata: undefined,
     });
     await this.schedule();
   }
 
-  async revoked(owner: string, name: string) {
+  async marked(owner: string, name: string, mark: GrantMark) {
     this.owned(owner, name);
-    const entry = await this.ctx.storage.get<Entry>(`${revokedPrefix}${name}`);
+    const entry = await this.ctx.storage.get<Entry>(`${markPrefix}${mark}:${name}`);
 
-    return entry !== undefined && !expired(entry);
+    return entry && !expired(entry) ? entry.value : null;
   }
 
   async list(owner: string, options: { limit: number; cursor: string | undefined }) {
@@ -284,22 +288,24 @@ const grantObject = (environment: ParentEnvironment) => {
 };
 
 /**
- * Marks disconnected grants. Hosted runtimes keep the marker in the owner's object, which every
- * location reads current; celld's KV is never stale.
+ * Marks grants, for example as disconnected. Hosted runtimes keep marks in the owner's object,
+ * which every location reads current; celld's KV is never stale.
  */
-export const mcpGrantRevocations = (environment: ParentEnvironment) => {
+export const mcpGrantMarks = (environment: ParentEnvironment) => {
   const object = grantObject(environment);
-  const key = (owner: string, grantId: string) => `mcp/revoked/${owner}/${grantId}`;
+
+  const key = (owner: string, grantId: string, mark: GrantMark) =>
+    `mcp/${mark}/${owner}/${grantId}`;
 
   return {
-    revoke: async (owner: string, grantId: string, ttl: number) =>
+    put: async (owner: string, grantId: string, mark: GrantMark, value: string, ttl: number) =>
       object
-        ? object(owner).revoke(owner, `${grantPrefix}${owner}:${grantId}`, now() + ttl)
-        : environment.AUTH_CONFIG.put(key(owner, grantId), "", { expirationTtl: ttl }),
-    revoked: async (owner: string, grantId: string) =>
+        ? object(owner).mark(owner, `${grantPrefix}${owner}:${grantId}`, mark, value, now() + ttl)
+        : environment.AUTH_CONFIG.put(key(owner, grantId, mark), value, { expirationTtl: ttl }),
+    get: async (owner: string, grantId: string, mark: GrantMark) =>
       object
-        ? object(owner).revoked(owner, `${grantPrefix}${owner}:${grantId}`)
-        : (await environment.AUTH_CONFIG.get(key(owner, grantId))) !== null,
+        ? object(owner).marked(owner, `${grantPrefix}${owner}:${grantId}`, mark)
+        : environment.AUTH_CONFIG.get(key(owner, grantId, mark)),
   };
 };
 

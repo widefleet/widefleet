@@ -22,7 +22,7 @@
     getAssistantConnections({ organizationId: workspace.organizationId }),
   );
 
-  const dates = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
+  const dates = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
   let disconnecting = $state<string | null>(null);
 
@@ -121,11 +121,16 @@
         <ul class="divide-y">
           {#each listed as connection (connection.id)}
             {@const name = connection.client ?? "Unnamed assistant"}
+            <!-- Same-named assistants differ by the ID the CLI lists. -->
+            {@const shared = listed.some(
+              (other) => other.id !== connection.id && other.client === connection.client,
+            )}
             <li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
               <div class="min-w-0">
                 <p class="text-sm font-medium wrap-anywhere">{name}</p>
                 <p class="text-muted-foreground text-xs">
-                  Connected {dates.format(new Date(connection.connectedAt))}
+                  Connected {dates.format(new Date(connection.connectedAt))}{#if shared}
+                    · ID <span class="font-mono">{connection.id}</span>{/if}
                 </p>
               </div>
               <Button
@@ -133,7 +138,9 @@
                 size="sm"
                 disabled={disconnecting !== null}
                 onclick={() => disconnect(connection)}
-                >Disconnect<span class="sr-only"> {name}</span></Button
+                >Disconnect<span class="sr-only">
+                  {name}{shared ? ` ${connection.id}` : ""}</span
+                ></Button
               >
             </li>
           {/each}

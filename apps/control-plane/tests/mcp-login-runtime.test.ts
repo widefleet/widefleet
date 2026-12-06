@@ -112,7 +112,7 @@ describe("MCP OAuth in the data plane", () => {
         import {verifyMcpToken} from './src/mcp-authorization.ts';
         import {manageAuthConfiguration} from '@platform/auth-proxy/worker';
         import {mcpOAuthStorage} from './src/mcp-grants.ts';
-        import {revokeMcpGrant} from './src/mcp-oauth.ts';
+        import {manageMcpConnections} from './src/mcp-connections.ts';
         import {McpGrants} from './src/mcp-grants.ts';
         // Recreates an owner without the grant store, as before it existed.
         export class TestGrants extends McpGrants {
@@ -167,15 +167,12 @@ describe("MCP OAuth in the data plane", () => {
               }),env,ctx);
               return Response.json({status:result.status,reads,cancelled});
             }
-            if(url.pathname==='/fixture/disconnect') {
-              await revokeMcpGrant(env,url.searchParams.get('owner'),url.searchParams.get('grant'));
-              return new Response(null,{status:204});
-            }
             if(url.pathname==='/fixture/identity') {
               try{return Response.json(await verifyMcpToken(env,request.headers.get('authorization')?.slice(7)??'',url.searchParams.get('resource')??env.WIDEFLEET_MCP_ORIGIN+'/mcp'));}
               catch{return new Response('Unauthorized',{status:401});}
             }
             url.pathname='/.well-known/widefleet/auth/'+url.pathname.slice('/fixture/'.length);
+            if(url.pathname.startsWith('/.well-known/widefleet/auth/mcp/connections')) return manageMcpConnections(new Request(url,request),env);
             return manageAuthConfiguration(new Request(url,request),env);
           }
           return await mcpLoginRequest(request,env,ctx) ?? new Response('Not found',{status:404});
@@ -1146,10 +1143,44 @@ describe("MCP OAuth in the data plane", () => {
         body: value,
       });
 
+    // The account page asks as the person the MCP sign-in verified.
+    const { mcp } = z
+      .object({
+        mcp: z.object({ identity: z.object({ issuer: z.string(), subject: z.string() }) }),
+      })
+      .parse(
+        await (
+          await send("/fixture/identity", {
+            headers: { authorization: `Bearer ${connection.access_token}` },
+          })
+        ).json(),
+      );
+
+    const person = { organizationId: "company", ...mcp.identity };
+
+    const listed = async () =>
+      z
+        .object({ connections: z.array(z.object({ id: z.string() })) })
+        .parse(
+          await (
+            await send("/fixture/mcp/connections", {
+              method: "POST",
+              body: JSON.stringify(person),
+            })
+          ).json(),
+        )
+        .connections.map(({ id }) => id);
+
+    expect(await listed()).toContain(grantId);
+
     expect(
-      (await send(`/fixture/disconnect?owner=${encodeURIComponent(owner)}&grant=${grantId}`))
-        .status,
-    ).toBe(204);
+      await (
+        await send("/fixture/mcp/connections/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ ...person, id: grantId }),
+        })
+      ).json(),
+    ).toEqual({ disconnected: true });
 
     // The refresh read the grant before the disconnect and writes it and its token afterwards.
     expect(
@@ -1173,6 +1204,7 @@ describe("MCP OAuth in the data plane", () => {
       ).status,
     ).toBe(401);
     expect((await refreshWith(connection.client, connection.refresh_token)).status).toBe(400);
+    expect(await listed()).not.toContain(grantId);
   });
 
   it("issues tokens from a current authorization without contacting the provider", async () => {

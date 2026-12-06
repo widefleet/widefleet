@@ -7,7 +7,7 @@ import {
 } from "@platform/contracts";
 import type { GrantSummary } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
-import { findMcpOrganization } from "./mcp-organization.ts";
+import { findMcpOrganization, readMcpConfiguration } from "./mcp-organization.ts";
 import { mcpOAuthStorage } from "./mcp-grants.ts";
 import {
   mcpAuthorizationServer,
@@ -33,13 +33,16 @@ const person = z.strictObject({
  * disconnects for them. Grants are kept here, so the control plane asks instead of copying them.
  */
 export const manageMcpConnections = async (request: Request, environment: ParentEnvironment) => {
-  const { oauth } = mcpAuthorizationServer(environment);
-
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const path = new URL(request.url).pathname;
   const disconnect = path === `${mcpConnectionsPath}/disconnect`;
 
   if (path !== mcpConnectionsPath && !disconnect) return new Response(null, { status: 404 });
+
+  // A runtime without an MCP address has no MCP connections.
+  if (!readMcpConfiguration(environment))
+    return Response.json(disconnect ? { disconnected: false } : { connections: [] });
+  const { oauth } = mcpAuthorizationServer(environment);
   const input = person.extend(assistantConnectionInput.partial().shape).parse(await request.json());
   const owner = mcpGrantOwner(input.organizationId, input.subject);
   const configuration = await findMcpOrganization(environment, input.organizationId);

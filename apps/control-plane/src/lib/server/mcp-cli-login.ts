@@ -78,10 +78,10 @@ export const mcpAccount = async (
 };
 
 /**
- * The issuer and subject under which a Widefleet user's MCP authorizations in an organization are
- * kept: the reverse of `mcpAccount`.
+ * The issuers and subjects under which a Widefleet user's MCP authorizations in an organization
+ * are kept: each one `mcpAccount` maps back to this user.
  */
-export const mcpSubject = async (
+export const mcpSubjects = async (
   database: DatabaseExecutor,
   configuration: Pick<Configuration, "PLATFORM_URL">,
   settings: Pick<CliLoginSettings, "resolve">,
@@ -90,28 +90,30 @@ export const mcpSubject = async (
 ) => {
   const { identity, sso } = await settings.resolve(organizationId);
 
-  if (!identity) return { issuer: `${configuration.PLATFORM_URL}/api/auth`, subject: userId };
+  if (!identity) return [{ issuer: `${configuration.PLATFORM_URL}/api/auth`, subject: userId }];
 
-  if (!sso) return null;
+  if (!sso) return [];
 
   const linked = await database
     .select({ accountId: account.accountId })
     .from(account)
     .where(and(eq(account.providerId, sso.providerId), eq(account.userId, userId)));
 
-  const accountId = linked.length === 1 ? linked[0]?.accountId : undefined;
+  const owned = await Promise.all(
+    linked.map(async ({ accountId }) => {
+      const owners = await database
+        .select({ userId: account.userId })
+        .from(account)
+        .where(and(eq(account.providerId, sso.providerId), eq(account.accountId, accountId)));
 
-  if (accountId === undefined) return null;
+      // A subject linked to several users is nobody's, as in `mcpAccount`.
+      return owners.length === 1 && owners[0]?.userId === userId
+        ? [{ issuer: providerIssuer(identity.provider), subject: accountId }]
+        : [];
+    }),
+  );
 
-  // `mcpAccount` admits this subject only as one user; anything else is not theirs to see.
-  const owners = await database
-    .select({ userId: account.userId })
-    .from(account)
-    .where(and(eq(account.providerId, sso.providerId), eq(account.accountId, accountId)));
-
-  return owners.length === 1 && owners[0]?.userId === userId
-    ? { issuer: providerIssuer(identity.provider), subject: accountId }
-    : null;
+  return owned.flat();
 };
 
 // Signs a CLI in as the user behind an MCP authorization. The MCP server signs a
