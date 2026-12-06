@@ -1,5 +1,6 @@
 <script lang="ts">
   import AuthLayout from "@platform/ui/auth-layout";
+  import ClientLogos from "./ClientLogos.svelte";
   import Connect from "./Connect.svelte";
   import ConnectOrganization from "./ConnectOrganization.svelte";
   import Unavailable from "./Unavailable.svelte";
@@ -29,6 +30,9 @@
   </head>
   <body>
     <AuthLayout homeHref={null}>
+      {#if page.kind === "connect" || page.kind === "organization"}
+        <ClientLogos name={page.clientName} logo={page.clientLogo} />
+      {/if}
       <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">{title}</h1>
       {#if page.kind === "connect"}<Connect {page} />
       {:else if page.kind === "organization"}<ConnectOrganization {page} />

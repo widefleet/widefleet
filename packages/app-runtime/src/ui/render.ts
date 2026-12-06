@@ -14,7 +14,7 @@ export const mcpPage = (page: McpPage, headers = new Headers(), status = 200) =>
   headers.set(
     "content-security-policy",
     // form-action also constrains redirects. OAuth validates provider and client destinations.
-    `default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
+    `default-src 'none'; img-src data: https:; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
   );
 
   return new Response(`<!doctype html>${body}`, { status, headers });

@@ -8,16 +8,18 @@
 
   // A known organization is the likely choice; otherwise the email continues.
   const known = $derived(page.accounts.length + page.organizations.length > 0);
+
+  // "Claude Code (plugin:…)" → the name people know, and the technical part shown quietly.
+  const [clientName, clientDetail] = $derived(page.clientName.split(/ \((.*)\)$/));
 </script>
 
 <p class="text-muted-foreground mt-3 text-sm leading-relaxed wrap-anywhere">
-  <strong class="text-foreground">{page.clientName}</strong> will be able to use the app services available
-  to your account.
+  <strong class="text-foreground">{clientName}</strong> wants to use your apps in Widefleet. It acts as
+  you, with your access.
 </p>
-<p class="text-muted-foreground mt-3 text-xs leading-relaxed wrap-anywhere">
-  Connecting to <strong class="text-foreground">{page.redirectHost}</strong>.
-  {#if page.redirectIsLoopback}A local application on your device will receive this connection.{/if}
-</p>
+{#if clientDetail}<p class="text-muted-foreground mt-1 text-xs wrap-anywhere">
+    {clientDetail}
+  </p>{/if}
 {#snippet organization(id: string, name: string, detail: string, primary: boolean)}
   <Button
     type="submit"
@@ -86,3 +88,7 @@
     >Cancel</Button
   >
 </form>
+<p class="text-muted-foreground mt-6 border-t pt-4 text-xs leading-relaxed wrap-anywhere">
+  {#if page.redirectIsLoopback}Afterwards you return to {clientName} on this computer.
+  {:else}Afterwards you return to <strong class="text-foreground">{page.redirectHost}</strong>.{/if}
+</p>
