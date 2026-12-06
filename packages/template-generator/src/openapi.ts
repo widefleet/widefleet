@@ -686,6 +686,16 @@ export const generateOpenapi = (
       : null;
   };
 
+  // `string` itself, or a named type of any string, such as Notion's IDs.
+  const anyString = (type: string) => {
+    const named = schemas[takenTypes.get(type) ?? ""];
+
+    return (
+      type === "string" ||
+      (named?.type === "string" && !named.enum && !named.nullable && named.format !== "binary")
+    );
+  };
+
   // Parentheses for a union or intersection inside another type. Unions inside
   // an object type's fields or quoted values need none.
   const wrap = (type: string) =>
@@ -752,16 +762,6 @@ export const generateOpenapi = (
             : members(typeOf(member, indent)),
         ),
       );
-
-      // `string` itself, or a named type of any string, such as Notion's IDs.
-      const anyString = (type: string) => {
-        const named = schemas[takenTypes.get(type) ?? ""];
-
-        return (
-          type === "string" ||
-          (named?.type === "string" && !named.enum && !named.nullable && named.format !== "binary")
-        );
-      };
 
       const widest = [...types].find(anyString);
 
@@ -856,10 +856,19 @@ export const generateOpenapi = (
 
       const named = typed.map(({ type }) => type);
 
+      const all = [...new Set([others, ...named].flatMap(members))];
+      const widest = all.find(anyString);
+
+      // String values, such as a named field's enum, fit any string already.
       const keys =
         others === "JsonValue"
           ? others
-          : [...new Set([others, ...named].flatMap(members))].join(" | ");
+          : all
+              .filter(
+                (type) =>
+                  widest === undefined || anyString(type) || stringValues(type)?.nullable !== false,
+              )
+              .join(" | ");
 
       fields.push(`${indent}  [key: string]: ${keys};`);
     }
