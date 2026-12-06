@@ -16,6 +16,8 @@ const origin = "https://mcp.apps.example.test";
 
 const metadataDocument = "https://tool.example.test/oauth/client.json";
 
+const portDocument = "https://tool.example.test:8443/oauth/client.json";
+
 // A trusted host that redirects to a document served elsewhere.
 const redirectingDocument = "https://trusted.example.test/oauth/client.json";
 
@@ -280,9 +282,9 @@ describe("MCP OAuth in the data plane", () => {
                       })
                     : WorkerResponse.json({ error: "invalid_tenant" }, { status: 400 });
 
-                if (url.href === metadataDocument)
+                if (url.href === metadataDocument || url.href === portDocument)
                   return WorkerResponse.json({
-                    client_id: metadataDocument,
+                    client_id: url.href,
                     client_name: "Example tool",
                     redirect_uris: ["https://client.example.test/callback"],
                     grant_types: ["authorization_code", "refresh_token"],
@@ -904,6 +906,14 @@ describe("MCP OAuth in the data plane", () => {
 
     expect(redirected.status).not.toBe(200);
     expect(await redirected.text()).not.toContain("Trusted tool");
+  });
+
+  it("names the metadata host with its port on an organization's own address", async () => {
+    const auth = await authorize({ client_id: portDocument }, `${origin}/mcp/company`);
+    const page = await (await send(auth.url)).text();
+    expect(page).toContain("Connect to Example company");
+    expect(page).toContain('Details from <strong class="text-foreground">tool.example.test:8443');
+    expect(page).toContain('src="https://tool.example.test:8443/apple-touch-icon.png"');
   });
 
   it("never lets a registered client imitate the metadata host line", async () => {
