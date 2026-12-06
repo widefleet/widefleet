@@ -128,6 +128,15 @@ for (const entry of ["registration", "sign-in"] as const)
       expect(new URL(page.url()).searchParams.get("next")).toBe(
         entry === "registration" ? "/[organization]/apps" : "/[organization]",
       );
+
+      if (entry === "registration") {
+        // Without a company domain, the person's first name suggests the name and address.
+        await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Example's workspace");
+        await expect(page.getByLabel("Web address", { exact: true })).toHaveValue(
+          "examples-workspace",
+        );
+      }
+
       await page.getByLabel("Name", { exact: true }).fill("Example Builders");
       await expect(page.getByLabel("Web address", { exact: true })).toHaveValue("example-builders");
       environment.authControl.available(false);
