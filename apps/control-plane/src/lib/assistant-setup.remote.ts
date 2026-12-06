@@ -2,6 +2,7 @@ import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { getRuntime } from "#server/runtime";
 import { platformServiceOrigin } from "#server/app-sign-in";
+import { hasConnectedAssistant } from "#server/assistant-connection";
 
 // The CLI signs in to this platform when no other one is configured.
 // Keep in sync with `CLOUD` in crates/platform-cli/src/auth/login.rs.
@@ -12,8 +13,10 @@ const pluginMcpUrl = "https://mcp.widefleet.app/mcp";
 
 // What an AI assistant needs to connect to this installation.
 export const getAssistantSetup = query(async () => {
-  if (!getRequestEvent().locals.user) error(401, "Sign in to continue");
-  const { configuration } = await getRuntime();
+  const { user } = getRequestEvent().locals;
+
+  if (!user) error(401, "Sign in to continue");
+  const { configuration, database } = await getRuntime();
   const mcpUrl = `${platformServiceOrigin(configuration, "mcp")}/mcp`;
 
   return {
@@ -27,5 +30,6 @@ export const getAssistantSetup = query(async () => {
     plugin: mcpUrl === pluginMcpUrl,
     // Hosted assistants such as claude.ai connect from their own servers, which cannot reach it.
     local: /(?:^|\.)localhost$/.test(configuration.APP_DOMAIN),
+    connected: await hasConnectedAssistant(database.db, user.id),
   };
 });

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { authClient } from "#lib/auth-client";
-  import { organizationPlaceholder, workspacePath } from "#lib/workspace-path";
   import SocialButton from "@platform/ui/social-button";
   import Feedback from "#shadcn/components/Feedback.svelte";
 
@@ -43,7 +42,7 @@
         newUserCallbackURL:
           register || next.startsWith("/cli-login?")
             ? next
-            : `/organizations?${new URLSearchParams({ next: next === "/" ? workspacePath(organizationPlaceholder, "/apps") : next })}`,
+            : `/organizations?${new URLSearchParams({ next })}`,
         errorCallbackURL: `/sign-in/connect?${new URLSearchParams({ provider, next })}`,
       });
 
