@@ -19,7 +19,7 @@
         alt=""
         data-letter={letter}
         referrerpolicy="no-referrer"
-        class="before:bg-muted before:text-foreground relative size-8 object-contain before:absolute before:inset-[-8px] before:flex before:items-center before:justify-center before:text-lg before:font-semibold before:content-[attr(data-letter)]"
+        class="before:bg-muted before:text-foreground relative size-full object-cover before:absolute before:inset-0 before:flex before:items-center before:justify-center before:text-lg before:font-semibold before:content-[attr(data-letter)]"
       />
     {:else}
       <span class="text-foreground text-lg font-semibold">{letter}</span>
