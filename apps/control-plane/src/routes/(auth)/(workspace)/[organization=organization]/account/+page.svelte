@@ -22,6 +22,9 @@
     getAssistantConnections({ organizationId: workspace.organizationId }),
   );
 
+  // Assistants name themselves when they register, possibly with nothing but spaces.
+  const assistantName = (client: string | null) => client?.trim() || "Unnamed assistant";
+
   const dates = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
   let disconnecting = $state<string | null>(null);
@@ -120,10 +123,10 @@
       {#if listed.length}
         <ul class="divide-y">
           {#each listed as connection (connection.id)}
-            {@const name = connection.client ?? "Unnamed assistant"}
+            {@const name = assistantName(connection.client)}
             <!-- Same-named assistants differ by the ID the CLI lists. -->
             {@const shared = listed.some(
-              (other) => other.id !== connection.id && other.client === connection.client,
+              (other) => other.id !== connection.id && assistantName(other.client) === name,
             )}
             <li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
               <div class="min-w-0">

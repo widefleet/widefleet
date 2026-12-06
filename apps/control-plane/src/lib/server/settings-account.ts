@@ -70,7 +70,13 @@ export const readAssistantConnections = async (runtime: Runtime, principal: Prin
         runtime.settings.mcpConnections(principal.application.organizationId, person),
       ),
     )
-  ).flat();
+  )
+    .flat()
+    // Newest first, so rows keep their place when the list is read again.
+    .toSorted(
+      (left, right) =>
+        right.connectedAt.localeCompare(left.connectedAt) || left.id.localeCompare(right.id),
+    );
 
 // The runtime only revokes a connection the person could see listed.
 export const disconnectAssistant = async (runtime: Runtime, principal: Principal, id: string) => {

@@ -475,7 +475,32 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
       ),
     ).toEqual([{ issuer, subject: entraObjectId }]);
 
-    // A subject linked to more than one user is nobody's; the user's other subjects stay theirs.
+    // Each linked subject that maps back to only this user is theirs.
+    const second = crypto.randomUUID();
+    await environment.database.db.insert(account).values({
+      id: crypto.randomUUID(),
+      accountId: second,
+      providerId,
+      userId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    expect(
+      await mcpSubjects(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        userId,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        { issuer, subject: entraObjectId },
+        { issuer, subject: second },
+      ]),
+    );
+
+    // A subject linked to more than one user is nobody's.
     const other = crypto.randomUUID();
     await environment.database.db.insert(user).values({
       id: other,
@@ -490,25 +515,6 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
       accountId: entraObjectId,
       providerId,
       userId: other,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    expect(
-      await mcpSubjects(
-        environment.database.db,
-        environment.configuration,
-        environment.settings,
-        "widefleet",
-        userId,
-      ),
-    ).toEqual([]);
-
-    const second = crypto.randomUUID();
-    await environment.database.db.insert(account).values({
-      id: crypto.randomUUID(),
-      accountId: second,
-      providerId,
-      userId,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

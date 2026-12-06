@@ -29,7 +29,7 @@ export const disconnectAssistantConnection = command(
       await disconnectAssistant(runtime, principal, id);
     } catch (cause) {
       // Already disconnected, for example from the CLI: the refreshed list shows it is gone.
-      if (!(cause instanceof InvalidOperation)) throw cause;
+      if (!(cause instanceof InvalidOperation && cause.code === "NOT_FOUND")) throw cause;
     }
 
     await getAssistantConnections(selection).refresh();
