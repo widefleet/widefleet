@@ -91,6 +91,9 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
     legacyGrantResource: location.resource,
     scopesSupported: mcpScopes,
     clientRegistrationEndpoint: "/oauth/register",
+    // Clients that publish an HTTPS client ID (Claude Code, Claude) sign in without registering,
+    // and the document at that URL supplies their name and optional logo.
+    clientIdMetadataDocumentEnabled: true,
     allowTokenExchangeGrant: false,
     accessTokenTTL,
     tokenExchangeCallback: async ({ props, grantType, resource }) => {
