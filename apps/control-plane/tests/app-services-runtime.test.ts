@@ -2969,6 +2969,62 @@ export default { async fetch(request, env, ctx) {
       expect(launch.searchParams.get("completion")).toBe(`https://${sourceHost}/orders?id=7`);
       expect(launch.searchParams.get("caller")).toBe("bob");
 
+      // Inside a frame, where sign-in pages refuse to show, the person continues in a new tab.
+      const framed = await open(`${new URL(link).pathname}?user=bob`, {
+        headers: { ...from("/orders?id=7").headers, "sec-fetch-dest": "iframe" },
+      });
+
+      expect(framed.status).toBe(200);
+      expect(framed.headers.get("cache-control")).toBe("no-store");
+      expect(framed.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
+      expect(framed.headers.get("content-security-policy")).toContain("script-src 'nonce-");
+
+      const page = await framed.text();
+
+      const href = (html: string, pattern: RegExp) =>
+        new URL(z.string().parse(pattern.exec(html)?.[1]).replaceAll("&amp;", "&"));
+
+      const newTab = href(page, /href="([^"]+)" target="_blank"/);
+
+      expect(newTab.pathname).toBe(new URL(link).pathname);
+      expect(page).toContain(`href="https://${sourceHost}/orders?id=7"`);
+
+      const continued = await open(`${newTab.pathname}${newTab.search}&user=bob`, {
+        headers: { referer: newTab.href },
+      });
+
+      expect(continued.status, await continued.clone().text()).toBe(303);
+
+      // The new tab ends on its own page instead of opening the app a second time.
+      const ending = new URL(
+        z
+          .string()
+          .parse(new URL(continued.headers.get("location") ?? "").searchParams.get("completion")),
+      );
+
+      expect(ending.origin).toBe(`https://${sourceHost}`);
+      expect(ending.pathname).toBe(new URL(link).pathname);
+      expect(ending.searchParams.get("return")).toBe("/orders?id=7");
+
+      const ended = (query = "") => open(`${ending.pathname}${ending.search}${query}`);
+
+      expect(await (await ended()).text()).toContain("Account connected");
+      expect(await (await ended("&connectionError=access")).text()).toContain("don't have access");
+
+      const failed = await (await ended("&connectionError=failed")).text();
+      const retry = href(failed, /href="([^"]+)"/);
+
+      expect(failed).toContain("Connecting didn't finish");
+      expect(retry.searchParams.has("done")).toBe(false);
+      expect(retry.searchParams.has("connectionError")).toBe(false);
+      expect(retry.searchParams.get("for")).toBe(newTab.searchParams.get("for"));
+
+      // A new tab signed in as someone else, here the default user, does not connect them instead.
+      const mismatched = await open(`${newTab.pathname}${newTab.search}`);
+
+      expect(mismatched.status).toBe(200);
+      expect(await mismatched.text()).toContain("Signed in with another account");
+
       const landed = await open(
         `${launch.pathname}${launch.search}&user=bob&host=${connectorHost}`,
       );
