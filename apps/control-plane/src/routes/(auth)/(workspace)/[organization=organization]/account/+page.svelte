@@ -1,6 +1,13 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { getCompanyAccount } from "#lib/account.remote";
+  import {
+    disconnectAssistantConnection,
+    getAssistantConnections,
+    getCompanyAccount,
+  } from "#lib/account.remote";
+  import { failureMessage } from "#lib/sso-setup.svelte";
+  import { toast } from "@platform/ui/sonner";
+  import Plus from "@lucide/svelte/icons/plus";
   import { authClient } from "#lib/auth-client";
   import PageHeading from "#shadcn/components/PageHeading.svelte";
   import Feedback from "#shadcn/components/Feedback.svelte";
@@ -10,6 +17,31 @@
   const workspace = getWorkspaceContext();
 
   const account = $derived(await getCompanyAccount({ organizationId: workspace.organizationId }));
+
+  const connections = $derived(
+    await getAssistantConnections({ organizationId: workspace.organizationId }),
+  );
+
+  const dates = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
+
+  let disconnecting = $state<string | null>(null);
+
+  const disconnect = async (connection: (typeof connections)[number]) => {
+    disconnecting = connection.id;
+
+    try {
+      await disconnectAssistantConnection({
+        organizationId: workspace.organizationId,
+        id: connection.id,
+      });
+    } catch (cause) {
+      toast.error(`Could not disconnect ${connection.client ?? "the assistant"}.`, {
+        description: failureMessage(cause, "Try again."),
+      });
+    } finally {
+      disconnecting = null;
+    }
+  };
 
   let busy = $state(false);
 
@@ -73,6 +105,40 @@
     {:else}
       <p class="text-muted-foreground text-sm">
         Your organization has not configured company sign-in.
+      </p>
+    {/if}
+  </section>
+  <section aria-labelledby="assistants-heading" class="space-y-4 rounded-xl border p-5">
+    <div class="flex items-center justify-between gap-4">
+      <h2 id="assistants-heading" class="font-medium">AI assistants</h2>
+      <Button href={workspace.path("/assistant")} variant="outline" size="sm"
+        ><Plus />Connect</Button
+      >
+    </div>
+    {#if connections.length}
+      <ul class="divide-y">
+        {#each connections as connection (connection.id)}
+          {@const name = connection.client ?? "Unnamed assistant"}
+          <li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+            <div class="min-w-0">
+              <p class="text-sm font-medium wrap-anywhere">{name}</p>
+              <p class="text-muted-foreground text-xs">
+                Connected {dates.format(connection.connectedAt)}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={disconnecting === connection.id}
+              onclick={() => disconnect(connection)}
+              >Disconnect<span class="sr-only"> {name}</span></Button
+            >
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="text-muted-foreground text-sm">
+        Connect the AI assistant you use, so it can work with the apps of this organization.
       </p>
     {/if}
   </section>

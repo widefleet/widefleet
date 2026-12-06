@@ -4,6 +4,7 @@ import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { issuer } from "@platform/auth-proxy/identity";
 import { decodeMcpLogin, mcpLoginKey } from "@platform/auth-proxy/mcp-login";
 import { mcpClaims, mcpScopes, organizationIdentifier } from "@platform/contracts";
+import { base64url } from "jose";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import {
@@ -20,6 +21,11 @@ export const mcpGrant = z.object({
   provider: z.enum(["google", "microsoft"]).optional(),
   credential: companyCredential,
 });
+
+// Scopes the library's grant owner to the company, including for providers that issue the
+// same subject in more than one customer organization.
+export const mcpGrantOwner = (organizationId: string, subject: string) =>
+  base64url.encode(new TextEncoder().encode(JSON.stringify([organizationId, subject])));
 
 export const mcpAccess = mcpClaims.shape.mcp.extend({
   version: z.string(),

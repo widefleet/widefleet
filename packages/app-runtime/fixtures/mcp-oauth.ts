@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { encodeMcpLogin, mcpLoginKey, mcpSlugKey } from "@platform/auth-proxy/mcp-login";
 import { appAccessSnapshot } from "@platform/contracts";
-import { mcpAuthorizationServer, readMcpOrganization } from "../src/mcp-oauth.ts";
+import { mcpAuthorizationServer, mcpGrantOwner, readMcpOrganization } from "../src/mcp-oauth.ts";
 import { mcpLoginRequest } from "../src/mcp-login.ts";
 import { refreshServiceIndex } from "../src/service-index.ts";
 import type { ParentEnvironment } from "../src/types.ts";
@@ -50,16 +50,8 @@ export const mcpFixture = async (
     return Response.json(true);
   }
 
-  if (!["/mcp-issue", "/mcp-revoke", "/mcp-sign-in"].includes(path)) return null;
+  if (!["/mcp-issue", "/mcp-sign-in"].includes(path)) return null;
   const { server, storage, oauth, issuer, resource } = mcpAuthorizationServer(environment);
-
-  if (path === "/mcp-revoke") {
-    const { token } = z.object({ token: z.string() }).parse(await request.json());
-    const [user, grant] = token.split(":");
-    await oauth.revokeGrant(z.string().parse(grant), z.string().parse(user));
-
-    return Response.json(true);
-  }
 
   const configuration = await readMcpOrganization(environment, "widefleet");
 
@@ -117,7 +109,7 @@ export const mcpFixture = async (
 
   const { redirectTo } = await oauth.completeAuthorization({
     request: original,
-    userId: input.subject,
+    userId: mcpGrantOwner("widefleet", input.subject),
     scope: ["mcp:services"],
     metadata: {},
     props: {

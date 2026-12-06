@@ -77,6 +77,27 @@ export const mcpAccount = async (
   return users.length === 1 ? (users[0]?.userId ?? null) : null;
 };
 
+/** The subject under which a Widefleet user's MCP authorizations in an organization are kept. */
+export const mcpSubject = async (
+  database: DatabaseExecutor,
+  settings: Pick<CliLoginSettings, "resolve">,
+  organizationId: string,
+  userId: string,
+) => {
+  const { identity, sso } = await settings.resolve(organizationId);
+
+  if (!identity) return userId;
+
+  if (!sso) return null;
+
+  const linked = await database
+    .select({ accountId: account.accountId })
+    .from(account)
+    .where(and(eq(account.providerId, sso.providerId), eq(account.userId, userId)));
+
+  return linked.length === 1 ? (linked[0]?.accountId ?? null) : null;
+};
+
 // Signs a CLI in as the user behind an MCP authorization. The MCP server signs a
 // short-lived code; the edge verifies it here and this approves the CLI's own
 // device request, so token issuance stays on the normal device grant.

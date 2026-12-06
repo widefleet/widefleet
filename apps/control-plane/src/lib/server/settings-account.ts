@@ -6,6 +6,7 @@ import type { Principal } from "./identity.ts";
 import type { Runtime } from "./runtime.ts";
 import { readOrganizationSlug } from "./organization.ts";
 import { workspacePath } from "../workspace-path.ts";
+import { mcpSubject } from "./mcp-cli-login.ts";
 
 export const readCompanyAccount = async (
   runtime: Runtime,
@@ -49,3 +50,28 @@ export const readSettingsAccount = async (
   emailSignIn: runtime.emailSignIn,
   platformUrl: runtime.configuration.PLATFORM_URL,
 });
+
+// The subject the person's MCP authorizations in this organization are kept under.
+const assistantSubject = (runtime: Runtime, principal: Principal) =>
+  mcpSubject(
+    runtime.database.db,
+    runtime.settings,
+    principal.application.organizationId,
+    principal.id,
+  );
+
+// The AI assistants the person connected to this organization over MCP.
+export const readAssistantConnections = async (runtime: Runtime, principal: Principal) => {
+  const subject = await assistantSubject(runtime, principal);
+
+  return subject
+    ? runtime.settings.mcpConnections(principal.application.organizationId, subject)
+    : [];
+};
+
+export const disconnectAssistant = async (runtime: Runtime, principal: Principal, id: string) => {
+  const subject = await assistantSubject(runtime, principal);
+
+  if (subject)
+    await runtime.settings.disconnectMcp(principal.application.organizationId, subject, id);
+};

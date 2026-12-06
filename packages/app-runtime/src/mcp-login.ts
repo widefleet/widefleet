@@ -17,6 +17,7 @@ import {
 import {
   mcpAuthorizationServer,
   mcpGrant,
+  mcpGrantOwner,
   readMcpLogin,
   readMcpOrganization,
 } from "./mcp-oauth.ts";
@@ -129,17 +130,9 @@ const complete = async (
 ) => {
   const { oauth } = mcpAuthorizationServer(environment);
 
-  // Scope the library's grant owner to the company, including for providers that
-  // issue the same subject in more than one customer organization.
-  const userId = base64url.encode(
-    new TextEncoder().encode(
-      JSON.stringify([grant.organizationId, grant.credential.authorization.identity.id]),
-    ),
-  );
-
   const result = await oauth.completeAuthorization({
     request,
-    userId,
+    userId: mcpGrantOwner(grant.organizationId, grant.credential.authorization.identity.id),
     scope: ["mcp:services"],
     metadata: {},
     props: grant,

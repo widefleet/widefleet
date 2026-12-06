@@ -810,6 +810,11 @@ export const createSettingsService = (
     // The edge also holds the key with which the runtime signs app directory requests.
     verifyDirectory: async (organizationId: string, statement: string) =>
       (await appSignIn(organizationId)?.verifyDirectory(statement)) ?? null,
+    // The runtime keeps MCP grants, so it lists and revokes a person's connections.
+    mcpConnections: async (organizationId: string, subject: string) =>
+      (await appSignIn(organizationId)?.mcpConnections(subject)) ?? [],
+    disconnectMcp: async (organizationId: string, subject: string, id: string) =>
+      appSignIn(organizationId)?.disconnectMcp(subject, id),
 
     inspect: installed.inspect,
     createOwner: async (input: z.infer<typeof setupOwner>, bootstrapPending = false) => {

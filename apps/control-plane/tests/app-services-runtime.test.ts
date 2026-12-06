@@ -25,6 +25,7 @@ import {
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { verifyMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpManagementAnswer, verifyMcpManagement } from "@platform/auth-proxy/mcp-management";
+import { mcpConnection } from "@platform/auth-proxy/mcp-connections";
 import { verifyAppDirectory } from "@platform/auth-proxy/app-directory";
 import { runtimeIdentity } from "./runtime-identity.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
@@ -247,7 +248,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
           }
         | { count: number }
         | { app: string | null }
-        | { token: string }
+        | { organizationId: string; subject: string; id?: string }
         | { key: string; value: string }
         | { configuration: string }
         | z.infer<typeof runtimeRekeyInput>,
@@ -476,6 +477,7 @@ export default { async fetch(request, env, ctx) {
     }
     if(url.pathname === '/availability') { const {availability}=await request.json(); await env.AUTH_CONFIG.put('organizations/widefleet/http-availability',availability==='unavailable' ? 'invalid' : JSON.stringify({blocked:availability==='blocked'})); return Response.json(true); }
     if(url.pathname === '/secrets') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/app-secrets',request));
+    if(url.pathname.startsWith('/mcp-connections')) return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/auth/mcp/connections'+url.pathname.slice('/mcp-connections'.length),request));
     if(url.pathname === '/rekey') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/rekey',request));
     if(url.pathname === '/put-stored') { const {key,value}=await request.json(); await env.WIDEFLEET_PACKAGES.put(key,value); return Response.json(true); }
     if(url.pathname === '/ready') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://${identitySourceId}.apps.example.test/.well-known/widefleet/ready'));
@@ -1995,7 +1997,27 @@ export default { async fetch(request, env, ctx) {
         ),
       ).toEqual([]);
 
-      await request("/mcp-revoke", { token: accessToken });
+      // Your account lists the person's connections and disconnects one, which ends its access.
+      const connections = async (subject: string) =>
+        z
+          .object({ connections: z.array(mcpConnection) })
+          .parse(
+            await (
+              await request("/mcp-connections", { organizationId: "widefleet", subject })
+            ).json(),
+          )
+          .connections.map((connection) => connection.id);
+
+      const grantId = z.string().parse(accessToken.split(":")[1]);
+      expect(await connections("alice")).toContain(grantId);
+      expect(await connections("bob")).not.toContain(grantId);
+
+      await request("/mcp-connections/disconnect", {
+        organizationId: "widefleet",
+        subject: "alice",
+        id: grantId,
+      });
+      expect(await connections("alice")).not.toContain(grantId);
       expect(
         (await request("/mcp", undefined, { authorization: `Bearer ${accessToken}` })).status,
       ).toBe(401);
