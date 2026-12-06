@@ -12,7 +12,7 @@ import {
   user,
   verification,
 } from "../src/lib/server/auth-schema.ts";
-import { createMcpCliLogin } from "../src/lib/server/mcp-cli-login.ts";
+import { createMcpCliLogin, mcpSubject } from "../src/lib/server/mcp-cli-login.ts";
 import { enrollCompanyUser } from "../src/lib/server/organization.ts";
 import { organizationSettings } from "../src/lib/server/schema.ts";
 import { createIdentityProvider, objectId as entraObjectId } from "./edge/auth-proxy-idp.ts";
@@ -325,6 +325,10 @@ describe("CLI sign-in with an MCP login code", () => {
 
     expect(redeemed.status, await redeemed.clone().text()).toBe(200);
     await expectSignedIn(device.device_code, user.id);
+    // The person's MCP connections are kept under the same subject.
+    expect(
+      await mcpSubject(environment.database.db, environment.settings, "widefleet", user.id),
+    ).toBe(user.id);
 
     expect(
       (await signIn({ issuer: entraIssuer, subject: crypto.randomUUID() })).redeemed.status,
@@ -454,5 +458,9 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
     );
 
     expect(redeemed.status, await redeemed.clone().text()).toBe(200);
+    // The person's MCP connections are kept under the subject the MCP sign-in verified.
+    expect(
+      await mcpSubject(environment.database.db, environment.settings, "widefleet", userId),
+    ).toBe(entraObjectId);
   });
 });
