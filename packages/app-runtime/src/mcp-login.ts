@@ -134,7 +134,8 @@ const complete = async (
     request,
     userId: mcpGrantOwner(grant.organizationId, grant.credential.authorization.identity.id),
     scope: ["mcp:services"],
-    metadata: {},
+    // Lists only connections from the current company sign-in; props are encrypted.
+    metadata: { version: grant.credential.version },
     props: grant,
   });
 

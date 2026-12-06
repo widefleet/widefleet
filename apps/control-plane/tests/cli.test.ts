@@ -186,6 +186,18 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         return;
       }
 
+      if (request.url?.startsWith("/api/v1/assistant-connections")) {
+        response.end(
+          JSON.stringify(
+            request.method === "GET"
+              ? [{ id: "grant-1", client: "Claude", connectedAt: "2026-12-01T00:00:00.000Z" }]
+              : { disconnected: true },
+          ),
+        );
+
+        return;
+      }
+
       if (request.url?.startsWith("/api/v1/user-connections")) {
         response.end(
           JSON.stringify(
@@ -1095,10 +1107,19 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       );
       const disconnected = await execute(binary, [...prefix, "disconnect", app.id], options);
       expect(JSON.parse(disconnected.stdout)).toEqual({ disconnected: true });
+      const assistants = ["--organization", app.organizationId, "my-assistants"];
+      const connected = await execute(binary, [...assistants, "list"], options);
+      expect(
+        z.array(contract.assistantConnection).parse(JSON.parse(connected.stdout))[0]?.client,
+      ).toBe("Claude");
+      const removed = await execute(binary, [...assistants, "disconnect", "grant-1"], options);
+      expect(JSON.parse(removed.stdout)).toEqual({ disconnected: true });
       expect(requests).toEqual([
         "GET /api/v1/user-connections",
         `POST /api/v1/user-connections/${app.id}/connect`,
         `DELETE /api/v1/user-connections/${app.id}`,
+        "GET /api/v1/assistant-connections",
+        "DELETE /api/v1/assistant-connections/grant-1",
       ]);
     });
 

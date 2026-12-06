@@ -78,6 +78,31 @@ export const readMcpCompanyConfiguration = async (
 // Every MCP access token is bounded by the company authorization it carries.
 const accessTokenTTL = 300;
 
+// The library's default, named so a disconnect outlives every refresh token issued before it.
+const refreshTokenTTL = 30 * 24 * 60 * 60;
+
+const revokedKey = (owner: string, grantId: string) => `mcp/revoked/${owner}/${grantId}`;
+
+// A refresh that read the grant before a disconnect writes it and a new token back afterwards,
+// so a disconnected grant stays refused by this marker instead of by its deleted records.
+export const revokeMcpGrant = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+) => {
+  // A day longer, for a refresh still in flight when the marker is written.
+  await environment.AUTH_CONFIG.put(revokedKey(owner, grantId), "", {
+    expirationTtl: refreshTokenTTL + 24 * 60 * 60,
+  });
+  await mcpAuthorizationServer(environment).oauth.revokeGrant(grantId, owner);
+};
+
+export const mcpGrantRevoked = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+) => (await environment.AUTH_CONFIG.get(revokedKey(owner, grantId))) !== null;
+
 export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
   const location = readMcpConfiguration(environment);
 
@@ -99,7 +124,10 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
     clientRegistrationEndpoint: "/oauth/register",
     allowTokenExchangeGrant: false,
     accessTokenTTL,
-    tokenExchangeCallback: async ({ props, grantType, resource }) => {
+    refreshTokenTTL,
+    tokenExchangeCallback: async ({ props, grantType, resource, userId, grantId }) => {
+      if (await mcpGrantRevoked(environment, userId, grantId))
+        throw new OAuthError("invalid_grant", { description: "This connection was disconnected" });
       const grant = mcpGrant.parse(props);
       const bound = await findResourceOrganization(environment, resource);
 

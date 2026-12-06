@@ -1,10 +1,9 @@
 import type { Configuration } from "./config.ts";
-import type { activationStatus, settingsPlan } from "@platform/contracts";
+import type { activationStatus, assistantConnection, settingsPlan } from "@platform/contracts";
 import type { companyIdentity } from "./company-identity.ts";
 import type { mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import type { mcpManagement } from "@platform/auth-proxy/mcp-management";
 import type { appDirectory } from "@platform/auth-proxy/app-directory";
-import type { mcpConnection } from "@platform/auth-proxy/mcp-connections";
 import type { directorySource } from "@platform/auth-proxy";
 import type { z } from "zod";
 import { installationOrganizationId } from "../organization.ts";
@@ -31,7 +30,7 @@ export interface AppSignIn {
   verifyCliLogin(code: string): Promise<z.infer<typeof mcpCliLogin> | null>;
   verifyManagement(statement: string): Promise<z.infer<typeof mcpManagement> | null>;
   verifyDirectory(statement: string): Promise<z.infer<typeof appDirectory> | null>;
-  mcpConnections(subject: string): Promise<z.infer<typeof mcpConnection>[]>;
+  mcpConnections(subject: string): Promise<z.infer<typeof assistantConnection>[]>;
   disconnectMcp(subject: string, id: string): Promise<void>;
 }
 

@@ -23,6 +23,8 @@ import {
 
 export * from "./mcp.ts";
 
+export * from "./assistant-connections.ts";
+
 export * from "./user-connections.ts";
 
 import { organizationIdentifier } from "./organizations.ts";

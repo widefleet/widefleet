@@ -165,6 +165,7 @@ describe("Widefleet management through MCP", () => {
       "account",
       "settings",
       "myConnections",
+      "myAssistants",
       "agents",
       "runtime",
       "reporting",

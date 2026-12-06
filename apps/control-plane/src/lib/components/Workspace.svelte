@@ -184,11 +184,12 @@
   const recheckWorkspace = async () => {
     if (document.visibilityState !== "visible") return;
 
-    try {
-      await getWorkspace({ organization: organization.slug }).refresh();
-    } catch {
-      // The query keeps its last confirmed value and exposes the failure.
-    }
+    // Each query keeps its last confirmed value and exposes the failure. Returning from an
+    // assistant's sign-in also shows whether it is connected now.
+    await Promise.allSettled([
+      getWorkspace({ organization: organization.slug }).refresh(),
+      getAssistantConnections({ organizationId: organization.id }).refresh(),
+    ]);
   };
 </script>
 

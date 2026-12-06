@@ -462,5 +462,27 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
     expect(
       await mcpSubject(environment.database.db, environment.settings, "widefleet", userId),
     ).toBe(entraObjectId);
+
+    // A subject linked to more than one user is nobody's.
+    const other = crypto.randomUUID();
+    await environment.database.db.insert(user).values({
+      id: other,
+      name: "Other Person",
+      email: "other@example.test",
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await environment.database.db.insert(account).values({
+      id: crypto.randomUUID(),
+      accountId: entraObjectId,
+      providerId,
+      userId: other,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    expect(
+      await mcpSubject(environment.database.db, environment.settings, "widefleet", userId),
+    ).toBeNull();
   });
 });

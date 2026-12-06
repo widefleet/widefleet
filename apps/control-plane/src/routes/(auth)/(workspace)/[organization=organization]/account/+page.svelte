@@ -19,14 +19,14 @@
   const account = $derived(await getCompanyAccount({ organizationId: workspace.organizationId }));
 
   const connections = $derived(
-    await getAssistantConnections({ organizationId: workspace.organizationId }),
+    getAssistantConnections({ organizationId: workspace.organizationId }),
   );
 
   const dates = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
 
   let disconnecting = $state<string | null>(null);
 
-  const disconnect = async (connection: (typeof connections)[number]) => {
+  const disconnect = async (connection: { id: string; client: string | null }) => {
     disconnecting = connection.id;
 
     try {
@@ -115,31 +115,47 @@
         ><Plus />Connect</Button
       >
     </div>
-    {#if connections.length}
-      <ul class="divide-y">
-        {#each connections as connection (connection.id)}
-          {@const name = connection.client ?? "Unnamed assistant"}
-          <li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-            <div class="min-w-0">
-              <p class="text-sm font-medium wrap-anywhere">{name}</p>
-              <p class="text-muted-foreground text-xs">
-                Connected {dates.format(connection.connectedAt)}
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={disconnecting === connection.id}
-              onclick={() => disconnect(connection)}
-              >Disconnect<span class="sr-only"> {name}</span></Button
-            >
-          </li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="text-muted-foreground text-sm">
-        Connect the AI assistant you use, so it can work with the apps of this organization.
-      </p>
-    {/if}
+    <svelte:boundary>
+      {@const listed = await connections}
+      {#if listed.length}
+        <ul class="divide-y">
+          {#each listed as connection (connection.id)}
+            {@const name = connection.client ?? "Unnamed assistant"}
+            <li class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+              <div class="min-w-0">
+                <p class="text-sm font-medium wrap-anywhere">{name}</p>
+                <p class="text-muted-foreground text-xs">
+                  Connected {dates.format(new Date(connection.connectedAt))}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disconnecting !== null}
+                onclick={() => disconnect(connection)}
+                >Disconnect<span class="sr-only"> {name}</span></Button
+              >
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="text-muted-foreground text-sm">
+          Connect the AI assistant you use, so it can work with the apps of this organization.
+        </p>
+      {/if}
+      {#snippet failed(_, reset)}
+        <div class="flex items-center justify-between gap-4">
+          <p class="text-muted-foreground text-sm">Your AI assistants could not be loaded.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={async () => {
+              await connections.refresh();
+              reset();
+            }}>Try again</Button
+          >
+        </div>
+      {/snippet}
+    </svelte:boundary>
   </section>
 </div>

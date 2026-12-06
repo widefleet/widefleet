@@ -1,10 +1,18 @@
 import { authControlPath } from "@platform/auth-proxy/publication";
-import { mcpConnection } from "@platform/auth-proxy/mcp-connections";
-import { organizationIdentifier } from "@platform/contracts";
+import { sessionVersion } from "@platform/auth-proxy/configuration";
+import { assistantConnection, organizationIdentifier } from "@platform/contracts";
 import type { GrantSummary } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
-import { mcpAuthorizationServer, mcpGrantOwner } from "./mcp-oauth.ts";
+import { findMcpOrganization } from "./mcp-organization.ts";
+import {
+  mcpAuthorizationServer,
+  mcpGrantOwner,
+  mcpGrantRevoked,
+  revokeMcpGrant,
+} from "./mcp-oauth.ts";
 import type { ParentEnvironment } from "./types.ts";
+
+const grantVersion = z.object({ version: z.string().optional() });
 
 export const mcpConnectionsPath = `${authControlPath}/mcp/connections`;
 
@@ -26,6 +34,8 @@ export const manageMcpConnections = async (request: Request, environment: Parent
   if (path === mcpConnectionsPath) {
     const input = person.parse(await request.json());
     const owner = mcpGrantOwner(input.organizationId, input.subject);
+    const configuration = await findMcpOrganization(environment, input.organizationId);
+    const version = configuration ? await sessionVersion(configuration) : undefined;
     const grants: GrantSummary[] = [];
     let cursor: string | undefined;
 
@@ -37,21 +47,33 @@ export const manageMcpConnections = async (request: Request, environment: Parent
 
     const connections = await Promise.all(
       grants.map(async (grant) =>
-        mcpConnection.parse({
-          id: grant.id,
-          client: (await oauth.lookupClient(grant.clientId))?.clientName ?? null,
-          connectedAt: grant.createdAt * 1000,
-        }),
+        version !== undefined &&
+        (grant.expiresAt === undefined || grant.expiresAt * 1000 > Date.now()) &&
+        // Grants from a replaced company sign-in no longer work, and their subject may now name
+        // someone else. Grants from before the version was recorded are still listed.
+        (grantVersion.parse(grant.metadata).version ?? version) === version &&
+        !(await mcpGrantRevoked(environment, owner, grant.id))
+          ? [
+              assistantConnection.parse({
+                id: grant.id,
+                client: (await oauth.lookupClient(grant.clientId))?.clientName ?? null,
+                connectedAt: new Date(grant.createdAt * 1000).toISOString(),
+              }),
+            ]
+          : [],
       ),
     );
 
-    return Response.json({ connections }, { headers: { "cache-control": "no-store" } });
+    return Response.json(
+      { connections: connections.flat() },
+      { headers: { "cache-control": "no-store" } },
+    );
   }
 
   if (path === `${mcpConnectionsPath}/disconnect`) {
     const input = person.extend({ id: z.string().min(1) }).parse(await request.json());
     // The grant is looked up under this person's owner key, so only their own can be revoked.
-    await oauth.revokeGrant(input.id, mcpGrantOwner(input.organizationId, input.subject));
+    await revokeMcpGrant(environment, mcpGrantOwner(input.organizationId, input.subject), input.id);
 
     return new Response(null, { status: 204 });
   }

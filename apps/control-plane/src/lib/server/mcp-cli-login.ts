@@ -95,7 +95,17 @@ export const mcpSubject = async (
     .from(account)
     .where(and(eq(account.providerId, sso.providerId), eq(account.userId, userId)));
 
-  return linked.length === 1 ? (linked[0]?.accountId ?? null) : null;
+  const accountId = linked.length === 1 ? linked[0]?.accountId : undefined;
+
+  if (accountId === undefined) return null;
+
+  // `mcpAccount` admits this subject only as one user; anything else is not theirs to see.
+  const owners = await database
+    .select({ userId: account.userId })
+    .from(account)
+    .where(and(eq(account.providerId, sso.providerId), eq(account.accountId, accountId)));
+
+  return owners.length === 1 && owners[0]?.userId === userId ? accountId : null;
 };
 
 // Signs a CLI in as the user behind an MCP authorization. The MCP server signs a
