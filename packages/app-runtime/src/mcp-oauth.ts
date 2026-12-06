@@ -92,7 +92,7 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
     scopesSupported: mcpScopes,
     clientRegistrationEndpoint: "/oauth/register",
     // Clients that publish an HTTPS client ID (Claude Code, Claude) sign in without registering,
-    // and their name and logo come from a domain they control.
+    // and the document at that URL supplies their name and optional logo.
     clientIdMetadataDocumentEnabled: true,
     allowTokenExchangeGrant: false,
     accessTokenTTL,
