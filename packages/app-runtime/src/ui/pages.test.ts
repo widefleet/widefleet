@@ -16,6 +16,7 @@ test("keeps only public https logos", () => {
     "https://printer.local/logo.png",
     "https://printer.local./logo.png",
     "https://intranet./logo.png",
+    "https://home.arpa/logo.png",
   ])
     expect(usableLogo(uri)).toBeUndefined();
 });
