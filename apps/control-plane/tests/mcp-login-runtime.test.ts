@@ -1207,6 +1207,48 @@ describe("MCP OAuth in the data plane", () => {
     expect(await listed()).not.toContain(grantId);
   });
 
+  it("lists and disconnects a new connection before the assistant redeems its code", async () => {
+    // The person's issuer and subject, as the account page sends them.
+    const { mcp } = z
+      .object({
+        mcp: z.object({ identity: z.object({ issuer: z.string(), subject: z.string() }) }),
+      })
+      .parse(
+        await (
+          await send("/fixture/identity", {
+            headers: { authorization: `Bearer ${(await connect()).access_token}` },
+          })
+        ).json(),
+      );
+
+    const person = { organizationId: "company", ...mcp.identity };
+    const auth = await authorize();
+    const signIn = await continueWithEmail(auth.handle);
+    const callback = await companyLogin(z.string().parse(signIn.headers.get("location")));
+    const location = z.string().parse(callback.headers.get("location"));
+    const grantId = z.string().parse(new URL(location).searchParams.get("code")?.split(":")[1]);
+
+    const listed = z
+      .object({ connections: z.array(z.object({ id: z.string() })) })
+      .parse(
+        await (
+          await send("/fixture/mcp/connections", { method: "POST", body: JSON.stringify(person) })
+        ).json(),
+      );
+
+    expect(listed.connections.map(({ id }) => id)).toContain(grantId);
+
+    expect(
+      await (
+        await send("/fixture/mcp/connections/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ ...person, id: grantId }),
+        })
+      ).json(),
+    ).toEqual({ disconnected: true });
+    expect((await exchange(location, auth.client, auth.verifier)).status).toBe(400);
+  });
+
   it("issues tokens from a current authorization without contacting the provider", async () => {
     const connection = await connect();
     const requests = idp.refreshRequests.length;

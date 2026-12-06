@@ -117,6 +117,19 @@ export const mcpGrantSource = async (
   return stored === null ? null : grantSource.parse(JSON.parse(stored));
 };
 
+/** Records the company sign-in a grant was verified under, so it can be listed and revoked. */
+export const recordMcpGrantSource = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+  source: z.infer<typeof grantSource>,
+) => {
+  const recorded = await mcpGrantSource(environment, owner, grantId);
+
+  if (recorded?.version !== source.version || recorded.issuer !== source.issuer)
+    await mcpGrantMarks(environment).put(owner, grantId, "source", JSON.stringify(source), markTTL);
+};
+
 export const mcpGrantRevoked = async (
   environment: ParentEnvironment,
   owner: string,
@@ -212,17 +225,10 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
         });
       const identity = credential.authorization.identity;
 
-      const source = { version: credential.version, issuer: issuer(configuration.provider) };
-      const recorded = await mcpGrantSource(environment, userId, grantId);
-
-      if (recorded?.version !== source.version || recorded.issuer !== source.issuer)
-        await mcpGrantMarks(environment).put(
-          userId,
-          grantId,
-          "source",
-          JSON.stringify(source),
-          markTTL,
-        );
+      await recordMcpGrantSource(environment, userId, grantId, {
+        version: credential.version,
+        issuer: issuer(configuration.provider),
+      });
 
       // Like app sessions, only a sign-in or a renewal at the provider proves the
       // identity again; tokens from an existing authorization are not activity.
