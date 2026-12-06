@@ -13,6 +13,8 @@ export type Hidden = { hidden: string };
 /** What a generator writes, by path inside the template. */
 export interface GeneratedFiles {
   files: Record<string, string>;
+  /** Each change's description, by the name the runtime asks with. */
+  descriptions: Record<string, string>;
   summary: string;
 }
 

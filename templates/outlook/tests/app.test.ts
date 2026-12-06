@@ -209,18 +209,7 @@ describe("Outlook personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Outlook change "sendMail"? It sends something to other people.\n\nInput:\n${JSON.stringify(
-            {
-              body: {
-                Message: {
-                  subject: "Hello",
-                  toRecipients: [{ emailAddress: { address: "bob@example.test" } }],
-                },
-              },
-            },
-            null,
-            2,
-          )}`,
+          message: `Run this Outlook action? Send mail.\nIt can send something to other people.\n\nInput:\nMessage:\n  Subject: Hello\n  To recipients:\n    - Email address:\n        Address: bob@example.test`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

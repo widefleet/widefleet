@@ -188,11 +188,7 @@ describe("Slack personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Slack change "chatPostMessage"? It sends something to other people.\n\nInput:\n${JSON.stringify(
-            { body: { channel: "C0SYNTH01", text: "Grüße 👋" } },
-            null,
-            2,
-          )}`,
+          message: `Run this Slack action? Sends a message to a channel.\nIt can send something to other people.\n\nInput:\nChannel: C0SYNTH01\nText: Grüße 👋`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

@@ -204,11 +204,7 @@ describe("Teams personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Teams change "sendChatMessage"? It sends something to other people.\n\nInput:\n${JSON.stringify(
-            { chatId: "chat-1", body: { body: { contentType: "text", content: "Hello" } } },
-            null,
-            2,
-          )}`,
+          message: `Run this Teams action? Send chat message.\nIt can send something to other people.\n\nInput:\nChat ID: chat-1\nBody:\n  Content type: text\n  Content: Hello`,
           requestedSchema: { type: "object", properties: {} },
         },
       },
