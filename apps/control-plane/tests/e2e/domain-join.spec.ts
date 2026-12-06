@@ -192,8 +192,8 @@ test("joins an organization by email domain and manages its join domains", async
     const toggle = builder.getByRole("switch", { name: "Enable access for builders.example.test" });
 
     await expect(toggle).toBeChecked();
-    await builder.getByLabel("Name", { exact: true }).fill("Builders");
-    // The address follows the name.
+    // The proven domain suggests the name and address.
+    await expect(builder.getByLabel("Name", { exact: true })).toHaveValue("Builders");
     await expect(builder.getByLabel("Web address", { exact: true })).toHaveValue("builders");
     await builder.getByRole("button", { name: "Create organization", exact: true }).click();
     await expect(builder).toHaveURL(/\/builders\/apps$/);

@@ -41,6 +41,7 @@
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
+      .replace(/['’]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 50)
@@ -130,7 +131,7 @@
         <div class="space-y-2">
           <Label for="organization-name">Name</Label><Input
             id="organization-name"
-            {...createOrganization.fields.name.as("text")}
+            {...createOrganization.fields.name.as("text", data.suggestedName)}
             oninput={(event) => {
               if (!slugEdited)
                 createOrganization.fields.slug.set(slugFor(event.currentTarget.value));
@@ -152,7 +153,7 @@
             >
             <InputGroup.Input
               id="organization-slug"
-              {...createOrganization.fields.slug.as("text")}
+              {...createOrganization.fields.slug.as("text", slugFor(data.suggestedName))}
               oninput={() => (slugEdited = true)}
               required
               maxlength={50}
