@@ -132,8 +132,8 @@
               <div class="min-w-0">
                 <p class="text-sm font-medium wrap-anywhere">{name}</p>
                 <p class="text-muted-foreground text-xs">
-                  Connected {dates.format(new Date(connection.connectedAt))}{#if shared}
-                    · ID <span class="font-mono">{connection.id}</span>{/if}
+                  Connected {dates.format(new Date(connection.connectedAt))}{#if shared}{" "}· ID
+                    <span class="font-mono">{connection.id}</span>{/if}
                 </p>
               </div>
               <Button
