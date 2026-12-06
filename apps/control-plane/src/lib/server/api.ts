@@ -1151,15 +1151,14 @@ export const createApi = (runtime: Runtime) => {
       .meta({
         mcp: {
           name: "disconnectMyAssistant",
-          summary: "Disconnect an AI assistant you connected to this organization.",
-          confirm: () =>
-            "Disconnect this AI assistant. It can no longer use this organization's apps as you.",
+          summary: "Revoke an AI assistant's MCP connection to this organization.",
+          confirm: () => "Revoke this AI assistant's MCP connection to this organization.",
         },
       })
       .input(contract.assistantConnectionInput)
       .output(z.strictObject({ disconnected: z.literal(true) }))
       .handler(async ({ context, input }) => {
-        await disconnectAssistant(runtime, context.principal, input.id);
+        await apiOperation(() => disconnectAssistant(runtime, context.principal, input.id));
 
         return { disconnected: true as const };
       }),

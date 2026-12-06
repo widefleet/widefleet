@@ -112,6 +112,7 @@ describe("MCP OAuth in the data plane", () => {
         import {verifyMcpToken} from './src/mcp-authorization.ts';
         import {manageAuthConfiguration} from '@platform/auth-proxy/worker';
         import {mcpOAuthStorage} from './src/mcp-grants.ts';
+        import {revokeMcpGrant} from './src/mcp-oauth.ts';
         import {McpGrants} from './src/mcp-grants.ts';
         // Recreates an owner without the grant store, as before it existed.
         export class TestGrants extends McpGrants {
@@ -165,6 +166,10 @@ describe("MCP OAuth in the data plane", () => {
                 method:'POST',headers:{origin:url.origin,'content-type':'application/x-www-form-urlencoded'},body
               }),env,ctx);
               return Response.json({status:result.status,reads,cancelled});
+            }
+            if(url.pathname==='/fixture/disconnect') {
+              await revokeMcpGrant(env,url.searchParams.get('owner'),url.searchParams.get('grant'));
+              return new Response(null,{status:204});
             }
             if(url.pathname==='/fixture/identity') {
               try{return Response.json(await verifyMcpToken(env,request.headers.get('authorization')?.slice(7)??'',url.searchParams.get('resource')??env.WIDEFLEET_MCP_ORIGIN+'/mcp'));}
@@ -1114,6 +1119,60 @@ describe("MCP OAuth in the data plane", () => {
       idp.settings.grantedScopes = "";
       await publish();
     }
+  });
+
+  it("keeps a disconnected connection closed when an overlapping refresh writes it back", async () => {
+    const connection = await connect();
+    const owner = grantOwner(connection.access_token);
+    const grantId = z.string().parse(connection.access_token.split(":")[1]);
+
+    const tokens = z
+      .array(z.object({ name: z.string(), value: z.string(), expiration: z.number() }))
+      .parse(
+        await (
+          await send(`/fixture/grants?prefix=${encodeURIComponent(`token:${owner}:${grantId}:`)}`)
+        ).json(),
+      );
+
+    const grant = (await storedGrants(owner)).find(
+      ({ name }) => name === `grant:${owner}:${grantId}`,
+    );
+
+    expect(tokens).not.toEqual([]);
+
+    const put = (name: string, value: string, expiration: number) =>
+      send(`/fixture/grants?key=${encodeURIComponent(name)}&expiration=${String(expiration)}`, {
+        method: "PUT",
+        body: value,
+      });
+
+    expect(
+      (await send(`/fixture/disconnect?owner=${encodeURIComponent(owner)}&grant=${grantId}`))
+        .status,
+    ).toBe(204);
+
+    // The refresh read the grant before the disconnect and writes it and its token afterwards.
+    expect(
+      (
+        await put(
+          z.string().parse(grant?.name),
+          z.string().parse(grant?.value),
+          z.number().parse(grant?.expiration),
+        )
+      ).status,
+    ).toBe(500);
+
+    for (const token of tokens)
+      expect((await put(token.name, token.value, token.expiration)).status).toBe(204);
+
+    expect(
+      (
+        await send("/fixture/identity", {
+          headers: { authorization: `Bearer ${connection.access_token}` },
+        })
+      ).status,
+    ).toBe(401);
+    expect((await refreshWith(connection.client, connection.refresh_token)).status).toBe(400);
   });
 
   it("issues tokens from a current authorization without contacting the provider", async () => {

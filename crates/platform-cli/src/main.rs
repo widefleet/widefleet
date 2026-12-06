@@ -94,7 +94,7 @@ enum Command {
     Catalog(catalog::Options),
     /// Connect your own accounts to the organization's connectors, as on My connections.
     MyConnections(user_connections::Options),
-    /// List or disconnect the AI assistants you connected, as on Your account.
+    /// List the AI assistants you connected or revoke their MCP connection, as on Your account.
     MyAssistants(assistant_connections::Options),
     /// Search the organization's people as apps receive them.
     People(people::Options),

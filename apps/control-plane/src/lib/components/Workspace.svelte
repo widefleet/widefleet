@@ -57,9 +57,9 @@
 
   // Once an assistant is connected, connecting another one lives on Your account. The link
   // shows while the answer is pending or failed, so nobody loses the way to connect.
-  const connected = $derived(
-    Boolean(getAssistantConnections({ organizationId: organization.id }).current?.length),
-  );
+  const assistants = $derived(getAssistantConnections({ organizationId: organization.id }));
+
+  const connected = $derived(Boolean(assistants.current?.length));
 
   $effect(() => {
     updateClientContext({
@@ -188,7 +188,7 @@
     // assistant's sign-in also shows whether it is connected now.
     await Promise.allSettled([
       getWorkspace({ organization: organization.slug }).refresh(),
-      getAssistantConnections({ organizationId: organization.id }).refresh(),
+      assistants.refresh(),
     ]);
   };
 </script>

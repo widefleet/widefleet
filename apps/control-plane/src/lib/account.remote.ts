@@ -1,6 +1,7 @@
 import { command, query, getRequestEvent } from "$app/server";
-import { organizationSelection } from "@platform/contracts";
-import { z } from "zod";
+import { error } from "@sveltejs/kit";
+import { assistantConnectionInput, organizationSelection } from "@platform/contracts";
+import { InvalidOperation } from "#server/errors";
 import { commandContext, remoteContext } from "#server/remote-support";
 import {
   disconnectAssistant,
@@ -21,11 +22,17 @@ export const getAssistantConnections = query(organizationSelection, async (selec
 });
 
 export const disconnectAssistantConnection = command(
-  organizationSelection.extend({ id: z.string().min(1) }),
+  organizationSelection.extend(assistantConnectionInput.shape),
   async ({ id, ...selection }) => {
     const { runtime, principal } = await commandContext(selection);
 
-    await disconnectAssistant(runtime, principal, id);
+    try {
+      await disconnectAssistant(runtime, principal, id);
+    } catch (cause) {
+      if (cause instanceof InvalidOperation) error(404, cause.message);
+      throw cause;
+    }
+
     await getAssistantConnections(selection).refresh();
   },
 );

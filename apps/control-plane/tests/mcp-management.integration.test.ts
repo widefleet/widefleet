@@ -174,6 +174,16 @@ describe("Widefleet management through MCP", () => {
       const response = await management(await statement(ownerObject), method);
       expect(response.status, `${method}: ${await response.clone().text()}`).toBe(200);
     }
+
+    // Nothing is connected, so a disconnect reports that instead of succeeding.
+    const disconnected = await answered(
+      ownerObject,
+      "disconnectMyAssistant",
+      { id: "Ab3dEf6hIj9lMn0p" },
+      "accept",
+    );
+
+    expect(disconnected.status, await disconnected.clone().text()).toBe(404);
   });
 
   it("calls directory searches without an argument, as apps do", async () => {

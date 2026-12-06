@@ -190,7 +190,13 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         response.end(
           JSON.stringify(
             request.method === "GET"
-              ? [{ id: "grant-1", client: "Claude", connectedAt: "2026-12-01T00:00:00.000Z" }]
+              ? [
+                  {
+                    id: "Ab3dEf6hIj9lMn0p",
+                    client: "Claude",
+                    connectedAt: "2026-12-01T00:00:00.000Z",
+                  },
+                ]
               : { disconnected: true },
           ),
         );
@@ -1112,14 +1118,20 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       expect(
         z.array(contract.assistantConnection).parse(JSON.parse(connected.stdout))[0]?.client,
       ).toBe("Claude");
-      const removed = await execute(binary, [...assistants, "disconnect", "grant-1"], options);
+
+      const removed = await execute(
+        binary,
+        [...assistants, "disconnect", "Ab3dEf6hIj9lMn0p"],
+        options,
+      );
+
       expect(JSON.parse(removed.stdout)).toEqual({ disconnected: true });
       expect(requests).toEqual([
         "GET /api/v1/user-connections",
         `POST /api/v1/user-connections/${app.id}/connect`,
         `DELETE /api/v1/user-connections/${app.id}`,
         "GET /api/v1/assistant-connections",
-        "DELETE /api/v1/assistant-connections/grant-1",
+        "DELETE /api/v1/assistant-connections/Ab3dEf6hIj9lMn0p",
       ]);
     });
 

@@ -7,6 +7,7 @@ import type { Runtime } from "./runtime.ts";
 import { readOrganizationSlug } from "./organization.ts";
 import { workspacePath } from "../workspace-path.ts";
 import { mcpSubject } from "./mcp-cli-login.ts";
+import { InvalidOperation } from "./errors.ts";
 
 export const readCompanyAccount = async (
   runtime: Runtime,
@@ -69,9 +70,20 @@ export const readAssistantConnections = async (runtime: Runtime, principal: Prin
     : [];
 };
 
+// Only a connection the person can see is theirs to disconnect.
 export const disconnectAssistant = async (runtime: Runtime, principal: Principal, id: string) => {
   const subject = await assistantSubject(runtime, principal);
+  const organizationId = principal.application.organizationId;
 
-  if (subject)
-    await runtime.settings.disconnectMcp(principal.application.organizationId, subject, id);
+  if (
+    !subject ||
+    !(await runtime.settings.mcpConnections(organizationId, subject)).some(
+      (connection) => connection.id === id,
+    )
+  )
+    throw new InvalidOperation({
+      code: "NOT_FOUND",
+      message: "This AI assistant is not connected.",
+    });
+  await runtime.settings.disconnectMcp(organizationId, subject, id);
 };
