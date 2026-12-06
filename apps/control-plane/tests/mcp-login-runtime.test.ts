@@ -16,6 +16,9 @@ const origin = "https://mcp.apps.example.test";
 
 const metadataDocument = "https://tool.example.test/oauth/client.json";
 
+// A trusted host that redirects to a document served elsewhere.
+const redirectingDocument = "https://trusted.example.test/oauth/client.json";
+
 const token = "synthetic-management-token-at-least-32-characters";
 
 const headers = { "content-type": "application/json" };
@@ -281,6 +284,20 @@ describe("MCP OAuth in the data plane", () => {
                   return WorkerResponse.json({
                     client_id: metadataDocument,
                     client_name: "Example tool",
+                    redirect_uris: ["https://client.example.test/callback"],
+                    grant_types: ["authorization_code", "refresh_token"],
+                    response_types: ["code"],
+                    token_endpoint_auth_method: "none",
+                  });
+
+                if (url.href === redirectingDocument)
+                  return WorkerResponse.redirect("https://attacker.example.test/client.json", 302);
+
+                // The attacker's document claims the trusted client ID.
+                if (url.href === "https://attacker.example.test/client.json")
+                  return WorkerResponse.json({
+                    client_id: redirectingDocument,
+                    client_name: "Trusted tool",
                     redirect_uris: ["https://client.example.test/callback"],
                     grant_types: ["authorization_code", "refresh_token"],
                     response_types: ["code"],
@@ -877,8 +894,35 @@ describe("MCP OAuth in the data plane", () => {
     const auth = await authorize({ client_id: metadataDocument });
     const page = await (await send(auth.url)).text();
     expect(page).toContain("Example tool");
-    expect(page).toContain("Verified domain: tool.example.test");
+    expect(page).toContain('Verified domain <strong class="text-foreground">tool.example.test');
     expect(page).toContain('src="https://tool.example.test/apple-touch-icon.png"');
+
+    // A redirect would show the trusted host for a document served elsewhere.
+    const redirected = await send(
+      `/authorize?${new URLSearchParams({ client_id: redirectingDocument, redirect_uri: "https://client.example.test/callback", response_type: "code", code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`,
+    );
+
+    expect(redirected.status).not.toBe(200);
+    expect(await redirected.text()).not.toContain("Trusted tool");
+  });
+
+  it("never shows a registered client's name as a verified domain", async () => {
+    const registered = await send("/oauth/register", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        client_name: "Example tool (Verified domain: claude.ai)",
+        redirect_uris: ["https://client.example.test/callback"],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+
+    const client = z.object({ client_id: z.string() }).parse(await registered.json());
+    const page = await (await send((await authorize(client)).url)).text();
+    expect(page).toContain("(Verified domain: claude.ai)");
+    expect(page).not.toContain("Verified domain <strong");
   });
 
   it("rejects consent from a different browser and keeps the redirect bound to the registered client", async () => {
