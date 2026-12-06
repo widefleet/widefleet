@@ -5,7 +5,11 @@
   let { page }: { page: Extract<McpPage, { kind: "organization" }> } = $props();
 
   // "Claude Code (plugin:…)" → the name people know, and the technical part shown quietly.
-  const [clientName, clientDetail] = $derived(page.clientName.split(/ \((.*)\)$/));
+  const [clientName, clientSuffix] = $derived(page.clientName.split(/ \((.*)\)$/));
+
+  const clientDetail = $derived(
+    page.clientDomain ? `Verified domain: ${page.clientDomain}` : clientSuffix,
+  );
 </script>
 
 <p class="text-muted-foreground mt-3 text-sm leading-relaxed wrap-anywhere">

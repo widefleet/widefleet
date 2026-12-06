@@ -7,6 +7,8 @@ export type McpPage =
       redirectHost: string;
       redirectIsLoopback: boolean;
       clientLogo: string | undefined;
+      /** The domain a Client ID Metadata Document client proved it controls. */
+      clientDomain: string | undefined;
       accounts: { organizationId: string; organizationName: string; name: string }[];
       organizations: { id: string; name: string }[];
     }
@@ -18,6 +20,8 @@ export type McpPage =
       redirectHost: string;
       redirectIsLoopback: boolean;
       clientLogo: string | undefined;
+      /** The domain a Client ID Metadata Document client proved it controls. */
+      clientDomain: string | undefined;
       organizationName: string;
       providerLabel: string;
     }
@@ -43,3 +47,13 @@ export const usableLogo = (uri: string | undefined) => {
 
   return internal ? undefined : uri;
 };
+
+/**
+ * The client's own logo, or else the touch icon of the domain its metadata document came from,
+ * as PostHog does. That domain is verified, so a client cannot borrow another site's icon.
+ */
+export const clientLogo = (client: { logoUri?: string; clientDomain?: string }) =>
+  usableLogo(client.logoUri) ??
+  (client.clientDomain
+    ? usableLogo(`https://${client.clientDomain}/apple-touch-icon.png`)
+    : undefined);
