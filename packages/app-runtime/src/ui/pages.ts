@@ -39,7 +39,7 @@ export const usableLogo = (uri: string | undefined) => {
     !hostname.includes(".") ||
     hostname.startsWith("[") ||
     /^[\d.]+$/.test(hostname) ||
-    /\.(local|localhost|internal|lan|home\.arpa)$/.test(hostname);
+    /(^|\.)(local|localhost|internal|lan|home\.arpa)$/.test(hostname);
 
   return internal ? undefined : uri;
 };
