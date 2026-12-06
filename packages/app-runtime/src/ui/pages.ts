@@ -32,7 +32,8 @@ export type McpPage =
 // shortcut: no DNS lookup, so a public name pointing at a private address still passes; browsers' Private Network Access blocks most of those.
 export const usableLogo = (uri: string | undefined) => {
   if (!uri?.startsWith("https://") || uri.length > 2048) return undefined;
-  const { hostname } = new URL(uri);
+  // A trailing dot names the same host: "printer.local." is "printer.local".
+  const hostname = new URL(uri).hostname.replace(/\.$/, "");
 
   const internal =
     !hostname.includes(".") ||
