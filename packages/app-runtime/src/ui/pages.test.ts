@@ -22,9 +22,9 @@ test("keeps only public https logos", () => {
 });
 
 test("falls back to the touch icon of a verified client domain", () => {
-  expect(clientLogo({ logoUri: "https://example.com/logo.png", clientDomain: "claude.ai" })).toBe(
+  expect(clientLogo("https://example.com/logo.png", "claude.ai")).toBe(
     "https://example.com/logo.png",
   );
-  expect(clientLogo({ clientDomain: "claude.ai" })).toBe("https://claude.ai/apple-touch-icon.png");
-  expect(clientLogo({})).toBeUndefined();
+  expect(clientLogo(undefined, "claude.ai")).toBe("https://claude.ai/apple-touch-icon.png");
+  expect(clientLogo(undefined, undefined)).toBeUndefined();
 });

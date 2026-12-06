@@ -7,8 +7,8 @@ export type McpPage =
       redirectHost: string;
       redirectIsLoopback: boolean;
       clientLogo: string | undefined;
-      /** The domain a Client ID Metadata Document client proved it controls. */
-      clientDomain: string | undefined;
+      /** The host a Client ID Metadata Document client's metadata was fetched from. */
+      clientHost: string | undefined;
       accounts: { organizationId: string; organizationName: string; name: string }[];
       organizations: { id: string; name: string }[];
     }
@@ -20,8 +20,8 @@ export type McpPage =
       redirectHost: string;
       redirectIsLoopback: boolean;
       clientLogo: string | undefined;
-      /** The domain a Client ID Metadata Document client proved it controls. */
-      clientDomain: string | undefined;
+      /** The host a Client ID Metadata Document client's metadata was fetched from. */
+      clientHost: string | undefined;
       organizationName: string;
       providerLabel: string;
     }
@@ -49,11 +49,9 @@ export const usableLogo = (uri: string | undefined) => {
 };
 
 /**
- * The client's own logo, or else the touch icon of the domain its metadata document came from,
- * as PostHog does. That domain is verified, so a client cannot borrow another site's icon.
+ * The client's own logo, or else the touch icon of the host its metadata document came from,
+ * as PostHog does. Only that fallback is tied to the host; an explicit logo_uri can point anywhere.
  */
-export const clientLogo = (client: { logoUri?: string; clientDomain?: string }) =>
-  usableLogo(client.logoUri) ??
-  (client.clientDomain
-    ? usableLogo(`https://${client.clientDomain}/apple-touch-icon.png`)
-    : undefined);
+export const clientLogo = (logoUri: string | undefined, clientHost: string | undefined) =>
+  usableLogo(logoUri) ??
+  (clientHost ? usableLogo(`https://${clientHost}/apple-touch-icon.png`) : undefined);

@@ -887,14 +887,14 @@ describe("MCP OAuth in the data plane", () => {
     expect(await unknown.text()).toContain("MCP address is not available");
   });
 
-  it("lets a client sign in with a Client ID Metadata Document and shows its verified domain", async () => {
+  it("lets a client sign in with a Client ID Metadata Document and shows where its details came from", async () => {
     const metadata = await (await send("/.well-known/oauth-authorization-server")).json();
     expect(metadata).toMatchObject({ client_id_metadata_document_supported: true });
 
     const auth = await authorize({ client_id: metadataDocument });
     const page = await (await send(auth.url)).text();
     expect(page).toContain("Example tool");
-    expect(page).toContain('Verified domain <strong class="text-foreground">tool.example.test');
+    expect(page).toContain('Details from <strong class="text-foreground">tool.example.test');
     expect(page).toContain('src="https://tool.example.test/apple-touch-icon.png"');
 
     // A redirect would show the trusted host for a document served elsewhere.
@@ -906,12 +906,12 @@ describe("MCP OAuth in the data plane", () => {
     expect(await redirected.text()).not.toContain("Trusted tool");
   });
 
-  it("never shows a registered client's name as a verified domain", async () => {
+  it("never lets a registered client imitate the metadata host line", async () => {
     const registered = await send("/oauth/register", {
       method: "POST",
       headers,
       body: JSON.stringify({
-        client_name: "Example tool (Verified domain: claude.ai)",
+        client_name: "Example tool (Details from claude.ai)",
         redirect_uris: ["https://client.example.test/callback"],
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
@@ -921,8 +921,11 @@ describe("MCP OAuth in the data plane", () => {
 
     const client = z.object({ client_id: z.string() }).parse(await registered.json());
     const page = await (await send((await authorize(client)).url)).text();
-    expect(page).toContain("(Verified domain: claude.ai)");
-    expect(page).not.toContain("Verified domain <strong");
+    // The suffix stays in the sentence, never on a line of its own.
+    expect(page).toMatch(
+      /<p[^>]*>(?:(?!<\/p>)[\s\S])*\(Details from claude\.ai\)(?:(?!<\/p>)[\s\S])*wants to use your apps/,
+    );
+    expect(page).not.toContain("Details from <strong");
   });
 
   it("rejects consent from a different browser and keeps the redirect bound to the registered client", async () => {

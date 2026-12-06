@@ -14,7 +14,7 @@
       >{` (${clientSuffix})`}</span
     >{/if} wants to use your apps in {page.organizationName}. It acts as you, with your access.
 </p>
-{#if page.clientDomain}
+{#if page.clientHost}
   <p class="text-muted-foreground mt-1 flex items-center gap-1 text-xs wrap-anywhere">
     <svg
       class="size-3.5 shrink-0 text-emerald-600"
@@ -26,7 +26,7 @@
       stroke-linejoin="round"
       aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg
     >
-    Verified domain <strong class="text-foreground">{page.clientDomain}</strong>
+    Details from <strong class="text-foreground">{page.clientHost}</strong>
   </p>
 {/if}
 <form method="post" action="/oauth/continue" class="mt-6 grid gap-2">

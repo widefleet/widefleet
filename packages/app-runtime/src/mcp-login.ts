@@ -219,6 +219,8 @@ export const mcpLoginRequest = async (
     if (url.pathname === "/authorize" && request.method === "GET") {
       const original = await oauth.parseAuthRequest(request);
       const description = await oauth.describeConsent(original);
+      // With its port, so the page names exactly where the client's metadata came from.
+      const clientHost = description.clientDomain && new URL(description.clientId).host;
 
       const bound = original.resource
         ? await findResourceOrganization(environment, original.resource)
@@ -239,8 +241,8 @@ export const mcpLoginRequest = async (
             clientName: description.clientName,
             redirectHost: description.redirectHost,
             redirectIsLoopback: description.redirectIsLoopback,
-            clientLogo: clientLogo(description),
-            clientDomain: description.clientDomain,
+            clientLogo: clientLogo(description.logoUri, clientHost),
+            clientHost,
             organizationName: bound.organizationName ?? bound.organizationSlug,
             providerLabel: bound.provider.label,
           },
@@ -258,8 +260,8 @@ export const mcpLoginRequest = async (
           clientName: description.clientName,
           redirectHost: description.redirectHost,
           redirectIsLoopback: description.redirectIsLoopback,
-          clientLogo: clientLogo(description),
-          clientDomain: description.clientDomain,
+          clientLogo: clientLogo(description.logoUri, clientHost),
+          clientHost,
           accounts: accounts.map(({ configuration, identity }) => ({
             organizationId: configuration.organizationId,
             organizationName: configuration.organizationName ?? configuration.organizationId,
