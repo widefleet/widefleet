@@ -18,7 +18,7 @@ enum Command {
     List,
     /// Revoke an AI assistant's MCP connection to the organization.
     Disconnect {
-        #[arg(value_parser = connection_id)]
+        #[arg(value_parser = connection_id, allow_hyphen_values = true)]
         id: String,
     },
 }

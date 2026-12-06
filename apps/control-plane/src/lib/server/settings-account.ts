@@ -52,10 +52,11 @@ export const readSettingsAccount = async (
   platformUrl: runtime.configuration.PLATFORM_URL,
 });
 
-// The subject the person's MCP authorizations in this organization are kept under.
+// The issuer and subject the person's MCP authorizations in this organization are kept under.
 const assistantSubject = (runtime: Runtime, principal: Principal) =>
   mcpSubject(
     runtime.database.db,
+    runtime.configuration,
     runtime.settings,
     principal.application.organizationId,
     principal.id,
@@ -70,20 +71,16 @@ export const readAssistantConnections = async (runtime: Runtime, principal: Prin
     : [];
 };
 
-// Only a connection the person can see is theirs to disconnect.
+// The runtime only revokes a connection the person could see listed.
 export const disconnectAssistant = async (runtime: Runtime, principal: Principal, id: string) => {
   const subject = await assistantSubject(runtime, principal);
-  const organizationId = principal.application.organizationId;
 
   if (
     !subject ||
-    !(await runtime.settings.mcpConnections(organizationId, subject)).some(
-      (connection) => connection.id === id,
-    )
+    !(await runtime.settings.disconnectMcp(principal.application.organizationId, subject, id))
   )
     throw new InvalidOperation({
       code: "NOT_FOUND",
       message: "This AI assistant is not connected.",
     });
-  await runtime.settings.disconnectMcp(organizationId, subject, id);
 };

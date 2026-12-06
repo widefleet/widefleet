@@ -90,17 +90,32 @@ export const revokeMcpGrant = async (
 ) => {
   // A day longer, for a refresh still in flight when the marker is written.
   await mcpGrantRevocations(environment).revoke(owner, grantId, refreshTokenTTL + 24 * 60 * 60);
-  await mcpAuthorizationServer(environment).oauth.revokeGrant(grantId, owner);
+
+  // The marker already ends access; records left behind expire with their grant.
+  try {
+    await mcpAuthorizationServer(environment).oauth.revokeGrant(grantId, owner);
+  } catch (cause) {
+    console.warn("Disconnected MCP grant records could not be deleted", cause);
+  }
 };
 
-const grantVersionKey = (owner: string, grantId: string) => `mcp/grant-version/${owner}/${grantId}`;
+const grantSourceKey = (owner: string, grantId: string) => `mcp/grant-source/${owner}/${grantId}`;
+
+const grantSource = z.object({ version: z.string(), issuer: z.string() });
 
 /**
  * The company sign-in a grant was last verified under. Grant props are encrypted with its tokens,
  * so each token request records it; older grants appear once their assistant refreshes.
  */
-export const mcpGrantVersion = (environment: ParentEnvironment, owner: string, grantId: string) =>
-  environment.AUTH_CONFIG.get(grantVersionKey(owner, grantId));
+export const mcpGrantSource = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+) => {
+  const stored = await environment.AUTH_CONFIG.get(grantSourceKey(owner, grantId));
+
+  return stored === null ? null : grantSource.parse(JSON.parse(stored));
+};
 
 export const mcpGrantRevoked = (environment: ParentEnvironment, owner: string, grantId: string) =>
   mcpGrantRevocations(environment).revoked(owner, grantId);
@@ -194,8 +209,11 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
         });
       const identity = credential.authorization.identity;
 
-      if ((await mcpGrantVersion(environment, userId, grantId)) !== credential.version)
-        await environment.AUTH_CONFIG.put(grantVersionKey(userId, grantId), credential.version, {
+      const source = { version: credential.version, issuer: issuer(configuration.provider) };
+      const recorded = await mcpGrantSource(environment, userId, grantId);
+
+      if (recorded?.version !== source.version || recorded.issuer !== source.issuer)
+        await environment.AUTH_CONFIG.put(grantSourceKey(userId, grantId), JSON.stringify(source), {
           expirationTtl: refreshTokenTTL + 24 * 60 * 60,
         });
 

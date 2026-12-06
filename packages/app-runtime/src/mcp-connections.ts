@@ -8,20 +8,24 @@ import {
 import type { GrantSummary } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
 import { findMcpOrganization } from "./mcp-organization.ts";
+import { mcpOAuthStorage } from "./mcp-grants.ts";
 import {
   mcpAuthorizationServer,
   mcpGrantOwner,
   mcpGrantRevoked,
-  mcpGrantVersion,
+  mcpGrantSource,
   revokeMcpGrant,
 } from "./mcp-oauth.ts";
 import type { ParentEnvironment } from "./types.ts";
 
 export const mcpConnectionsPath = `${authControlPath}/mcp/connections`;
 
+// The control plane resolved the subject under this issuer; another provider's subject is
+// someone else, even while this runtime still has the previous sign-in installed.
 const person = z.strictObject({
   organizationId: organizationIdentifier,
   subject: z.string().min(1),
+  issuer: z.string().min(1),
 });
 
 /**
@@ -33,53 +37,65 @@ export const manageMcpConnections = async (request: Request, environment: Parent
 
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const path = new URL(request.url).pathname;
+  const disconnect = path === `${mcpConnectionsPath}/disconnect`;
 
-  if (path === mcpConnectionsPath) {
-    const input = person.parse(await request.json());
-    const owner = mcpGrantOwner(input.organizationId, input.subject);
-    const configuration = await findMcpOrganization(environment, input.organizationId);
-    const version = configuration ? await sessionVersion(configuration) : undefined;
-    const grants: GrantSummary[] = [];
-    let cursor: string | undefined;
+  if (path !== mcpConnectionsPath && !disconnect) return new Response(null, { status: 404 });
+  const input = person.extend(assistantConnectionInput.partial().shape).parse(await request.json());
+  const owner = mcpGrantOwner(input.organizationId, input.subject);
+  const configuration = await findMcpOrganization(environment, input.organizationId);
+  const version = configuration ? await sessionVersion(configuration) : undefined;
 
-    do {
-      const page = await oauth.listUserGrants(owner, cursor === undefined ? {} : { cursor });
-      grants.push(...page.items);
-      cursor = page.cursor;
-    } while (cursor);
+  // Grants from a replaced company sign-in no longer work, and their subject may name someone else.
+  const current = async (grantId: string) => {
+    const source = await mcpGrantSource(environment, owner, grantId);
 
-    const connections = await Promise.all(
-      grants.map(async (grant) =>
-        version !== undefined &&
-        (grant.expiresAt === undefined || grant.expiresAt * 1000 > Date.now()) &&
-        // Grants from a replaced company sign-in no longer work, and their subject may now name
-        // someone else.
-        (await mcpGrantVersion(environment, owner, grant.id)) === version &&
-        !(await mcpGrantRevoked(environment, owner, grant.id))
-          ? [
-              assistantConnection.parse({
-                id: grant.id,
-                client: (await oauth.lookupClient(grant.clientId))?.clientName ?? null,
-                connectedAt: new Date(grant.createdAt * 1000).toISOString(),
-              }),
-            ]
-          : [],
-      ),
+    return (
+      version !== undefined &&
+      source?.version === version &&
+      source.issuer === input.issuer &&
+      !(await mcpGrantRevoked(environment, owner, grantId))
     );
+  };
 
-    return Response.json(
-      { connections: connections.flat() },
-      { headers: { "cache-control": "no-store" } },
-    );
-  }
+  if (disconnect) {
+    const id = assistantConnectionInput.shape.id.parse(input.id);
 
-  if (path === `${mcpConnectionsPath}/disconnect`) {
-    const input = person.extend(assistantConnectionInput.shape).parse(await request.json());
     // The grant is looked up under this person's owner key, so only their own can be revoked.
-    await revokeMcpGrant(environment, mcpGrantOwner(input.organizationId, input.subject), input.id);
+    const connected =
+      (await mcpOAuthStorage(environment).get(`grant:${owner}:${id}`)) !== null &&
+      (await current(id));
 
-    return new Response(null, { status: 204 });
+    if (connected) await revokeMcpGrant(environment, owner, id);
+
+    return Response.json({ disconnected: connected });
   }
 
-  return new Response(null, { status: 404 });
+  const grants: GrantSummary[] = [];
+  let cursor: string | undefined;
+
+  do {
+    const page = await oauth.listUserGrants(owner, cursor === undefined ? {} : { cursor });
+    grants.push(...page.items);
+    cursor = page.cursor;
+  } while (cursor);
+
+  const connections = await Promise.all(
+    grants.map(async (grant) =>
+      (grant.expiresAt === undefined || grant.expiresAt * 1000 > Date.now()) &&
+      (await current(grant.id))
+        ? [
+            assistantConnection.parse({
+              id: grant.id,
+              client: (await oauth.lookupClient(grant.clientId))?.clientName ?? null,
+              connectedAt: new Date(grant.createdAt * 1000).toISOString(),
+            }),
+          ]
+        : [],
+    ),
+  );
+
+  return Response.json(
+    { connections: connections.flat() },
+    { headers: { "cache-control": "no-store" } },
+  );
 };

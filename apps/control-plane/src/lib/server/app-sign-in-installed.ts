@@ -127,22 +127,33 @@ export const createInstalledAppSignIn = (
             await (await request("/apps/directory", "POST", JSON.stringify({ statement }))).text(),
           ),
         ).directory,
-    mcpConnections: async (subject) =>
+    mcpConnections: async (person) =>
       z
         .object({ connections: z.array(assistantConnection) })
         .parse(
           JSON.parse(
             await (
-              await request("/mcp/connections", "POST", JSON.stringify({ organizationId, subject }))
+              await request(
+                "/mcp/connections",
+                "POST",
+                JSON.stringify({ organizationId, ...person }),
+              )
             ).text(),
           ),
         ).connections,
-    disconnectMcp: async (subject, id) => {
-      await request(
-        "/mcp/connections/disconnect",
-        "POST",
-        JSON.stringify({ organizationId, subject, id }),
-      );
-    },
+    disconnectMcp: async (person, id) =>
+      z
+        .object({ disconnected: z.boolean() })
+        .parse(
+          JSON.parse(
+            await (
+              await request(
+                "/mcp/connections/disconnect",
+                "POST",
+                JSON.stringify({ organizationId, ...person, id }),
+              )
+            ).text(),
+          ),
+        ).disconnected,
   };
 };

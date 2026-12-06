@@ -77,16 +77,20 @@ export const mcpAccount = async (
   return users.length === 1 ? (users[0]?.userId ?? null) : null;
 };
 
-/** The subject under which a Widefleet user's MCP authorizations in an organization are kept. */
+/**
+ * The issuer and subject under which a Widefleet user's MCP authorizations in an organization are
+ * kept: the reverse of `mcpAccount`.
+ */
 export const mcpSubject = async (
   database: DatabaseExecutor,
+  configuration: Pick<Configuration, "PLATFORM_URL">,
   settings: Pick<CliLoginSettings, "resolve">,
   organizationId: string,
   userId: string,
 ) => {
   const { identity, sso } = await settings.resolve(organizationId);
 
-  if (!identity) return userId;
+  if (!identity) return { issuer: `${configuration.PLATFORM_URL}/api/auth`, subject: userId };
 
   if (!sso) return null;
 
@@ -105,7 +109,9 @@ export const mcpSubject = async (
     .from(account)
     .where(and(eq(account.providerId, sso.providerId), eq(account.accountId, accountId)));
 
-  return owners.length === 1 && owners[0]?.userId === userId ? accountId : null;
+  return owners.length === 1 && owners[0]?.userId === userId
+    ? { issuer: providerIssuer(identity.provider), subject: accountId }
+    : null;
 };
 
 // Signs a CLI in as the user behind an MCP authorization. The MCP server signs a

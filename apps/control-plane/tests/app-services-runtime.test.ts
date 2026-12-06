@@ -248,7 +248,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
           }
         | { count: number }
         | { app: string | null }
-        | { organizationId: string; subject: string; id?: string }
+        | { organizationId: string; issuer: string; subject: string; id?: string }
         | { subject: string; grantId: string }
         | { key: string; value: string }
         | { configuration: string }
@@ -1999,25 +1999,38 @@ export default { async fetch(request, env, ctx) {
       ).toEqual([]);
 
       // Your account lists the person's connections and disconnects one, which ends its access.
-      const connections = async (subject: string) =>
+      const connections = async (subject: string, issuer = identityIssuer) =>
         z
           .object({ connections: z.array(assistantConnection) })
           .parse(
             await (
-              await request("/mcp-connections", { organizationId: "widefleet", subject })
+              await request("/mcp-connections", { organizationId: "widefleet", issuer, subject })
             ).json(),
           )
           .connections.map((connection) => connection.id);
 
+      const disconnect = async (id: string, issuer = identityIssuer) =>
+        z.object({ disconnected: z.boolean() }).parse(
+          await (
+            await request("/mcp-connections/disconnect", {
+              organizationId: "widefleet",
+              issuer,
+              subject: "alice",
+              id,
+            })
+          ).json(),
+        ).disconnected;
+
       const grantId = z.string().parse(accessToken.split(":")[1]);
       expect(await connections("alice")).toContain(grantId);
       expect(await connections("bob")).not.toContain(grantId);
+      // The same subject from another provider is someone else.
+      const otherProvider = "https://other-provider.example.test";
+      expect(await connections("alice", otherProvider)).not.toContain(grantId);
+      expect(await disconnect(grantId, otherProvider)).toBe(false);
 
-      await request("/mcp-connections/disconnect", {
-        organizationId: "widefleet",
-        subject: "alice",
-        id: grantId,
-      });
+      expect(await disconnect(grantId)).toBe(true);
+      expect(await disconnect(grantId)).toBe(false);
       expect(await connections("alice")).not.toContain(grantId);
       expect(
         (await request("/mcp", undefined, { authorization: `Bearer ${accessToken}` })).status,

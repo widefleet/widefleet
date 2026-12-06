@@ -472,7 +472,7 @@ describe("Platform setup and managed settings", () => {
       verifyManagement: () => Promise.resolve(null),
       verifyDirectory: () => Promise.resolve(null),
       mcpConnections: () => Promise.resolve([]),
-      disconnectMcp: () => Promise.resolve(),
+      disconnectMcp: () => Promise.resolve(false),
       publish: async (identity, secret) => {
         if (identity.management.clientId === "older-client") {
           const resumed = once(gate, "resume");
@@ -612,7 +612,7 @@ describe("Platform setup and managed settings", () => {
       verifyManagement: () => Promise.resolve(null),
       verifyDirectory: () => Promise.resolve(null),
       mcpConnections: () => Promise.resolve([]),
-      disconnectMcp: () => Promise.resolve(),
+      disconnectMcp: () => Promise.resolve(false),
     };
 
     const service = createSettingsService(

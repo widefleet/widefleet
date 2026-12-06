@@ -327,8 +327,14 @@ describe("CLI sign-in with an MCP login code", () => {
     await expectSignedIn(device.device_code, user.id);
     // The person's MCP connections are kept under the same subject.
     expect(
-      await mcpSubject(environment.database.db, environment.settings, "widefleet", user.id),
-    ).toBe(user.id);
+      await mcpSubject(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        user.id,
+      ),
+    ).toEqual({ issuer: `${environment.configuration.PLATFORM_URL}/api/auth`, subject: user.id });
 
     expect(
       (await signIn({ issuer: entraIssuer, subject: crypto.randomUUID() })).redeemed.status,
@@ -460,8 +466,14 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
     expect(redeemed.status, await redeemed.clone().text()).toBe(200);
     // The person's MCP connections are kept under the subject the MCP sign-in verified.
     expect(
-      await mcpSubject(environment.database.db, environment.settings, "widefleet", userId),
-    ).toBe(entraObjectId);
+      await mcpSubject(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        userId,
+      ),
+    ).toEqual({ issuer, subject: entraObjectId });
 
     // A subject linked to more than one user is nobody's.
     const other = crypto.randomUUID();
@@ -482,7 +494,13 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
       updatedAt: new Date(),
     });
     expect(
-      await mcpSubject(environment.database.db, environment.settings, "widefleet", userId),
+      await mcpSubject(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        userId,
+      ),
     ).toBeNull();
   });
 });

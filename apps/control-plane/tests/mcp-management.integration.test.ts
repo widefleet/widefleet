@@ -179,7 +179,7 @@ describe("Widefleet management through MCP", () => {
     const disconnected = await answered(
       ownerObject,
       "disconnectMyAssistant",
-      { id: "Ab3dEf6hIj9lMn0p" },
+      { id: "-b3dEf6hIj9lMn0p" },
       "accept",
     );
 

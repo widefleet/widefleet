@@ -10,7 +10,7 @@ import {
 import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { OrganizationCredential } from "./organization-operations.ts";
-import { appCallbackUrl, type AppSignIn } from "./app-sign-in.ts";
+import { appCallbackUrl, type AppSignIn, type McpPerson } from "./app-sign-in.ts";
 import { companyIdentity, googleDirectoryGrant } from "./company-identity.ts";
 import type { Configuration } from "./config.ts";
 import type { Database, DatabaseExecutor } from "./database.ts";
@@ -811,10 +811,10 @@ export const createSettingsService = (
     verifyDirectory: async (organizationId: string, statement: string) =>
       (await appSignIn(organizationId)?.verifyDirectory(statement)) ?? null,
     // The runtime keeps MCP grants, so it lists and revokes a person's connections.
-    mcpConnections: async (organizationId: string, subject: string) =>
-      (await appSignIn(organizationId)?.mcpConnections(subject)) ?? [],
-    disconnectMcp: async (organizationId: string, subject: string, id: string) =>
-      appSignIn(organizationId)?.disconnectMcp(subject, id),
+    mcpConnections: async (organizationId: string, person: McpPerson) =>
+      (await appSignIn(organizationId)?.mcpConnections(person)) ?? [],
+    disconnectMcp: async (organizationId: string, person: McpPerson, id: string) =>
+      (await appSignIn(organizationId)?.disconnectMcp(person, id)) ?? false,
 
     inspect: installed.inspect,
     createOwner: async (input: z.infer<typeof setupOwner>, bootstrapPending = false) => {

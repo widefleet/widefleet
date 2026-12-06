@@ -192,7 +192,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
             request.method === "GET"
               ? [
                   {
-                    id: "Ab3dEf6hIj9lMn0p",
+                    id: "-b3dEf6hIj9lMn0p",
                     client: "Claude",
                     connectedAt: "2026-12-01T00:00:00.000Z",
                   },
@@ -1121,7 +1121,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
 
       const removed = await execute(
         binary,
-        [...assistants, "disconnect", "Ab3dEf6hIj9lMn0p"],
+        [...assistants, "disconnect", "-b3dEf6hIj9lMn0p"],
         options,
       );
 
@@ -1131,7 +1131,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         `POST /api/v1/user-connections/${app.id}/connect`,
         `DELETE /api/v1/user-connections/${app.id}`,
         "GET /api/v1/assistant-connections",
-        "DELETE /api/v1/assistant-connections/Ab3dEf6hIj9lMn0p",
+        "DELETE /api/v1/assistant-connections/-b3dEf6hIj9lMn0p",
       ]);
     });
 
