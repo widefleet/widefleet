@@ -196,7 +196,7 @@ test("joins an organization by email domain and manages its join domains", async
     await expect(builder.getByLabel("Name", { exact: true })).toHaveValue("Builders");
     await expect(builder.getByLabel("Web address", { exact: true })).toHaveValue("builders");
     await builder.getByRole("button", { name: "Create organization", exact: true }).click();
-    await expect(builder).toHaveURL(/\/builders\/apps$/);
+    await expect(builder).toHaveURL(/\/builders$/);
 
     const [created] = await database
       .select({ joinDomains: organizationSettings.joinDomains })

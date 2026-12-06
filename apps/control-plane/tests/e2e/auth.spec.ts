@@ -1732,7 +1732,9 @@ test("completes Microsoft login against emulate through the built SvelteKit serv
   await page.getByLabel("Email", { exact: true }).fill("sso@EXAMPLE.TEST");
   await page.getByRole("button", { name: "Continue with email", exact: true }).click();
   await page.getByRole("button", { name: /sso@example.test/ }).click();
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Home|Welcome to Widefleet)$/ }),
+  ).toBeVisible();
   await expect(page.getByText("SSO Test User", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -1956,7 +1958,9 @@ test("requires code confirmation in the browser, grants the CLI, then signs out"
 
   expect(token.status()).toBe(200);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Home|Welcome to Widefleet)$/ }),
+  ).toBeVisible();
   await expect(page.getByText("Example User", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -2728,6 +2732,8 @@ test.describe(`app catalog`, () => {
 
       // The owner finds the unlisted app on Home and publishes it there.
       await page.goto("/widefleet");
+      // Home loads the getting-started status after rendering; the button needs its handlers.
+      await page.waitForLoadState("networkidle");
       // The explanation opens from the keyboard and leaves focus free to move on.
       const info = page.getByRole("button", { name: "About unlisted apps" });
       await info.focus();
