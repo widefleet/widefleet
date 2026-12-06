@@ -7,8 +7,6 @@ export type McpPage =
       redirectHost: string;
       redirectIsLoopback: boolean;
       clientLogo: string | undefined;
-      /** The host a Client ID Metadata Document client's metadata was fetched from. */
-      clientHost: string | undefined;
       accounts: { organizationId: string; organizationName: string; name: string }[];
       organizations: { id: string; name: string }[];
     }
@@ -20,8 +18,6 @@ export type McpPage =
       redirectHost: string;
       redirectIsLoopback: boolean;
       clientLogo: string | undefined;
-      /** The host a Client ID Metadata Document client's metadata was fetched from. */
-      clientHost: string | undefined;
       organizationName: string;
       providerLabel: string;
     }

@@ -10,30 +10,16 @@
   const known = $derived(page.accounts.length + page.organizations.length > 0);
 
   // "Claude Code (plugin:…)" → the name people know, and the technical part shown quietly.
-  // The suffix stays inside the sentence, so a client's name can never imitate the verified line.
-  const [clientName, clientSuffix] = $derived(page.clientName.split(/ \((.*)\)$/));
+  const [clientName, clientDetail] = $derived(page.clientName.split(/ \((.*)\)$/));
 </script>
 
 <p class="text-muted-foreground mt-3 text-sm leading-relaxed wrap-anywhere">
-  <strong class="text-foreground">{clientName}</strong>{#if clientSuffix}<span class="text-xs"
-      >{` (${clientSuffix})`}</span
-    >{/if} wants to use your apps in Widefleet. It acts as you, with your access.
+  <strong class="text-foreground">{clientName}</strong> wants to use your apps in Widefleet. It acts as
+  you, with your access.
 </p>
-{#if page.clientHost}
-  <p class="text-muted-foreground mt-1 flex items-center gap-1 text-xs wrap-anywhere">
-    <svg
-      class="size-3.5 shrink-0 text-emerald-600"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg
-    >
-    Details from <strong class="text-foreground">{page.clientHost}</strong>
-  </p>
-{/if}
+{#if clientDetail}<p class="text-muted-foreground mt-1 text-xs wrap-anywhere">
+    {clientDetail}
+  </p>{/if}
 {#snippet organization(id: string, name: string, detail: string, primary: boolean)}
   <Button
     type="submit"
