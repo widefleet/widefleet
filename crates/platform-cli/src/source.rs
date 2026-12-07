@@ -102,6 +102,35 @@ async fn prepare(api: &Api, credentials: &auth::Credentials, app: Uuid) -> Resul
     .await
 }
 
+#[derive(Deserialize)]
+struct Credential {
+    url: String,
+    username: String,
+    password: String,
+}
+
+/// A repository credential for the address Git uses. The control plane checks
+/// that the address is the app's; older control planes ignore it.
+async fn credential(
+    api: &Api,
+    credentials: &auth::Credentials,
+    app: Uuid,
+    scope: &str,
+    url: &str,
+) -> Result<reqwest::Response> {
+    let token = auth::access_token(api, credentials).await?;
+    Ok(api
+        .authenticated(
+            Method::POST,
+            &format!("/apps/{app}/source/{scope}-credential"),
+            &token,
+        )
+        .header(GIT_URL_HEADER, url)
+        .json(&value!({}))
+        .send()
+        .await?)
+}
+
 fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
@@ -550,7 +579,14 @@ pub async fn save(
             )));
         }
     }
-    let url = checkout_url(&root(&project.canonicalize()?).await?, &repository).await?;
+    let url = checkout_url(
+        api,
+        credentials,
+        app,
+        &root(&project.canonicalize()?).await?,
+        &repository,
+    )
+    .await?;
     validate_url(&url)?;
     let helper = helper(
         api,
@@ -565,23 +601,43 @@ pub async fn save(
     ))
 }
 
-/// Whether a remote address is the repository's: the address the control plane
-/// gives, or the same path at another origin, such as the Git backend's own address
-/// that earlier versions set up. The control plane checks the address before it
-/// gives a credential for it.
-fn is_repository(url: &str, repository: &str) -> bool {
-    url == repository
-        || matches!(
-            (reqwest::Url::parse(url), reqwest::Url::parse(repository)),
-            (Ok(url), Ok(repository)) if url.scheme() == "https" && url.path() == repository.path()
-        )
+/// Whether two HTTPS addresses have the same repository path. Repository
+/// credentials work only for their own repository, at every origin serving it.
+fn same_path(url: &str, other: &str) -> bool {
+    matches!(
+        (reqwest::Url::parse(url), reqwest::Url::parse(other)),
+        (Ok(url), Ok(other))
+            if url.scheme() == "https" && other.scheme() == "https" && url.path() == other.path()
+    )
 }
 
-/// The repository address a checkout already uses, so it keeps one address and
-/// builds stay on the address they cloned from. New checkouts use the given one.
-async fn checkout_url(root: &Path, repository: &SourceRepository) -> Result<String> {
-    // A remote counts with its configured address and with the address Git uses
-    // after url.*.insteadOf rewrites, which connect compares.
+/// Whether a remote address is the app's repository: the address the control
+/// plane gives, or an earlier address of it, such as the Git backend's own
+/// address that earlier versions set up. The control plane confirms an earlier
+/// address, so a mirror with the same path never receives the source.
+async fn is_repository(
+    api: &Api,
+    credentials: &auth::Credentials,
+    app: Uuid,
+    url: &str,
+    repository: &str,
+) -> Result<bool> {
+    if url == repository {
+        return Ok(true);
+    }
+    if !same_path(url, repository) {
+        return Ok(false);
+    }
+    let response = credential(api, credentials, app, "write", url).await?;
+    if response.status() == reqwest::StatusCode::BAD_REQUEST {
+        return Ok(false);
+    }
+    Ok(json::<Credential>(response).await?.url == url)
+}
+
+/// The fetch addresses of a checkout's remotes, each as configured and as Git
+/// uses it after url.*.insteadOf rewrites, which connect compares.
+async fn remote_addresses(root: &Path) -> Result<Vec<String>> {
     let mut addresses = Vec::new();
     for remote in output(git(root).arg("remote")).await?.lines() {
         let configured =
@@ -595,16 +651,27 @@ async fn checkout_url(root: &Path, repository: &SourceRepository) -> Result<Stri
                 .map(|result| String::from_utf8_lossy(&result.stdout).trim().to_owned()),
         );
     }
-    Ok(addresses
-        .iter()
-        .find(|url| **url == repository.url)
-        .or_else(|| {
-            addresses
-                .iter()
-                .find(|url| is_repository(url, &repository.url))
-        })
-        .unwrap_or(&repository.url)
-        .to_owned())
+    Ok(addresses)
+}
+
+/// The repository address a checkout already uses, so it keeps one address and
+/// builds stay on the address they cloned from. New checkouts use the given one.
+async fn checkout_url(
+    api: &Api,
+    credentials: &auth::Credentials,
+    app: Uuid,
+    root: &Path,
+    repository: &SourceRepository,
+) -> Result<String> {
+    let addresses = remote_addresses(root).await?;
+    if !addresses.contains(&repository.url) {
+        for url in &addresses {
+            if is_repository(api, credentials, app, url, &repository.url).await? {
+                return Ok(url.clone());
+            }
+        }
+    }
+    Ok(repository.url.clone())
 }
 
 async fn save_repository(
@@ -754,7 +821,7 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             // A remote set up with an earlier address of the repository keeps it.
             let url = if existing.status.success() {
                 let url = String::from_utf8_lossy(&existing.stdout).trim().to_owned();
-                if !is_repository(&url, &repository.url) {
+                if !is_repository(api, credentials, id, &url, &repository.url).await? {
                     return Err(Error::invalid(format!(
                         "Remote {remote} already points elsewhere. Choose --remote NAME"
                     )));
@@ -804,27 +871,12 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             {
                 return Ok(());
             }
-            #[derive(Deserialize)]
-            struct Credential {
-                url: String,
-                username: String,
-                password: String,
-            }
-            let token = auth::access_token(api, credentials).await?;
             let scope = if read_only { "read" } else { "write" };
-            let credential: Credential = json(
-                api.authenticated(
-                    Method::POST,
-                    &format!("/apps/{app}/source/{scope}-credential"),
-                    &token,
-                )
-                .header(GIT_URL_HEADER, &repository_url)
-                .json(&value!({}))
-                .send()
-                .await?,
-            )
-            .await?;
-            if credential.url != repository_url
+            let credential: Credential =
+                json(credential(api, credentials, app, scope, &repository_url).await?).await?;
+            // An older or rolled back control plane may name another address of
+            // the same repository; the credential works at this one too.
+            if !(credential.url == repository_url || same_path(&credential.url, &repository_url))
                 || credential.username.contains(['\r', '\n'])
                 || credential.password.contains(['\r', '\n'])
             {
@@ -945,32 +997,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn matches_https_addresses_by_repository_path() {
+        let repository = "https://git.example.test/git/apps/source.git";
+        assert!(same_path(
+            "https://backend.example.test/git/apps/source.git",
+            repository
+        ));
+        assert!(!same_path(
+            "https://backend.example.test/git/apps/other.git",
+            repository
+        ));
+        assert!(!same_path(
+            "http://backend.example.test/git/apps/source.git",
+            repository
+        ));
+    }
+
     #[tokio::test]
-    async fn keeps_the_address_a_checkout_uses_for_the_repository() -> Result<()> {
+    async fn lists_remote_addresses_as_configured_and_rewritten() -> Result<()> {
         let fixture = Fixture::new().await?;
         root(&fixture.project).await?;
-        let repository = SourceRepository {
-            url: "https://git.example.test/git/apps/source.git".into(),
-            branch: "main".into(),
-            commit: None,
-        };
         let project = || git(&fixture.project);
-        assert_eq!(
-            checkout_url(&fixture.project, &repository).await?,
-            "https://git.example.test/git/apps/source.git"
-        );
-        output(project().args([
-            "remote",
-            "add",
-            "other",
-            "https://backend.example.test/git/apps/other.git",
-        ]))
-        .await?;
-        assert_eq!(
-            checkout_url(&fixture.project, &repository).await?,
-            "https://git.example.test/git/apps/source.git"
-        );
-        // An earlier address of the repository, here behind an insteadOf alias.
+        assert!(remote_addresses(&fixture.project).await?.is_empty());
         output(project().args([
             "config",
             "url.https://backend.example.test/git/apps/.insteadOf",
@@ -979,20 +1028,11 @@ mod tests {
         .await?;
         output(project().args(["remote", "add", "widefleet", "wf:source.git"])).await?;
         assert_eq!(
-            checkout_url(&fixture.project, &repository).await?,
-            "https://backend.example.test/git/apps/source.git"
-        );
-        // The given address wins over an earlier one.
-        output(project().args([
-            "remote",
-            "add",
-            "current",
-            "https://git.example.test/git/apps/source.git",
-        ]))
-        .await?;
-        assert_eq!(
-            checkout_url(&fixture.project, &repository).await?,
-            "https://git.example.test/git/apps/source.git"
+            remote_addresses(&fixture.project).await?,
+            [
+                "wf:source.git",
+                "https://backend.example.test/git/apps/source.git"
+            ]
         );
         Ok(())
     }

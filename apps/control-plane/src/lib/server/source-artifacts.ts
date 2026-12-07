@@ -73,7 +73,14 @@ export const createArtifactsSource = (
     },
   };
 
-  if (gitOrigin) source.gitOrigin = gitOrigin;
+  if (gitOrigin) {
+    const origin = new URL(gitOrigin);
+
+    // Git clients and builds send repository credentials there.
+    if (origin.protocol !== "https:" || origin.port || origin.href !== `${origin.origin}/`)
+      throw new Error("The Git origin must be an HTTPS origin on the default port");
+    source.gitOrigin = origin.origin;
+  }
 
   return source;
 };

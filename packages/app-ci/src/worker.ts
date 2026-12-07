@@ -161,7 +161,9 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
 
     const credential = sourceCredential.parse(await response.json());
 
-    if (credential.url !== repository)
+    // A rolled back control plane may name another address of the repository;
+    // repository credentials work at every origin serving its path.
+    if (new URL(credential.url).pathname !== new URL(repository).pathname)
       throw new Error("The repository credential is for another repository");
 
     return `Basic ${btoa(`${credential.username}:${credential.password}`)}`;
