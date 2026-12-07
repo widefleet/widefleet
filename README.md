@@ -5,9 +5,9 @@
 
 # Widefleet
 
-**Open-source, self-hosted platform for agent-built apps and workflows.**
+**Open-source platform for internal tools your team builds with ChatGPT, Claude, Copilot or a coding agent.**
 
-Build internal tools with your coding agent and keep the app code in your own project. Widefleet gives your team a shared place to deploy and use them, with company login, databases, file storage and controlled access to your systems.
+The AI writes the tool and deploys it to Widefleet. Every tool gets company sign-in, access groups, its own database and file storage, logs and rollback. MIT-licensed with every feature included, SSO too.
 
 [Try it locally](#try-it-locally) · [Deploy your first app](#deploy-your-first-app) · [Self-host](https://widefleet.com/docs/self-hosting/installation) · [Documentation](https://widefleet.com/docs)
 
@@ -20,7 +20,7 @@ _The management workspace with synthetic example apps._
 
 ## What you can do
 
-- **Build with your own tools.** Start with SvelteKit by default or choose TanStack Start for React, edit the independent project with your coding agent and deploy through the [CLI](https://widefleet.com/docs/getting-started/installation).
+- **Build with your own tools.** Connect ChatGPT, Claude or Microsoft 365 Copilot through [MCP](https://widefleet.com/docs/guides/mcp), or start with SvelteKit by default or TanStack Start for React, edit the independent project with your coding agent and deploy through the [CLI](https://widefleet.com/docs/getting-started/installation).
 - **Give colleagues access.** Use company SSO, manage [app access groups](https://widefleet.com/docs/reference/app-access) and make apps discoverable in the shared catalog.
 - **Keep app data together.** Declare databases, file storage and key-value bindings. [Runtime and storage](https://widefleet.com/docs/reference/runtime).
 - **Control system access.** Grant specific external destinations through [network permissions](https://widefleet.com/docs/guides/network) and expose IT-managed services through [app services](https://widefleet.com/docs/guides/app-services).
