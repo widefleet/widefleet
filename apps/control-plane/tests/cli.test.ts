@@ -157,6 +157,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         response.end(
           JSON.stringify({
             url: "https://git.example.test/apps/source.git",
+            proxyUrl: "https://git.proxy.test/apps/source.git",
             username: "x",
             password: "synthetic-git-password",
             expiresAt: "2027-01-01T00:00:00.000Z",
@@ -987,6 +988,85 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       }
     });
 
+    it("saves source through the proxy address when the installation offers one", async () => {
+      const project = join(state, "project with spaces");
+      const remote = join(state, "proxy-source.git");
+      sourceTarget = { supported: true, branch: "main", preview: false };
+      sourceRepository = {
+        url: "https://git.example.test/apps/source.git",
+        proxyUrl: "https://git.proxy.test/apps/source.git",
+        branch: "main",
+        commit: null,
+      };
+      await execute("git", ["init", "--bare", remote]);
+      // Only the proxy address reaches the repository.
+      vi.stubEnv("GIT_CONFIG_COUNT", "1");
+      vi.stubEnv("GIT_CONFIG_KEY_0", `url.${pathToFileURL(remote).href}.insteadOf`);
+      vi.stubEnv("GIT_CONFIG_VALUE_0", "https://git.proxy.test/apps/source.git");
+
+      try {
+        const { source: saved } = z
+          .object({ source: contract.sourceRevision })
+          .parse(JSON.parse((await cli("--no-wait", "--json")).stdout));
+
+        expect(
+          (await execute("git", ["--git-dir", remote, "rev-parse", "main"])).stdout.trim(),
+        ).toBe(saved.commit);
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(join(project, ".git"), { recursive: true, force: true });
+        await rm(remote, { recursive: true, force: true });
+      }
+    });
+
+    it("connects new remotes to the proxy address and keeps existing remotes", async () => {
+      const project = join(state, "project with spaces");
+      const direct = "https://git.example.test/apps/source.git";
+      const proxy = "https://git.proxy.test/apps/source.git";
+      sourceRepository = { url: direct, proxyUrl: proxy, branch: "main", commit: null };
+
+      const connect = (remote: string) =>
+        execute(
+          join(state, "installation", executableName),
+          [
+            "source",
+            "connect",
+            "--app",
+            app.id,
+            "--config",
+            join(project, "wrangler.jsonc"),
+            "--remote",
+            remote,
+          ],
+          { env: { ...process.env, PLATFORM_URL: origin, PLATFORM_ACCESS_TOKEN: accessToken } },
+        );
+
+      const git = async (...args: string[]) =>
+        (await execute("git", ["-C", project, ...args])).stdout.trim();
+
+      try {
+        await execute("git", ["init", "--initial-branch=main", project]);
+        await git("remote", "add", "existing", direct);
+        await git("remote", "add", "foreign", "https://git.example.test/apps/other.git");
+
+        await connect("existing");
+        expect(await git("remote", "get-url", "existing")).toBe(direct);
+        expect(await git("config", "--get", `credential.${direct}.helper`)).toContain(
+          `--repository-url '${direct}'`,
+        );
+
+        await connect("widefleet");
+        expect(await git("remote", "get-url", "widefleet")).toBe(proxy);
+        expect(await git("config", "--get", `credential.${proxy}.helper`)).toContain(
+          `--repository-url '${proxy}'`,
+        );
+
+        await expect(connect("foreign")).rejects.toThrow("Remote foreign already points elsewhere");
+      } finally {
+        await rm(join(project, ".git"), { recursive: true, force: true });
+      }
+    });
+
     it("does not require branch confirmation without source storage or with --no-source", async () => {
       const project = join(state, "project with spaces");
       await execute("git", ["init", "--initial-branch=feature", project]);
@@ -1009,7 +1089,12 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
     });
 
     it("issues Git credentials only for the configured repository and respects read-only scope", async () => {
-      const credential = async (input: string, extra: string[] = [], operation = "get") => {
+      const credential = async (
+        input: string,
+        extra: string[] = [],
+        operation = "get",
+        repository = "https://git.example.test/apps/source.git",
+      ) => {
         const result = executeCli(
           join(state, "installation", executableName),
           [
@@ -1018,7 +1103,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
             "--app",
             app.id,
             "--repository-url",
-            "https://git.example.test/apps/source.git",
+            repository,
             ...extra,
             operation,
           ],
@@ -1058,6 +1143,30 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       expect((await credential(input, [], "store")).stdout).toBe("");
       expect((await credential(input, [], "erase")).stdout).toBe("");
       expect(requests).toEqual([]);
+
+      // The proxy address accepts the same credential.
+      const proxy = "https://git.proxy.test/apps/source.git";
+      expect(
+        (
+          await credential(
+            "protocol=https\nhost=git.proxy.test\npath=apps/source.git\n\n",
+            [],
+            "get",
+            proxy,
+          )
+        ).stdout,
+      ).toBe("username=x\npassword=synthetic-git-password\n\n");
+
+      // A credential for another repository is never handed to Git.
+      const other = "https://git.example.test/apps/other.git";
+      await expect(
+        credential(
+          "protocol=https\nhost=git.example.test\npath=apps/other.git\n\n",
+          [],
+          "get",
+          other,
+        ),
+      ).rejects.toMatchObject({ stdout: "" });
     });
 
     it.each([

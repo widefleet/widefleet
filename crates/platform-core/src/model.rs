@@ -39,8 +39,22 @@ pub struct SourceRevision {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SourceRepository {
     pub url: String,
+    /// Another address of the same repository, which new remotes use.
+    #[serde(default, rename = "proxyUrl", skip_serializing_if = "Option::is_none")]
+    pub proxy_url: Option<String>,
     pub branch: String,
     pub commit: Option<String>,
+}
+
+impl SourceRepository {
+    /// The address for a new remote. Remotes set up with either address keep working.
+    pub fn remote_url(&self) -> &str {
+        self.proxy_url.as_deref().unwrap_or(&self.url)
+    }
+
+    pub fn has_url(&self, url: &str) -> bool {
+        self.url == url || self.proxy_url.as_deref() == Some(url)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

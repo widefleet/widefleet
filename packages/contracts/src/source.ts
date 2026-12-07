@@ -40,8 +40,15 @@ export const sourceRevision = z.strictObject({
     ),
 });
 
+/**
+ * An installation can also serve its repositories through its own address. The
+ * same credentials work at both; new remotes use `proxyUrl`, and remotes set up
+ * with `url` keep working.
+ */
+const sourceRemote = { url: z.url(), proxyUrl: z.url().optional() };
+
 export const sourceRepository = z.strictObject({
-  url: z.url(),
+  ...sourceRemote,
   branch: gitBranch,
   commit: gitCommit.nullable(),
 });
@@ -61,7 +68,7 @@ export const appSource = z.strictObject({
 });
 
 export const sourceCredential = z.strictObject({
-  url: z.url(),
+  ...sourceRemote,
   username: z.string().min(1),
   password: z.string().min(1),
   expiresAt: z.iso.datetime(),

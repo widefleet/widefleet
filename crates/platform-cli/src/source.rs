@@ -542,13 +542,13 @@ pub async fn save(
             )));
         }
     }
-    validate_url(&repository.url)?;
+    validate_url(repository.remote_url())?;
     let helper = helper(
         api,
         credentials,
         app,
         &prepared.organization_id,
-        &repository.url,
+        repository.remote_url(),
         false,
     )?;
     Ok(Some(
@@ -571,21 +571,18 @@ async fn save_repository(
                 .into(),
         ));
     }
+    let url = repository.remote_url().to_owned();
     let reference = format!("refs/heads/{}", repository.branch);
-    let remote = output(remote_git(&root, &repository.url, helper).args([
-        "ls-remote",
-        "--refs",
-        &repository.url,
-        &reference,
-    ]))
-    .await?;
+    let remote =
+        output(remote_git(&root, &url, helper).args(["ls-remote", "--refs", &url, &reference]))
+            .await?;
     let remote_commit = remote.split_whitespace().next();
     if let Some(remote_commit) = remote_commit {
-        output(remote_git(&root, &repository.url, helper).args([
+        output(remote_git(&root, &url, helper).args([
             "fetch",
             "--no-tags",
             "--no-write-fetch-head",
-            &repository.url,
+            &url,
             &reference,
         ]))
         .await?;
@@ -614,9 +611,9 @@ async fn save_repository(
         return Err(Error::invalid("Git changed project files while creating the commit. Retry the deployment to rebuild the committed source".into()));
     }
     // A normal push rejects a concurrently advanced remote; never force a source save.
-    output(remote_git(&root, &repository.url, helper).args([
+    output(remote_git(&root, &url, helper).args([
         "push",
-        &repository.url,
+        &url,
         &format!("{saved_commit}:{reference}"),
     ]))
     .await?;
@@ -664,18 +661,12 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             let repository = source
                 .repository
                 .ok_or_else(|| Error::invalid("This app has no saved source repository".into()))?;
-            validate_url(&repository.url)?;
+            let url = repository.remote_url().to_owned();
+            validate_url(&url)?;
             let branch = branch.unwrap_or(repository.branch);
-            let helper = helper(
-                api,
-                credentials,
-                id,
-                &app.organization_id,
-                &repository.url,
-                read_only,
-            )?;
+            let helper = helper(api, credentials, id, &app.organization_id, &url, read_only)?;
             output(
-                remote_git(&std::env::current_dir()?, &repository.url, &helper)
+                remote_git(&std::env::current_dir()?, &url, &helper)
                     .args([
                         "clone",
                         "--origin",
@@ -683,12 +674,12 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
                         "--branch",
                         &branch,
                         "--",
-                        &repository.url,
+                        &url,
                     ])
                     .arg(&directory),
             )
             .await?;
-            configure(&directory, &repository.url, &helper).await?;
+            configure(&directory, &url, &helper).await?;
             crate::print_json(
                 &value!({ "directory": directory, "branch": branch, "source": source.deployed }),
             )
@@ -699,7 +690,7 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             let repository = prepared.repository.ok_or_else(|| {
                 Error::invalid("This installation does not provide Git repositories".into())
             })?;
-            validate_url(&repository.url)?;
+            validate_url(repository.remote_url())?;
             let path = target.config.canonicalize()?;
             let project =
                 root(path.parent().ok_or_else(|| {
@@ -708,27 +699,24 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
                 .await?;
             let existing =
                 execute(git(&project).args(["remote", "get-url", "--", &remote])).await?;
-            if existing.status.success() {
-                if String::from_utf8_lossy(&existing.stdout).trim() != repository.url {
+            // A remote set up with either address of the repository keeps its address.
+            let url = if existing.status.success() {
+                let url = String::from_utf8_lossy(&existing.stdout).trim().to_owned();
+                if !repository.has_url(&url) {
                     return Err(Error::invalid(format!(
                         "Remote {remote} already points elsewhere. Choose --remote NAME"
                     )));
                 }
+                url
             } else {
-                output(git(&project).args(["remote", "add", "--", &remote, &repository.url]))
-                    .await?;
-            }
+                let url = repository.remote_url().to_owned();
+                output(git(&project).args(["remote", "add", "--", &remote, &url])).await?;
+                url
+            };
             configure(
                 &project,
-                &repository.url,
-                &helper(
-                    api,
-                    credentials,
-                    id,
-                    &prepared.organization_id,
-                    &repository.url,
-                    false,
-                )?,
+                &url,
+                &helper(api, credentials, id, &prepared.organization_id, &url, false)?,
             )
             .await?;
             crate::print_json(&repository)
@@ -767,6 +755,8 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             #[derive(Deserialize)]
             struct Credential {
                 url: String,
+                #[serde(rename = "proxyUrl")]
+                proxy_url: Option<String>,
                 username: String,
                 password: String,
             }
@@ -783,7 +773,9 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
                 .await?,
             )
             .await?;
-            if credential.url != repository_url
+            // Both addresses of the repository accept the same credentials.
+            if (credential.url != repository_url
+                && credential.proxy_url.as_deref() != Some(repository_url.as_str()))
                 || credential.username.contains(['\r', '\n'])
                 || credential.password.contains(['\r', '\n'])
             {
@@ -874,6 +866,7 @@ mod tests {
         fn repository(&self, branch: &str) -> SourceRepository {
             SourceRepository {
                 url: self.remote.to_string_lossy().into_owned(),
+                proxy_url: None,
                 branch: branch.into(),
                 commit: None,
             }

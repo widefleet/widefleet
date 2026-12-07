@@ -2,7 +2,7 @@ import type { Artifacts, ArtifactsRepo } from "@cloudflare/workers-types";
 import { describe, expect, it, vi } from "vitest";
 import { createArtifactsSource } from "../src/lib/server/source-artifacts.ts";
 
-const fixture = () => {
+const fixture = (options?: Parameters<typeof createArtifactsSource>[1]) => {
   const info = {
     id: "repo-id",
     name: "app-id",
@@ -52,7 +52,7 @@ const fixture = () => {
     list: vi.fn<Artifacts["list"]>(),
   } satisfies Artifacts;
 
-  return { binding, repo, info, token, source: createArtifactsSource(binding) };
+  return { binding, repo, info, token, source: createArtifactsSource(binding, options) };
 };
 
 describe("Artifacts source backend", () => {
@@ -72,6 +72,21 @@ describe("Artifacts source backend", () => {
     await source.credential("id", "write");
     expect(repo.createToken).toHaveBeenLastCalledWith("write", 300);
     expect(repo[Symbol.dispose]).toHaveBeenCalledTimes(3);
+  });
+
+  it("offers the proxy address next to the Artifacts address", async () => {
+    const { info, source } = fixture({ proxyOrigin: "https://git.widefleet.test" });
+    const proxyUrl = "https://git.widefleet.test/widefleet/app-id.git";
+
+    expect(await source.create("id")).toEqual({ url: info.remote, proxyUrl });
+    expect(await source.repository("id")).toEqual({ url: info.remote, proxyUrl });
+    expect(await source.credential("id", "write")).toEqual({
+      url: info.remote,
+      proxyUrl,
+      username: "x",
+      password: "art_v1_test",
+      expiresAt: "2027-01-15T08:00:00.000Z",
+    });
   });
 
   it("only treats NOT_FOUND as an absent repository and releases handles on failures", async () => {

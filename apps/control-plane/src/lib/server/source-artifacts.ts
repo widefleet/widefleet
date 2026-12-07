@@ -15,15 +15,25 @@ export const artifactsSourceBinding = z.custom<Artifacts>(
       .success,
 );
 
-export const createArtifactsSource = (binding: Artifacts): SourceBackend => {
+/**
+ * `proxyOrigin` is an address that forwards Git requests unchanged to Artifacts,
+ * so the same repository paths and credentials work there.
+ */
+export const createArtifactsSource = (
+  binding: Artifacts,
+  { proxyOrigin }: { proxyOrigin?: string } = {},
+): SourceBackend => {
   const name = (id: string) => `app-${id}`;
+
+  const remote = (url: string) =>
+    proxyOrigin ? { url, proxyUrl: new URL(new URL(url).pathname, proxyOrigin).href } : { url };
 
   return {
     repository: async (id) => {
       try {
         using repo = await binding.get(name(id));
 
-        return { url: (await repo.info()).remote };
+        return remote((await repo.info()).remote);
       } catch (error) {
         if (error instanceof Error && "code" in error && error.code === "NOT_FOUND") return null;
         throw error;
@@ -35,7 +45,7 @@ export const createArtifactsSource = (binding: Artifacts): SourceBackend => {
       // Only short-lived tokens issued after checking app access reach Git clients.
       await repo.revokeToken(created.token);
 
-      return { url: created.remote };
+      return remote(created.remote);
     },
     head: async (id, branch) => {
       using repo = await binding.get(name(id));
@@ -59,7 +69,7 @@ export const createArtifactsSource = (binding: Artifacts): SourceBackend => {
       const token = await repo.createToken(scope, 300);
 
       return {
-        url: info.remote,
+        ...remote(info.remote),
         username: "x",
         password: token.plaintext.replace(/\?expires=.*$/, ""),
         expiresAt: token.expiresAt,
