@@ -579,105 +579,23 @@ pub async fn save(
             )));
         }
     }
-    let url = checkout_url(
-        api,
-        credentials,
-        app,
-        &root(&project.canonicalize()?).await?,
-        &repository,
-    )
-    .await?;
-    validate_url(&url)?;
+    validate_url(&repository.url)?;
     let helper = helper(
         api,
         credentials,
         app,
         &prepared.organization_id,
-        &url,
+        &repository.url,
         false,
     )?;
     Ok(Some(
-        save_repository(project, repository, &url, &helper, before_build).await?,
+        save_repository(project, repository, &helper, before_build).await?,
     ))
-}
-
-/// Whether two HTTPS addresses have the same repository path. Repository
-/// credentials work only for their own repository, at every origin serving it.
-fn same_path(url: &str, other: &str) -> bool {
-    matches!(
-        (reqwest::Url::parse(url), reqwest::Url::parse(other)),
-        (Ok(url), Ok(other))
-            if url.scheme() == "https" && other.scheme() == "https" && url.path() == other.path()
-    )
-}
-
-/// Whether a remote address is the app's repository: the address the control
-/// plane gives, or an earlier address of it, such as the Git backend's own
-/// address that earlier versions set up. The control plane confirms an earlier
-/// address, so a mirror with the same path never receives the source.
-async fn is_repository(
-    api: &Api,
-    credentials: &auth::Credentials,
-    app: Uuid,
-    url: &str,
-    repository: &str,
-) -> Result<bool> {
-    if url == repository {
-        return Ok(true);
-    }
-    if !same_path(url, repository) {
-        return Ok(false);
-    }
-    let response = credential(api, credentials, app, "write", url).await?;
-    if response.status() == reqwest::StatusCode::BAD_REQUEST {
-        return Ok(false);
-    }
-    Ok(json::<Credential>(response).await?.url == url)
-}
-
-/// The fetch addresses of a checkout's remotes, each as configured and as Git
-/// uses it after url.*.insteadOf rewrites, which connect compares.
-async fn remote_addresses(root: &Path) -> Result<Vec<String>> {
-    let mut addresses = Vec::new();
-    for remote in output(git(root).arg("remote")).await?.lines() {
-        let configured =
-            execute(git(root).args(["config", "--get", &format!("remote.{remote}.url")])).await?;
-        let resolved = execute(git(root).args(["remote", "get-url", "--", remote])).await?;
-        // A remote without a fetch address is not a checkout of the repository.
-        addresses.extend(
-            [configured, resolved]
-                .iter()
-                .filter(|result| result.status.success())
-                .map(|result| String::from_utf8_lossy(&result.stdout).trim().to_owned()),
-        );
-    }
-    Ok(addresses)
-}
-
-/// The repository address a checkout already uses, so it keeps one address and
-/// builds stay on the address they cloned from. New checkouts use the given one.
-async fn checkout_url(
-    api: &Api,
-    credentials: &auth::Credentials,
-    app: Uuid,
-    root: &Path,
-    repository: &SourceRepository,
-) -> Result<String> {
-    let addresses = remote_addresses(root).await?;
-    if !addresses.contains(&repository.url) {
-        for url in &addresses {
-            if is_repository(api, credentials, app, url, &repository.url).await? {
-                return Ok(url.clone());
-            }
-        }
-    }
-    Ok(repository.url.clone())
 }
 
 async fn save_repository(
     project: &Path,
     repository: SourceRepository,
-    url: &str,
     helper: &str,
     before_build: &str,
 ) -> Result<SourceRevision> {
@@ -690,18 +608,21 @@ async fn save_repository(
                 .into(),
         ));
     }
-    let url = url.to_owned();
     let reference = format!("refs/heads/{}", repository.branch);
-    let remote =
-        output(remote_git(&root, &url, helper).args(["ls-remote", "--refs", &url, &reference]))
-            .await?;
+    let remote = output(remote_git(&root, &repository.url, helper).args([
+        "ls-remote",
+        "--refs",
+        &repository.url,
+        &reference,
+    ]))
+    .await?;
     let remote_commit = remote.split_whitespace().next();
     if let Some(remote_commit) = remote_commit {
-        output(remote_git(&root, &url, helper).args([
+        output(remote_git(&root, &repository.url, helper).args([
             "fetch",
             "--no-tags",
             "--no-write-fetch-head",
-            &url,
+            &repository.url,
             &reference,
         ]))
         .await?;
@@ -730,9 +651,9 @@ async fn save_repository(
         return Err(Error::invalid("Git changed project files while creating the commit. Retry the deployment to rebuild the committed source".into()));
     }
     // A normal push rejects a concurrently advanced remote; never force a source save.
-    output(remote_git(&root, &url, helper).args([
+    output(remote_git(&root, &repository.url, helper).args([
         "push",
-        &url,
+        &repository.url,
         &format!("{saved_commit}:{reference}"),
     ]))
     .await?;
@@ -750,6 +671,40 @@ async fn save_repository(
         commit: saved_commit,
         directory,
     })
+}
+
+/// Whether two HTTPS addresses have the same repository path. Repository
+/// credentials work only for their own repository, at every origin serving it.
+fn same_path(url: &str, other: &str) -> bool {
+    matches!(
+        (reqwest::Url::parse(url), reqwest::Url::parse(other)),
+        (Ok(url), Ok(other))
+            if url.scheme() == "https" && other.scheme() == "https" && url.path() == other.path()
+    )
+}
+
+/// Whether an existing remote's address is the app's repository: the address
+/// the control plane gives, or an earlier address of it that the control plane
+/// confirms, such as the Git backend's own address that earlier versions set up.
+async fn is_repository(
+    api: &Api,
+    credentials: &auth::Credentials,
+    app: Uuid,
+    url: &str,
+    repository: &str,
+) -> Result<bool> {
+    if url == repository {
+        return Ok(true);
+    }
+    // Only an address without credentials of its own reaches the control plane.
+    if !same_path(url, repository) || validate_url(url).is_err() {
+        return Ok(false);
+    }
+    let response = credential(api, credentials, app, "write", url).await?;
+    if response.status() == reqwest::StatusCode::BAD_REQUEST {
+        return Ok(false);
+    }
+    Ok(json::<Credential>(response).await?.url == url)
 }
 
 pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -> Result<()> {
@@ -780,12 +735,18 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             let repository = source
                 .repository
                 .ok_or_else(|| Error::invalid("This app has no saved source repository".into()))?;
-            let url = repository.url.clone();
-            validate_url(&url)?;
+            validate_url(&repository.url)?;
             let branch = branch.unwrap_or(repository.branch);
-            let helper = helper(api, credentials, id, &app.organization_id, &url, read_only)?;
+            let helper = helper(
+                api,
+                credentials,
+                id,
+                &app.organization_id,
+                &repository.url,
+                read_only,
+            )?;
             output(
-                remote_git(&std::env::current_dir()?, &url, &helper)
+                remote_git(&std::env::current_dir()?, &repository.url, &helper)
                     .args([
                         "clone",
                         "--origin",
@@ -793,12 +754,12 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
                         "--branch",
                         &branch,
                         "--",
-                        &url,
+                        &repository.url,
                     ])
                     .arg(&directory),
             )
             .await?;
-            configure(&directory, &url, &helper).await?;
+            configure(&directory, &repository.url, &helper).await?;
             crate::print_json(
                 &value!({ "directory": directory, "branch": branch, "source": source.deployed }),
             )
@@ -838,7 +799,7 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
                 &helper(api, credentials, id, &prepared.organization_id, &url, false)?,
             )
             .await?;
-            crate::print_json(&repository)
+            crate::print_json(&SourceRepository { url, ..repository })
         }
         Action::Credential {
             app,
@@ -964,9 +925,6 @@ mod tests {
                 remote,
             })
         }
-        fn url(&self) -> String {
-            self.remote.to_string_lossy().into_owned()
-        }
         fn repository(&self, branch: &str) -> SourceRepository {
             SourceRepository {
                 url: self.remote.to_string_lossy().into_owned(),
@@ -978,7 +936,6 @@ mod tests {
             save_repository(
                 &self.project,
                 self.repository(branch),
-                &self.url(),
                 "",
                 &snapshot(&self.project).await?,
             )
@@ -1012,29 +969,6 @@ mod tests {
             "http://backend.example.test/git/apps/source.git",
             repository
         ));
-    }
-
-    #[tokio::test]
-    async fn lists_remote_addresses_as_configured_and_rewritten() -> Result<()> {
-        let fixture = Fixture::new().await?;
-        root(&fixture.project).await?;
-        let project = || git(&fixture.project);
-        assert!(remote_addresses(&fixture.project).await?.is_empty());
-        output(project().args([
-            "config",
-            "url.https://backend.example.test/git/apps/.insteadOf",
-            "wf:",
-        ]))
-        .await?;
-        output(project().args(["remote", "add", "widefleet", "wf:source.git"])).await?;
-        assert_eq!(
-            remote_addresses(&fixture.project).await?,
-            [
-                "wf:source.git",
-                "https://backend.example.test/git/apps/source.git"
-            ]
-        );
-        Ok(())
     }
 
     #[tokio::test]
@@ -1170,7 +1104,6 @@ mod tests {
         let saved = save_repository(
             &other,
             fixture.repository("main"),
-            &fixture.url(),
             "",
             &snapshot(&other).await?,
         )
@@ -1204,16 +1137,10 @@ mod tests {
         // The snapshot initializes the repository but commits nothing.
         assert_eq!(revision(&fixture.project, "HEAD").await?, None);
         std::fs::write(fixture.project.join("app.ts"), "after build")?;
-        let error = save_repository(
-            &fixture.project,
-            fixture.repository("main"),
-            &fixture.url(),
-            "",
-            &before,
-        )
-        .await
-        .err()
-        .ok_or_else(|| Error::invalid("Expected changed source to fail".into()))?;
+        let error = save_repository(&fixture.project, fixture.repository("main"), "", &before)
+            .await
+            .err()
+            .ok_or_else(|| Error::invalid("Expected changed source to fail".into()))?;
         assert!(error.to_string().contains("changed during the build"));
         assert_eq!(revision(&fixture.project, "HEAD").await?, None);
         assert_eq!(revision(&fixture.remote, "main").await?, None);
@@ -1339,14 +1266,8 @@ mod tests {
         std::fs::create_dir_all(&app)?;
         std::fs::write(app.join("app.ts"), "source")?;
         std::fs::write(fixture.project.join("package.json"), "{}")?;
-        let saved = save_repository(
-            &app,
-            fixture.repository("main"),
-            &fixture.url(),
-            "",
-            &snapshot(&app).await?,
-        )
-        .await?;
+        let saved =
+            save_repository(&app, fixture.repository("main"), "", &snapshot(&app).await?).await?;
         assert_eq!(saved.directory, "apps/mail");
         assert_eq!(
             output(git(&fixture.remote).args(["ls-tree", "-r", "--name-only", "main"])).await?,
@@ -1368,7 +1289,6 @@ mod tests {
         let saved = save_repository(
             &alias.join("apps/mail"),
             fixture.repository("main"),
-            &fixture.url(),
             "",
             &snapshot(&alias).await?,
         )
@@ -1381,7 +1301,6 @@ mod tests {
         let saved_root = save_repository(
             &alias,
             fixture.repository("main"),
-            &fixture.url(),
             "",
             &snapshot(&alias).await?,
         )

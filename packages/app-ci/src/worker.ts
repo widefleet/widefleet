@@ -9,7 +9,7 @@
 // of the build image, for agents that edit a project without a computer. That
 // container reaches only the npm registry and receives no credentials.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import { gitUrlHeader, sourceCredential } from "@platform/contracts";
+import { gitUrlHeader, sourceCredential, sourcePreparation } from "@platform/contracts";
 import { dependencyFileLimits, type dependencyFiles } from "@platform/contracts";
 import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import {
@@ -128,10 +128,32 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
       if (request.method === "PUT" && url.pathname.endsWith("/worker"))
         headers.set("idempotency-key", build);
 
-      return fetch(new Request(request, { headers }), { redirect: "manual" });
+      const response = await fetch(new Request(request, { headers }), { redirect: "manual" });
+
+      if (response.ok && url.pathname.endsWith("/source/prepare"))
+        return this.#preparedAtBuildAddress(response);
+
+      return response;
     }
 
     return denied(request);
+  }
+
+  /**
+   * `widefleet deploy` saves source to the address the build cloned from, which
+   * it keeps when the installation changes its Git address during the build.
+   */
+  async #preparedAtBuildAddress(response: Response) {
+    const { repository } = this.ctx.props;
+    const prepared = sourcePreparation.parse(await response.json());
+
+    if (
+      prepared.repository &&
+      new URL(prepared.repository.url).pathname === new URL(repository).pathname
+    )
+      prepared.repository.url = repository;
+
+    return Response.json(prepared, { status: response.status });
   }
 
   /**

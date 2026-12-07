@@ -1009,23 +1009,34 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       }
     });
 
-    it("keeps saving through an earlier address a checkout already uses", async () => {
+    it("saves source to the given address, whatever addresses the checkout's remotes have", async () => {
       const project = join(state, "project with spaces");
-      const remote = join(state, "earlier-source.git");
-      const earlier = "https://backend.example.test/apps/source.git";
-      sourceTarget = { supported: true, branch: "main", preview: false };
-      sourceRepository = {
-        url: "https://git.example.test/apps/source.git",
-        branch: "main",
-        commit: null,
+      const repository = join(state, "given-source.git");
+      const earlier = join(state, "earlier-source.git");
+      const current = "https://git.example.test/apps/source.git";
+
+      // An earlier address of the repository and a mirror with its path.
+      const remotes = {
+        widefleet: "https://backend.example.test/apps/source.git",
+        mirror: "https://mirror.example.test/apps/source.git",
       };
-      // Like a checkout an earlier version set up with the Git backend's address.
-      await execute("git", ["init", "--bare", remote]);
+
+      sourceTarget = { supported: true, branch: "main", preview: false };
+      sourceRepository = { url: current, branch: "main", commit: null };
+      await execute("git", ["init", "--bare", repository]);
+      await execute("git", ["init", "--bare", earlier]);
       await execute("git", ["init", "--initial-branch=main", project]);
-      await execute("git", ["-C", project, "remote", "add", "origin", earlier]);
-      vi.stubEnv("GIT_CONFIG_COUNT", "1");
-      vi.stubEnv("GIT_CONFIG_KEY_0", `url.${pathToFileURL(remote).href}.insteadOf`);
-      vi.stubEnv("GIT_CONFIG_VALUE_0", earlier);
+
+      for (const [name, url] of Object.entries(remotes))
+        await execute("git", ["-C", project, "remote", "add", name, url]);
+
+      vi.stubEnv("GIT_CONFIG_COUNT", "3");
+      vi.stubEnv("GIT_CONFIG_KEY_0", `url.${pathToFileURL(repository).href}.insteadOf`);
+      vi.stubEnv("GIT_CONFIG_VALUE_0", current);
+      vi.stubEnv("GIT_CONFIG_KEY_1", `url.${pathToFileURL(earlier).href}.insteadOf`);
+      vi.stubEnv("GIT_CONFIG_VALUE_1", remotes.widefleet);
+      vi.stubEnv("GIT_CONFIG_KEY_2", `url.${pathToFileURL(earlier).href}.insteadOf`);
+      vi.stubEnv("GIT_CONFIG_VALUE_2", remotes.mirror);
       gitAddresses.length = 0;
       credentialAddresses.length = 0;
 
@@ -1035,50 +1046,16 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
           .parse(JSON.parse((await cli("--no-wait", "--json")).stdout));
 
         expect(
-          (await execute("git", ["--git-dir", remote, "rev-parse", "main"])).stdout.trim(),
-        ).toBe(saved.commit);
-        expect(gitAddresses).toEqual(["installation"]);
-        // The control plane confirmed the earlier address before the push.
-        expect(credentialAddresses).toEqual([earlier]);
-      } finally {
-        vi.unstubAllEnvs();
-        await rm(join(project, ".git"), { recursive: true, force: true });
-        await rm(remote, { recursive: true, force: true });
-      }
-    });
-
-    it("never saves source to a mirror with the repository's path", async () => {
-      const project = join(state, "project with spaces");
-      const repository = join(state, "given-source.git");
-      const mirror = join(state, "mirror-source.git");
-      const current = "https://git.example.test/apps/source.git";
-      const mirrored = "https://mirror.example.test/apps/source.git";
-      sourceTarget = { supported: true, branch: "main", preview: false };
-      sourceRepository = { url: current, branch: "main", commit: null };
-      await execute("git", ["init", "--bare", repository]);
-      await execute("git", ["init", "--bare", mirror]);
-      await execute("git", ["init", "--initial-branch=main", project]);
-      await execute("git", ["-C", project, "remote", "add", "mirror", mirrored]);
-      vi.stubEnv("GIT_CONFIG_COUNT", "2");
-      vi.stubEnv("GIT_CONFIG_KEY_0", `url.${pathToFileURL(repository).href}.insteadOf`);
-      vi.stubEnv("GIT_CONFIG_VALUE_0", current);
-      vi.stubEnv("GIT_CONFIG_KEY_1", `url.${pathToFileURL(mirror).href}.insteadOf`);
-      vi.stubEnv("GIT_CONFIG_VALUE_1", mirrored);
-
-      try {
-        const { source: saved } = z
-          .object({ source: contract.sourceRevision })
-          .parse(JSON.parse((await cli("--no-wait", "--json")).stdout));
-
-        expect(
           (await execute("git", ["--git-dir", repository, "rev-parse", "main"])).stdout.trim(),
         ).toBe(saved.commit);
-        expect((await execute("git", ["--git-dir", mirror, "branch"])).stdout).toBe("");
+        expect((await execute("git", ["--git-dir", earlier, "branch"])).stdout).toBe("");
+        expect(gitAddresses).toEqual(["installation"]);
+        expect(credentialAddresses).toEqual([]);
       } finally {
         vi.unstubAllEnvs();
         await rm(join(project, ".git"), { recursive: true, force: true });
         await rm(repository, { recursive: true, force: true });
-        await rm(mirror, { recursive: true, force: true });
+        await rm(earlier, { recursive: true, force: true });
       }
     });
 
@@ -1113,13 +1090,14 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         await git("remote", "add", "foreign", "https://backend.example.test/apps/other.git");
         await git("remote", "add", "mirror", "https://mirror.example.test/apps/source.git");
 
-        await connect("existing");
+        // The control plane confirms the earlier address.
+        expect(JSON.parse((await connect("existing")).stdout)).toMatchObject({ url: earlier });
         expect(await git("remote", "get-url", "existing")).toBe(earlier);
         expect(await git("config", "--get", `credential.${earlier}.helper`)).toContain(
           `--repository-url '${earlier}'`,
         );
 
-        await connect("widefleet");
+        expect(JSON.parse((await connect("widefleet")).stdout)).toMatchObject({ url: current });
         expect(await git("remote", "get-url", "widefleet")).toBe(current);
         expect(await git("config", "--get", `credential.${current}.helper`)).toContain(
           `--repository-url '${current}'`,
