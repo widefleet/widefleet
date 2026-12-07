@@ -9,7 +9,7 @@
 // of the build image, for agents that edit a project without a computer. That
 // container reaches only the npm registry and receives no credentials.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import { sourceCredential } from "@platform/contracts";
+import { gitUrlHeader, sourceCredential } from "@platform/contracts";
 import { dependencyFileLimits, type dependencyFiles } from "@platform/contracts";
 import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import {
@@ -150,6 +150,8 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
           authorization: platform.authorization,
           "x-widefleet-organization": platform.organizationId,
           "content-type": "application/json",
+          // The credential is for exactly the address this build clones from.
+          [gitUrlHeader]: repository,
         },
         body: "{}",
       },

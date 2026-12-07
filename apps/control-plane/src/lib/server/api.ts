@@ -112,6 +112,9 @@ const unwrap = <T, E extends { message: string }>(result: Result<T, E>) => {
   });
 };
 
+const gitAddress = (request: Request) =>
+  request.headers.get(contract.gitAddressHeader) === "installation" ? "installation" : "backend";
+
 const idempotencyKey = (request: Request) => {
   const parsed = z.uuid().safeParse(request.headers.get("idempotency-key"));
 
@@ -1319,28 +1322,46 @@ export const createApi = (runtime: Runtime) => {
       .input(contract.appPath)
       .output(contract.appSource)
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.source.read(context.principal, input.appId)),
+        unwrap(
+          await runtime.source.read(context.principal, input.appId, gitAddress(context.request)),
+        ),
       ),
     prepareSource: deployWrite
       .route({ method: "POST", path: "/apps/{appId}/source/prepare" })
       .input(contract.appPath.strict())
       .output(contract.sourcePreparation)
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.source.prepare(context.principal, input.appId)),
+        unwrap(
+          await runtime.source.prepare(context.principal, input.appId, gitAddress(context.request)),
+        ),
       ),
     sourceReadCredential: read
       .route({ method: "POST", path: "/apps/{appId}/source/read-credential" })
       .input(contract.appPath)
       .output(contract.sourceCredential)
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.source.credential(context.principal, input.appId, "read")),
+        unwrap(
+          await runtime.source.credential(
+            context.principal,
+            input.appId,
+            "read",
+            context.request.headers.get(contract.gitUrlHeader) ?? undefined,
+          ),
+        ),
       ),
     sourceWriteCredential: deployWrite
       .route({ method: "POST", path: "/apps/{appId}/source/write-credential" })
       .input(contract.appPath)
       .output(contract.sourceCredential)
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.source.credential(context.principal, input.appId, "write")),
+        unwrap(
+          await runtime.source.credential(
+            context.principal,
+            input.appId,
+            "write",
+            context.request.headers.get(contract.gitUrlHeader) ?? undefined,
+          ),
+        ),
       ),
     listApps: read
       .route({ method: "GET", path: "/apps" })
@@ -1857,6 +1878,7 @@ export const createApi = (runtime: Runtime) => {
 
     // A retried MCP call is a new request, as a repeated CLI command is.
     headers.set("idempotency-key", crypto.randomUUID());
+    headers.set(contract.gitAddressHeader, "installation");
     const acting = new Request(request.url, { method: "POST", headers });
 
     try {
