@@ -61,8 +61,7 @@ export const mcpResourcePath = (location: McpLocation, url: URL) => {
   return { resource, metadata };
 };
 
-/** The organization's sign-in this runtime's MCP serves, whether or not it may run now. */
-export const installedMcpOrganization = async (
+export const findMcpOrganization = async (
   environment: ParentEnvironment,
   organizationId: string,
 ) => {
@@ -73,21 +72,12 @@ export const installedMcpOrganization = async (
   const origin = new URL(installed.configuration.redirectUrl);
   origin.hostname = `mcp.${installed.configuration.domain}`;
 
-  return origin.origin === location.issuer ? installed.configuration : null;
-};
-
-export const findMcpOrganization = async (
-  environment: ParentEnvironment,
-  organizationId: string,
-) => {
-  const installed = await installedMcpOrganization(environment, organizationId);
-
-  if (!installed) return null;
+  if (origin.origin !== location.issuer) return null;
   const availability = await readOrganizationAvailability(environment, organizationId);
 
   if (availability === null) throw new Error("Organization availability could not be read");
 
-  return availability.blocked ? null : installed;
+  return availability.blocked ? null : installed.configuration;
 };
 
 /**

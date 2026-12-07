@@ -7,7 +7,7 @@ import {
 } from "@platform/contracts";
 import type { GrantSummary } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
-import { installedMcpOrganization, readMcpConfiguration } from "./mcp-organization.ts";
+import { findMcpOrganization, readMcpConfiguration } from "./mcp-organization.ts";
 import { mcpOAuthStorage } from "./mcp-grants.ts";
 import {
   mcpAuthorizationServer,
@@ -45,8 +45,7 @@ export const manageMcpConnections = async (request: Request, environment: Parent
   const { oauth } = mcpAuthorizationServer(environment);
   const input = person.extend(assistantConnectionInput.partial().shape).parse(await request.json());
   const owner = mcpGrantOwner(input.organizationId, input.subject);
-  // A suspended organization's people still see and disconnect their assistants.
-  const configuration = await installedMcpOrganization(environment, input.organizationId);
+  const configuration = await findMcpOrganization(environment, input.organizationId);
   const version = configuration ? await sessionVersion(configuration) : undefined;
 
   // Grants from a replaced company sign-in no longer work, and their subject may name someone else.
@@ -98,8 +97,5 @@ export const manageMcpConnections = async (request: Request, environment: Parent
     ),
   );
 
-  return Response.json(
-    { connections: connections.flat() },
-    { headers: { "cache-control": "no-store" } },
-  );
+  return Response.json({ connections: connections.flat() });
 };

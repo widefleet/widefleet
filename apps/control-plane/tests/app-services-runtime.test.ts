@@ -2023,10 +2023,6 @@ export default { async fetch(request, env, ctx) {
 
       const grantId = z.string().parse(accessToken.split(":")[1]);
 
-      // A usage limit suspends the organization's apps, not its people's account page.
-      await request("/availability", { availability: "blocked" });
-      expect(await connections("alice")).toContain(grantId);
-      await request("/availability", { availability: "clear" });
       expect(await connections("alice")).toContain(grantId);
       expect(await connections("bob")).not.toContain(grantId);
       // The same subject from another provider is someone else.
@@ -2034,9 +2030,7 @@ export default { async fetch(request, env, ctx) {
       expect(await connections("alice", otherProvider)).not.toContain(grantId);
       expect(await disconnect(grantId, otherProvider)).toBe(false);
 
-      await request("/availability", { availability: "blocked" });
       expect(await disconnect(grantId)).toBe(true);
-      await request("/availability", { availability: "clear" });
       expect(await disconnect(grantId)).toBe(false);
       expect(await connections("alice")).not.toContain(grantId);
       expect(
