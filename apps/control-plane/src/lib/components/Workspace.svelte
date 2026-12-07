@@ -3,7 +3,6 @@
   import { page } from "$app/state";
   import { afterNavigate } from "$app/navigation";
   import { getWorkspace } from "#lib/workspace.remote";
-  import { getAssistantConnections } from "#lib/account.remote";
   import House from "@lucide/svelte/icons/house";
   import Layers2 from "@lucide/svelte/icons/layers-2";
   import Link2 from "@lucide/svelte/icons/link-2";
@@ -54,12 +53,6 @@
   const path = (target: string) => workspacePath(organization.slug, target);
 
   const organizationName = $derived(organization.name);
-
-  // Once an assistant is connected, connecting another one lives on Your account. The link
-  // shows while the answer is pending or failed, so nobody loses the way to connect.
-  const assistants = $derived(getAssistantConnections({ organizationId: organization.id }));
-
-  const connected = $derived(Boolean(assistants.current?.length));
 
   $effect(() => {
     updateClientContext({
@@ -184,12 +177,11 @@
   const recheckWorkspace = async () => {
     if (document.visibilityState !== "visible") return;
 
-    // Each query keeps its last confirmed value and exposes the failure. Returning from an
-    // assistant's sign-in also shows whether it is connected now.
-    await Promise.allSettled([
-      getWorkspace({ organization: organization.slug }).refresh(),
-      assistants.refresh(),
-    ]);
+    try {
+      await getWorkspace({ organization: organization.slug }).refresh();
+    } catch {
+      // The query keeps its last confirmed value and exposes the failure.
+    }
   };
 </script>
 
@@ -345,12 +337,12 @@
     </DropdownMenu.Root>
     {@render navigationLinks()}
     <div class="mt-auto space-y-3 pt-8">
-      {#if !connected}<a
-          href={path("/assistant")}
-          aria-current={currentPath === "/assistant" ? "page" : undefined}
-          class={`hover:text-foreground hover:bg-sidebar-accent flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] ${currentPath === "/assistant" ? "bg-sidebar-accent text-foreground font-medium" : "text-muted-foreground"}`}
-          ><Sparkles class="size-4" />Connect your AI assistant</a
-        >{/if}
+      <a
+        href={path("/assistant")}
+        aria-current={currentPath === "/assistant" ? "page" : undefined}
+        class={`hover:text-foreground hover:bg-sidebar-accent flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] ${currentPath === "/assistant" ? "bg-sidebar-accent text-foreground font-medium" : "text-muted-foreground"}`}
+        ><Sparkles class="size-4" />Connect your AI assistant</a
+      >
       <div class="border-t pt-3">
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
@@ -407,11 +399,9 @@
             <Button href={path("/account")} variant="ghost" class="w-full justify-start"
               ><Users />Your account</Button
             >
-            {#if !connected}<Button
-                href={path("/assistant")}
-                variant="ghost"
-                class="w-full justify-start"><Sparkles />Connect your AI assistant</Button
-              >{/if}<Button
+            <Button href={path("/assistant")} variant="ghost" class="w-full justify-start"
+              ><Sparkles />Connect your AI assistant</Button
+            ><Button
               variant="ghost"
               class="w-full justify-start"
               disabled={signingOut}
