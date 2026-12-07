@@ -145,6 +145,7 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
    */
   async #preparedAtBuildAddress(response: Response) {
     const { repository } = this.ctx.props;
+
     // Only the address changes; other fields pass as the control plane sent them.
     const prepared = z
       .looseObject({ repository: z.looseObject({ url: z.url() }).nullable() })
