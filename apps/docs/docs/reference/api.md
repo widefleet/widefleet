@@ -226,6 +226,10 @@ Preparation returns `{ organizationId, repository, preview }`. `repository`
 contains `{ url, branch, commit }`, or is null when source storage is unavailable
 on the installation. `preview` is true for a preview app.
 
+On installations that serve repositories under their own address, `repository`
+and credential responses also contain `proxyUrl`. Use it for new remotes. The
+same credentials work at `url` and `proxyUrl`, so existing remotes keep working.
+
 The source-target response is `{ supported, branch, preview }`. It checks the
 app without creating an app or repository. A new app selected by `slug` uses
 `main`, as do existing main apps. A preview keeps its assigned branch.
