@@ -34,6 +34,7 @@ export { AppService } from "./app-service.ts";
 
 import { createAuthHandler, manageAuthConfiguration } from "@platform/auth-proxy";
 import { authControlPath, authRoute, authRouteKey } from "@platform/auth-proxy/publication";
+import { manageMcpConnections, mcpConnectionsPath } from "./mcp-connections.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { appEventConfiguration } from "@platform/contracts";
 import { publishedApp } from "@platform/contracts";
@@ -462,6 +463,9 @@ const manageRuntime = async (
   if (url.pathname === "/.well-known/widefleet/ready") {
     return dispatchApp(request, environment, context, null);
   }
+
+  if (url.pathname.startsWith(mcpConnectionsPath))
+    return manageMcpConnections(request, environment);
 
   if (url.pathname.startsWith(`${authControlPath}/`))
     return manageAuthConfiguration(request, environment);

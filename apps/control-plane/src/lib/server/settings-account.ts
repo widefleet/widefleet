@@ -6,6 +6,8 @@ import type { Principal } from "./identity.ts";
 import type { Runtime } from "./runtime.ts";
 import { readOrganizationSlug } from "./organization.ts";
 import { workspacePath } from "../workspace-path.ts";
+import { mcpSubjects } from "./mcp-cli-login.ts";
+import { InvalidOperation } from "./errors.ts";
 
 export const readCompanyAccount = async (
   runtime: Runtime,
@@ -49,3 +51,38 @@ export const readSettingsAccount = async (
   emailSignIn: runtime.emailSignIn,
   platformUrl: runtime.configuration.PLATFORM_URL,
 });
+
+// The issuers and subjects the person's MCP authorizations in this organization are kept under.
+const assistantSubjects = (runtime: Runtime, principal: Principal) =>
+  mcpSubjects(
+    runtime.database.db,
+    runtime.configuration,
+    runtime.settings,
+    principal.application.organizationId,
+    principal.id,
+  );
+
+// The AI assistants the person connected to this organization over MCP.
+export const readAssistantConnections = async (runtime: Runtime, principal: Principal) =>
+  (
+    await Promise.all(
+      (await assistantSubjects(runtime, principal)).map((person) =>
+        runtime.settings.mcpConnections(principal.application.organizationId, person),
+      ),
+    )
+  )
+    .flat()
+    // Newest first, so rows keep their place when the list is read again.
+    .toSorted(
+      (left, right) =>
+        right.connectedAt.localeCompare(left.connectedAt) || left.id.localeCompare(right.id),
+    );
+
+// The runtime only revokes a connection the person could see listed.
+export const disconnectAssistant = async (runtime: Runtime, principal: Principal, id: string) => {
+  for (const person of await assistantSubjects(runtime, principal))
+    if (await runtime.settings.disconnectMcp(principal.application.organizationId, person, id))
+      return;
+
+  throw new InvalidOperation({ code: "NOT_FOUND", message: "This AI assistant is not connected." });
+};

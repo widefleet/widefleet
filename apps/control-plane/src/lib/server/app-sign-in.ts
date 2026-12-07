@@ -1,5 +1,5 @@
 import type { Configuration } from "./config.ts";
-import type { activationStatus, settingsPlan } from "@platform/contracts";
+import type { activationStatus, assistantConnection, settingsPlan } from "@platform/contracts";
 import type { companyIdentity } from "./company-identity.ts";
 import type { mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import type { mcpManagement } from "@platform/auth-proxy/mcp-management";
@@ -7,6 +7,9 @@ import type { appDirectory } from "@platform/auth-proxy/app-directory";
 import type { directorySource } from "@platform/auth-proxy";
 import type { z } from "zod";
 import { installationOrganizationId } from "../organization.ts";
+
+/** A person as MCP sign-in identifies them: the issuer and its subject. */
+export type McpPerson = { issuer: string; subject: string };
 
 export interface AppSignIn {
   callbackUrl: string;
@@ -30,6 +33,9 @@ export interface AppSignIn {
   verifyCliLogin(code: string): Promise<z.infer<typeof mcpCliLogin> | null>;
   verifyManagement(statement: string): Promise<z.infer<typeof mcpManagement> | null>;
   verifyDirectory(statement: string): Promise<z.infer<typeof appDirectory> | null>;
+  mcpConnections(person: McpPerson): Promise<z.infer<typeof assistantConnection>[]>;
+  /** False when the person has no such connection. */
+  disconnectMcp(person: McpPerson, id: string): Promise<boolean>;
 }
 
 // The data plane serves sign-in and MCP on reserved hostnames of the app domain.

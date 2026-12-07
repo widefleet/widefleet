@@ -4,6 +4,7 @@ import { sessionVersion } from "@platform/auth-proxy/configuration";
 import { issuer } from "@platform/auth-proxy/identity";
 import { decodeMcpLogin, mcpLoginKey } from "@platform/auth-proxy/mcp-login";
 import { mcpClaims, mcpScopes, organizationIdentifier } from "@platform/contracts";
+import { base64url } from "jose";
 import { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import {
@@ -12,7 +13,7 @@ import {
   mcpResourceSlug,
   readMcpConfiguration,
 } from "./mcp-organization.ts";
-import { mcpOAuthStorage } from "./mcp-grants.ts";
+import { mcpGrantMarks, mcpOAuthStorage } from "./mcp-grants.ts";
 import { appUserAnalytics } from "./app-user-analytics.ts";
 
 export const mcpGrant = z.object({
@@ -20,6 +21,11 @@ export const mcpGrant = z.object({
   provider: z.enum(["google", "microsoft"]).optional(),
   credential: companyCredential,
 });
+
+// Scopes the library's grant owner to the company, including for providers that issue the
+// same subject in more than one customer organization.
+export const mcpGrantOwner = (organizationId: string, subject: string) =>
+  base64url.encode(new TextEncoder().encode(JSON.stringify([organizationId, subject])));
 
 export const mcpAccess = mcpClaims.shape.mcp.extend({
   version: z.string(),
@@ -72,6 +78,64 @@ export const readMcpCompanyConfiguration = async (
 // Every MCP access token is bounded by the company authorization it carries.
 const accessTokenTTL = 300;
 
+// The library's default, named so a disconnect outlives every refresh token issued before it.
+const refreshTokenTTL = 30 * 24 * 60 * 60;
+
+// Grant marks outlive the grant by a day, for a refresh still in flight when one is written.
+const markTTL = refreshTokenTTL + 24 * 60 * 60;
+
+// A refresh that read the grant before a disconnect writes it and a new token back afterwards,
+// so a disconnected grant stays refused by this marker instead of by its deleted records.
+export const revokeMcpGrant = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+) => {
+  await mcpGrantMarks(environment).put(owner, grantId, "revoked", "", markTTL);
+
+  // The marker already ends access; records left behind expire with their grant.
+  try {
+    await mcpAuthorizationServer(environment).oauth.revokeGrant(grantId, owner);
+  } catch (cause) {
+    console.warn("Disconnected MCP grant records could not be deleted", cause);
+  }
+};
+
+const grantSource = z.object({ version: z.string(), issuer: z.string() });
+
+/**
+ * The company sign-in a grant was last verified under. Grant props are encrypted with its tokens,
+ * so each token request records it; older grants appear once their assistant refreshes.
+ */
+export const mcpGrantSource = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+) => {
+  const stored = await mcpGrantMarks(environment).get(owner, grantId, "source");
+
+  return stored === null ? null : grantSource.parse(JSON.parse(stored));
+};
+
+/** Records the company sign-in a grant was verified under, so it can be listed and revoked. */
+export const recordMcpGrantSource = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+  source: z.infer<typeof grantSource>,
+) => {
+  const recorded = await mcpGrantSource(environment, owner, grantId);
+
+  if (recorded?.version !== source.version || recorded.issuer !== source.issuer)
+    await mcpGrantMarks(environment).put(owner, grantId, "source", JSON.stringify(source), markTTL);
+};
+
+export const mcpGrantRevoked = async (
+  environment: ParentEnvironment,
+  owner: string,
+  grantId: string,
+) => (await mcpGrantMarks(environment).get(owner, grantId, "revoked")) !== null;
+
 export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
   const location = readMcpConfiguration(environment);
 
@@ -93,7 +157,10 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
     clientRegistrationEndpoint: "/oauth/register",
     allowTokenExchangeGrant: false,
     accessTokenTTL,
-    tokenExchangeCallback: async ({ props, grantType, resource }) => {
+    refreshTokenTTL,
+    tokenExchangeCallback: async ({ props, grantType, resource, userId, grantId }) => {
+      if (await mcpGrantRevoked(environment, userId, grantId))
+        throw new OAuthError("invalid_grant", { description: "This connection was disconnected" });
       const grant = mcpGrant.parse(props);
       const bound = await findResourceOrganization(environment, resource);
 
@@ -157,6 +224,11 @@ export const mcpAuthorizationServer = (environment: ParentEnvironment) => {
           description: "Company authorization is no longer valid",
         });
       const identity = credential.authorization.identity;
+
+      await recordMcpGrantSource(environment, userId, grantId, {
+        version: credential.version,
+        issuer: issuer(configuration.provider),
+      });
 
       // Like app sessions, only a sign-in or a renewal at the provider proves the
       // identity again; tokens from an existing authorization are not activity.

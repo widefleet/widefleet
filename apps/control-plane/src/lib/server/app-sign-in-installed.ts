@@ -5,7 +5,7 @@ import { mcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpManagement } from "@platform/auth-proxy/mcp-management";
 import { appDirectory } from "@platform/auth-proxy/app-directory";
 import { z } from "zod";
-import { activationStatus } from "@platform/contracts";
+import { activationStatus, assistantConnection } from "@platform/contracts";
 import type { AppSignIn } from "./app-sign-in.ts";
 import { appCallbackUrl, platformServiceOrigin } from "./app-sign-in.ts";
 import type { Configuration } from "./config.ts";
@@ -127,5 +127,33 @@ export const createInstalledAppSignIn = (
             await (await request("/apps/directory", "POST", JSON.stringify({ statement }))).text(),
           ),
         ).directory,
+    mcpConnections: async (person) =>
+      z
+        .object({ connections: z.array(assistantConnection) })
+        .parse(
+          JSON.parse(
+            await (
+              await request(
+                "/mcp/connections",
+                "POST",
+                JSON.stringify({ organizationId, ...person }),
+              )
+            ).text(),
+          ),
+        ).connections,
+    disconnectMcp: async (person, id) =>
+      z
+        .object({ disconnected: z.boolean() })
+        .parse(
+          JSON.parse(
+            await (
+              await request(
+                "/mcp/connections/disconnect",
+                "POST",
+                JSON.stringify({ organizationId, ...person, id }),
+              )
+            ).text(),
+          ),
+        ).disconnected,
   };
 };

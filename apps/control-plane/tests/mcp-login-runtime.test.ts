@@ -112,6 +112,7 @@ describe("MCP OAuth in the data plane", () => {
         import {verifyMcpToken} from './src/mcp-authorization.ts';
         import {manageAuthConfiguration} from '@platform/auth-proxy/worker';
         import {mcpOAuthStorage} from './src/mcp-grants.ts';
+        import {manageMcpConnections} from './src/mcp-connections.ts';
         import {McpGrants} from './src/mcp-grants.ts';
         // Recreates an owner without the grant store, as before it existed.
         export class TestGrants extends McpGrants {
@@ -171,6 +172,7 @@ describe("MCP OAuth in the data plane", () => {
               catch{return new Response('Unauthorized',{status:401});}
             }
             url.pathname='/.well-known/widefleet/auth/'+url.pathname.slice('/fixture/'.length);
+            if(url.pathname.startsWith('/.well-known/widefleet/auth/mcp/connections')) return manageMcpConnections(new Request(url,request),env);
             return manageAuthConfiguration(new Request(url,request),env);
           }
           return await mcpLoginRequest(request,env,ctx) ?? new Response('Not found',{status:404});
@@ -1114,6 +1116,137 @@ describe("MCP OAuth in the data plane", () => {
       idp.settings.grantedScopes = "";
       await publish();
     }
+  });
+
+  it("keeps a disconnected connection closed when an overlapping refresh writes it back", async () => {
+    const connection = await connect();
+    const owner = grantOwner(connection.access_token);
+    const grantId = z.string().parse(connection.access_token.split(":")[1]);
+
+    const tokens = z
+      .array(z.object({ name: z.string(), value: z.string(), expiration: z.number() }))
+      .parse(
+        await (
+          await send(`/fixture/grants?prefix=${encodeURIComponent(`token:${owner}:${grantId}:`)}`)
+        ).json(),
+      );
+
+    const grant = (await storedGrants(owner)).find(
+      ({ name }) => name === `grant:${owner}:${grantId}`,
+    );
+
+    expect(tokens).not.toEqual([]);
+
+    const put = (name: string, value: string, expiration: number) =>
+      send(`/fixture/grants?key=${encodeURIComponent(name)}&expiration=${String(expiration)}`, {
+        method: "PUT",
+        body: value,
+      });
+
+    // The account page asks as the person the MCP sign-in verified.
+    const { mcp } = z
+      .object({
+        mcp: z.object({ identity: z.object({ issuer: z.string(), subject: z.string() }) }),
+      })
+      .parse(
+        await (
+          await send("/fixture/identity", {
+            headers: { authorization: `Bearer ${connection.access_token}` },
+          })
+        ).json(),
+      );
+
+    const person = { organizationId: "company", ...mcp.identity };
+
+    const listed = async () =>
+      z
+        .object({ connections: z.array(z.object({ id: z.string() })) })
+        .parse(
+          await (
+            await send("/fixture/mcp/connections", {
+              method: "POST",
+              body: JSON.stringify(person),
+            })
+          ).json(),
+        )
+        .connections.map(({ id }) => id);
+
+    expect(await listed()).toContain(grantId);
+
+    expect(
+      await (
+        await send("/fixture/mcp/connections/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ ...person, id: grantId }),
+        })
+      ).json(),
+    ).toEqual({ disconnected: true });
+
+    // The refresh read the grant before the disconnect and writes it and its token afterwards.
+    expect(
+      (
+        await put(
+          z.string().parse(grant?.name),
+          z.string().parse(grant?.value),
+          z.number().parse(grant?.expiration),
+        )
+      ).status,
+    ).toBe(500);
+
+    for (const token of tokens)
+      expect((await put(token.name, token.value, token.expiration)).status).toBe(204);
+
+    expect(
+      (
+        await send("/fixture/identity", {
+          headers: { authorization: `Bearer ${connection.access_token}` },
+        })
+      ).status,
+    ).toBe(401);
+    expect((await refreshWith(connection.client, connection.refresh_token)).status).toBe(400);
+    expect(await listed()).not.toContain(grantId);
+  });
+
+  it("lists and disconnects a new connection before the assistant redeems its code", async () => {
+    // The person's issuer and subject, as the account page sends them.
+    const { mcp } = z
+      .object({
+        mcp: z.object({ identity: z.object({ issuer: z.string(), subject: z.string() }) }),
+      })
+      .parse(
+        await (
+          await send("/fixture/identity", {
+            headers: { authorization: `Bearer ${(await connect()).access_token}` },
+          })
+        ).json(),
+      );
+
+    const person = { organizationId: "company", ...mcp.identity };
+    const auth = await authorize();
+    const signIn = await continueWithEmail(auth.handle);
+    const callback = await companyLogin(z.string().parse(signIn.headers.get("location")));
+    const location = z.string().parse(callback.headers.get("location"));
+    const grantId = z.string().parse(new URL(location).searchParams.get("code")?.split(":")[1]);
+
+    const listed = z
+      .object({ connections: z.array(z.object({ id: z.string() })) })
+      .parse(
+        await (
+          await send("/fixture/mcp/connections", { method: "POST", body: JSON.stringify(person) })
+        ).json(),
+      );
+
+    expect(listed.connections.map(({ id }) => id)).toContain(grantId);
+
+    expect(
+      await (
+        await send("/fixture/mcp/connections/disconnect", {
+          method: "POST",
+          body: JSON.stringify({ ...person, id: grantId }),
+        })
+      ).json(),
+    ).toEqual({ disconnected: true });
+    expect((await exchange(location, auth.client, auth.verifier)).status).toBe(400);
   });
 
   it("issues tokens from a current authorization without contacting the provider", async () => {

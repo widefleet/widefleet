@@ -86,6 +86,20 @@ export const createAuthControl = async (directory: string) => {
       return;
     }
 
+    // The runtime keeps MCP grants; nobody has connected an assistant here.
+    if (request.url?.startsWith(`${authControlPath}/mcp/connections`)) {
+      response.setHeader("content-type", "application/json");
+      response
+        .writeHead(200)
+        .end(
+          JSON.stringify(
+            request.url.endsWith("/disconnect") ? { disconnected: false } : { connections: [] },
+          ),
+        );
+
+      return;
+    }
+
     if (!request.url?.startsWith(`${authControlPath}/`)) {
       response.writeHead(404).end();
 

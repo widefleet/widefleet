@@ -21,6 +21,7 @@ import {
   runtimeRekeyInput,
   appQuestionsPath,
   pageQuestion,
+  assistantConnection,
 } from "@platform/contracts";
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { verifyMcpCliLogin } from "@platform/auth-proxy/mcp-cli-login";
@@ -247,7 +248,8 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
           }
         | { count: number }
         | { app: string | null }
-        | { token: string }
+        | { organizationId: string; issuer: string; subject: string; id?: string }
+        | { subject: string; grantId: string }
         | { key: string; value: string }
         | { configuration: string }
         | z.infer<typeof runtimeRekeyInput>,
@@ -476,6 +478,7 @@ export default { async fetch(request, env, ctx) {
     }
     if(url.pathname === '/availability') { const {availability}=await request.json(); await env.AUTH_CONFIG.put('organizations/widefleet/http-availability',availability==='unavailable' ? 'invalid' : JSON.stringify({blocked:availability==='blocked'})); return Response.json(true); }
     if(url.pathname === '/secrets') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/app-secrets',request));
+    if(url.pathname.startsWith('/mcp-connections')) return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/auth/mcp/connections'+url.pathname.slice('/mcp-connections'.length),request));
     if(url.pathname === '/rekey') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/rekey',request));
     if(url.pathname === '/put-stored') { const {key,value}=await request.json(); await env.WIDEFLEET_PACKAGES.put(key,value); return Response.json(true); }
     if(url.pathname === '/ready') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://${identitySourceId}.apps.example.test/.well-known/widefleet/ready'));
@@ -1995,9 +1998,55 @@ export default { async fetch(request, env, ctx) {
         ),
       ).toEqual([]);
 
-      await request("/mcp-revoke", { token: accessToken });
+      // Your account lists the person's connections and disconnects one, which ends its access.
+      const connections = async (subject: string, issuer = identityIssuer) =>
+        z
+          .object({ connections: z.array(assistantConnection) })
+          .parse(
+            await (
+              await request("/mcp-connections", { organizationId: "widefleet", issuer, subject })
+            ).json(),
+          )
+          .connections.map((connection) => connection.id);
+
+      const disconnect = async (id: string, issuer = identityIssuer) =>
+        z.object({ disconnected: z.boolean() }).parse(
+          await (
+            await request("/mcp-connections/disconnect", {
+              organizationId: "widefleet",
+              issuer,
+              subject: "alice",
+              id,
+            })
+          ).json(),
+        ).disconnected;
+
+      const grantId = z.string().parse(accessToken.split(":")[1]);
+
+      expect(await connections("alice")).toContain(grantId);
+      expect(await connections("bob")).not.toContain(grantId);
+      // The same subject from another provider is someone else.
+      const otherProvider = "https://other-provider.example.test";
+      expect(await connections("alice", otherProvider)).not.toContain(grantId);
+      expect(await disconnect(grantId, otherProvider)).toBe(false);
+
+      expect(await disconnect(grantId)).toBe(true);
+      expect(await disconnect(grantId)).toBe(false);
+      expect(await connections("alice")).not.toContain(grantId);
       expect(
         (await request("/mcp", undefined, { authorization: `Bearer ${accessToken}` })).status,
+      ).toBe(401);
+
+      // A refresh racing the disconnect cannot bring the connection back.
+      const disconnected = await issue();
+      const disconnectedId = z.string().parse(disconnected.split(":")[1]);
+      await request("/mcp-disconnect-during-refresh", {
+        subject: "alice",
+        grantId: disconnectedId,
+      });
+      expect(await connections("alice")).not.toContain(disconnectedId);
+      expect(
+        (await request("/mcp", undefined, { authorization: `Bearer ${disconnected}` })).status,
       ).toBe(401);
     }, 120_000);
 

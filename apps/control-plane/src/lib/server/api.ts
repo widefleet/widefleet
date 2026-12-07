@@ -18,7 +18,11 @@ import { iconCache, iconResponse, missingIconResponse, readAppIcon } from "./app
 import { findAppScreenshot } from "./app-screenshots.ts";
 
 import { changeMemberRole, listMembers, removeMember } from "./members.ts";
-import { readCompanyAccount } from "./settings-account.ts";
+import {
+  disconnectAssistant,
+  readAssistantConnections,
+  readCompanyAccount,
+} from "./settings-account.ts";
 import { mcpManagementAnswer } from "@platform/auth-proxy/mcp-management";
 import { mcpStatementOrganization } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpDocumentation, mcpProcedures, type McpMeta } from "./mcp-service.ts";
@@ -1132,6 +1136,32 @@ export const createApi = (runtime: Runtime) => {
       .handler(({ context, input }) =>
         apiOperation(() => runtime.userConnections.disconnect(context.principal, input.appId)),
       ),
+    assistantConnections: read
+      .route({ method: "GET", path: "/assistant-connections" })
+      .meta({
+        mcp: {
+          name: "myAssistants",
+          summary: "List the AI assistants you connected to this organization.",
+        },
+      })
+      .output(z.array(contract.assistantConnection))
+      .handler(({ context }) => readAssistantConnections(runtime, context.principal)),
+    disconnectAssistantConnection: write
+      .route({ method: "DELETE", path: "/assistant-connections/{id}" })
+      .meta({
+        mcp: {
+          name: "disconnectMyAssistant",
+          summary: "Revoke an AI assistant's MCP connection to this organization.",
+          confirm: () => "Revoke this AI assistant's MCP connection to this organization.",
+        },
+      })
+      .input(contract.assistantConnectionInput)
+      .output(z.strictObject({ disconnected: z.literal(true) }))
+      .handler(async ({ context, input }) => {
+        await apiOperation(() => disconnectAssistant(runtime, context.principal, input.id));
+
+        return { disconnected: true as const };
+      }),
     catalog: read
       .route({ method: "GET", path: "/catalog" })
       .meta({

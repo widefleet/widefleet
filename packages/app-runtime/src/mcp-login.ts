@@ -5,6 +5,8 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { companyOAuth, companySession } from "@platform/auth-proxy/company-oauth";
 import { readAuthConfiguration } from "@platform/auth-proxy/worker";
+import type { AuthConfiguration } from "@platform/auth-proxy/configuration";
+import { issuer } from "@platform/auth-proxy/identity";
 import { organizationIdentifier } from "@platform/contracts";
 import { base64url } from "jose";
 import { z } from "zod";
@@ -17,8 +19,10 @@ import {
 import {
   mcpAuthorizationServer,
   mcpGrant,
+  mcpGrantOwner,
   readMcpLogin,
   readMcpOrganization,
+  recordMcpGrantSource,
 } from "./mcp-oauth.ts";
 import {
   findResourceOrganization,
@@ -125,25 +129,27 @@ const complete = async (
   browser: Request,
   request: AuthRequest,
   grant: z.infer<typeof mcpGrant>,
+  configuration: AuthConfiguration,
   headers: Headers,
 ) => {
   const { oauth } = mcpAuthorizationServer(environment);
-
-  // Scope the library's grant owner to the company, including for providers that
-  // issue the same subject in more than one customer organization.
-  const userId = base64url.encode(
-    new TextEncoder().encode(
-      JSON.stringify([grant.organizationId, grant.credential.authorization.identity.id]),
-    ),
-  );
+  const owner = mcpGrantOwner(grant.organizationId, grant.credential.authorization.identity.id);
 
   const result = await oauth.completeAuthorization({
     request,
-    userId,
+    userId: owner,
     scope: ["mcp:services"],
     metadata: {},
     props: grant,
   });
+
+  // Listed, and revocable, before the assistant redeems its code: `{owner}:{grantId}:{secret}`.
+  await recordMcpGrantSource(
+    environment,
+    owner,
+    z.string().parse(new URL(result.redirectTo).searchParams.get("code")?.split(":")[1]),
+    { version: grant.credential.version, issuer: issuer(configuration.provider) },
+  );
 
   await rememberOrganization(browser, environment, headers, grant.organizationId);
 
@@ -400,10 +406,8 @@ export const mcpLoginRequest = async (
         throw new SignInFailure("Restart the connection from your app.");
       const code = z.string().min(1).max(16384).parse(url.searchParams.get("code"));
 
-      const company = await companyOAuth(
-        await readMcpOrganization(environment, data.organizationId),
-      );
-
+      const configuration = await readMcpOrganization(environment, data.organizationId);
+      const company = await companyOAuth(configuration);
       const credential = await company.exchange(code, data.verifier, data.nonce);
 
       return complete(
@@ -411,6 +415,7 @@ export const mcpLoginRequest = async (
         request,
         resumed.request,
         { organizationId: data.organizationId, credential },
+        configuration,
         resumed.headers,
       );
     }

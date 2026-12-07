@@ -1,6 +1,7 @@
 mod access;
 mod app_bindings;
 mod apps;
+mod assistant_connections;
 mod auth;
 mod catalog;
 mod configuration;
@@ -93,6 +94,8 @@ enum Command {
     Catalog(catalog::Options),
     /// Connect your own accounts to the organization's connectors, as on My connections.
     MyConnections(user_connections::Options),
+    /// List the AI assistants you connected or revoke their MCP connection, as on Your account.
+    MyAssistants(assistant_connections::Options),
     /// Search the organization's people as apps receive them.
     People(people::Options),
     /// Search the organization's groups and their identifiers.
@@ -305,6 +308,7 @@ async fn run(args: Arguments) -> Result<()> {
         Command::Members(options) => members::run(&api, &token, options).await,
         Command::Invitations(options) => members::invitations(&api, &token, options).await,
         Command::MyConnections(options) => user_connections::run(&api, &token, options).await,
+        Command::MyAssistants(options) => assistant_connections::run(&api, &token, options).await,
         Command::Catalog(options) => catalog::run(&api, &token, options).await,
         Command::Whoami => print_json(
             &json::<Value>(api.authenticated(Method::GET, "/me", &token).send().await?).await?,
@@ -484,6 +488,7 @@ async fn main() {
         Command::Apps => "apps",
         Command::Catalog(_) => "catalog",
         Command::MyConnections(_) => "my-connections",
+        Command::MyAssistants(_) => "my-assistants",
         Command::People(_) => "people",
         Command::Groups(_) => "groups",
         Command::Settings(_) => "settings",

@@ -5,7 +5,12 @@ import type { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
 import { entraClaims, isEntraToken } from "./mcp-entra.ts";
 import { findMcpOrganization } from "./mcp-organization.ts";
-import { mcpAccess, mcpAuthorizationServer, readMcpCompanyConfiguration } from "./mcp-oauth.ts";
+import {
+  mcpAccess,
+  mcpAuthorizationServer,
+  mcpGrantRevoked,
+  readMcpCompanyConfiguration,
+} from "./mcp-oauth.ts";
 
 /** Verifies a Widefleet MCP token issued for the MCP resource that receives it. */
 export const verifyMcpToken = async (
@@ -24,6 +29,10 @@ export const verifyMcpAccess = async (
   const verified = await server.validateToken<unknown>(resource, token, storage);
 
   if (!verified || !verified.scope.includes("mcp:services")) throw new Error("Invalid MCP token");
+
+  // Tokens read `{owner}:{grantId}:{secret}`.
+  if (await mcpGrantRevoked(environment, verified.userId, token.split(":")[1] ?? ""))
+    throw new Error("Invalid MCP token");
   const access = mcpAccess.parse(verified.props);
 
   const configuration = await readMcpCompanyConfiguration(

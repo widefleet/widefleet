@@ -14,6 +14,12 @@ import type { ParentEnvironment } from "./types.ts";
 
 const grantPrefix = "grant:";
 
+// Facts about a grant the library does not store, such as its disconnection, kept beside its
+// owner's grants so every check reads them current.
+const markPrefix = "mark:";
+
+export type GrantMark = "revoked" | "source";
+
 // Set once per owner and never removed, so grants deleted from KV can never be
 // imported again.
 const importedKey = "imported";
@@ -132,6 +138,14 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
     return this.ctx.storage.list<Entry>(range);
   }
 
+  // Grants and their marks, which the alarm deletes once they expire.
+  private async expiring() {
+    return [
+      ...(await this.entries()).entries(),
+      ...(await this.entries({ prefix: markPrefix })).entries(),
+    ];
+  }
+
   private owned(owner: string, name: string) {
     if (grantOwner(name) !== owner) throw new Error("OAuth grant belongs to another owner");
   }
@@ -142,7 +156,7 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
 
     const next = Math.min(
       migration?.deleteAt ?? Infinity,
-      ...[...(await this.entries()).values()].map((entry) =>
+      ...(await this.expiring()).map(([, entry]) =>
         entry.expiration === undefined ? Infinity : entry.expiration * 1000,
       ),
     );
@@ -162,6 +176,10 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
   async write(owner: string, name: string, entry: Entry) {
     this.owned(owner, name);
     await this.load(owner);
+
+    // A refresh that read the grant before it was disconnected must not write it back.
+    if ((await this.marked(owner, name, "revoked")) !== null)
+      throw new Error("OAuth grant was disconnected");
     await this.ctx.storage.put(name, entry);
     await this.schedule();
   }
@@ -171,6 +189,23 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
     await this.load(owner);
     await this.ctx.storage.delete(name);
     await this.schedule();
+  }
+
+  async mark(owner: string, name: string, mark: GrantMark, value: string, expiration: number) {
+    this.owned(owner, name);
+    await this.ctx.storage.put<Entry>(`${markPrefix}${mark}:${name}`, {
+      value,
+      expiration,
+      metadata: undefined,
+    });
+    await this.schedule();
+  }
+
+  async marked(owner: string, name: string, mark: GrantMark) {
+    this.owned(owner, name);
+    const entry = await this.ctx.storage.get<Entry>(`${markPrefix}${mark}:${name}`);
+
+    return entry && !expired(entry) ? entry.value : null;
   }
 
   async list(owner: string, options: { limit: number; cursor: string | undefined }) {
@@ -229,7 +264,7 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
       await this.ctx.storage.delete(migrationKey);
     }
 
-    const removed = [...(await this.entries()).entries()].flatMap(([name, entry]) =>
+    const removed = (await this.expiring()).flatMap(([name, entry]) =>
       expired(entry) ? [name] : [],
     );
 
@@ -244,15 +279,41 @@ export class McpGrants extends DurableObject<ParentEnvironment> {
 // The OAuth library reads and writes its storage through these KV methods only.
 // Grant records go to their owner's object; clients, tokens and transactions
 // remain in KV.
-export const mcpOAuthStorage = (environment: ParentEnvironment) => {
-  const kv = environment.AUTH_CONFIG;
-
+const grantObject = (environment: ParentEnvironment) => {
   const objects =
     environment.WIDEFLEET_MCP_GRANTS &&
     inJurisdiction(environment.WIDEFLEET_MCP_GRANTS, environment.WIDEFLEET_JURISDICTION);
 
-  if (!objects) return kv;
-  const object = (owner: string) => objects.get(objects.idFromName(owner));
+  return objects && ((owner: string) => objects.get(objects.idFromName(owner)));
+};
+
+/**
+ * Marks grants, for example as disconnected. Hosted runtimes keep marks in the owner's object,
+ * which every location reads current; celld's KV is never stale.
+ */
+export const mcpGrantMarks = (environment: ParentEnvironment) => {
+  const object = grantObject(environment);
+
+  const key = (owner: string, grantId: string, mark: GrantMark) =>
+    `mcp/${mark}/${owner}/${grantId}`;
+
+  return {
+    put: async (owner: string, grantId: string, mark: GrantMark, value: string, ttl: number) =>
+      object
+        ? object(owner).mark(owner, `${grantPrefix}${owner}:${grantId}`, mark, value, now() + ttl)
+        : environment.AUTH_CONFIG.put(key(owner, grantId, mark), value, { expirationTtl: ttl }),
+    get: async (owner: string, grantId: string, mark: GrantMark) =>
+      object
+        ? object(owner).marked(owner, `${grantPrefix}${owner}:${grantId}`, mark)
+        : environment.AUTH_CONFIG.get(key(owner, grantId, mark)),
+  };
+};
+
+export const mcpOAuthStorage = (environment: ParentEnvironment) => {
+  const kv = environment.AUTH_CONFIG;
+  const object = grantObject(environment);
+
+  if (!object) return kv;
 
   const listedOwner = (prefix: string) => {
     const owner = prefix.slice(grantPrefix.length, -1);

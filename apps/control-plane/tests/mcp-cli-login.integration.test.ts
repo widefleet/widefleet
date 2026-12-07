@@ -12,7 +12,7 @@ import {
   user,
   verification,
 } from "../src/lib/server/auth-schema.ts";
-import { createMcpCliLogin } from "../src/lib/server/mcp-cli-login.ts";
+import { createMcpCliLogin, mcpSubjects } from "../src/lib/server/mcp-cli-login.ts";
 import { enrollCompanyUser } from "../src/lib/server/organization.ts";
 import { organizationSettings } from "../src/lib/server/schema.ts";
 import { createIdentityProvider, objectId as entraObjectId } from "./edge/auth-proxy-idp.ts";
@@ -325,6 +325,16 @@ describe("CLI sign-in with an MCP login code", () => {
 
     expect(redeemed.status, await redeemed.clone().text()).toBe(200);
     await expectSignedIn(device.device_code, user.id);
+    // The person's MCP connections are kept under the same subject.
+    expect(
+      await mcpSubjects(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        user.id,
+      ),
+    ).toEqual([{ issuer: `${environment.configuration.PLATFORM_URL}/api/auth`, subject: user.id }]);
 
     expect(
       (await signIn({ issuer: entraIssuer, subject: crypto.randomUUID() })).redeemed.status,
@@ -454,5 +464,68 @@ describe("Entra company SSO sign-in for MCP CLI logins", () => {
     );
 
     expect(redeemed.status, await redeemed.clone().text()).toBe(200);
+    // The person's MCP connections are kept under the subject the MCP sign-in verified.
+    expect(
+      await mcpSubjects(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        userId,
+      ),
+    ).toEqual([{ issuer, subject: entraObjectId }]);
+
+    // Each linked subject that maps back to only this user is theirs.
+    const second = crypto.randomUUID();
+    await environment.database.db.insert(account).values({
+      id: crypto.randomUUID(),
+      accountId: second,
+      providerId,
+      userId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    expect(
+      await mcpSubjects(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        userId,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        { issuer, subject: entraObjectId },
+        { issuer, subject: second },
+      ]),
+    );
+
+    // A subject linked to more than one user is nobody's.
+    const other = crypto.randomUUID();
+    await environment.database.db.insert(user).values({
+      id: other,
+      name: "Other Person",
+      email: "other@example.test",
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await environment.database.db.insert(account).values({
+      id: crypto.randomUUID(),
+      accountId: entraObjectId,
+      providerId,
+      userId: other,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    expect(
+      await mcpSubjects(
+        environment.database.db,
+        environment.configuration,
+        environment.settings,
+        "widefleet",
+        userId,
+      ),
+    ).toEqual([{ issuer, subject: second }]);
   });
 });
