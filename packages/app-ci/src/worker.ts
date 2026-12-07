@@ -9,7 +9,7 @@
 // of the build image, for agents that edit a project without a computer. That
 // container reaches only the npm registry and receives no credentials.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import { gitUrlHeader, sourceCredential, sourcePreparation } from "@platform/contracts";
+import { gitUrlHeader, sourceCredential } from "@platform/contracts";
 import { dependencyFileLimits, type dependencyFiles } from "@platform/contracts";
 import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import {
@@ -145,7 +145,10 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
    */
   async #preparedAtBuildAddress(response: Response) {
     const { repository } = this.ctx.props;
-    const prepared = sourcePreparation.parse(await response.json());
+    // Only the address changes; other fields pass as the control plane sent them.
+    const prepared = z
+      .looseObject({ repository: z.looseObject({ url: z.url() }).nullable() })
+      .parse(await response.json());
 
     if (
       prepared.repository &&
@@ -153,7 +156,11 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
     )
       prepared.repository.url = repository;
 
-    return Response.json(prepared, { status: response.status });
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+
+    return new Response(JSON.stringify(prepared), { status: response.status, headers });
   }
 
   /**
