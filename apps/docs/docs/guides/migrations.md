@@ -1,6 +1,6 @@
 ---
 title: Database migrations
-description: Apply D1 schema migrations explicitly and recover from failures.
+description: "Run D1 database migrations for Widefleet apps with explicit CLI commands, write the SQL by hand or with Drizzle, and retry safely after a failure."
 lastModified: 2026-10-12
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: Network permissions
-description: Allow external destinations and understand backend and browser enforcement.
+description: "Choose which external destinations each Widefleet app may reach. New apps start with none allowed, and backend and browser requests are both enforced."
 lastModified: 2026-12-04
 ---
 

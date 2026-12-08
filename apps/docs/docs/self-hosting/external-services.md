@@ -1,6 +1,6 @@
 ---
 title: External services and HTTPS
-description: Configure external PostgreSQL, object storage and automatic HTTPS.
+description: "Connect a self-hosted Widefleet installation to external PostgreSQL and object storage such as S3, and set up automatic HTTPS with Cloudflare DNS."
 lastModified: 2026-10-23
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: Application runtime
-description: Runtime versions, activation, recovery, storage and supported app APIs.
+description: "How Widefleet runs each app as a separate worker: runtime versions, activation and recovery, D1, R2 and KV support, and the app APIs available today."
 lastModified: 2026-12-04
 ---
 

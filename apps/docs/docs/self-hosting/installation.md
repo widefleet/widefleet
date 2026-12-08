@@ -1,6 +1,6 @@
 ---
 title: Single-host installation
-description: Install, configure and recover a company installation.
+description: "Install Widefleet on one Linux server with Docker Compose: first start, company SSO, app access, logs, updates, and whole-installation backup and restore."
 lastModified: 2026-12-04
 ---
 

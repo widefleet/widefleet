@@ -1,6 +1,6 @@
 ---
 title: Storage backends
-description: Configure artifact and fleet storage, credentials and existing data.
+description: "Configure storage for a self-hosted Widefleet installation: S3-compatible storage, Azure Blob Storage or Google Cloud Storage, credentials and existing data."
 lastModified: 2026-10-23
 ---
 
