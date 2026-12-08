@@ -1,7 +1,7 @@
 ---
 title: Google and Microsoft sign-in
-description: Sign in with a personal provider account and configure providers for an installation.
-lastModified: 2026-12-04
+description: "Sign in to Widefleet with Google or Microsoft, including work, school and personal accounts, and configure these providers for an installation."
+lastModified: 2026-12-08
 ---
 
 Widefleet **0.4.15 or newer** supports Google and Microsoft sign-in. When enabled

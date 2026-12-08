@@ -1,7 +1,7 @@
 ---
 title: Network permissions
-description: Allow external destinations and understand backend and browser enforcement.
-lastModified: 2026-12-04
+description: "Choose which external destinations each Widefleet app may reach. New apps start with none allowed, and backend and browser requests are both enforced."
+lastModified: 2026-12-08
 ---
 
 New apps start with no external destinations allowed. The trusted runtime checks backend requests; browser responses carry a platform-controlled Content Security Policy (CSP). D1, R2, KV, Queues and static asset bindings continue to work without granting a network origin.

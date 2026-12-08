@@ -1,7 +1,7 @@
 ---
 title: Installation
-description: Set up the Widefleet CLI and create an app for an existing installation.
-lastModified: 2026-12-04
+description: "Install the Widefleet CLI, join an organization, then create an app and deploy it to an existing installation. Covers headless login and runtime logs."
+lastModified: 2026-12-08
 ---
 
 Use the Widefleet CLI to create and deploy apps from your own machine. You need

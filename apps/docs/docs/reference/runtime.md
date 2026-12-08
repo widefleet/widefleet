@@ -1,7 +1,7 @@
 ---
 title: Application runtime
-description: Runtime versions, activation, recovery, storage and supported app APIs.
-lastModified: 2026-12-04
+description: "How Widefleet runs each app as a separate worker: runtime versions, activation and recovery, D1, R2 and KV support, and the app APIs available today."
+lastModified: 2026-12-08
 ---
 
 The installation's celld runtime runs apps and previews as separate Dynamic Workers. The installer manages one node. Apps and agents belong directly to an organization with one execution configuration. Registering, disabling or replacing an agent does not change that ownership. A replacement agent reuses the same Docker host, persistent node state, routing directory and runtime storage.

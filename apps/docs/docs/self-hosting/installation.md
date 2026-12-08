@@ -1,7 +1,7 @@
 ---
 title: Single-host installation
-description: Install, configure and recover a company installation.
-lastModified: 2026-12-04
+description: "Install Widefleet on one Linux server with Docker Compose: first start, company SSO, app access, logs, updates, and whole-installation backup and restore."
+lastModified: 2026-12-08
 ---
 
 This guide installs Widefleet **0.7.24** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
