@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-08
+lastModified: 2026-12-04
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
