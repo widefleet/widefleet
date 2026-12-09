@@ -6,6 +6,8 @@ import {
   disconnectAssistant,
   readAssistantConnections,
   readCompanyAccount,
+  readGetStartedSkipped,
+  recordGetStartedSkipped,
 } from "#server/settings-account";
 
 export const getCompanyAccount = query(organizationSelection, async (selection) => {
@@ -35,3 +37,15 @@ export const disconnectAssistantConnection = command(
     await getAssistantConnections(selection).refresh();
   },
 );
+
+export const getGetStartedSkipped = query(organizationSelection, async (selection) => {
+  const { runtime, principal } = await remoteContext(selection);
+
+  return readGetStartedSkipped(runtime, principal);
+});
+
+export const skipGetStarted = command(organizationSelection, async (selection) => {
+  const { runtime, principal } = await commandContext(selection);
+  await recordGetStartedSkipped(runtime, principal);
+  await getGetStartedSkipped(selection).refresh();
+});

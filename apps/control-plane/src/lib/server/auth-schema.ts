@@ -96,6 +96,7 @@ export const member = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").notNull().default("member"),
     createdAt: timestamp("created_at").notNull(),
+    getStartedSkippedAt: timestamp("get_started_skipped_at"),
   },
   (table) => [
     uniqueIndex("member_organization_user_uidx").on(table.organizationId, table.userId),

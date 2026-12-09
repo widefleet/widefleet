@@ -5,7 +5,7 @@ import { getRuntime } from "#server/runtime";
 import { requireLogin } from "#server/page-auth";
 import { sessionSignIn } from "#server/identity";
 import { localDestination } from "#server/navigation";
-import { chosenDestination, organizationPlaceholder, workspacePath } from "#lib/workspace-path";
+import { chosenDestination } from "#lib/workspace-path";
 import { z } from "zod";
 import { InvalidOperation } from "#server/errors";
 
@@ -24,13 +24,8 @@ export const createOrganization = form(
 
     const destination = localDestination(next);
 
-    // A new organization starts on Manage unless the chooser was opened for a page.
-    redirect(
-      303,
-      destination === "/" || destination === workspacePath(organizationPlaceholder)
-        ? workspacePath(organization.slug, "/apps")
-        : chosenDestination(destination, organization.slug),
-    );
+    // A new organization starts on Home, which guides its first app.
+    redirect(303, chosenDestination(destination, organization.slug));
   },
 );
 

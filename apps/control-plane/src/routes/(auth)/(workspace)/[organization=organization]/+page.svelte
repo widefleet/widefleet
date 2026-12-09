@@ -13,6 +13,12 @@
   import EmptyState from "#shadcn/components/EmptyState.svelte";
   import AppIcon from "#shadcn/components/AppIcon.svelte";
   import OpenApp from "#shadcn/components/OpenApp.svelte";
+  import GetStarted from "#shadcn/components/GetStarted.svelte";
+  import {
+    getAssistantConnections,
+    getGetStartedSkipped,
+    skipGetStarted,
+  } from "#lib/account.remote";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import Search from "@lucide/svelte/icons/search";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -27,10 +33,10 @@
 
   const workspace = getWorkspaceContext();
 
+  const current = $derived(await getWorkspace({ organization: params.organization }));
+
   // The published apps are the organization's, so their section carries its name.
-  const organizationName = $derived(
-    (await getWorkspace({ organization: params.organization })).organization.name,
-  );
+  const organizationName = $derived(current.organization.name);
 
   const catalog = $derived(await getCatalog({ organizationId: workspace.organizationId }));
 
@@ -115,6 +121,39 @@
     search || expanded ? unlistedMatches : unlistedMatches.slice(0, 3),
   );
 
+  const owner = $derived(current.principal.role === "owner");
+
+  // An unreadable list leaves the connect step open instead of breaking Home.
+  const connected = $derived(
+    await getAssistantConnections({ organizationId: workspace.organizationId }).then(
+      (connections) => connections.length > 0,
+      () => false,
+    ),
+  );
+
+  // Until its steps are done or skipped, Home leads to the first app.
+  const skipped = $derived(
+    await getGetStartedSkipped({ organizationId: workspace.organizationId }),
+  );
+
+  const skipGetStartedSteps = async () => {
+    try {
+      await skipGetStarted({ organizationId: workspace.organizationId });
+    } catch (cause) {
+      toast.error("Could not skip the steps.", {
+        description: failureMessage(cause, "Try again."),
+      });
+    }
+  };
+
+  // An owner is done once an app is published; a member once their assistant is connected.
+  const gettingStarted = $derived(
+    !skipped && !search && (owner ? !owned.some((app) => app.catalogListed) : !connected),
+  );
+
+  // A new organization welcomes its owner; Home with apps keeps its search.
+  const welcome = $derived(gettingStarted && owner && !apps.length);
+
   // Each save returns both lists whole, so saves run one after another in the order they were
   // chosen. An earlier answer cannot then undo a later choice, also for another app.
   let listingSaves = Promise.resolve();
@@ -141,18 +180,26 @@
         : others;
     });
 
-    listingSaves = listingSaves.then(async () => {
+    const saved = listingSaves.then(async () => {
       try {
         await setHomeListing({ organizationId, appId: app.id, listed }).updates(
           ownedOverride,
           catalogOverride,
         );
+
+        return true;
       } catch (cause) {
         toast.error(`Could not ${listed ? "publish" : "unpublish"} ${app.displayName}.`, {
           description: failureMessage(cause, "Try again."),
         });
+
+        return false;
       }
     });
+
+    listingSaves = saved.then(() => {});
+
+    return saved;
   };
 </script>
 
@@ -240,22 +287,48 @@
 {/snippet}
 
 <svelte:head><title>Home · Widefleet</title></svelte:head>
-<PageHeading title="Home">
-  <form role="search" class="relative w-full sm:w-64" onsubmit={(event) => event.preventDefault()}>
-    <Search
-      class="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
-    /><Input
-      type="search"
-      name="q"
-      value={term}
-      oninput={(event) => searchFor(event.currentTarget.value)}
-      maxlength={200}
-      placeholder="Search apps …"
-      aria-label="Search apps"
-      class="pl-8"
-    />
-  </form>
-</PageHeading>
+{#if welcome}
+  <PageHeading
+    title="Welcome to Widefleet"
+    description="Your AI assistant builds apps for your team, and Widefleet runs them securely. Here is how to get your first app running."
+  />
+{:else}
+  <PageHeading title="Home">
+    <form
+      role="search"
+      class="relative w-full sm:w-64"
+      onsubmit={(event) => event.preventDefault()}
+    >
+      <Search
+        class="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
+      /><Input
+        type="search"
+        name="q"
+        value={term}
+        oninput={(event) => searchFor(event.currentTarget.value)}
+        maxlength={200}
+        placeholder="Search apps …"
+        aria-label="Search apps"
+        class="pl-8"
+      />
+    </form>
+  </PageHeading>
+{/if}
+{#if gettingStarted}
+  <GetStarted
+    {owner}
+    {connected}
+    {organizationName}
+    apps={owned}
+    publish={async (app) => {
+      if (await setListing(app, true))
+        toast.success("You're all set.", {
+          description: `${app.displayName} is now on Home for everyone in ${organizationName}.`,
+        });
+    }}
+    skip={skipGetStartedSteps}
+  />
+{/if}
 {#if search && !matches.length && !unlistedMatches.length}
   <EmptyState title="No matching apps" description="Try another search or show all apps again."
     >{#snippet icon()}<Search />{/snippet}<Button variant="outline" onclick={() => searchFor("")}
@@ -263,7 +336,8 @@
     ></EmptyState
   >
 {:else}
-  {#if unlistedMatches.length}
+  <!-- While getting started, the last step offers the newest app, so one app is not shown twice. -->
+  {#if unlistedMatches.length && !(gettingStarted && owner && unlisted.length === 1)}
     <section aria-labelledby="unlisted-heading" class="mt-8">
       <div class="flex min-h-8 items-center justify-between gap-4">
         <div class="flex items-center gap-1">
@@ -311,7 +385,7 @@
       </ul>
     </section>
   {/if}
-  {#if !search || matches.length}
+  {#if (!search || matches.length) && !(gettingStarted && !apps.length)}
     <section aria-labelledby="published-heading" class={unlistedMatches.length ? "mt-12" : "mt-8"}>
       <h2
         id="published-heading"
@@ -329,7 +403,7 @@
         >
           Nothing published yet
         </p>
-      {:else}
+      {:else if !gettingStarted}
         <EmptyState
           title="No apps to discover yet"
           description="Apps appear here once their owners publish them. Build the first one with your AI assistant."

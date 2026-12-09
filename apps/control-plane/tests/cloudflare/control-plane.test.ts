@@ -744,7 +744,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("Cloudflare control 
       await page.getByLabel("Email", { exact: true }).fill("sso@example.test");
       await page.getByRole("button", { name: "Continue with email", exact: true }).click();
       await page.getByRole("button", { name: /sso@example.test/ }).click();
-      await browserExpect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+      await browserExpect(
+        page.getByRole("heading", { level: 1, name: /^(Home|Welcome to Widefleet)$/ }),
+      ).toBeVisible();
       await browserExpect(page.getByText("SSO Test User", { exact: true })).toBeVisible();
       await page.getByRole("link", { name: "Manage", exact: true }).click();
       await page.waitForURL(/\/apps$/);

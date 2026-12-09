@@ -1,7 +1,7 @@
 import { companySsoAvailable } from "./sso-policy.ts";
 import { and, eq } from "drizzle-orm";
 import { companyLoginRevision, type Authentication } from "./auth.ts";
-import { account } from "./auth-schema.ts";
+import { account, member } from "./auth-schema.ts";
 import type { Principal } from "./identity.ts";
 import type { Runtime } from "./runtime.ts";
 import { readOrganizationSlug } from "./organization.ts";
@@ -85,4 +85,27 @@ export const disconnectAssistant = async (runtime: Runtime, principal: Principal
       return;
 
   throw new InvalidOperation({ code: "NOT_FOUND", message: "This AI assistant is not connected." });
+};
+
+const membership = (principal: Principal) =>
+  and(
+    eq(member.organizationId, principal.application.organizationId),
+    eq(member.userId, principal.id),
+  );
+
+// Skipping Home's get-started steps is remembered for the member on every device.
+export const readGetStartedSkipped = async (runtime: Runtime, principal: Principal) => {
+  const [row] = await runtime.database.db
+    .select({ skippedAt: member.getStartedSkippedAt })
+    .from(member)
+    .where(membership(principal));
+
+  return Boolean(row?.skippedAt);
+};
+
+export const recordGetStartedSkipped = async (runtime: Runtime, principal: Principal) => {
+  await runtime.database.db
+    .update(member)
+    .set({ getStartedSkippedAt: new Date() })
+    .where(membership(principal));
 };
