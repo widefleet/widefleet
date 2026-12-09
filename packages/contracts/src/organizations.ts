@@ -87,10 +87,22 @@ export const onboardingOrganization = z.object({
   slug: z.string(),
 });
 
+// Widefleet keeps its own copy of each organization's logo. The version changes with it.
+export const organizationLogo = z
+  .string()
+  .regex(/^\/organizations\/[^/?#]+\/logo\?v=[0-9a-f]{16}$/);
+
+// Pages scale a chosen logo to a small square, which stays far below this size.
+export const maxOrganizationLogoBytes = 100 * 1024;
+
+export const organizationLogoPath = (organizationId: string, version: string) =>
+  organizationLogo.parse(`/organizations/${encodeURIComponent(organizationId)}/logo?v=${version}`);
+
 export const organizationChoice = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
+  logo: organizationLogo.nullable().default(null),
   ssoRequired: z.boolean().default(false),
   role: z.enum(["owner", "admin", "member"]),
 });

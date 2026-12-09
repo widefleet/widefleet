@@ -6,6 +6,7 @@ import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
 import type { CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
 import { eq, sql } from "drizzle-orm";
+import { organizationLogo } from "@platform/contracts";
 import { member, user, organization, ssoProvider } from "./auth-schema.ts";
 import {
   installationOrganizationId,
@@ -36,6 +37,9 @@ export class AuthenticationFailed extends TaggedError("AuthenticationFailed")<{
 }> {}
 
 /** A sign-in; that of a build names the app it is confined to. */
+// Only Widefleet's own copy is shown, never another address stored in the column.
+const logo = (value: string | null) => organizationLogo.nullable().catch(null).parse(value);
+
 const verifiedSignIn = (signIn: SignIn, buildAppId?: string): SignIn & { buildAppId?: string } =>
   buildAppId ? { ...signIn, buildAppId } : signIn;
 
@@ -67,6 +71,7 @@ export const createIdentityService = (
             organizationId: organization.id,
             organizationName: organization.name,
             organizationSlug: organization.slug,
+            organizationLogo: organization.logo,
             ssoRequired: sql<boolean>`coalesce(${companySsoAvailableSql(configuration)} AND ${organizationSettings.ssoRequired}, false)`,
           })
           .from(user)
@@ -162,6 +167,7 @@ export const createIdentityService = (
           id: record.organizationId,
           name: record.organizationName,
           slug: record.organizationSlug,
+          logo: logo(record.organizationLogo),
         },
       });
     });
@@ -379,6 +385,7 @@ export const createIdentityService = (
           id: record.organizationId,
           name: record.organizationName,
           slug: record.organizationSlug,
+          logo: logo(record.organizationLogo),
           role: record.role,
           ssoRequired:
             record.ssoRequired === true && signIn.identityOrganizationId !== record.organizationId,

@@ -27,6 +27,7 @@
   import * as Sidebar from "@platform/ui/sidebar";
   import { mergeProps } from "bits-ui";
   import Feedback from "./Feedback.svelte";
+  import OrganizationLogo from "./OrganizationLogo.svelte";
   import UserAvatar from "./UserAvatar.svelte";
 
   let {
@@ -38,7 +39,7 @@
   }: {
     principal: Principal;
     image: string | null;
-    organization: { id: string; name: string; slug: string };
+    organization: { id: string; name: string; slug: string; logo: string | null };
     organizations: z.infer<typeof organizationChoice>[];
     children: Snippet;
   } = $props();
@@ -104,6 +105,11 @@
             icon: Settings2,
             paths: ["/settings"],
             items: [
+              {
+                href: "/settings/general",
+                label: "General",
+                current: (current: string) => current.startsWith("/settings/general"),
+              },
               {
                 href: "/settings/company-sign-in",
                 label: "Company sign-in",
@@ -267,10 +273,12 @@
             aria-label={`Choose organization: ${organizationName}`}
             class="hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent mb-6 flex w-full items-center gap-2.5 rounded-md p-2 text-left"
           >
-            <span
-              class="bg-primary text-primary-foreground grid size-8 shrink-0 place-items-center rounded-lg text-xs font-medium"
-              aria-hidden="true">{organizationName.charAt(0).toUpperCase()}</span
-            >
+            <OrganizationLogo
+              name={organizationName}
+              logo={organization.logo}
+              class="size-8 rounded-lg"
+              fallbackClass="bg-primary text-primary-foreground text-xs"
+            />
             <span class="min-w-0 flex-1"
               ><span class="block truncate text-[13px] font-medium">{organizationName}</span><span
                 class="text-muted-foreground block truncate text-[11px]"
@@ -301,10 +309,12 @@
           >
           {#each organizations as entry, index (entry.id)}
             {@const shortcut = index < 9 ? String(index + 1) : undefined}
-            {#snippet row()}<span
-                class="grid size-6 shrink-0 place-items-center rounded-md border text-[11px] font-medium"
-                aria-hidden="true">{entry.name.charAt(0).toUpperCase()}</span
-              ><span class="min-w-0 flex-1 truncate">{entry.name}</span
+            {#snippet row()}<OrganizationLogo
+                name={entry.name}
+                logo={entry.logo}
+                class="size-6 rounded-md"
+                fallbackClass="bg-transparent text-foreground text-[11px]"
+              /><span class="min-w-0 flex-1 truncate">{entry.name}</span
               >{#if shortcut}<DropdownMenu.Shortcut>{shortcut}</DropdownMenu.Shortcut
                 >{/if}{/snippet}
             {#if entry.id === organization.id}
