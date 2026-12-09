@@ -2,6 +2,7 @@
   import FormIssues from "#shadcn/FormIssues.svelte";
   import AuthLayout from "@platform/ui/auth-layout";
   import Feedback from "#shadcn/components/Feedback.svelte";
+  import OrganizationLogo from "#shadcn/components/OrganizationLogo.svelte";
   import { Button } from "@platform/ui/button";
   import { resetClientContext } from "#lib/analytics-client";
   import { createOrganization, joinOrganization } from "#lib/organizations.remote";
@@ -206,7 +207,15 @@
               variant="outline"
               class="h-auto min-h-11 w-full justify-between px-4 py-2.5"
             >
-              <span class="truncate">{organization.name}</span>
+              <span class="flex min-w-0 items-center gap-3">
+                <OrganizationLogo
+                  name={organization.name}
+                  logo={organization.logo}
+                  class="size-6 rounded-md"
+                  fallbackClass="bg-muted text-foreground text-[11px]"
+                />
+                <span class="truncate">{organization.name}</span>
+              </span>
               <span
                 class={[
                   "text-muted-foreground text-xs font-normal",

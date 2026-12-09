@@ -40,7 +40,7 @@
     principal: Principal;
     image: string | null;
     organization: { id: string; name: string; slug: string; logo: string | null };
-    organizations: z.infer<typeof organizationChoice>[];
+    organizations: (z.infer<typeof organizationChoice> & { logo: string | null })[];
     children: Snippet;
   } = $props();
 
@@ -100,7 +100,7 @@
     ...(principal.application.admin
       ? [
           {
-            href: "/settings/company-sign-in",
+            href: "/settings/general",
             label: "Settings",
             icon: Settings2,
             paths: ["/settings"],

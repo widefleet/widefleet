@@ -27,16 +27,9 @@ export const createArtifactStorage = (store: ObjectStorage) => ({
       try: () => store.exists(key),
       catch: (cause) => new StorageUnavailable({ message: "Artifact lookup failed", cause }),
     }),
-  // Removes the objects under `prefix` except `keep`, such as an organization's earlier logos.
-  removeOthers: (prefix: string, keep: string | null) =>
+  remove: (keys: string[]) =>
     Result.tryPromise({
-      try: async () => {
-        const keys: string[] = [];
-
-        for await (const entry of store.list(prefix)) if (entry.key !== keep) keys.push(entry.key);
-
-        if (keys.length) await store.remove(keys);
-      },
+      try: () => store.remove(keys),
       catch: (cause) => new StorageUnavailable({ message: "Artifact cleanup failed", cause }),
     }),
   assetInventory: (appId: string) =>

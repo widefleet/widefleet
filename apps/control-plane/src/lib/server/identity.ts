@@ -6,7 +6,7 @@ import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
 import type { CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
 import { eq, sql } from "drizzle-orm";
-import { organizationLogo } from "@platform/contracts";
+import { organizationLogo } from "../organization-logo.ts";
 import { member, user, organization, ssoProvider } from "./auth-schema.ts";
 import {
   installationOrganizationId,
@@ -36,10 +36,10 @@ export class AuthenticationFailed extends TaggedError("AuthenticationFailed")<{
   organizationSlug?: string;
 }> {}
 
-/** A sign-in; that of a build names the app it is confined to. */
 // Only Widefleet's own copy is shown, never another address stored in the column.
 const logo = (value: string | null) => organizationLogo.nullable().catch(null).parse(value);
 
+/** A sign-in; that of a build names the app it is confined to. */
 const verifiedSignIn = (signIn: SignIn, buildAppId?: string): SignIn & { buildAppId?: string } =>
   buildAppId ? { ...signIn, buildAppId } : signIn;
 

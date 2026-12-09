@@ -1,4 +1,15 @@
-import { maxOrganizationLogoBytes } from "@platform/contracts";
+import { z } from "zod";
+
+// Widefleet keeps its own copy of each organization's logo. The version changes with it.
+export const organizationLogo = z
+  .string()
+  .regex(/^\/organizations\/[^/?#]+\/logo\?v=[0-9a-f]{16}$/);
+
+// Pages scale a chosen logo to a small square, which stays far below this size.
+export const maxOrganizationLogoBytes = 100 * 1024;
+
+export const organizationLogoPath = (organizationId: string, version: string) =>
+  organizationLogo.parse(`/organizations/${encodeURIComponent(organizationId)}/logo?v=${version}`);
 
 const size = 256;
 

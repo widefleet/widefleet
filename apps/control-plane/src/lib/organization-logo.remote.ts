@@ -1,9 +1,10 @@
 import { command, requested } from "$app/server";
-import { maxOrganizationLogoBytes, organizationSelection } from "@platform/contracts";
+import { organizationSelection } from "@platform/contracts";
 import { z } from "zod";
 import { setOrganizationLogo } from "#server/organization-logos";
 import { commandContext, queryValue, remoteOperation } from "#server/remote-support";
 import { getWorkspace } from "#lib/workspace.remote";
+import { maxOrganizationLogoBytes } from "#lib/organization-logo";
 
 // The page scales a chosen image to a small square before sending it; `null` removes the logo.
 export const changeOrganizationLogo = command(

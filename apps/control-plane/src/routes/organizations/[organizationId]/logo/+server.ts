@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
 import { sessionSignIn } from "#server/identity";
-import { readOrganizationLogo } from "#server/organization-logos";
+import { logoVersion, readOrganizationLogo } from "#server/organization-logos";
 import { queryValue } from "#server/remote-support";
 import { getRuntime } from "#server/runtime";
 import type { RequestHandler } from "./$types";
@@ -17,17 +17,11 @@ export const GET: RequestHandler = async ({ params, locals, request }) => {
     await runtime.identity.listOrganizations(sessionSignIn(user, session)),
   );
 
-  const logo = queryValue(
-    await readOrganizationLogo(
-      runtime.database.db,
-      runtime.storage,
-      { organizations },
-      params.organizationId,
-    ),
-  );
+  const logo = organizations.find((entry) => entry.id === params.organizationId)?.logo;
+  const version = logo && logoVersion(logo);
 
-  if (!logo) error(404, "Logo not found");
-  const etag = `"${logo.version}"`;
+  if (!version) error(404, "Logo not found");
+  const etag = `"${version}"`;
 
   // Each check repeats the membership check above, like profile pictures.
   const headers = {
@@ -41,7 +35,13 @@ export const GET: RequestHandler = async ({ params, locals, request }) => {
   if (request.headers.get("if-none-match") === etag)
     return new Response(null, { status: 304, headers });
 
-  return new Response(Buffer.from(logo.bytes), {
-    headers: { ...headers, "content-type": logo.contentType },
+  const stored = queryValue(
+    await readOrganizationLogo(runtime.storage, params.organizationId, version),
+  );
+
+  if (!stored) error(404, "Logo not found");
+
+  return new Response(Buffer.from(stored.bytes), {
+    headers: { ...headers, "content-type": stored.contentType },
   });
 };

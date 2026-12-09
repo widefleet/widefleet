@@ -898,6 +898,12 @@ test("shows an uploaded organization logo in the organization menu", async ({ br
     const logo = await context.request.get(stored?.logo ?? "");
     expect(logo.headers()["content-type"]).toBe("image/png");
 
+    const unchanged = await context.request.get(stored?.logo ?? "", {
+      headers: { "if-none-match": logo.headers()["etag"] ?? "" },
+    });
+
+    expect(unchanged.status()).toBe(304);
+
     // The logo shows after a reload and in the menu entry of every organization it belongs to.
     await page.reload();
     await page.waitForLoadState("networkidle");
@@ -906,6 +912,15 @@ test("shows an uploaded organization logo in the organization menu", async ({ br
     await expect(page.getByRole("menuitem", { name: /Alpha/ }).locator("img")).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /Beta/ }).locator("img")).toHaveCount(0);
     await page.keyboard.press("Escape");
+
+    // The organization chooser shows it too.
+    await page.goto("/organizations");
+    await expect(
+      page.getByRole("link", { name: /Alpha/ }).locator(`img[src="${stored?.logo ?? ""}"]`),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: /Beta/ }).locator("img")).toHaveCount(0);
+    await page.goBack();
+    await page.waitForLoadState("networkidle");
 
     // Only members read it.
     const outsider = environment.users.createUser({
@@ -926,6 +941,7 @@ test("shows an uploaded organization logo in the organization menu", async ({ br
 
     await page.getByRole("button", { name: "Remove logo" }).click();
     await expect(trigger.locator("img")).toHaveCount(0);
+    await expect(trigger.getByText("A", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Upload logo" })).toBeVisible();
     await expect.poll(storedLogo).toBeNull();
     await page.reload();

@@ -1,9 +1,4 @@
 import { pictureFormat, pictureVersion } from "@platform/auth-proxy/picture";
-import {
-  maxOrganizationLogoBytes,
-  organizationLogo,
-  organizationLogoPath,
-} from "@platform/contracts";
 import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 import { organization } from "./auth-schema.ts";
@@ -11,6 +6,11 @@ import type { Database } from "./database.ts";
 import { DatabaseUnavailable, InvalidOperation, StorageUnavailable } from "./errors.ts";
 import type { Principal } from "./identity.ts";
 import type { ArtifactStorage } from "./storage.ts";
+import {
+  maxOrganizationLogoBytes,
+  organizationLogo,
+  organizationLogoPath,
+} from "../organization-logo.ts";
 
 const logoPrefix = (organizationId: string) => `organizations/${organizationId}/logo/`;
 
@@ -47,11 +47,12 @@ export const setOrganizationLogo = (
 
       const version = bytes && contentType ? await pictureVersion({ bytes, contentType }) : null;
       const key = version && `${logoPrefix(organizationId)}${version}`;
+      const logo = version ? organizationLogoPath(organizationId, version) : null;
 
-      // Changes of one organization's logo take turns, so the stored copy and its row agree.
-      return database.transaction(async (transaction) => {
-        await transaction
-          .select({ id: organization.id })
+      // Changes of one organization's logo take turns, so each knows the copy it replaces.
+      const previous = await database.transaction(async (transaction) => {
+        const [current] = await transaction
+          .select({ logo: organization.logo })
           .from(organization)
           .where(eq(organization.id, organizationId))
           .for("update");
@@ -62,50 +63,42 @@ export const setOrganizationLogo = (
           if (stored.isErr()) throw stored.error;
         }
 
-        const logo = version ? organizationLogoPath(organizationId, version) : null;
         await transaction
           .update(organization)
           .set({ logo })
           .where(eq(organization.id, organizationId));
-        const removed = await storage.removeOthers(logoPrefix(organizationId), key);
+
+        return current?.logo ? logoVersion(current.logo) : null;
+      });
+
+      // The replaced copy goes once no committed row names it anymore.
+      if (previous && previous !== version) {
+        const removed = await storage.remove([`${logoPrefix(organizationId)}${previous}`]);
 
         if (removed.isErr()) throw removed.error;
+      }
 
-        return { logo };
-      });
+      return { logo };
     },
     catch: failure,
   });
 
-/** The logo of an organization the viewer belongs to, in the version its address names. */
+/** The version a stored logo path names, or null for anything Widefleet did not store. */
+export const logoVersion = (logo: string) =>
+  organizationLogo.safeParse(logo).success
+    ? new URL(logo, "http://logo").searchParams.get("v")
+    : null;
+
+/** The stored copy of an organization's logo in one version. */
 export const readOrganizationLogo = (
-  database: Database,
   storage: ArtifactStorage,
-  viewer: { organizations: { id: string }[] },
   organizationId: string,
+  version: string,
 ) =>
-  Result.tryPromise({
-    try: async () => {
-      if (!viewer.organizations.some((entry) => entry.id === organizationId)) return null;
+  storage.get(`${logoPrefix(organizationId)}${version}`).then((stored) =>
+    stored.map((bytes) => {
+      const contentType = pictureFormat(bytes);
 
-      const [record] = await database
-        .select({ logo: organization.logo })
-        .from(organization)
-        .where(eq(organization.id, organizationId));
-
-      const logo = organizationLogo.safeParse(record?.logo);
-
-      if (!logo.success) return null;
-      const version = new URL(logo.data, "http://logo").searchParams.get("v") ?? "";
-      const stored = await storage.get(`${logoPrefix(organizationId)}${version}`);
-
-      if (stored.isErr()) throw stored.error;
-      const contentType = pictureFormat(stored.value);
-
-      return contentType ? { bytes: stored.value, contentType, version } : null;
-    },
-    catch: (cause) =>
-      cause instanceof StorageUnavailable
-        ? cause
-        : new DatabaseUnavailable({ message: "Could not read the organization logo", cause }),
-  });
+      return contentType ? { bytes, contentType } : null;
+    }),
+  );
