@@ -71,12 +71,10 @@ export const setOrganizationLogo = (
         return current?.logo ? logoVersion(current.logo) : null;
       });
 
-      // The replaced copy goes once no committed row names it anymore.
-      if (previous && previous !== version) {
-        const removed = await storage.remove([`${logoPrefix(organizationId)}${previous}`]);
-
-        if (removed.isErr()) throw removed.error;
-      }
+      // The replaced copy goes once no committed row names it anymore. The change is saved either
+      // way, and a copy left behind is never served.
+      if (previous && previous !== version)
+        await storage.remove([`${logoPrefix(organizationId)}${previous}`]);
 
       return { logo };
     },
