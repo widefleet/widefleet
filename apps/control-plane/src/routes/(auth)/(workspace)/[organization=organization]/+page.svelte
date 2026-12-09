@@ -14,7 +14,11 @@
   import AppIcon from "#shadcn/components/AppIcon.svelte";
   import OpenApp from "#shadcn/components/OpenApp.svelte";
   import GetStarted from "#shadcn/components/GetStarted.svelte";
-  import { getAssistantConnections } from "#lib/account.remote";
+  import {
+    getAssistantConnections,
+    getGetStartedSkipped,
+    skipGetStarted,
+  } from "#lib/account.remote";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import Search from "@lucide/svelte/icons/search";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -127,26 +131,18 @@
     ),
   );
 
-  // Until its steps are done, Home leads to the first app. Skipping is remembered in this browser.
-  const skippedKey = $derived(`widefleet:get-started-skipped:${workspace.organizationId}`);
+  // Until its steps are done or skipped, Home leads to the first app.
+  const skipped = $derived(
+    await getGetStartedSkipped({ organizationId: workspace.organizationId }),
+  );
 
-  let skipped = $state(false);
-
-  $effect(() => {
+  const skipGetStartedSteps = async () => {
     try {
-      skipped = localStorage.getItem(skippedKey) === "true";
-    } catch {
-      // Without storage, the steps show until they are done.
-    }
-  });
-
-  const skipGetStarted = () => {
-    skipped = true;
-
-    try {
-      localStorage.setItem(skippedKey, "true");
-    } catch {
-      // Without storage, skipping lasts until the page is left.
+      await skipGetStarted({ organizationId: workspace.organizationId });
+    } catch (cause) {
+      toast.error("Could not skip the steps.", {
+        description: failureMessage(cause, "Try again."),
+      });
     }
   };
 
@@ -330,7 +326,7 @@
           description: `${app.displayName} is now on Home for everyone in ${organizationName}.`,
         });
     }}
-    skip={skipGetStarted}
+    skip={skipGetStartedSteps}
   />
 {/if}
 {#if search && !matches.length && !unlistedMatches.length}

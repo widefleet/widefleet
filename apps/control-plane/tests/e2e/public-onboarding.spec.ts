@@ -172,6 +172,13 @@ for (const entry of ["registration", "sign-in"] as const)
         page.getByRole("button", { name: /^Connect your AI assistant/, expanded: true }),
       ).toBeVisible();
 
+      // Skipping is stored for the member, so the steps stay hidden on every device.
+      await page.getByRole("button", { name: "Skip", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+
       const other = await page.request.get("/api/v1/apps", {
         headers: { "x-widefleet-organization": "widefleet" },
       });

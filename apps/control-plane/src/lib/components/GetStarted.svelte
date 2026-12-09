@@ -101,9 +101,23 @@
   };
 
   const ideas = [
-    { label: "Team notes", text: "a shared notes board where my team can post updates and photos" },
-    { label: "Feedback form", text: "a simple form that collects feedback and lists the answers" },
-    { label: "Dashboard", text: "a small dashboard that shows our key numbers in one place" },
+    {
+      label: "Approvals",
+      text: "an approval tracker where people submit requests and a manager approves or rejects them",
+    },
+    { label: "Mini CRM", text: "a simple CRM with our customers, contacts and open deals" },
+    {
+      label: "Equipment",
+      text: "an equipment tracker that shows who has which laptop, phone or license",
+    },
+    {
+      label: "Team directory",
+      text: "a team directory with departments, roles and contact details",
+    },
+    {
+      label: "KPI dashboard",
+      text: "a dashboard that shows our key numbers from the tools we already use",
+    },
   ];
 
   let idea = $state<string | null>(null);
