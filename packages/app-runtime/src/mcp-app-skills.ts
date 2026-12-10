@@ -128,11 +128,17 @@ const appFile = (app: PermittedApp, uri: string) => {
   return app.files[path];
 };
 
-const summary = (skill: Skill, hostname?: string) => ({
+// A listed skill; its files come with the skill when it is read, so a listing
+// of many apps stays within one tool result.
+const listed = (skill: Skill, hostname?: string) => ({
   ...(hostname && { hostname }),
   name: skill.frontmatter.name,
   description: skill.frontmatter.description,
   uri: skill.uri,
+});
+
+const summary = (skill: Skill, hostname?: string) => ({
+  ...listed(skill, hostname),
   files: Array.isArray(skill.resources) ? skill.resources.map((file) => file.uri) : [],
 });
 
@@ -252,16 +258,22 @@ export const mcpSkills = (
       // While the index is rebuilt, app skills wait, so a later page cannot miss an
       // app the rebuild places before it. Each page advances the rebuild and has its
       // own cursor, which clients that stop on a repeated cursor keep following.
-      if (!complete) {
-        const step = cursor?.startsWith(rebuilding) ? Number(cursor.slice(rebuilding.length)) : 0;
+      // A cursor during the rebuild keeps the last app listed before it, if any.
+      const rebuild = cursor?.startsWith(rebuilding)
+        ? /^rebuilding:(\d+)(>.*)?$/u.exec(cursor)
+        : null;
 
-        return { skills: [...own], nextCursor: `${rebuilding}${step + 1}` };
-      }
+      const position = rebuild ? rebuild[2] : cursor;
+
+      if (!complete)
+        return {
+          skills: [...own],
+          nextCursor: `${rebuilding}${Number(rebuild?.[1] ?? 0) + 1}${position ?? ""}`,
+        };
 
       // The cursor names the last app listed, so apps added or removed meanwhile
       // neither repeat nor skip one.
-      const after =
-        cursor === undefined || cursor.startsWith(rebuilding) ? undefined : cursor.slice(1);
+      const after = position?.startsWith(">") ? position.slice(1) : undefined;
 
       const page = names
         .filter((name) => after === undefined || name.localeCompare(after, "en") > 0)
@@ -344,9 +356,9 @@ export const mcpSkills = (
       return {
         // false while the service list is being rebuilt; list again to include the remaining apps.
         complete,
-        skills: own.map((skill) => summary(skill)),
+        skills: own.map((skill) => listed(skill)),
         appSkills: permitted.flatMap((entry) =>
-          entry.catalog.entries.map((skill) => summary(skill, entry.hostname)),
+          entry.catalog.entries.map((skill) => listed(skill, entry.hostname)),
         ),
       };
     },

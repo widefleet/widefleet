@@ -163,7 +163,16 @@ export const searchMcpMethods = async (
 
   const checked = new Map<string, Promise<readonly Skill[]>>();
 
-  for (const candidate of skills) {
+  // Listing one app's skills reads them from the artifact it serves, which also
+  // finds skills the index has not caught up with.
+  const candidates =
+    request.offset === 0 && request.hostname !== undefined && !request.query.trim()
+      ? (
+          (await permittedAppSkills(environment, claims, request.hostname))?.catalog.entries ?? []
+        ).map((skill) => ({ hostname: request.hostname ?? "", name: skill.frontmatter.name }))
+      : skills;
+
+  for (const candidate of candidates) {
     if (verified.length >= limit) break;
 
     let served = checked.get(candidate.hostname);
