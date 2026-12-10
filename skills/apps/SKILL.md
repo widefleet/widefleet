@@ -75,14 +75,16 @@ Details: https://widefleet.com/docs/guides/app-development.md#people-and-groups
 Use a Workflow for work that must survive an interruption, run at fixed times or wait
 until a person decides, such as a daily report or an approval. The app's README says
 where to declare and export it. Start an instance from server code with
-`env.PROCESS.create({ params })`, using the binding's name. Put reads and changes inside `step.do`, which stores their results. A finished step does not run again, but a failed step is
-retried and a change can run again after an interruption, so make changes safe to
-repeat, for example by storing a record under the instance ID. A Workflow runs without a
-signed-in person: services it calls receive `caller: null`, so templates that use a
-person's connected account, such as Outlook or Gmail, answer `authentication_required`
-there. Read the app's own data and services that the app may call without a person. To wait for a
-person's decision, call `step.waitForEvent` and send the event with `instance.sendEvent`
-from a page action that checks the person's permission.
+`env.PROCESS.create({ params })`, using the binding's name. Put reads and changes inside
+`step.do`, which stores their results. A finished step does not run again, but a failed
+step is retried and a change can run again after an interruption, so make changes safe
+to repeat, for example by storing a record under the instance ID. A Workflow runs
+without a signed-in person: services it calls receive `caller: null`, so templates that
+use a person's connected account, such as Outlook or Gmail, answer
+`authentication_required` there. Read the app's own data and services that the app may
+call without a person. To wait for a person's decision, call `step.waitForEvent` and
+send the event with `instance.sendEvent` from a page action that checks the person's
+permission.
 
 Details: https://widefleet.com/docs/guides/workflows.md
 
