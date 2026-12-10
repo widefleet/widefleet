@@ -5,7 +5,7 @@ import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { runtimeVersion } from "@platform/contracts";
 import { buildInputForm, buildMcpUi, buildQuestionsScript } from "./build-ui.ts";
-import { mcpSkillCatalog } from "./src/mcp-skills.ts";
+import { platformSkills } from "./src/mcp-skills.ts";
 
 await buildMcpUi();
 
@@ -101,7 +101,7 @@ const skills = Object.fromEntries(
 );
 
 // Markdown-only changes skip CI, so an invalid skill must fail the build instead of every MCP request.
-await mcpSkillCatalog(skills).read();
+await platformSkills(skills).catalog();
 
 const source = await compile("loader", {
   WIDEFLEET_BINDINGS_SOURCE: JSON.stringify(await compile("bindings", {})),
