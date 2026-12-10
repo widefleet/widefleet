@@ -10,7 +10,7 @@ import {
   storeDocumentation,
 } from "../src/lib/server/artifact-documentation.ts";
 import { createArtifactStorage } from "../src/lib/server/artifact-storage.ts";
-import { encodeSkills, storeSkills } from "../src/lib/server/artifact-skills.ts";
+import { storeSkills } from "../src/lib/server/artifact-skills.ts";
 import { createConnectionService } from "../src/lib/server/connections.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
 import { apps, artifacts, deployments } from "../src/lib/server/schema.ts";
@@ -167,23 +167,18 @@ describe("App service connections", () => {
     expect((await services().describe(principal, target.id)).unwrap()).not.toHaveProperty("skills");
 
     (
-      await storeSkills(
-        storage,
-        target.id,
-        target.artifactId,
-        encodeSkills({
-          format: 1,
-          skills: [
-            { name: "count", description: "count work." },
-            { name: "counter", description: "counter work." },
-          ],
-          files: {
-            "count/SKILL.md": skill("count"),
-            "count/references/fields.md": "Fields",
-            "counter/SKILL.md": skill("counter"),
-          },
-        }),
-      )
+      await storeSkills(storage, target.id, target.artifactId, {
+        format: 1,
+        skills: [
+          { name: "count", description: "count work." },
+          { name: "counter", description: "counter work." },
+        ],
+        files: {
+          "count/SKILL.md": skill("count"),
+          "count/references/fields.md": "Fields",
+          "counter/SKILL.md": skill("counter"),
+        },
+      })
     ).unwrap();
 
     const skills = [

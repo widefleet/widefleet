@@ -6,7 +6,7 @@ Use the installed `widefleet` CLI for deployment, previews, history and rollback
 
 Agents and other apps use the app through the methods in `src/service.ts`; Widefleet publishes them with their TSDoc comments. Give every action a person can take in the app a documented method there. Call the same server code as the pages, with the same validation and permission checks. Methods take and return JSON values. `this.ctx.props.caller` is the person behind a call, or `null` without one; `caller.id` is the same ID as `context.user.id` in the pages, so find the person's data with it, and reject calls without a caller when the result depends on the person. See https://widefleet.com/docs/guides/app-services.md#user-identity.
 
-When a task combines several of these methods, such as which method to call first or which field to trust, add a skill for agents: a folder in `skills/` named like the skill, with a `SKILL.md` that starts with its name and when to use it, followed by the steps.
+When a task combines several of these methods, such as which method to call first or which field to trust, add a skill for agents: a folder in `public/.well-known/agent-skills/` named like the skill, with a `SKILL.md` that starts with its name and when to use it, followed by the steps.
 
 ```md
 ---
