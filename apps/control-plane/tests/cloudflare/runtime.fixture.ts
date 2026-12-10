@@ -73,6 +73,7 @@ export class ExampleWorkflow extends WorkflowEntrypoint {
       await step.waitForEvent('continue', { type: 'continue', timeout: '5 minutes' });
       return step.do('inspect', async () => ({ secret: await this.env.WIDEFLEET_SECRETS.get('TOKEN').catch(() => null) }));
     }
+    if (mode === 'delegation') return step.do('delegation', async () => ({ caller: this.ctx.props.caller, delegation: await this.env.SERVICE.delegation() }));
     if (mode === 'restart') {
       await step.do('first', context => record('first', context));
       return step.do('second', context => record('second', context));
@@ -193,7 +194,11 @@ for (const level of ['log', 'debug', 'info', 'warn', 'error']) {
 }
 
 export class AppService extends WorkerEntrypoint {
-  invoke(method, [a, b]) { return a + b; }
+  invoke(method, [a, b], proof) {
+    // The delegation a service receives from the calling app: the caller and what bounds it.
+    if (method === 'delegation') return proof ? JSON.parse(atob(proof.split('.')[0].replaceAll('-', '+').replaceAll('_', '/'))) : null;
+    return a + b;
+  }
 }
 
 export class CloudflareAppWorkflow extends RuntimeAppWorkflow {

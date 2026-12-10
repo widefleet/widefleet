@@ -15,6 +15,7 @@ import { z } from "zod";
 import { servingApp } from "./hosts.ts";
 import { OrganizationSuspended, requireOrganizationAvailability } from "./availability.ts";
 import { reportRuntimeException } from "./runtime-errors.ts";
+import { readAppCaller } from "./app-caller.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import {
   workflowOptions,
@@ -98,10 +99,23 @@ const scheduledId = async (occurrence: Occurrence) => {
   return `${scheduledPrefix}${scheduledTime(occurrence.at)}-${hash}`;
 };
 
+// How long the steps of an instance a person started act for that person.
+const starterLifetime = 86_400_000;
+
 const missing = (cause: unknown) =>
   cause instanceof Error && /not.found|does not exist/i.test(cause.message);
 
 class WorkflowAdmissionError extends Error {}
+
+// The organization the app's sign-in admits people for, which their delegations name.
+const appOrganization = async (environment: ParentEnvironment, hostname: string, appId: string) => {
+  const value = await environment.AUTH_CONFIG.get(authRouteKey(hostname));
+
+  if (value === null) return undefined;
+  const route = authRoute.parse(JSON.parse(value));
+
+  return route.appId === appId ? route.organizationId : undefined;
+};
 
 export const workflowCatalog = (environment: ParentEnvironment, appId: string) =>
   inJurisdiction(
@@ -229,7 +243,39 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
     return instance;
   }
-  private async createInstance(scope: WorkflowScope, options: z.infer<typeof workflowOptions>) {
+  // The person whose call creates instances. Steps that already act for a starter, even past
+  // their day, schedules and management requests start instances without one, so no run
+  // extends a starter's day. Read once per call, before any instance starts.
+  private async starter(scope: WorkflowScope, proof?: string): Promise<Start["starter"]> {
+    if (proof === undefined) return undefined;
+
+    const organizationId = await appOrganization(this.env, scope.hostname, scope.appId);
+
+    if (organizationId === undefined)
+      throw new Error("Workflow app authorization is being updated");
+
+    const assertion = await readAppCaller(
+      this.env.WIDEFLEET_CONTROL_TOKEN,
+      scope.appId,
+      organizationId,
+      proof,
+    );
+
+    if (assertion.workflow) return undefined;
+
+    if (assertion.expiresAt <= Date.now()) throw new Error("App caller is expired");
+
+    return {
+      caller: assertion.caller,
+      organizationId,
+      expiresAt: Date.now() + starterLifetime,
+    };
+  }
+  private async createInstance(
+    scope: WorkflowScope,
+    options: z.infer<typeof workflowOptions>,
+    starter?: Start["starter"],
+  ) {
     const app = await this.active(scope);
 
     if (!declares(app, scope.workflow))
@@ -246,19 +292,29 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       nativeId: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
       started: false,
-      start: { ...scope, id, version: app.version, params: options.params },
+      start: {
+        ...scope,
+        id,
+        version: app.version,
+        params: options.params,
+        ...(starter && { starter }),
+      },
     };
 
     await this.start(record);
 
     return { id };
   }
-  create(scope: WorkflowScope, options: CreateOptions = {}) {
+  async create(scope: WorkflowScope, options: CreateOptions = {}, proof?: string) {
+    const starter = await this.starter(scopeSchema.parse(scope), proof);
+
     return this.ctx.blockConcurrencyWhile(() =>
-      this.createInstance(scopeSchema.parse(scope), workflowOptions.parse(options)),
+      this.createInstance(scopeSchema.parse(scope), workflowOptions.parse(options), starter),
     );
   }
-  createBatch(scope: WorkflowScope, batch: CreateOptions[]) {
+  async createBatch(scope: WorkflowScope, batch: CreateOptions[], proof?: string) {
+    const starter = await this.starter(scopeSchema.parse(scope), proof);
+
     return this.ctx.blockConcurrencyWhile(async () => {
       scopeSchema.parse(scope);
       const options = z.array(workflowOptions).min(1).max(100).parse(batch);
@@ -266,7 +322,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
       for (const option of options) {
         if (option.id && (await this.ctx.storage.get(key(scope.workflow, option.id)))) continue;
-        created.push(await this.createInstance(scope, option));
+        created.push(await this.createInstance(scope, option, starter));
       }
 
       return created;
@@ -710,11 +766,16 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 }
 
 export class WorkflowBinding extends WorkerEntrypoint<ParentEnvironment, WorkflowScope> {
-  create(options?: CreateOptions) {
-    return workflowCatalog(this.env, this.ctx.props.appId).create(this.ctx.props, options);
+  // `proof` is the delegation of the person whose call is creating the instances, if any.
+  create(options?: CreateOptions, proof?: string) {
+    return workflowCatalog(this.env, this.ctx.props.appId).create(this.ctx.props, options, proof);
   }
-  createBatch(batch: CreateOptions[]) {
-    return workflowCatalog(this.env, this.ctx.props.appId).createBatch(this.ctx.props, batch);
+  createBatch(batch: CreateOptions[], proof?: string) {
+    return workflowCatalog(this.env, this.ctx.props.appId).createBatch(
+      this.ctx.props,
+      batch,
+      proof,
+    );
   }
   deleteBatch(ids: string[]) {
     return workflowCatalog(this.env, this.ctx.props.appId).deleteBatch(this.ctx.props, ids);

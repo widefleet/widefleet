@@ -7,7 +7,7 @@ import { servingApp } from "./hosts.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
-import { callerAppProps, callerProps, signAppCaller, verifyAppCaller } from "./app-caller.ts";
+import { callerAppProps, callerProps, readAppCaller, signAppCaller } from "./app-caller.ts";
 import { answeredInput, requestedInput } from "./service-input.ts";
 import { askPerson } from "./app-questions.ts";
 import { askMcpRun } from "./mcp-runs.ts";
@@ -42,13 +42,24 @@ export class AppService extends WorkerEntrypoint<
   async #assertion(proof?: string) {
     const { organizationId, sourceAppId } = this.ctx.props;
 
-    return proof === undefined
-      ? null
-      : verifyAppCaller(this.env.WIDEFLEET_CONTROL_TOKEN, sourceAppId, organizationId, proof);
+    if (proof === undefined) return null;
+
+    const assertion = await readAppCaller(
+      this.env.WIDEFLEET_CONTROL_TOKEN,
+      sourceAppId,
+      organizationId,
+      proof,
+    );
+
+    if (assertion.expiresAt > Date.now()) return assertion;
+
+    // A Workflow's day with its starter ended: its later calls run without a person.
+    if (assertion.workflow) return null;
+    throw new Error("App caller is expired or belongs to another app");
   }
 
   async #target(
-    assertion: Awaited<ReturnType<typeof verifyAppCaller>> | null,
+    assertion: Awaited<ReturnType<typeof readAppCaller>> | null,
     input?: ReturnType<typeof answeredInput>,
   ) {
     const {
@@ -84,7 +95,7 @@ export class AppService extends WorkerEntrypoint<
             organizationId,
             assertion.caller,
             assertion.expiresAt,
-            assertion.run,
+            { run: assertion.run, workflow: assertion.workflow },
           )
         : undefined,
     };
@@ -104,11 +115,14 @@ export class AppService extends WorkerEntrypoint<
 
   async invoke(method: string, args: AppValue[], proof?: string) {
     const { sourceAppId } = this.ctx.props;
-    const assertion = await this.#assertion(proof);
+    let assertion = await this.#assertion(proof);
     let input: ReturnType<typeof answeredInput> | undefined;
     let cancelled = false;
 
     for (;;) {
+      // An answer that arrives after a Workflow's day with its starter calls without a person.
+      if (assertion?.workflow && assertion.expiresAt <= Date.now()) assertion = null;
+
       const { target, connector } = await this.#target(assertion, input);
       const value = await invokeApp(target, method, args);
       const question = requestedInput(value);
@@ -132,6 +146,9 @@ export class AppService extends WorkerEntrypoint<
               question.inputRequests,
               assertion.expiresAt,
             );
+
+      // A Workflow acting for its starter learns that nobody answered, not that they declined.
+      if (responses === null && assertion?.workflow) return { status: "approval_required" };
 
       // Dismissing the dialog cancels as well, so a method cannot reopen it by asking again.
       cancelled =

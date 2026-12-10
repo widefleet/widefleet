@@ -180,9 +180,18 @@ export const run = async () => {
 
   // Widefleet asks the person and calls again, so the caller receives the answered result.
   const sent = await items.send("item-1");
-  const done: boolean = sent.sent;
   // @ts-expect-error A question never reaches the caller.
   void sent.resultType;
+
+  // In a Workflow, a question nobody could answer arrives as its own status.
+  if ("status" in sent) {
+    const status: "approval_required" = sent.status;
+    void status;
+
+    return;
+  }
+
+  const done: boolean = sent.sent;
   // @ts-expect-error Bindings have no way to answer for the person.
   void items.withInput;
 

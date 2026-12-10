@@ -6,7 +6,7 @@ import {
 } from "cloudflare:workers";
 import { workflowRestartFrom } from "@platform/contracts";
 import type { z } from "zod";
-import { workflowApp } from "./workflow-app.ts";
+import { workflowApp, workflowProps } from "./workflow-app.ts";
 import { workerCode } from "./worker.ts";
 import { WorkflowCatalog } from "./workflow-catalog.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
@@ -113,10 +113,9 @@ export class CloudflareAppWorkflow extends WorkflowEntrypoint<ParentEnvironment,
     );
 
     const result = await worker
-      // A Workflow has no person or calling app behind it, like other background events.
       .getEntrypoint<WorkflowRunner>("WorkflowRunner", {
         ...executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "workflow"),
-        props: { caller: null, callerApp: null },
+        props: await workflowProps(start, app, this.env),
       })
       .run(
         appEvent(start, event.timestamp),

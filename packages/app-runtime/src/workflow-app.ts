@@ -1,6 +1,7 @@
 import { readApp } from "./catalog.ts";
 import { servingApp } from "./hosts.ts";
-import type { ParentEnvironment } from "./types.ts";
+import { callerProps, signAppCaller } from "./app-caller.ts";
+import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import type { Start } from "./workflow-protocol.ts";
 
 export const workflowApp = async (start: Start, environment: ParentEnvironment) => {
@@ -30,6 +31,36 @@ export const workflowApp = async (start: Start, environment: ParentEnvironment) 
           active.entrypoint === grant.entrypoint
         );
       }),
+    ),
+  };
+};
+
+// Steps act for the person whose call created the instance, like that call did, until their
+// day ends; their calls then run without a person. `caller` stays the same, so replaying
+// earlier steps takes the same path. Other instances, like other background work, have
+// no person or calling app.
+export const workflowProps = async (
+  start: Start,
+  app: PublishedApp,
+  environment: ParentEnvironment,
+) => {
+  const { starter } = start;
+
+  if (!starter) return { caller: null, callerApp: null };
+
+  if (starter.expiresAt <= Date.now())
+    return { caller: callerProps(starter.caller), callerApp: null };
+
+  return {
+    caller: callerProps(starter.caller),
+    callerApp: null,
+    callerProof: await signAppCaller(
+      environment.WIDEFLEET_CONTROL_TOKEN,
+      app.appId,
+      starter.organizationId,
+      starter.caller,
+      starter.expiresAt,
+      { workflow: true },
     ),
   };
 };

@@ -21,7 +21,7 @@ import {
   type WorkflowResult,
 } from "./workflow-cloudflare-errors.ts";
 import type { CloudflareWorkflowSteps } from "./workflow-cloudflare.ts";
-import { withBindings } from "widefleet:bindings";
+import { withAppCaller, withBindings } from "widefleet:bindings";
 
 const restoredStepErrors = new WeakSet<Error>();
 
@@ -58,7 +58,10 @@ const captureApp = <T>(operation: () => Promise<T>) =>
     }
   });
 
-export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>> {
+// The delegation of the person who started the instance, while it lasts; see workflowProps.
+type Properties = { callerProof?: string };
+
+export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>, Properties> {
   ready() {
     if (!(ApplicationWorkflow.prototype instanceof WorkflowEntrypoint))
       throw new Error("Workflow classes must extend WorkflowEntrypoint");
@@ -66,34 +69,40 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
     return true;
   }
   run(event: AppEvent, native: Rpc.Stub<CloudflareWorkflowSteps>) {
+    const proof = this.ctx.props.callerProof;
+
     return captureApp(async () => {
       this.ready();
 
-      return new ApplicationWorkflow(this.ctx, withBindings(this.env)).run(event, {
-        do(
-          name: string,
-          config: StepConfig | Callback,
-          callback?: Callback,
-          rollback?: WorkflowStepRollbackOptions<WorkflowValue>,
-        ) {
-          const functionConfig = stepCallback.safeParse(config);
+      return withAppCaller(proof, () =>
+        new ApplicationWorkflow(this.ctx, withBindings(this.env)).run(event, {
+          do(
+            name: string,
+            config: StepConfig | Callback,
+            callback?: Callback,
+            rollback?: WorkflowStepRollbackOptions<WorkflowValue>,
+          ) {
+            const functionConfig = stepCallback.safeParse(config);
 
-          if (rollback !== undefined || (functionConfig.success && callback !== undefined))
-            throw new Error("Workflow rollback is not supported");
-          const invoke = functionConfig.success ? functionConfig.data : callback;
+            if (rollback !== undefined || (functionConfig.success && callback !== undefined))
+              throw new Error("Workflow rollback is not supported");
+            const invoke = functionConfig.success ? functionConfig.data : callback;
 
-          if (!invoke) throw new Error("A step callback is required");
+            if (!invoke) throw new Error("A step callback is required");
 
-          return value(() =>
-            native.do(name, functionConfig.success ? {} : stepConfig(config), (context) =>
-              captureApp(() => insideStep.run(true, () => invoke(context))),
-            ),
-          );
-        },
-        sleep: (name, duration) => value(() => native.sleep(name, duration)),
-        sleepUntil: (name, deadline) => value(() => native.sleepUntil(name, deadline)),
-        waitForEvent: (name, options) => value(() => native.waitForEvent(name, options)),
-      });
+            return value(() =>
+              native.do(name, functionConfig.success ? {} : stepConfig(config), (context) =>
+                captureApp(() =>
+                  withAppCaller(proof, () => insideStep.run(true, () => invoke(context))),
+                ),
+              ),
+            );
+          },
+          sleep: (name, duration) => value(() => native.sleep(name, duration)),
+          sleepUntil: (name, deadline) => value(() => native.sleepUntil(name, deadline)),
+          waitForEvent: (name, options) => value(() => native.waitForEvent(name, options)),
+        }),
+      );
     });
   }
 }

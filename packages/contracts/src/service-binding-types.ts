@@ -332,8 +332,9 @@ export const serviceBindingTypes = (
   /**
    * A method's result as the caller receives it. Widefleet shows the method's questions to the
    * person and calls it again with the answers, so the caller receives the result after that.
+   * In a Workflow, a question nobody could answer returns \`{ status: "approval_required" }\`.
    */
-  type Result<R> = R extends { resultType: "input_required" } ? never : R;
+  type Result<R> = R extends { resultType: "input_required" } ? { status: "approval_required" } : R;
 }`,
     ...types,
   ].join("\n\n")}`;
