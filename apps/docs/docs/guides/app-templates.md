@@ -103,6 +103,7 @@ Every method returns a `status`:
 | `permission_required`                          | The account granted fewer permissions than the app needs; reconnect. |
 | `setup_required`                               | The app is missing the secrets listed in the result.                 |
 | `authentication_required`                      | The call has no signed-in person.                                    |
+| `approval_required`                            | In a Workflow, the change needs approval; nobody could be asked.     |
 | `rate_limited`                                 | Retry after `retryAfter`, as the service sent it.                    |
 | `refresh_failed`                               | The service was unavailable while renewing access; retry later.      |
 | `too_large`                                    | The response exceeds 8 MiB; select fewer fields or items.            |

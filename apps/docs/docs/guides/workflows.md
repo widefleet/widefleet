@@ -108,6 +108,33 @@ widefleet workflows schedules sort
 widefleet workflows cancel-schedule sort sort-PERSON_ID
 ```
 
+## Work for the person who started it
+
+An instance that app code creates while handling a signed-in person's request, or
+an agent's call through [MCP](/guides/mcp), works for that person for 24 hours.
+Its steps receive them in `this.ctx.props.caller`, and the
+[app services](/guides/app-services) and [templates](/guides/app-templates) they
+call use that person's connected accounts, as the request did:
+
+```ts
+export class Sort extends WorkflowEntrypoint<Environment, Parameters> {
+  async run(event: WorkflowEvent<Parameters>, step: WorkflowStep) {
+    const result = await step.do("archive", () => this.env.MAIL.archive(event.payload.ids));
+
+    if (result.status === "approval_required") return { archived: false };
+
+    return { archived: true };
+  }
+}
+```
+
+When a change needs the person's approval, Widefleet asks on their open page of the
+app. If nobody can answer, the call returns `{ status: "approval_required" }`.
+
+Instances from the `schedules` you declare, from the CLI, the API or the app detail page,
+and from another instance's steps work without a person. After 24 hours, calls from the
+instance work without a person too; templates then return `authentication_required`.
+
 ## Manage instances
 
 App code can use `create`, `createBatch`, `get`, `deleteBatch`, and instance `status`, `sendEvent`, `pause`, `resume`, `restart`, `terminate`, and `delete`. Batch methods accept 1–100 entries. Instance IDs are scoped to an app and Workflow name. Creation supports native retention and location options.
