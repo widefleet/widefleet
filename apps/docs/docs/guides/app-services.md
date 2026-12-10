@@ -120,7 +120,9 @@ after editing comments; rolling back the app also restores its API documentation
 
 Method documentation explains each method on its own. A skill explains a task that
 uses several methods together, such as which method to call first and which fields
-to trust. Agents read an app's skills before they call its methods.
+to trust. When agents search for a task, search returns the matching skills next to the
+methods, so agents can read them before they call the app. Apps whose API has methods
+publish skills.
 
 Add a `skills` directory to the app's project, with one folder per skill:
 
@@ -149,7 +151,8 @@ Warehouses use the codes in [references/warehouses.md](references/warehouses.md)
 ```
 
 Other text files in the folder are references that the skill links to. An app
-publishes up to 16 skills, each with up to 32 files of 256 KiB and 1 MiB in total.
+publishes up to 16 skills with up to 32 files each. A file holds up to 256 KiB, and all
+skills of an app together up to 1 MiB.
 
 `widefleet deploy` publishes the skills with the app's API. It reports a skill that
 does not follow this format and leaves out files that Git ignores. After deploying,

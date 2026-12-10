@@ -65,8 +65,8 @@ published with every deployment. Each call carries your identity, so the service
 can apply its own permissions to individual records.
 
 When an app [publishes skills](/guides/app-services#publish-skills-for-agents), search
-also returns the skills that match the task, and the client reads one before it calls
-the app. Clients that support skills from MCP servers also list them with their own
+also returns the skills that match the task, so the client can read the matching skill
+before it calls the app. Clients that support skills from MCP servers also list them with their own
 skills.
 
 A service can [ask you to confirm](/guides/app-services#ask-the-user-before-continuing)
