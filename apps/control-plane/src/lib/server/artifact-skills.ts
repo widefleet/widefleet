@@ -57,6 +57,28 @@ export const storeSkills = (
     return Result.ok(undefined);
   });
 
+/**
+ * Confirms that an artifact already inserted carries exactly these skills. It
+ * never writes: the artifact may already serve, so a retry cannot add skills.
+ */
+export const matchStoredSkills = (
+  storage: ArtifactStorage,
+  appId: string,
+  artifactId: string,
+  encoded: ReturnType<typeof encodeSkills> | null,
+) =>
+  Result.gen(async function* () {
+    const key = skillsKey(appId, artifactId);
+    const exists = yield* Result.await(storage.exists(key));
+
+    if (!encoded) return exists ? yield* conflict() : Result.ok(undefined);
+
+    if (!exists || sha256(yield* Result.await(storage.get(key))) !== encoded.sha256)
+      return yield* conflict();
+
+    return Result.ok(undefined);
+  });
+
 /** Reads the skills of an artifact; `null` when it publishes none. */
 export const readSkills = (storage: ArtifactStorage, appId: string, artifactId: string) =>
   Result.gen(async function* () {

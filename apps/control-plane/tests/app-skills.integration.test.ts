@@ -48,7 +48,12 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
     )
   ).unwrap();
 
-  const publish = (sessionId: string, skills: Record<string, string> | null, requestId: string) =>
+  const publish = (
+    sessionId: string,
+    skills: Record<string, string> | null,
+    requestId: string,
+    entrypoints = ["Reader"],
+  ) =>
     runtime.uploads.publish(
       principal,
       app.id,
@@ -56,6 +61,7 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
         main_module: "worker.js",
         compatibility_date: "2026-10-01",
         bindings: [],
+        entrypoints,
         assets: { upload_session: sessionId, binding: "ASSETS" },
       }),
       null,
@@ -113,4 +119,25 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
   expect(await publish(sessionId, null, requestId)).toMatchObject({
     error: { code: "CONFLICT" },
   });
+
+  // A retry cannot add skills to an artifact that was published without them.
+  const bare = await session();
+  const bareRequest = crypto.randomUUID();
+  const withoutSkills = (await publish(bare, null, bareRequest)).unwrap();
+
+  expect(await publish(bare, files, bareRequest)).toMatchObject({ error: { code: "CONFLICT" } });
+  expect(
+    (
+      await runtime.storage.exists(`apps/${app.id}/skills/${withoutSkills.artifactId}.json`)
+    ).unwrap(),
+  ).toBe(false);
+
+  // Skills explain an app's API: an app without service entrypoints publishes none.
+  const headless = (
+    await publish(await session(), { "x/SKILL.md": "invalid" }, crypto.randomUUID(), [])
+  ).unwrap();
+
+  expect(
+    (await runtime.storage.exists(`apps/${app.id}/skills/${headless.artifactId}.json`)).unwrap(),
+  ).toBe(false);
 });

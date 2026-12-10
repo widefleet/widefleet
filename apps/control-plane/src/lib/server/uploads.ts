@@ -17,7 +17,7 @@ import { sourceOperation, type SourceBackend } from "./source-backend.ts";
 import type { ArtifactStorage } from "./storage.ts";
 import { transact, type Transaction } from "./transactions.ts";
 import { encodeDocumentation, storeDocumentation } from "./artifact-documentation.ts";
-import { encodeSkills, storeSkills } from "./artifact-skills.ts";
+import { encodeSkills, matchStoredSkills, storeSkills } from "./artifact-skills.ts";
 import { checkAppSkills } from "@platform/app-runtime/skills";
 import { prepareModules, storeModules, type WorkerModule } from "./worker-modules.ts";
 
@@ -142,11 +142,18 @@ export const createUploadService = (
       secrets?: Readonly<Record<string, string>>;
     } = {},
   ) => {
+    // Skills explain an app's API, so an app without service entrypoints publishes none.
+    const published =
+      skills &&
+      metadata.entrypoints?.some((entrypoint) => entrypoint !== contract.userConnectionEntrypoint)
+        ? skills
+        : null;
+
     // Checked before the app is locked: skills reach agents only as published, so
     // an invalid skill fails the deployment with the reason.
-    const checked = skills
+    const checked = published
       ? await Result.tryPromise({
-          try: () => checkAppSkills(skills),
+          try: () => checkAppSkills(published),
           catch: (cause) =>
             new InvalidOperation({
               code: "BAD_REQUEST",
@@ -317,7 +324,7 @@ export const createUploadService = (
             });
           }
 
-          yield* Result.await(storeSkills(storage, appId, artifactId, encodedSkills));
+          yield* Result.await(matchStoredSkills(storage, appId, artifactId, encodedSkills));
 
           return enqueueDeployment(transaction, record, artifactId, requestId, {
             hosted: Boolean(execution),

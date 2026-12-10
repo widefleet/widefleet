@@ -134,7 +134,7 @@ describe("template projects", () => {
   });
 
   it("publishes the skills directory as the CLI collects it", () => {
-    expect(projectSkills(project(undefined))).toBeNull();
+    expect(projectSkills(project(undefined)).unwrap()).toBeNull();
     expect(
       projectSkills(
         project(undefined, {
@@ -143,7 +143,10 @@ describe("template projects", () => {
           "skills/triage/.DS_Store": new Uint8Array([255]),
           "src/skills/helper.ts": encoder.encode("export {};"),
         }),
-      ),
+      ).unwrap(),
     ).toEqual({ "triage/SKILL.md": "Skill", "triage/references/states.md": "States" });
+    expect(projectSkills(project(undefined, { "skills/triage/logo.png": icon })).isErr()).toBe(
+      true,
+    );
   });
 });

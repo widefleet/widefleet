@@ -32,6 +32,8 @@ const invalid = (message: string) => new InvalidOperation({ code: "BAD_REQUEST",
 
 const decoder = new TextDecoder();
 
+const strictDecoder = new TextDecoder("utf-8", { fatal: true });
+
 /**
  * The static assets a Wrangler file declares, with the directory relative to
  * the project. The builder reports an unreadable Wrangler file with its own
@@ -112,15 +114,21 @@ const skillsPrefix = `${appSkillsDirectory}/`;
  * The skills a project publishes, by path inside its skills directory, as the
  * CLI collects them: hidden files are left out. `null` when it has none.
  */
-export const projectSkills = (files: Readonly<Record<string, Uint8Array>>) => {
-  const skills = Object.entries(files).flatMap(([path, content]) =>
-    path.startsWith(skillsPrefix) && !path.split("/").some((part) => part.startsWith("."))
-      ? [[path.slice(skillsPrefix.length), decoder.decode(content)] as const]
-      : [],
-  );
+export const projectSkills = (files: Readonly<Record<string, Uint8Array>>) =>
+  Result.gen(function* () {
+    const skills: Record<string, string> = {};
 
-  return skills.length ? Object.fromEntries(skills) : null;
-};
+    for (const [path, content] of Object.entries(files)) {
+      if (!path.startsWith(skillsPrefix) || path.split("/").some((part) => part.startsWith(".")))
+        continue;
+      const text = Result.try(() => strictDecoder.decode(content));
+
+      if (text.isErr()) return yield* invalid(`Skill files must be UTF-8 text: ${path}`);
+      skills[path.slice(skillsPrefix.length)] = text.value;
+    }
+
+    return Result.ok(Object.keys(skills).length ? skills : null);
+  });
 
 export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
   Result.gen(function* () {

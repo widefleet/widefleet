@@ -149,7 +149,8 @@ export const createTemplateInstalls = (
           message: "The template's template.md has no readable description",
         });
 
-      const skills = projectSkills(files);
+      // From the whole project, as a server build of the saved source collects them.
+      const skills = yield* projectSkills(project);
 
       if (skills) {
         const checked = await Result.tryPromise(() => checkAppSkills(skills));
