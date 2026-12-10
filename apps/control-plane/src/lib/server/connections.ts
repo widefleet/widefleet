@@ -11,6 +11,7 @@ import type { Database } from "./database.ts";
 import type { HostedExecution } from "./deployment-execution.ts";
 import type { Principal } from "./identity.ts";
 import { readDocumentation } from "./artifact-documentation.ts";
+import { readSkills } from "./artifact-skills.ts";
 import { InvalidOperation } from "./errors.ts";
 import type { ArtifactStorage } from "./storage.ts";
 
@@ -70,19 +71,37 @@ const activeService = (
           ),
           artifactId: record.artifactId,
           documented: record.documentation !== null,
+          // Skills reach only people who may use the app. The control plane cannot
+          // evaluate the app's access groups, so it shows skills to those who manage it.
+          managed: (await readableApp(transaction, principal, record.app.id)).isOk(),
         });
       }),
     );
 
-    const { artifactId, documented, ...description } = described;
+    const { artifactId, documented, managed, ...description } = described;
 
-    // Read outside the transaction: the artifact and its documentation never change.
+    // Read outside the transaction: the artifact, its documentation and its skills never change.
     const documentation = documented
       ? yield* Result.await(readDocumentation(storage, description.appId, artifactId))
       : null;
 
-    return Result.ok({ ...description, documentation });
+    const published = managed
+      ? yield* Result.await(readSkills(storage, description.appId, artifactId))
+      : null;
+
+    return Result.ok({ ...description, documentation, skills: serviceSkills(published) });
   });
+
+// Each skill with its own files, by path inside its folder.
+const serviceSkills = (published: z.infer<typeof contract.appSkills> | null) =>
+  (published?.skills ?? []).map((skill) => ({
+    ...skill,
+    files: Object.fromEntries(
+      Object.entries(published?.files ?? {}).flatMap(([path, content]) =>
+        path.startsWith(`${skill.name}/`) ? [[path.slice(skill.name.length + 1), content]] : [],
+      ),
+    ),
+  }));
 
 export const createConnectionService = (
   database: Database,
@@ -103,9 +122,11 @@ export const createConnectionService = (
     binding: { entrypoint: string; binding: string },
   ) =>
     Result.gen(async function* () {
-      const { documentation, ...description } = yield* Result.await(
-        activeService(database, storage, principal, service),
-      );
+      const {
+        documentation,
+        skills: _skills,
+        ...description
+      } = yield* Result.await(activeService(database, storage, principal, service));
 
       if (!documentation)
         return yield* new InvalidOperation({
@@ -139,7 +160,7 @@ export const createConnectionService = (
     },
   ) =>
     Result.gen(async function* () {
-      const { documentation, ...description } = yield* Result.await(
+      const { documentation, skills, ...description } = yield* Result.await(
         activeService(database, storage, principal, service),
       );
 
@@ -175,6 +196,7 @@ export const createConnectionService = (
           documented: documentation !== null,
           methods: documentation ? contract.listServiceMethods(documentation) : [],
           documentation: selected?.selection ?? null,
+          ...(skills.length && { skills }),
         }),
       );
     }),

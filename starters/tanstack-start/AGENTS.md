@@ -6,6 +6,17 @@ Use the installed `widefleet` CLI for deployment, previews, history and rollback
 
 Agents and other apps use the app through the methods in `src/service.ts`; Widefleet publishes them with their TSDoc comments. Give every action a person can take in the app a documented method there. Call the same server code as the pages, with the same validation and permission checks. Methods take and return JSON values. `this.ctx.props.caller` is the person behind a call, or `null` without one; `caller.id` is the same ID as `context.user.id` in the pages, so find the person's data with it, and reject calls without a caller when the result depends on the person. See https://widefleet.com/docs/guides/app-services.md#user-identity.
 
+When a task combines several of these methods, such as which method to call first or which field to trust, add a skill for agents: a folder in `public/.well-known/agent-skills/` named like the skill, with a `SKILL.md` that starts with its name and when to use it, followed by the steps.
+
+```md
+---
+name: approve-requests
+description: Approve or reject open requests one by one, with the reason for each decision.
+---
+```
+
+`widefleet deploy` publishes the skills with the API. Change or remove a skill together with the methods it describes. See https://widefleet.com/docs/guides/app-services.md#publish-skills-for-agents.
+
 Widefleet adds bindings such as `WIDEFLEET_DIRECTORY`, `WIDEFLEET_SECRETS` and `WIDEFLEET_IDENTITY` to every deployed app; `src/widefleet-env.d.ts` describes their methods, and Widefleet's `apps` and `connections` skills explain how to use them. Read them with `import { env } from "cloudflare:workers"` in server code. Do not declare them in `wrangler.jsonc` or edit that file; `widefleet types` updates it when a binding is missing.
 
 `src/server.ts` is the Worker entry: it serves the app and exports the API.

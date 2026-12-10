@@ -70,6 +70,17 @@ them with `widefleet types`.
 
 Details: https://widefleet.com/docs/guides/app-development.md#people-and-groups
 
+## Skills for agents
+
+When agents use the app's API, add skills that explain tasks combining several of its
+methods, such as which method to call first. Put each in its own folder under
+`.well-known/agent-skills/` of the app's static assets, such as
+`static/.well-known/agent-skills/` in SvelteKit or `public/.well-known/agent-skills/`
+elsewhere, with a `SKILL.md` whose frontmatter `name` is the folder name and whose
+`description` says when to use it. Reference files can sit next to it. `widefleet deploy`
+publishes them with the app, and agents of the people who may use the app find them
+through search: https://widefleet.com/docs/guides/app-services.md#publish-skills-for-agents
+
 ## Phones and desktops
 
 Every app with pages is a web app that colleagues can also install on iPhone, iPad,
