@@ -1,10 +1,10 @@
 import { appAccessSnapshot, organizationIdentifier } from "@platform/contracts";
 import { z } from "zod";
-import { readServiceDocumentation } from "./catalog.ts";
+import { readAppSkills, readServiceDocumentation } from "./catalog.ts";
 import { servingApp } from "./hosts.ts";
 import { serviceRoute } from "./mcp-authorization.ts";
 import { summaryLine } from "@platform/contracts";
-import { methodTerms } from "./mcp-search.ts";
+import { methodTerms, skillTerms } from "./mcp-search.ts";
 import type { ParentEnvironment } from "./types.ts";
 
 // One object per organization holds what search needs, so a search reads one
@@ -15,6 +15,15 @@ import type { ParentEnvironment } from "./types.ts";
 const indexedService = z.strictObject({
   appId: z.string(),
   access: appAccessSnapshot,
+  // Skills the serving artifact publishes, for search to find by their description.
+  skills: z.array(
+    z.strictObject({
+      name: z.string(),
+      description: z.string().max(1024),
+      nameTerms: z.string(),
+      terms: z.string(),
+    }),
+  ),
   entrypoints: z.array(
     z.strictObject({
       name: z.string(),
@@ -35,7 +44,7 @@ const indexedServices = z.record(z.string(), indexedService);
 // The format changes with every change to which documentation the index accepts
 // or how it keeps search terms, so indexes of an earlier format are rebuilt.
 const serviceIndex = z.strictObject({
-  format: z.literal(4),
+  format: z.literal(5),
   // Start of the last completed scan; 0 until a scan completes.
   builtAt: z.number().int().nonnegative(),
   services: indexedServices,
@@ -87,11 +96,21 @@ const indexedState = async (
   const entrypoints = app.metadata.entrypoints ?? [];
 
   if (!entrypoints.length) return null;
-  const documentation = await readServiceDocumentation(environment, app);
+
+  const [documentation, skills] = await Promise.all([
+    readServiceDocumentation(environment, app),
+    readAppSkills(environment, app),
+  ]);
 
   return indexedService.parse({
     appId: app.appId,
     access: route.access,
+    skills:
+      skills?.skills.map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        ...skillTerms(hostname, skill),
+      })) ?? [],
     entrypoints: entrypoints.flatMap((name) => {
       const entry = documentation?.entrypoints.find((candidate) => candidate.name === name);
 
@@ -171,7 +190,7 @@ export const readServiceIndex = async (
   organizationId: string,
 ): Promise<{ services: IndexedServices; complete: boolean }> => {
   const current = await read(environment, organizationId);
-  const index = current?.index ?? { format: 4 as const, builtAt: 0, services: {} };
+  const index = current?.index ?? { format: 5 as const, builtAt: 0, services: {} };
 
   if (!index.scan && index.builtAt && Date.now() - index.builtAt < maximumAge)
     return { services: index.services, complete: true };
@@ -190,7 +209,7 @@ export const readServiceIndex = async (
   ).reduce((services, { hostname, state }) => withState(services, hostname, state), scan.services);
 
   const next: ServiceIndex = page.list_complete
-    ? { format: 4, builtAt: scan.startedAt, services: scanned }
+    ? { format: 5, builtAt: scan.startedAt, services: scanned }
     : {
         ...index,
         scan: { startedAt: scan.startedAt, cursor: page.cursor, services: scanned },
@@ -217,7 +236,7 @@ export const refreshServiceIndex = async (
     // Without an index, this creates an expired one, so the next search scans
     // the installation and a search that scanned before this refresh cannot
     // save its older result.
-    const index = current?.index ?? { format: 4 as const, builtAt: 0, services: {} };
+    const index = current?.index ?? { format: 5 as const, builtAt: 0, services: {} };
 
     const next: ServiceIndex = {
       ...index,

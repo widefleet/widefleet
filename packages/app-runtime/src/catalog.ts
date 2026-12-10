@@ -1,4 +1,4 @@
-import { publishedApp, serviceDocumentation } from "@platform/contracts";
+import { appSkills, publishedApp, serviceDocumentation } from "@platform/contracts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import { reportRuntimeException } from "./runtime-errors.ts";
 import type { WorkerIdentity } from "./runtime-extension.ts";
@@ -36,4 +36,16 @@ export const readServiceDocumentation = async (
   const documentation = serviceDocumentation.safeParse(await object.json());
 
   return documentation.success ? documentation.data : null;
+};
+
+// Skills belong to the serving artifact as well. An artifact without skills has no object.
+export const readAppSkills = async (environment: ParentEnvironment, app: PublishedApp) => {
+  const object = await environment.WIDEFLEET_PACKAGES.get(
+    `apps/${app.appId}/skills/${app.id}.json`,
+  );
+
+  if (!object) return null;
+  const skills = appSkills.safeParse(await object.json());
+
+  return skills.success ? skills.data : null;
 };
