@@ -142,13 +142,11 @@ export const createUploadService = (
       secrets?: Readonly<Record<string, string>>;
     } = {},
   ) => {
-    const published = skills && contract.publishesSkills(documentation) ? skills : null;
-
     // Checked before the app is locked: skills reach agents only as published, so
     // an invalid skill fails the deployment with the reason.
-    const checked = published
+    const checked = skills
       ? await Result.tryPromise({
-          try: () => checkAppSkills(published),
+          try: () => checkAppSkills(skills),
           catch: (cause) =>
             new InvalidOperation({
               code: "BAD_REQUEST",

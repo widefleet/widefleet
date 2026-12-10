@@ -7,22 +7,6 @@ use std::path::{Path, PathBuf};
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 const MAX_TOTAL_BYTES: u64 = 1024 * 1024;
 
-/// Skills explain how to combine an app's methods, so only an app whose API
-/// documentation has an entrypoint with methods publishes them, as the control
-/// plane decides. The personal connection entrypoint is Widefleet's own.
-pub fn published(documentation: &Value) -> bool {
-    documentation["entrypoints"]
-        .as_array()
-        .is_some_and(|entrypoints| {
-            entrypoints.iter().any(|entry| {
-                entry["name"] != "UserConnection"
-                    && entry["methods"]
-                        .as_array()
-                        .is_some_and(|methods| !methods.is_empty())
-            })
-        })
-}
-
 /// Collects the app's skills from the `skills` directory of the project: one
 /// folder per skill with its `SKILL.md`. Hidden files are left out, and so are
 /// files Git ignores, so a deploy publishes what a server build of the commit

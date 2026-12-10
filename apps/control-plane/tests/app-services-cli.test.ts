@@ -460,8 +460,7 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
         },
       });
 
-      // A web app without methods publishes no skills, so the CLI does not read them.
-      await writeFile(join(directory, "skills/triage/logo.png"), new Uint8Array([255, 216]));
+      // An app without methods sends its skills as well.
       await writeFile(
         join(directory, "skilled.ts"),
         "export default { fetch: () => new Response() };",
@@ -473,7 +472,7 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
         headers: { "content-type": web?.contentType ?? "" },
       }).formData();
 
-      expect(webForm.has(contract.appSkillsPart)).toBe(false);
+      expect(webForm.has(contract.appSkillsPart)).toBe(true);
     } finally {
       await rm(join(directory, "skills"), { recursive: true });
     }

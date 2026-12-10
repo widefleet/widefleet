@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { userConnectionEntrypoint } from "./user-connections.ts";
 
 /**
  * The worker upload part that carries an app's skills. Module names cannot use
@@ -104,15 +103,3 @@ export const appSkills = z.strictObject({
   skills: z.array(appSkillSummary).max(appSkillLimits.skills),
   files: appSkillFiles,
 });
-
-/**
- * Skills explain how to combine an app's methods, so only an app that offers
- * methods to callers publishes them. The personal connection entrypoint is
- * Widefleet's own.
- */
-export const publishesSkills = (
-  documentation: { entrypoints: { name: string; methods: unknown[] }[] } | null,
-) =>
-  documentation?.entrypoints.some(
-    (entry) => entry.name !== userConnectionEntrypoint && entry.methods.length > 0,
-  ) ?? false;

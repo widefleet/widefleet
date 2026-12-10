@@ -157,17 +157,12 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
     ).unwrap(),
   ).toBe(false);
 
-  // Skills explain how to combine methods: a web app whose handler offers none publishes none.
-  const headless = (
-    await publish(
-      await session(),
-      { "x/SKILL.md": "invalid" },
-      crypto.randomUUID(),
-      entrypoint("default", []),
-    )
+  // An app without methods, such as one that only holds skills, publishes them too.
+  const skillsOnly = (
+    await publish(await session(), files, crypto.randomUUID(), entrypoint("default", []))
   ).unwrap();
 
   expect(
-    (await runtime.storage.exists(`apps/${app.id}/skills/${headless.artifactId}.json`)).unwrap(),
-  ).toBe(false);
+    (await runtime.storage.exists(`apps/${app.id}/skills/${skillsOnly.artifactId}.json`)).unwrap(),
+  ).toBe(true);
 });

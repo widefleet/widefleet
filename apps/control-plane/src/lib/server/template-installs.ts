@@ -211,10 +211,8 @@ export const createTemplateInstalls = (
       );
 
       // Read from the whole project, as a server build of the saved source collects them,
-      // and checked before the app exists, by the rule publishing applies.
-      const skills = contract.publishesSkills(documented.documentation)
-        ? yield* projectSkills(project)
-        : null;
+      // and checked before the app exists.
+      const skills = yield* projectSkills(project);
 
       if (skills) {
         const checked = await Result.tryPromise(() => checkAppSkills(skills));
