@@ -8,8 +8,11 @@ export { shortenTypeNames } from "./service-type-names.ts";
 
 export { serviceBindingTypes } from "./service-binding-types.ts";
 
+export * from "./app-skills.ts";
+
 import { z } from "zod";
 import { appSourceSummary, gitBranch, sourceRevision } from "./source.ts";
+import { appSkills } from "./app-skills.ts";
 
 import {
   appRpcMethod,
@@ -719,6 +722,7 @@ export const runtimePackages = z.strictObject({
       documentation: serviceDocumentation,
     })
     .optional(),
+  appSkills: z.strictObject({ artifactId: identifier, skills: appSkills }).optional(),
 });
 
 export const runtimeVersion = runtimeRelease.shape.version;

@@ -16,6 +16,7 @@ import type { AppBuilder } from "./app-builder.ts";
 import { templateDescription, templateSources } from "./app-templates.ts";
 import { hashAsset } from "./asset-hash.ts";
 import { buildInput, declaredSecrets, namedProject, templateProject } from "./template-project.ts";
+import { assetSkills } from "./artifact-skills.ts";
 import type { createAppSecrets } from "./app-secrets.ts";
 import type { createAppSource } from "./app-source.ts";
 import type { createAppService } from "./apps.ts";
@@ -162,6 +163,18 @@ export const createTemplateInstalls = (
 
       // The builder bundles the code; static assets are uploaded as the CLI does.
       const { sources, assets } = yield* templateProject(files);
+
+      // Publishing checks the skills in the template's assets again; checking them
+      // first leaves the name free when they are invalid.
+      const skills = await assetSkills(assets.manifest, async (hash) =>
+        Result.ok(assets.bytes.get(hash) ?? new Uint8Array()),
+      );
+
+      if (skills.isErr())
+        return yield* new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: `The template's skills are not deployable: ${skills.error.message}`,
+        });
       const built = yield* Result.await(builder.bundle(sources));
 
       const declared = contract.networkPolicy.parse({

@@ -17,6 +17,7 @@ import { sourceOperation, type SourceBackend } from "./source-backend.ts";
 import type { ArtifactStorage } from "./storage.ts";
 import { transact, type Transaction } from "./transactions.ts";
 import { encodeDocumentation, storeDocumentation } from "./artifact-documentation.ts";
+import { assetSkills, storeSkills } from "./artifact-skills.ts";
 import { prepareModules, storeModules, type WorkerModule } from "./worker-modules.ts";
 
 const getSession = async (
@@ -222,6 +223,11 @@ export const createUploadService = (
             });
         }
 
+        // Skills reach agents only as published, so an invalid skill fails the deployment.
+        const skills = yield* Result.await(
+          assetSkills(session.manifest, (hash) => storage.get(`apps/${appId}/assets/${hash}`)),
+        );
+
         const storedModules = yield* prepareModules(metadata.main_module, modules, metadata.debug);
         const documented = documentation?.entrypoints.map((entry) => entry.name) ?? [];
 
@@ -306,6 +312,8 @@ export const createUploadService = (
         yield* Result.await(storeModules(storage, `apps/${appId}`, modules));
 
         yield* Result.await(storeDocumentation(storage, appId, artifactId, encoded));
+
+        if (skills) yield* Result.await(storeSkills(storage, appId, artifactId, skills));
 
         await transaction.insert(artifacts).values({
           id: artifactId,
