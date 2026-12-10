@@ -142,12 +142,7 @@ export const createUploadService = (
       secrets?: Readonly<Record<string, string>>;
     } = {},
   ) => {
-    // Skills explain an app's API, so an app without service entrypoints publishes none.
-    const published =
-      skills &&
-      metadata.entrypoints?.some((entrypoint) => entrypoint !== contract.userConnectionEntrypoint)
-        ? skills
-        : null;
+    const published = skills && contract.publishesSkills(documentation) ? skills : null;
 
     // Checked before the app is locked: skills reach agents only as published, so
     // an invalid skill fails the deployment with the reason.

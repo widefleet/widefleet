@@ -48,11 +48,28 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
     )
   ).unwrap();
 
+  // An entrypoint with its documented methods, as the CLI extracts them.
+  const entrypoint = (name: string, methods: string[]) => ({
+    name,
+    summary: "",
+    remarks: "",
+    examples: [],
+    http: name === "default",
+    methods: methods.map((method) => ({
+      name: method,
+      summary: "",
+      remarks: "",
+      examples: [],
+      throws: [],
+      signatures: [{ parameters: [], returns: { type: "Promise<void>", description: "" } }],
+    })),
+  });
+
   const publish = (
     sessionId: string,
     skills: Record<string, string> | null,
     requestId: string,
-    entrypoints = ["Reader"],
+    api = entrypoint("Reader", ["read"]),
   ) =>
     runtime.uploads.publish(
       principal,
@@ -61,10 +78,10 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
         main_module: "worker.js",
         compatibility_date: "2026-10-01",
         bindings: [],
-        entrypoints,
+        entrypoints: [api.name],
         assets: { upload_session: sessionId, binding: "ASSETS" },
       }),
-      null,
+      contract.serviceDocumentation.parse({ format: 3, entrypoints: [api], types: [] }),
       skills,
       [
         {
@@ -132,9 +149,14 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
     ).unwrap(),
   ).toBe(false);
 
-  // Skills explain an app's API: an app without service entrypoints publishes none.
+  // Skills explain how to combine methods: a web app whose handler offers none publishes none.
   const headless = (
-    await publish(await session(), { "x/SKILL.md": "invalid" }, crypto.randomUUID(), [])
+    await publish(
+      await session(),
+      { "x/SKILL.md": "invalid" },
+      crypto.randomUUID(),
+      entrypoint("default", []),
+    )
   ).unwrap();
 
   expect(

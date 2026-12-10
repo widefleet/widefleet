@@ -23,7 +23,7 @@ pub async fn collect(project: &Path) -> Result<Option<Value>> {
             "skills must be a directory with one folder per skill".into(),
         ));
     }
-    let paths = match tracked(project).await {
+    let paths = match tracked(project).await? {
         Some(paths) => paths,
         None => walk(&root)?,
     };
@@ -75,25 +75,45 @@ pub async fn collect(project: &Path) -> Result<Option<Value>> {
     Ok((!files.is_empty()).then(|| json!({ "files": files })))
 }
 
-// The skill files Git tracks or would add; `None` outside a Git repository.
-async fn tracked(project: &Path) -> Option<Vec<PathBuf>> {
-    let output = tokio::process::Command::new("git")
-        .current_dir(project)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-            "skills",
-        ])
-        .output()
-        .await
-        .ok()?;
+// The skill files Git tracks or would add; `None` outside a Git repository or
+// without Git. A repository Git cannot read is an error: walking it instead
+// would publish files that Git ignores.
+async fn tracked(project: &Path) -> Result<Option<Vec<PathBuf>>> {
+    let git = |args: &[&str]| {
+        let mut command = tokio::process::Command::new("git");
+        command
+            .current_dir(project)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(args);
+        command
+    };
+    let Ok(output) = git(&[
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "skills",
+    ])
+    .output()
+    .await
+    else {
+        return Ok(None);
+    };
     if !output.status.success() {
-        return None;
+        let probe = git(&["rev-parse", "--is-inside-work-tree"])
+            .output()
+            .await?;
+        if !probe.status.success()
+            && String::from_utf8_lossy(&probe.stderr).contains("not a git repository")
+        {
+            return Ok(None);
+        }
+        return Err(Error::invalid(format!(
+            "Could not list the skill files Git tracks: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
     }
     let mut paths: Vec<PathBuf> = output
         .stdout
@@ -103,7 +123,7 @@ async fn tracked(project: &Path) -> Option<Vec<PathBuf>> {
         .collect();
     paths.sort();
     paths.dedup();
-    Some(paths)
+    Ok(Some(paths))
 }
 
 fn walk(root: &Path) -> Result<Vec<PathBuf>> {

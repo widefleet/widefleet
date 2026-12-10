@@ -152,16 +152,6 @@ export const createTemplateInstalls = (
       // From the whole project, as a server build of the saved source collects them.
       const skills = yield* projectSkills(project);
 
-      if (skills) {
-        const checked = await Result.tryPromise(() => checkAppSkills(skills));
-
-        if (checked.isErr())
-          return yield* new InvalidOperation({
-            code: "BAD_REQUEST",
-            message: `The template's skills are not deployable: ${checked.error.cause instanceof Error ? checked.error.cause.message : "invalid skills"}`,
-          });
-      }
-
       const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];
       const required = declaredSecrets(wrangler && decoder.decode(wrangler));
 
@@ -222,6 +212,17 @@ export const createTemplateInstalls = (
           entrypoints: built.metadata.entrypoints,
         }),
       );
+
+      // Checked before the app exists, by the rule publishing applies.
+      if (skills && contract.publishesSkills(documented.documentation)) {
+        const checked = await Result.tryPromise(() => checkAppSkills(skills));
+
+        if (checked.isErr())
+          return yield* new InvalidOperation({
+            code: "BAD_REQUEST",
+            message: `The template's skills are not deployable: ${checked.error.cause instanceof Error ? checked.error.cause.message : "invalid skills"}`,
+          });
+      }
 
       // Home screens need PNG icons; a template that ships only its SVG icon gets
       // them rendered, as the CLI does for its deployments. They are optional:
