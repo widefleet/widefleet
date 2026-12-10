@@ -121,8 +121,9 @@ after editing comments; rolling back the app also restores its API documentation
 Method documentation explains each method on its own. A skill explains a task that
 uses several methods together, such as which method to call first and which fields
 to trust. When agents search for a task, search returns the matching skills next to the
-methods, so agents can read them before they call the app. Apps whose API has methods
-publish skills.
+methods, so agents can read them before they call the app. An app can also hold only
+skills, such as the steps of a task across other apps; its access settings decide who
+reads them.
 
 Add a `skills` directory to the app's project, with one folder per skill:
 
