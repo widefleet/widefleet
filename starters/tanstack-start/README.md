@@ -44,6 +44,22 @@ changing bindings; `.platform` contains generated files. Use `pnpm build` when
 building manually: it generates a single version for browser and server error
 reports. Direct `vite build` exits with a message to use the build script.
 
+For work that runs in the background, on a schedule or until a person decides,
+declare `workflows` entries with `binding`, `name` and `class_name`, add cron
+expressions in UTC as `schedules` for fixed times, and export each
+`WorkflowEntrypoint` class from `src/server.ts`. Start an instance from server
+code with `env.PROCESS.create({ params })`, using the binding's name. Put every
+read and every change in its own `step.do`. A finished step does not run again,
+but a failed step is retried and a change can run again after an interruption,
+so make changes safe to repeat, for example by storing a record under the
+instance ID. A Workflow runs without a signed-in person: services it calls
+receive `caller: null`, so templates that use a person's connected account, such
+as Outlook or Gmail, answer `authentication_required` there. Read the app's own
+data and services that the app may call without a person. To wait for a person's decision,
+call `step.waitForEvent` and send the event with `instance.sendEvent` from a
+page action that checks the person's permission. See
+[Workflows](https://widefleet.com/docs/guides/workflows).
+
 The notes example keeps server data in TanStack Query. `src/router.tsx` creates one
 query client per router, so a server-rendered page never contains another person's
 data. The route loader fills the cache during server rendering. A shared note
