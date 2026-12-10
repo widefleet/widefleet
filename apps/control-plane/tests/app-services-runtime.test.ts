@@ -1366,6 +1366,32 @@ export default { async fetch(request, env, ctx) {
       expect(await send("resources/read", { uri: codesUri })).toMatchObject({
         result: { contents: [{ uri: codesUri, mimeType: "application/json" }] },
       });
+
+      // Directory reads list a skill folder's direct children, as before for Widefleet's skills.
+      const folder = (uri: string) =>
+        send("resources/directory/read", { uri }).then(
+          (response) =>
+            z
+              .object({
+                result: z.object({
+                  resources: z.array(
+                    z.object({ uri: z.string(), name: z.string(), mimeType: z.string() }),
+                  ),
+                }),
+              })
+              .parse(response).result.resources,
+        );
+
+      expect(await folder(`skill://${service.hostname}/count-stock`)).toEqual([
+        {
+          uri: `skill://${service.hostname}/count-stock/references`,
+          name: "references",
+          mimeType: "inode/directory",
+        },
+        { uri: appSkillUri, name: "SKILL.md", mimeType: "text/markdown" },
+      ]);
+      expect((await folder("skill://apps")).map(({ uri }) => uri)).toEqual([skillUri]);
+
       // resources/list keeps naming Widefleet's own skills.
       expect(
         z

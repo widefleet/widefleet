@@ -29,6 +29,7 @@ import {
 } from "./mcp-management.ts";
 import { readServiceIndex } from "./service-index.ts";
 import { permittedAppSkills } from "./mcp-app-skills.ts";
+import type { Skill } from "@modelcontextprotocol/server/ext/skills";
 import type { ParentEnvironment } from "./types.ts";
 
 const target = async (
@@ -75,6 +76,9 @@ const managementMethods = async (
 // Skills an app publishes about its methods; a search returns the best few.
 const skillResultLimit = 5;
 
+// Apps whose serving artifacts one search reads to confirm its skill results.
+const skillHostsChecked = 10;
+
 export const searchMcpMethods = async (
   environment: ParentEnvironment,
   claims: z.infer<typeof mcpClaims>,
@@ -117,7 +121,7 @@ export const searchMcpMethods = async (
               : [],
           ),
           request,
-          request.hostname === undefined ? skillResultLimit : Number.POSITIVE_INFINITY,
+          Number.POSITIVE_INFINITY,
         )
       : [];
 
@@ -147,18 +151,35 @@ export const searchMcpMethods = async (
   );
 
   // Skills come from the artifact each app serves now, which a rollback can change
-  // before the index follows.
-  const served = new Map(
-    await Promise.all(
-      [...new Set(skills.map((skill) => skill.hostname))].map(
-        async (hostname) =>
-          [
-            hostname,
-            (await permittedAppSkills(environment, claims, hostname))?.catalog.entries ?? [],
-          ] as const,
-      ),
-    ),
-  );
+  // before the index follows. Candidates are checked in rank order until enough
+  // still serve, reading a bounded number of apps.
+  const verified: { hostname: string; name: string; description: string; uri: string }[] = [];
+  const limit = request.hostname === undefined ? skillResultLimit : Number.POSITIVE_INFINITY;
+  const checked = new Map<string, Promise<readonly Skill[]>>();
+
+  for (const candidate of skills) {
+    if (verified.length >= limit) break;
+
+    let served = checked.get(candidate.hostname);
+
+    if (!served) {
+      if (checked.size >= skillHostsChecked) break;
+      served = permittedAppSkills(environment, claims, candidate.hostname).then(
+        (app) => app?.catalog.entries ?? [],
+      );
+      checked.set(candidate.hostname, served);
+    }
+
+    const skill = (await served).find((entry) => entry.frontmatter.name === candidate.name);
+
+    if (skill)
+      verified.push({
+        hostname: candidate.hostname,
+        name: candidate.name,
+        description: skill.frontmatter.description,
+        uri: skill.uri,
+      });
+  }
 
   return {
     ...page,
@@ -170,13 +191,7 @@ export const searchMcpMethods = async (
           ? [{ appId, hostname, entrypoint, method, summary }]
           : [],
     ),
-    skills: skills.flatMap(({ hostname, name }) => {
-      const skill = served.get(hostname)?.find((entry) => entry.frontmatter.name === name);
-
-      return skill
-        ? [{ hostname, name, description: skill.frontmatter.description, uri: skill.uri }]
-        : [];
-    }),
+    skills: verified,
   };
 };
 

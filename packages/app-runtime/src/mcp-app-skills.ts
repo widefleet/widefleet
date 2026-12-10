@@ -1,4 +1,5 @@
 import {
+  DIRECTORY_MIME_TYPE,
   memorySkillFiles,
   SkillsExtension,
   type Skill,
@@ -39,14 +40,19 @@ const maximumCatalogs = 64;
 const rebuildSteps = 5;
 
 // What clients receive a file as, by its extension.
+const mimeTypes = new Map([
+  ["md", "text/markdown"],
+  ["markdown", "text/markdown"],
+  ["json", "application/json"],
+  ["csv", "text/csv"],
+  ["yaml", "application/yaml"],
+  ["yml", "application/yaml"],
+  ["xml", "application/xml"],
+  ["html", "text/html"],
+]);
+
 const mimeType = (uri: string) =>
-  /\.md$/iu.test(uri)
-    ? "text/markdown"
-    : /\.json$/iu.test(uri)
-      ? "application/json"
-      : /\.csv$/iu.test(uri)
-        ? "text/csv"
-        : "text/plain";
+  mimeTypes.get(/\.([a-z0-9]+)$/iu.exec(uri)?.[1]?.toLowerCase() ?? "") ?? "text/plain";
 
 const appCatalog = (app: PublishedApp, files: Files) => {
   const key = `${app.id}/${app.hostname}`;
@@ -207,20 +213,51 @@ export const mcpSkills = (
   // A page lists the skills of this many apps, so each page reads a bounded number of objects.
   const appsPerPage = 8;
 
+  const rebuilding = "rebuilding";
+
+  // The files under a skill folder, or one of its subfolders, as the folder's direct children.
+  const directory = (uri: string, prefix: string, files: Record<string, string>) => {
+    const path = uri.slice(prefix.length).replace(/\/$/u, "");
+
+    if (!path) return undefined;
+    const children = new Map<string, boolean>();
+
+    for (const file of Object.keys(files)) {
+      if (!file.startsWith(`${path}/`)) continue;
+      const [child = "", ...rest] = file.slice(path.length + 1).split("/");
+
+      children.set(child, rest.length > 0);
+    }
+
+    if (!children.size) return undefined;
+
+    return {
+      resources: [...children]
+        .toSorted(([left], [right]) => left.localeCompare(right, "en"))
+        .map(([name, folder]) => ({
+          uri: `${prefix}${path}/${name}`,
+          name,
+          mimeType: folder ? DIRECTORY_MIME_TYPE : mimeType(name),
+        })),
+    };
+  };
+
   const source: SkillSource = {
     async list({ cursor }) {
-      const offset = cursor === undefined ? 0 : Number(cursor);
+      const own = cursor === undefined ? (await platform.catalog()).entries : [];
+      const { complete, hostnames: names } = await hostnames();
+
+      // While the index is rebuilt, app skills wait, so a later page cannot miss an
+      // app the rebuild places before it. Each page advances the rebuild.
+      if (!complete) return { skills: [...own], nextCursor: rebuilding };
+      const offset = cursor === undefined || cursor === rebuilding ? 0 : Number(cursor);
 
       if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid cursor");
-      const { hostnames: names } = await hostnames();
       const page = names.slice(offset, offset + appsPerPage);
       const next = offset + page.length;
 
       return {
-        skills: [
-          ...(offset === 0 ? (await platform.catalog()).entries : []),
-          ...(await appEntries(page)),
-        ],
+        skills: [...own, ...(await appEntries(page))],
         ...(next < names.length && { nextCursor: String(next) }),
       };
     },
@@ -229,6 +266,14 @@ export const mcpSkills = (
       const text = await read(uri);
 
       return text === undefined ? undefined : { text, mimeType: mimeType(uri) };
+    },
+    async readDirectory(uri) {
+      const hostname = appSkillUri.exec(uri)?.[1];
+
+      if (hostname === undefined) return directory(uri, "skill://", platform.files);
+      const permitted = await app(hostname);
+
+      return permitted ? directory(uri, `skill://${hostname}/`, permitted.files) : undefined;
     },
     // resources/list names Widefleet's own skills, as for clients without the Skills extension.
     async listResources() {
