@@ -1323,6 +1323,10 @@ export default { async fetch(request, env, ctx) {
       expect(
         (await parsed(skillMatches, rpc("search", { hostname: service.hostname }))).skills,
       ).toEqual(skillSearch.skills);
+      // A hostname that names no app lists nothing.
+      expect((await parsed(skillMatches, rpc("search", { hostname: "inventory" }))).skills).toEqual(
+        [],
+      );
 
       const readSkill = await parsed(
         z.strictObject({

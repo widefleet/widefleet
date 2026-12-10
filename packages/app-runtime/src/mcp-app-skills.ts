@@ -13,6 +13,7 @@ import {
   type mcpClaims,
 } from "@platform/contracts";
 import type { z } from "zod";
+import { authHostname } from "@platform/auth-proxy/publication";
 import { readAppSkills } from "./catalog.ts";
 import { servingApp } from "./hosts.ts";
 import { serviceRoute } from "./mcp-authorization.ts";
@@ -86,6 +87,8 @@ export const permittedAppSkills = async (
   claims: Claims,
   hostname: string,
 ) => {
+  // Any name a caller passes, such as a hostname to search, that cannot name an app has no skills.
+  if (!authHostname.safeParse(hostname).success) return null;
   const route = await serviceRoute(environment, hostname);
 
   if (
