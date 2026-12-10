@@ -118,6 +118,18 @@
     };
   });
 
+  const scheduled = (value: string) => value === "schedules" || value === "cancelSchedule";
+
+  // Instance IDs and page cursors do not carry over between instances and schedules.
+  const choose = (next: string) => {
+    if (scheduled(next) !== scheduled(action)) {
+      id = "";
+      cursor = "";
+    }
+
+    action = next;
+  };
+
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
 
@@ -213,7 +225,7 @@
     <div class="space-y-2">
       <Label for="workflow-action">Action</Label><NativeSelect
         id="workflow-action"
-        bind:value={action}
+        bind:value={() => action, choose}
         disabled={busy}
         class="w-full"
       >
