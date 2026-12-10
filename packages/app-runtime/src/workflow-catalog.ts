@@ -9,6 +9,7 @@ import {
   workflowRequest,
   workflowRestartOptions,
   workflowRestartFrom,
+  type appCaller,
 } from "@platform/contracts";
 import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import { z } from "zod";
@@ -16,6 +17,8 @@ import { servingApp } from "./hosts.ts";
 import { OrganizationSuspended, requireOrganizationAvailability } from "./availability.ts";
 import { reportRuntimeException } from "./runtime-errors.ts";
 import { readAppCaller } from "./app-caller.ts";
+import { askPerson } from "./app-questions.ts";
+import { askMcpRun } from "./mcp-runs.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import {
   workflowOptions,
@@ -55,7 +58,8 @@ const declares = (app: PublishedApp, workflow: string) =>
     (binding) => binding.type === "workflow" && binding.workflow_name === workflow,
   );
 
-type Occurrence = { workflow: string; cron: string; at: number };
+// `schedule` names a schedule app code created; declared schedules have none.
+type Occurrence = { workflow: string; cron: string; at: number; schedule?: string };
 
 // The schedules of the version an app serves. `through` is the time up to which
 // occurrences are handled; `due` holds occurrences whose start failed, until it
@@ -78,7 +82,7 @@ const schedulesOf = (app: PublishedApp) =>
   );
 
 const sameSchedule = (left: Omit<Occurrence, "at">, right: Omit<Occurrence, "at">) =>
-  left.workflow === right.workflow && left.cron === right.cron;
+  left.workflow === right.workflow && left.cron === right.cron && left.schedule === right.schedule;
 
 // Scheduled IDs sort by occurrence, so expired entries are found by key range.
 const scheduledPrefix = "scheduled-";
@@ -90,7 +94,11 @@ const scheduledTime = (at: number) =>
     .replace(/\d{2}\.\d{3}Z$/, "Z");
 
 const scheduledId = async (occurrence: Occurrence) => {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(occurrence.cron));
+  // Two people's schedules on the same cron start separate instances.
+  const source =
+    occurrence.schedule === undefined ? occurrence.cron : `schedule/${occurrence.schedule}`;
+
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
 
   const hash = Array.from(new Uint8Array(digest).slice(0, 4), (byte) =>
     byte.toString(16).padStart(2, "0"),
@@ -101,6 +109,50 @@ const scheduledId = async (occurrence: Occurrence) => {
 
 // How long the steps of an instance a person started act for that person.
 const starterLifetime = 86_400_000;
+
+// A schedule app code created. It works for the person whose call created it, if any; `at` is
+// its next occurrence, or the occurrence whose start failed until it succeeds or a later one
+// replaces it. `due` is when the alarm handles it, under the key `next` names.
+type CreatedSchedule = {
+  appId: string;
+  hostname: string;
+  id: string;
+  workflow: string;
+  cron: string;
+  params?: WorkflowValue;
+  person?: { caller: z.infer<typeof appCaller>; organizationId: string };
+  createdAt: string;
+  at: number;
+  next: string;
+};
+
+const createdKey = (workflow: string, id: string) => `created/${workflow}/${id}`;
+
+// Due schedules sort by time, so the alarm reads those due by key range.
+const dueKey = (due: number, workflow: string, id: string) =>
+  `due/${String(due).padStart(16, "0")}/${workflow}/${id}`;
+
+const dueTime = (name: string) => Number(name.split("/")[1]);
+
+const scheduleOptions = z.strictObject({
+  id: workflowInstanceId.optional(),
+  params: z.custom<WorkflowValue>().optional(),
+});
+
+export type ScheduleOptions = z.input<typeof scheduleOptions>;
+
+// How a schedule reads for app code and management.
+const scheduleView = (schedule: CreatedSchedule) => ({
+  id: schedule.id,
+  cron: schedule.cron,
+  params: schedule.params,
+  person: schedule.person
+    ? { id: schedule.person.caller.subject, name: schedule.person.caller.name }
+    : null,
+  next: new Date(schedule.at).toISOString(),
+});
+
+const dueBatch = 50;
 
 const missing = (cause: unknown) =>
   cause instanceof Error && /not.found|does not exist/i.test(cause.message);
@@ -243,10 +295,10 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
     return instance;
   }
-  // The person whose call creates instances. Steps that already act for a starter, even past
-  // their day, schedules and management requests start instances without one, so no run
-  // extends a starter's day. Read once per call, before any instance starts.
-  private async starter(scope: WorkflowScope, proof?: string): Promise<Start["starter"]> {
+  // The person whose call this is, with what their delegation allows. Steps that already act
+  // for a starter, even past their day, schedules and management requests have none, so no
+  // run extends a starter's day.
+  private async person(scope: WorkflowScope, proof?: string) {
     if (proof === undefined) return undefined;
 
     const organizationId = await appOrganization(this.env, scope.hostname, scope.appId);
@@ -265,11 +317,19 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
     if (assertion.expiresAt <= Date.now()) throw new Error("App caller is expired");
 
-    return {
-      caller: assertion.caller,
-      organizationId,
-      expiresAt: Date.now() + starterLifetime,
-    };
+    return { assertion, organizationId };
+  }
+  // The person whose call creates instances, read once per call before any instance starts.
+  private async starter(scope: WorkflowScope, proof?: string): Promise<Start["starter"]> {
+    const person = await this.person(scope, proof);
+
+    return (
+      person && {
+        caller: person.assertion.caller,
+        organizationId: person.organizationId,
+        expiresAt: Date.now() + starterLifetime,
+      }
+    );
   }
   private async createInstance(
     scope: WorkflowScope,
@@ -491,6 +551,26 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       }
 
       if (request.action === "status") return this.operate(scope, request.id, "status");
+
+      if (request.action === "schedules") {
+        const prefix = createdKey(scope.workflow, "");
+
+        if (request.cursor && !request.cursor.startsWith(prefix)) throw new Error("Invalid cursor");
+        const options: DurableObjectListOptions = { prefix, limit: 101 };
+
+        if (request.cursor) options.startAfter = request.cursor;
+        const schedules = await this.ctx.storage.list<CreatedSchedule>(options);
+        const page = [...schedules].slice(0, 100);
+
+        return {
+          schedules: page.map(([, schedule]) => scheduleView(schedule)),
+          cursor: schedules.size > 100 ? (page.at(-1)?.[0] ?? null) : null,
+        };
+      }
+
+      // Removing a schedule twice has no further effect, so it needs no receipt.
+      if (request.action === "cancelSchedule")
+        return this.removeSchedule(scope.workflow, request.id);
       const operationKey = `operation/${z.uuid().parse(requestId)}`;
 
       const previous = await this.ctx.storage.get<{
@@ -560,6 +640,108 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       return result;
     });
   }
+  // Creates or replaces a schedule of app code. One a person's call creates works for that
+  // person, so Widefleet asks them first, where they work: on their open page or in their
+  // agent's client.
+  async addSchedule(
+    scope: WorkflowScope,
+    cron: string,
+    input: ScheduleOptions = {},
+    proof?: string,
+  ) {
+    scopeSchema.parse(scope);
+    const options = scheduleOptions.parse(input);
+    const parsed = parseCron(cron);
+    const app = await this.active(scope);
+
+    if (!declares(app, scope.workflow))
+      throw new Error("Workflow is not declared by the current deployment");
+    structuredClone(options.params);
+    const at = nextCronOccurrence(parsed, Date.now());
+
+    if (at === null) throw new Error("The schedule has no future occurrence");
+    const person = await this.person(scope, proof);
+
+    if (person) {
+      const name = app.displayName ?? app.hostname;
+
+      const inputRequests = {
+        schedule: {
+          message: `Let ${name} run ${scope.workflow} for you on this schedule?\n\nSchedule: ${cron} (UTC)\nNext run: ${new Date(at).toISOString().replace("T", " ").slice(0, 16)} UTC\n\nIt works with your connected accounts until the schedule is removed.`,
+          requestedSchema: { type: "object" as const, properties: {} },
+        },
+      };
+
+      const { assertion } = person;
+
+      const responses = assertion.run
+        ? await askMcpRun(this.env, assertion.run, inputRequests, assertion.expiresAt)
+        : await askPerson(
+            this.env,
+            scope.appId,
+            assertion.caller,
+            inputRequests,
+            assertion.expiresAt,
+          );
+
+      if (responses === null) return { status: "approval_required" as const };
+
+      if (responses["schedule"]?.action !== "accept") return { status: "declined" as const };
+    }
+
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (await this.ctx.storage.get<boolean>("deleted")) throw new Error("App is being deleted");
+      const id = options.id ?? crypto.randomUUID();
+      const previous = await this.ctx.storage.get<CreatedSchedule>(createdKey(scope.workflow, id));
+
+      const schedule: CreatedSchedule = {
+        appId: scope.appId,
+        hostname: scope.hostname,
+        id,
+        workflow: scope.workflow,
+        cron,
+        ...(options.params !== undefined && { params: options.params }),
+        ...(person && {
+          person: { caller: person.assertion.caller, organizationId: person.organizationId },
+        }),
+        createdAt: new Date().toISOString(),
+        at,
+        next: previous?.next ?? "",
+      };
+
+      await this.due(schedule, at);
+      const alarm = await this.ctx.storage.getAlarm();
+
+      if (alarm === null || at < alarm) await this.ctx.storage.setAlarm(at);
+
+      return { status: "scheduled" as const, schedule: scheduleView(schedule) };
+    });
+  }
+  async listSchedules(scope: WorkflowScope) {
+    scopeSchema.parse(scope);
+
+    const schedules = await this.ctx.storage.list<CreatedSchedule>({
+      prefix: createdKey(scope.workflow, ""),
+    });
+
+    return [...schedules.values()].map(scheduleView);
+  }
+  cancelSchedule(scope: WorkflowScope, id: string) {
+    scopeSchema.parse(scope);
+
+    return this.ctx.blockConcurrencyWhile(() =>
+      this.removeSchedule(scope.workflow, workflowInstanceId.parse(id)),
+    );
+  }
+  private async removeSchedule(workflow: string, id: string) {
+    const name = createdKey(workflow, id);
+    const schedule = await this.ctx.storage.get<CreatedSchedule>(name);
+
+    if (!schedule) return { cancelled: false };
+    await this.ctx.storage.delete([name, schedule.next]);
+
+    return { cancelled: true };
+  }
   // Sets the alarm for the schedules of the version the app now serves. Publishers
   // call it after every activation until it succeeds.
   schedule(appId: string, hostname: string) {
@@ -572,7 +754,8 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
       if (schedules.length === 0) {
         await this.ctx.storage.delete(scheduleKey);
-        await this.ctx.storage.deleteAlarm();
+        // Schedules app code created keep running across deployments.
+        await this.arm([], Date.now(), []);
 
         return null;
       }
@@ -603,15 +786,28 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       if (at !== null && (next === null || at < next)) next = at;
     }
 
+    const [first] = (await this.ctx.storage.list({ prefix: "due/", limit: 1 })).keys();
+
+    if (first !== undefined && (next === null || dueTime(first) < next)) next = dueTime(first);
+
     if (next === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(next);
   }
   override async alarm() {
     await this.ctx.blockConcurrencyWhile(async () => {
-      const state = await this.ctx.storage.get<ScheduleState>(scheduleKey);
+      if (await this.ctx.storage.get<boolean>("deleted")) return;
 
-      if (!state || (await this.ctx.storage.get<boolean>("deleted"))) return;
+      const state = await this.ctx.storage.get<ScheduleState>(scheduleKey);
       const now = Date.now();
+
+      await this.startCreated(now);
+
+      if (!state) {
+        await this.arm([], now, []);
+
+        return;
+      }
+
       let app;
 
       try {
@@ -627,6 +823,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
       if (!app || schedules.length === 0) {
         await this.ctx.storage.delete(scheduleKey);
+        await this.arm([], now, []);
 
         return;
       }
@@ -679,7 +876,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       await this.arm(schedules, now, failed);
 
       try {
-        await this.expire(schedules, now);
+        await this.expire(app, now);
       } catch (cause) {
         // The next alarm continues where this one stopped.
         reportRuntimeException(cause, this.env, {
@@ -689,7 +886,11 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       }
     });
   }
-  private async startScheduled(app: PublishedApp, occurrence: Occurrence) {
+  private async startScheduled(
+    app: PublishedApp,
+    occurrence: Occurrence,
+    created?: CreatedSchedule,
+  ) {
     const id = await scheduledId(occurrence);
     const name = key(occurrence.workflow, id);
     const previous = await this.ctx.storage.get<RecordEntry>(name);
@@ -715,13 +916,93 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
         id,
         version: app.version,
         schedule: { cron: occurrence.cron, scheduledTime: occurrence.at },
+        ...(created?.params !== undefined && { params: created.params }),
+        ...(created?.person && {
+          starter: { ...created.person, expiresAt: Date.now() + starterLifetime },
+        }),
       },
     });
   }
+  // Starts the due occurrences of schedules app code created, a batch per alarm. Like declared
+  // schedules, each starts its latest occurrence, and a failed start is retried until a later
+  // occurrence replaces it.
+  private async startCreated(now: number) {
+    const due = await this.ctx.storage.list<string>({
+      prefix: "due/",
+      end: dueKey(now + 1, "", ""),
+      limit: dueBatch,
+    });
+
+    for (const [next, name] of due) {
+      const schedule = await this.ctx.storage.get<CreatedSchedule>(name);
+
+      await this.ctx.storage.delete(next);
+
+      if (!schedule || schedule.next !== next) continue;
+      const cron = parseCron(schedule.cron);
+      let latest = schedule.at;
+
+      for (
+        let at = nextCronOccurrence(cron, latest);
+        at !== null && at <= now;
+        at = nextCronOccurrence(cron, at)
+      )
+        latest = at;
+
+      let app;
+
+      try {
+        app = await servingApp(this.env, schedule.hostname, { appId: schedule.appId });
+      } catch {
+        // The publication is unreadable for now; try again without losing the occurrence.
+        await this.due({ ...schedule, at: latest }, now + retryDelay);
+        continue;
+      }
+
+      const occurrence = { workflow: schedule.workflow, cron: schedule.cron, at: latest };
+
+      // A deployment that removed the Workflow skips its occurrences until one declares it again.
+      if (app?.appId === schedule.appId && latest <= now && declares(app, schedule.workflow))
+        try {
+          await this.startScheduled(app, { ...occurrence, schedule: schedule.id }, schedule);
+        } catch (cause) {
+          const suspended =
+            cause instanceof WorkflowAdmissionError && cause.cause instanceof OrganizationSuspended;
+
+          if (!(cause instanceof WorkflowAdmissionError))
+            reportRuntimeException(cause, this.env, {
+              operation: "workflow_schedule",
+              appId: schedule.appId,
+            });
+
+          if (!suspended) {
+            await this.due({ ...schedule, at: latest }, now + retryDelay);
+            continue;
+          }
+        }
+
+      const at = nextCronOccurrence(cron, Math.max(now, latest));
+
+      if (at === null) await this.ctx.storage.delete(name);
+      else await this.due({ ...schedule, at }, at);
+    }
+  }
+  // Stores a created schedule and when the alarm handles it next.
+  private async due(schedule: CreatedSchedule, due: number) {
+    const next = dueKey(due, schedule.workflow, schedule.id);
+
+    if (schedule.next !== next) await this.ctx.storage.delete(schedule.next);
+    await this.ctx.storage.put(next, createdKey(schedule.workflow, schedule.id));
+    await this.ctx.storage.put(createdKey(schedule.workflow, schedule.id), { ...schedule, next });
+  }
   // Removes finished scheduled instances past native retention, oldest first,
   // a page per alarm. Instances started with a chosen ID stay.
-  private async expire(schedules: Omit<Occurrence, "at">[], now: number) {
-    for (const workflow of new Set(schedules.map((schedule) => schedule.workflow))) {
+  private async expire(app: PublishedApp, now: number) {
+    const workflows = app.metadata.bindings.flatMap((binding) =>
+      binding.type === "workflow" ? [binding.workflow_name] : [],
+    );
+
+    for (const workflow of new Set(workflows)) {
       const prefix = key(workflow, scheduledPrefix);
 
       const records = await this.ctx.storage.list<RecordEntry>({
@@ -760,7 +1041,16 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
       if (operations.size) await this.ctx.storage.delete([...operations.keys()]);
 
-      return { done: records.size < 100 && operations.size < 100 };
+      const created = await this.ctx.storage.list({ prefix: "created/", limit: 100 });
+      const due = await this.ctx.storage.list({ prefix: "due/", limit: 100 });
+
+      if (created.size) await this.ctx.storage.delete([...created.keys()]);
+
+      if (due.size) await this.ctx.storage.delete([...due.keys()]);
+
+      return {
+        done: records.size < 100 && operations.size < 100 && created.size < 100 && due.size < 100,
+      };
     });
   }
 }
@@ -779,6 +1069,21 @@ export class WorkflowBinding extends WorkerEntrypoint<ParentEnvironment, Workflo
   }
   deleteBatch(ids: string[]) {
     return workflowCatalog(this.env, this.ctx.props.appId).deleteBatch(this.ctx.props, ids);
+  }
+  // `proof` is the delegation of the person whose call is creating the schedule, if any.
+  schedule(cron: string, options?: ScheduleOptions, proof?: string) {
+    return workflowCatalog(this.env, this.ctx.props.appId).addSchedule(
+      this.ctx.props,
+      cron,
+      options,
+      proof,
+    );
+  }
+  listSchedules() {
+    return workflowCatalog(this.env, this.ctx.props.appId).listSchedules(this.ctx.props);
+  }
+  cancelSchedule(id: string) {
+    return workflowCatalog(this.env, this.ctx.props.appId).cancelSchedule(this.ctx.props, id);
   }
   get(id: string) {
     return workflowCatalog(this.env, this.ctx.props.appId).get(this.ctx.props, id);

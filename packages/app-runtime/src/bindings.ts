@@ -1,6 +1,6 @@
 import { workflowOptions, type CreateOptions } from "./workflow-protocol.ts";
 import { workflowInstanceId } from "@platform/contracts";
-import type { WorkflowBinding, InstanceInput } from "./workflow-catalog.ts";
+import type { WorkflowBinding, InstanceInput, ScheduleOptions } from "./workflow-catalog.ts";
 import { installFetch } from "./fetch.ts";
 import { currentAppCaller } from "./app-context.ts";
 import { env } from "cloudflare:workers";
@@ -501,6 +501,16 @@ class WorkflowFacade {
     return (
       await requireBinding<WorkflowBinding>(this.name).createBatch(serializable, currentAppCaller())
     ).map(({ id }) => this.handle(id));
+  }
+  // A schedule belongs to the person whose call creates it; Widefleet asks them first.
+  schedule(cron: string, options?: ScheduleOptions) {
+    return requireBinding<WorkflowBinding>(this.name).schedule(cron, options, currentAppCaller());
+  }
+  listSchedules() {
+    return requireBinding<WorkflowBinding>(this.name).listSchedules();
+  }
+  cancelSchedule(id: string) {
+    return requireBinding<WorkflowBinding>(this.name).cancelSchedule(id);
   }
   deleteBatch(ids: string[]) {
     return requireBinding<WorkflowBinding>(this.name).deleteBatch(

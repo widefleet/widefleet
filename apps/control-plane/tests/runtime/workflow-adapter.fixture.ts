@@ -74,6 +74,7 @@ export class AppWorkflow extends WorkflowEntrypoint {
     }
     if (mode === 'props') return this.ctx.props;
     if (mode === 'delegation') return step.do('delegation', () => this.env.OBSERVE.delegation());
+    if (mode === 'schedule') return step.do('schedule', () => this.env.WORKFLOW.schedule('* * * * *', { id: id + '-schedule', params: { mode: 'props', id: id + '-schedule' } }));
     if (mode === 'child') {
       const child = await step.do('child', async () => (await this.env.WORKFLOW.create({ id: id + '-child', params: { mode: 'props', id: id + '-child' } })).id);
       return { child, delegation: await this.env.OBSERVE.delegation() };
@@ -241,6 +242,9 @@ export default { async fetch(request, env) {
     options.push({ id: id + '-uncloneable', params: { callback() {} } });
     return Response.json({ ids: (await env.WORKFLOW.createBatch(options)).map(instance => instance.id) });
   }
+  if (url.pathname === '/schedule') return Response.json(await env.WORKFLOW.schedule(url.searchParams.get('cron'), { id, params: { mode: 'props', id } }));
+  if (url.pathname === '/schedules') return Response.json(await env.WORKFLOW.listSchedules());
+  if (url.pathname === '/cancelSchedule') return Response.json(await env.WORKFLOW.cancelSchedule(id));
   if (url.pathname === '/deleteBatch') return Response.json(await env.WORKFLOW.deleteBatch([id + '-a', id + '-a', id + '-b', id + '-missing']));
   if (url.pathname === '/create') {
     return Response.json({ id: (await env.WORKFLOW.create({ id, params: { mode: url.searchParams.get('mode'), id, url: url.searchParams.get('url'), name: url.searchParams.get('name') }, ...(url.searchParams.has('expire') ? { retention: { successRetention: 1 } } : {}) })).id });
