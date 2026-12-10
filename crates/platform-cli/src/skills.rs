@@ -100,6 +100,9 @@ async fn tracked(project: &Path) -> Result<Option<Vec<PathBuf>>> {
         command
             .current_dir(project)
             .env("GIT_TERMINAL_PROMPT", "0")
+            // The message for a directory outside a repository is read below.
+            .env("LC_ALL", "C")
+            .env("LANGUAGE", "C")
             .args(args);
         command
     };
