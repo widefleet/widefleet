@@ -156,9 +156,9 @@ skills of an app together up to 1 MiB.
 
 `widefleet deploy` publishes the skills with the app's API. It reports a skill that
 does not follow this format and leaves out files that Git ignores. After deploying,
-the app's **API** tab lists the skills, and `widefleet services describe inventory-api`
-returns them with their files. Rolling back the app restores the skills of that
-version.
+the app's **API** tab lists the skills for its owner, collaborators and administrators,
+and `widefleet services describe inventory-api` returns them with their files. Rolling
+back the app restores the skills of that version.
 
 Agents of people who may use the app find its skills through
 [MCP](/guides/mcp#use-app-services).
