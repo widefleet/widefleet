@@ -1,41 +1,36 @@
+import { Result } from "better-result";
 import { describe, expect, it } from "vitest";
-import { encodeSkills, readSkills, storeSkills } from "../src/lib/server/artifact-skills.ts";
-import { createArtifactStorage } from "../src/lib/server/artifact-storage.ts";
-import { memoryStorage } from "./memory-storage.fixture.ts";
+import { assetSkills } from "../src/lib/server/artifact-skills.ts";
 
-const skills = (description: string) =>
-  encodeSkills({
-    format: 1,
-    skills: [{ name: "triage", description }],
-    files: { "triage/SKILL.md": `---\nname: triage\ndescription: ${description}\n---\n` },
+const encoder = new TextEncoder();
+
+describe("Skills in static assets", () => {
+  const read = (files: Record<string, Uint8Array>) => async (hash: string) =>
+    Result.ok(files[hash] ?? new Uint8Array());
+
+  const manifest = (paths: string[]) =>
+    Object.fromEntries(paths.map((path) => [path, { hash: path, size: 1 }]));
+
+  it("reads each skill under the prefix and leaves other assets out", async () => {
+    const files = {
+      "/.well-known/agent-skills/triage/SKILL.md": encoder.encode(
+        "---\nname: triage\ndescription: Triage.\n---\n",
+      ),
+      "/index.html": encoder.encode("<h1>App</h1>"),
+    };
+
+    const skills = (await assetSkills(manifest(Object.keys(files)), read(files))).unwrap();
+
+    expect(skills?.skills).toEqual([{ name: "triage", description: "Triage." }]);
+    expect(Object.keys(skills?.files ?? {})).toEqual(["triage/SKILL.md"]);
+    expect((await assetSkills(manifest(["/index.html"]), read(files))).unwrap()).toBeNull();
   });
 
-describe("Artifact skills storage", () => {
-  const appId = crypto.randomUUID();
+  it("rejects a skill file that is not UTF-8 text", async () => {
+    const files = { "/.well-known/agent-skills/triage/logo.png": new Uint8Array([255, 216]) };
 
-  it("accepts a retried publish only with the skills it first wrote", async () => {
-    const storage = createArtifactStorage(memoryStorage());
-    const artifactId = crypto.randomUUID();
-    const first = skills("First attempt.");
-
-    (await storeSkills(storage, appId, artifactId, first)).unwrap();
-    (await storeSkills(storage, appId, artifactId, first)).unwrap();
-
-    for (const retry of [skills("Second attempt."), null])
-      expect(await storeSkills(storage, appId, artifactId, retry)).toMatchObject({
-        error: { code: "CONFLICT" },
-      });
-
-    expect((await readSkills(storage, appId, artifactId)).unwrap()).toMatchObject({
-      skills: [{ name: "triage", description: "First attempt." }],
+    expect(await assetSkills(manifest(Object.keys(files)), read(files))).toMatchObject({
+      error: { code: "BAD_REQUEST" },
     });
-  });
-
-  it("reads an artifact without skills as none", async () => {
-    const storage = createArtifactStorage(memoryStorage());
-    const artifactId = crypto.randomUUID();
-
-    (await storeSkills(storage, appId, artifactId, null)).unwrap();
-    expect((await readSkills(storage, appId, artifactId)).unwrap()).toBeNull();
   });
 });

@@ -4,7 +4,6 @@ import {
   buildInput,
   declaredSecrets,
   namedProject,
-  projectSkills,
   templateProject,
 } from "../src/lib/server/template-project.ts";
 
@@ -131,22 +130,5 @@ describe("template projects", () => {
         }),
       ),
     ).toEqual(["src/app.ts", "pnpm-lock.yaml"]);
-  });
-
-  it("publishes the skills directory as the CLI collects it", () => {
-    expect(projectSkills(project(undefined)).unwrap()).toBeNull();
-    expect(
-      projectSkills(
-        project(undefined, {
-          "skills/triage/SKILL.md": encoder.encode("Skill"),
-          "skills/triage/references/states.md": encoder.encode("States"),
-          "skills/triage/.DS_Store": new Uint8Array([255]),
-          "src/skills/helper.ts": encoder.encode("export {};"),
-        }),
-      ).unwrap(),
-    ).toEqual({ "triage/SKILL.md": "Skill", "triage/references/states.md": "States" });
-    expect(projectSkills(project(undefined, { "skills/triage/logo.png": icon })).isErr()).toBe(
-      true,
-    );
   });
 });

@@ -15,14 +15,8 @@ import { z } from "zod";
 import type { AppBuilder } from "./app-builder.ts";
 import { templateDescription, templateSources } from "./app-templates.ts";
 import { hashAsset } from "./asset-hash.ts";
-import {
-  buildInput,
-  declaredSecrets,
-  namedProject,
-  projectSkills,
-  templateProject,
-} from "./template-project.ts";
-import { checkAppSkills } from "@platform/app-runtime/skills";
+import { buildInput, declaredSecrets, namedProject, templateProject } from "./template-project.ts";
+import { assetSkills } from "./artifact-skills.ts";
 import type { createAppSecrets } from "./app-secrets.ts";
 import type { createAppSource } from "./app-source.ts";
 import type { createAppService } from "./apps.ts";
@@ -169,6 +163,18 @@ export const createTemplateInstalls = (
 
       // The builder bundles the code; static assets are uploaded as the CLI does.
       const { sources, assets } = yield* templateProject(files);
+
+      // Publishing checks the skills in the template's assets again; checking them
+      // first leaves the name free when they are invalid.
+      const skills = await assetSkills(assets.manifest, async (hash) =>
+        Result.ok(assets.bytes.get(hash) ?? new Uint8Array()),
+      );
+
+      if (skills.isErr())
+        return yield* new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: `The template's skills are not deployable: ${skills.error.message}`,
+        });
       const built = yield* Result.await(builder.bundle(sources));
 
       const declared = contract.networkPolicy.parse({
@@ -209,20 +215,6 @@ export const createTemplateInstalls = (
           entrypoints: built.metadata.entrypoints,
         }),
       );
-
-      // Read from the whole project, as a server build of the saved source collects them,
-      // and checked before the app exists.
-      const skills = yield* projectSkills(project);
-
-      if (skills) {
-        const checked = await Result.tryPromise(() => checkAppSkills(skills));
-
-        if (checked.isErr())
-          return yield* new InvalidOperation({
-            code: "BAD_REQUEST",
-            message: `The template's skills are not deployable: ${checked.error.cause instanceof Error ? checked.error.cause.message : "invalid skills"}`,
-          });
-      }
 
       // Home screens need PNG icons; a template that ships only its SVG icon gets
       // them rendered, as the CLI does for its deployments. They are optional:
@@ -331,7 +323,6 @@ export const createTemplateInstalls = (
         installed.id,
         metadata,
         documented.documentation,
-        skills,
         modules,
         crypto.randomUUID(),
         {

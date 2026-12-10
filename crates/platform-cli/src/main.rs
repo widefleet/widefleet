@@ -22,7 +22,6 @@ mod runtime;
 mod service_docs;
 mod services;
 mod settings;
-mod skills;
 mod source;
 mod types;
 mod update;

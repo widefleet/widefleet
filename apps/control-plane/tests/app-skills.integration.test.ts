@@ -1,6 +1,7 @@
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import { createRuntime } from "../src/lib/server/runtime-services.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { createTestEnvironment } from "./environment.ts";
@@ -14,10 +15,12 @@ beforeAll(async () => {
 
 afterAll(async () => environment?.close());
 
+const encoder = new TextEncoder();
+
 const skill = (name: string, description: string) =>
   `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n`;
 
-it("publishes an app's skills with its artifact and rejects invalid ones with the reason", async () => {
+it("publishes the skills in an app's static assets and rejects invalid ones with the reason", async () => {
   const runtime = await createRuntime({
     configuration: environment.configuration,
     database: environment.database,
@@ -48,121 +51,94 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
     )
   ).unwrap();
 
-  // An entrypoint with its documented methods, as the CLI extracts them.
-  const entrypoint = (name: string, methods: string[]) => ({
-    name,
-    summary: "",
-    remarks: "",
-    examples: [],
-    http: name === "default",
-    methods: methods.map((method) => ({
-      name: method,
-      summary: "",
-      remarks: "",
-      examples: [],
-      throws: [],
-      signatures: [{ parameters: [], returns: { type: "Promise<void>", description: "" } }],
-    })),
-  });
+  // Uploads the assets as the CLI does, then publishes the worker.
+  const publish = async (assets: Record<string, string>) => {
+    const files = Object.entries(assets).map(([path, text]) => {
+      const bytes = encoder.encode(text);
 
-  const publish = (
-    sessionId: string,
-    skills: Record<string, string> | null,
-    requestId: string,
-    api = entrypoint("Reader", ["read"]),
-  ) =>
-    runtime.uploads.publish(
+      return { path, bytes, hash: hashAsset(path, bytes) };
+    });
+
+    const session = (
+      await runtime.uploads.start(
+        principal,
+        app.id,
+        Object.fromEntries(
+          files.map(({ path, bytes, hash }) => [path, { hash, size: bytes.byteLength }]),
+        ),
+      )
+    ).unwrap();
+
+    for (const { hash, bytes } of files)
+      if (session.missing.includes(hash))
+        (await runtime.uploads.putAsset(principal, app.id, session.id, hash, bytes)).unwrap();
+
+    return runtime.uploads.publish(
       principal,
       app.id,
       contract.workerMetadata.parse({
         main_module: "worker.js",
         compatibility_date: "2026-10-01",
         bindings: [],
-        entrypoints: [api.name],
-        assets: { upload_session: sessionId, binding: "ASSETS" },
+        assets: { upload_session: session.id, binding: "ASSETS" },
       }),
-      contract.serviceDocumentation.parse({ format: 3, entrypoints: [api], types: [] }),
-      skills,
+      null,
       [
         {
           name: "worker.js",
           type: "esm",
-          bytes: new TextEncoder().encode('export default { fetch: () => new Response("") };\n'),
+          bytes: encoder.encode('export default { fetch: () => new Response("") };\n'),
         },
       ],
-      requestId,
+      crypto.randomUUID(),
     );
+  };
 
-  const session = () => runtime.uploads.start(principal, app.id, {}).then((s) => s.unwrap().id);
+  const stored = async (artifactId: string) => {
+    const key = `apps/${app.id}/skills/${artifactId}.json`;
+
+    return (await runtime.storage.exists(key)).unwrap()
+      ? contract.appSkills.parse(
+          JSON.parse(new TextDecoder().decode((await runtime.storage.get(key)).unwrap())),
+        )
+      : null;
+  };
 
   const deployments = () =>
     environment.database.db.query.deployments.findMany({
       where: (deployments, { eq }) => eq(deployments.appId, app.id),
     });
 
-  // An invalid skill fails the deployment before anything is stored.
-  const rejected = await publish(
-    await session(),
-    { "triage/SKILL.md": skill("move-issues", "Moves issues.") },
-    crypto.randomUUID(),
-  );
+  // An invalid skill fails the deployment with the reason.
+  const rejected = await publish({
+    "/.well-known/agent-skills/triage/SKILL.md": skill("move-issues", "Moves issues."),
+  });
 
   expect(rejected.isErr() && rejected.error).toMatchObject({ code: "BAD_REQUEST" });
   expect(rejected.isErr() && rejected.error.message).toContain("must match");
   expect(await deployments()).toEqual([]);
 
-  const files = {
-    "triage/SKILL.md": skill("triage", "Triages new issues."),
-    "triage/references/states.md": "States",
-  };
-
-  const sessionId = await session();
-  const requestId = crypto.randomUUID();
-  const published = (await publish(sessionId, files, requestId)).unwrap();
-
-  expect(
-    contract.appSkills.parse(
-      JSON.parse(
-        new TextDecoder().decode(
-          (
-            await runtime.storage.get(`apps/${app.id}/skills/${published.artifactId}.json`)
-          ).unwrap(),
-        ),
-      ),
-    ),
-  ).toEqual({ format: 1, skills: [{ name: "triage", description: "Triages new issues." }], files });
-
-  // A retry of the same upload must carry the same skills, in any order.
-  expect(
-    (
-      await publish(sessionId, Object.fromEntries(Object.entries(files).toReversed()), requestId)
-    ).isOk(),
-  ).toBe(true);
-  expect(
-    await publish(sessionId, { "triage/SKILL.md": skill("triage", "Something else.") }, requestId),
-  ).toMatchObject({ error: { code: "CONFLICT" } });
-  expect(await publish(sessionId, null, requestId)).toMatchObject({
-    error: { code: "CONFLICT" },
-  });
-
-  // A retry cannot add skills to an artifact that was published without them.
-  const bare = await session();
-  const bareRequest = crypto.randomUUID();
-  const withoutSkills = (await publish(bare, null, bareRequest)).unwrap();
-
-  expect(await publish(bare, files, bareRequest)).toMatchObject({ error: { code: "CONFLICT" } });
-  expect(
-    (
-      await runtime.storage.exists(`apps/${app.id}/skills/${withoutSkills.artifactId}.json`)
-    ).unwrap(),
-  ).toBe(false);
-
-  // An app without methods, such as one that only holds skills, publishes them too.
-  const skillsOnly = (
-    await publish(await session(), files, crypto.randomUUID(), entrypoint("default", []))
+  // Skills come with their references; hidden files and other assets stay out.
+  const published = (
+    await publish({
+      "/index.html": "<h1>App</h1>",
+      "/.well-known/agent-skills/triage/SKILL.md": skill("triage", "Triages new issues."),
+      "/.well-known/agent-skills/triage/references/states.md": "States",
+      "/.well-known/agent-skills/triage/.DS_Store": "x",
+    })
   ).unwrap();
 
+  expect(await stored(published.artifactId)).toEqual({
+    format: 1,
+    skills: [{ name: "triage", description: "Triages new issues." }],
+    files: {
+      "triage/SKILL.md": skill("triage", "Triages new issues."),
+      "triage/references/states.md": "States",
+    },
+  });
+
+  // An app without skills in its assets publishes none.
   expect(
-    (await runtime.storage.exists(`apps/${app.id}/skills/${skillsOnly.artifactId}.json`)).unwrap(),
-  ).toBe(true);
+    await stored((await publish({ "/index.html": "<h1>App</h1>" })).unwrap().artifactId),
+  ).toBeNull();
 });

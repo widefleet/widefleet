@@ -2059,21 +2059,13 @@ export const createApi = (runtime: Runtime) => {
       if (upload[2] === "worker") {
         const key = idempotencyKey(request);
 
-        const { metadata, documentation, skills, modules } = unwrap(
+        const { metadata, documentation, modules } = unwrap(
           await parseWorkerUpload(request, contract.workerMetadata),
         );
 
         return Response.json(
           unwrap(
-            await runtime.uploads.publish(
-              principal,
-              appId,
-              metadata,
-              documentation,
-              skills,
-              modules,
-              key,
-            ),
+            await runtime.uploads.publish(principal, appId, metadata, documentation, modules, key),
           ),
         );
       }

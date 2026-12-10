@@ -1,6 +1,6 @@
 import * as contract from "@platform/contracts";
+import { checkAppSkills } from "@platform/app-runtime/skills";
 import { Result } from "better-result";
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import { InvalidOperation } from "./errors.ts";
 import type { ArtifactStorage } from "./storage.ts";
@@ -15,69 +15,65 @@ const encoder = new TextEncoder();
 
 const decoder = new TextDecoder();
 
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const strictDecoder = new TextDecoder("utf-8", { fatal: true });
 
-export const encodeSkills = (skills: Skills) => {
-  const bytes = encoder.encode(JSON.stringify(skills));
-
-  return { bytes, sha256: sha256(bytes) };
-};
-
-const conflict = () =>
-  new InvalidOperation({
-    code: "CONFLICT",
-    message: "This upload session already contains different skills",
-  });
+const invalid = (message: string) => new InvalidOperation({ code: "BAD_REQUEST", message });
 
 /**
- * Stores an artifact's skills before its row is inserted, or confirms a retry
- * of the same upload session. Storage keeps the first object written under a
- * key, so a retry is accepted only with the same bytes, or, without skills,
- * when none were written.
+ * The skills an artifact's static assets hold under the skills prefix, checked
+ * as MCP clients read them; `null` when it holds none. Hidden files, such as a
+ * copied `.DS_Store`, are left out.
  */
+export const assetSkills = (
+  manifest: z.infer<typeof contract.assetManifest>,
+  read: (hash: string) => Promise<Result<Uint8Array, unknown>>,
+) =>
+  Result.gen(async function* () {
+    const files: Record<string, string> = {};
+
+    for (const [path, { hash }] of Object.entries(manifest)) {
+      if (!path.startsWith(contract.appSkillsAssetPrefix)) continue;
+      const name = path.slice(contract.appSkillsAssetPrefix.length);
+
+      if (name.split("/").some((part) => part.startsWith("."))) continue;
+      const bytes = await read(hash);
+
+      if (bytes.isErr())
+        return yield* new InvalidOperation({
+          code: "CONFLICT",
+          message: "Upload all missing assets before publishing the worker",
+        });
+
+      const text = Result.try(() => strictDecoder.decode(bytes.value));
+
+      if (text.isErr()) return yield* invalid(`Skill files must be UTF-8 text: ${path}`);
+      files[name] = text.value;
+    }
+
+    if (!Object.keys(files).length) return Result.ok(null);
+
+    const checked = await Result.tryPromise(() => checkAppSkills(files));
+
+    if (checked.isErr())
+      return yield* invalid(
+        checked.error.cause instanceof Error ? checked.error.cause.message : "Invalid skills",
+      );
+
+    return Result.ok(checked.value);
+  });
+
+/** Stores an artifact's skills before its row is inserted. They follow from its assets alone. */
 export const storeSkills = (
   storage: ArtifactStorage,
   appId: string,
   artifactId: string,
-  encoded: ReturnType<typeof encodeSkills> | null,
+  skills: Skills,
 ) =>
-  Result.gen(async function* () {
-    const key = skillsKey(appId, artifactId);
-
-    if (!encoded) {
-      if (yield* Result.await(storage.exists(key))) return yield* conflict();
-
-      return Result.ok(undefined);
-    }
-
-    yield* Result.await(storage.put(key, encoded.bytes, "application/json"));
-
-    if (sha256(yield* Result.await(storage.get(key))) !== encoded.sha256) return yield* conflict();
-
-    return Result.ok(undefined);
-  });
-
-/**
- * Confirms that an artifact already inserted carries exactly these skills. It
- * never writes: the artifact may already serve, so a retry cannot add skills.
- */
-export const matchStoredSkills = (
-  storage: ArtifactStorage,
-  appId: string,
-  artifactId: string,
-  encoded: ReturnType<typeof encodeSkills> | null,
-) =>
-  Result.gen(async function* () {
-    const key = skillsKey(appId, artifactId);
-    const exists = yield* Result.await(storage.exists(key));
-
-    if (!encoded) return exists ? yield* conflict() : Result.ok(undefined);
-
-    if (!exists || sha256(yield* Result.await(storage.get(key))) !== encoded.sha256)
-      return yield* conflict();
-
-    return Result.ok(undefined);
-  });
+  storage.put(
+    skillsKey(appId, artifactId),
+    encoder.encode(JSON.stringify(skills)),
+    "application/json",
+  );
 
 /** Reads the skills of an artifact; `null` when it publishes none. */
 export const readSkills = (storage: ArtifactStorage, appId: string, artifactId: string) =>

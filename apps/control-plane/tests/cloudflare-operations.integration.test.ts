@@ -305,7 +305,6 @@ describe("Cloudflare operation history", () => {
           required_secrets: ["API_KEY"],
         }),
         null,
-        null,
         [
           {
             name: "worker.js",

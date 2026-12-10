@@ -1,13 +1,10 @@
 import { z } from "zod";
 
 /**
- * The worker upload part that carries an app's skills. Module names cannot use
- * the platform prefix, so it never collides with a module.
+ * Where an app's static assets hold its skills: one folder per skill with its
+ * SKILL.md, at the location the Agent Skills discovery draft uses.
  */
-export const appSkillsPart = "__widefleet_skills";
-
-/** The directory of an app project that holds its skills, one folder per skill. */
-export const appSkillsDirectory = "skills";
+export const appSkillsAssetPrefix = "/.well-known/agent-skills/";
 
 /**
  * Limits of the skills one artifact carries. Agents read a skill file in one
@@ -87,9 +84,6 @@ export const appSkillFiles = z.record(z.string(), z.string()).superRefine((files
       });
   }
 });
-
-/** The upload part's content. Publishing checks the files with `appSkillFiles` and reports what is wrong. */
-export const appSkillsUpload = z.strictObject({ files: z.record(z.string(), z.string()) });
 
 /** What lists and search show of a skill: its `SKILL.md` frontmatter name and description. */
 export const appSkillSummary = z.strictObject({

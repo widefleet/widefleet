@@ -6,13 +6,9 @@ use serde::Serialize;
 /// platform prefix, so it never collides with a module.
 const DOCUMENTATION_PART: &str = "__widefleet_documentation";
 
-/// The upload part that carries the app's skills.
-const SKILLS_PART: &str = "__widefleet_skills";
-
 pub(crate) fn worker<'a>(
     metadata: &impl Serialize,
     documentation: Option<&serde_json::Value>,
-    skills: Option<&serde_json::Value>,
     modules: impl IntoIterator<Item = (&'a str, &'a ModuleType, &'a [u8])>,
 ) -> Result<Form> {
     let mut form = Form::new().text("metadata", serde_json::to_string(metadata)?);
@@ -21,14 +17,6 @@ pub(crate) fn worker<'a>(
             DOCUMENTATION_PART,
             Part::bytes(serde_json::to_vec(documentation)?)
                 .file_name("documentation.json")
-                .mime_str("application/json")?,
-        );
-    }
-    if let Some(skills) = skills {
-        form = form.part(
-            SKILLS_PART,
-            Part::bytes(serde_json::to_vec(skills)?)
-                .file_name("skills.json")
                 .mime_str("application/json")?,
         );
     }
@@ -56,7 +44,6 @@ pub(crate) async fn publish<T: serde::de::DeserializeOwned>(
     path: &str,
     metadata: &impl Serialize,
     documentation: Option<&serde_json::Value>,
-    skills: Option<&serde_json::Value>,
     modules: &[(String, ModuleType, Vec<u8>)],
 ) -> Result<T> {
     let request_id = uuid::Uuid::new_v4();
@@ -65,7 +52,6 @@ pub(crate) async fn publish<T: serde::de::DeserializeOwned>(
         let form = worker(
             metadata,
             documentation,
-            skills,
             modules
                 .iter()
                 .map(|(name, kind, bytes)| (name.as_str(), kind, bytes.as_slice())),

@@ -66,7 +66,6 @@ it("deploys and rolls back a version only while the app has the secrets it requi
         required_secrets,
       }),
       null,
-      null,
       [
         {
           name: "worker.js",

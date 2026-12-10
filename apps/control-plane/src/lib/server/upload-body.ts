@@ -1,7 +1,4 @@
 import {
-  appSkillLimits,
-  appSkillsPart,
-  appSkillsUpload,
   moduleName,
   serviceDocumentation,
   serviceDocumentationMaxBytes,
@@ -122,27 +119,10 @@ export const parseWorkerUpload = <T>(request: Request, metadataSchema: z.ZodType
           ? serviceDocumentation.parse(JSON.parse(await documentationPart.text()))
           : null;
 
-        const skillParts = form.getAll(appSkillsPart);
-
-        if (skillParts.length > 1) throw new Error("At most one skills part is allowed");
-        const skillPart = skillParts[0];
-
-        // The JSON encoding of the files may double their size at most.
-        if (
-          skillPart !== undefined &&
-          (!(skillPart instanceof File) || skillPart.size > 2 * appSkillLimits.totalBytes)
-        )
-          throw new Error("Skills must be a file within the skills limit");
-
-        const skills = skillPart
-          ? appSkillsUpload.parse(JSON.parse(await skillPart.text())).files
-          : null;
-
         const modules: WorkerModule[] = [];
 
         for (const [name, part] of form.entries()) {
-          if (name === "metadata" || name === serviceDocumentationPart || name === appSkillsPart)
-            continue;
+          if (name === "metadata" || name === serviceDocumentationPart) continue;
 
           if (!(part instanceof File)) throw new Error("Worker modules must be file parts");
 
@@ -161,7 +141,7 @@ export const parseWorkerUpload = <T>(request: Request, metadataSchema: z.ZodType
         if (modules.filter((module) => module.type === "sourcemap").length > 500)
           throw new Error("Too many source maps");
 
-        return { metadata, documentation, skills, modules };
+        return { metadata, documentation, modules };
       },
       catch: () =>
         new InvalidOperation({ code: "BAD_REQUEST", message: "Invalid worker multipart upload" }),

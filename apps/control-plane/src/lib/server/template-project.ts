@@ -1,11 +1,6 @@
 // Splits a template's files into the sources the app builder bundles and the
 // static assets the control plane uploads, with the CLI's asset limits.
-import {
-  appSkillsDirectory,
-  assetManifest,
-  bindingName,
-  requiredSecrets,
-} from "@platform/contracts";
+import { assetManifest, bindingName, requiredSecrets } from "@platform/contracts";
 import { buildSourcePath } from "@platform/contracts/builds";
 import { parseJsonc } from "@platform/contracts/jsonc";
 import { Result } from "better-result";
@@ -31,8 +26,6 @@ const assetsSettings = z.strictObject({ directory: z.string().min(1), binding: b
 const invalid = (message: string) => new InvalidOperation({ code: "BAD_REQUEST", message });
 
 const decoder = new TextDecoder();
-
-const strictDecoder = new TextDecoder("utf-8", { fatal: true });
 
 /**
  * The static assets a Wrangler file declares, with the directory relative to
@@ -106,28 +99,6 @@ export const namedProject = (files: Readonly<Record<string, Uint8Array>>, slug: 
       return yield* invalid("The template's Wrangler configuration cannot name the app");
 
     return Result.ok({ ...files, [path]: new TextEncoder().encode(renamed) });
-  });
-
-const skillsPrefix = `${appSkillsDirectory}/`;
-
-/**
- * The skills a project publishes, by path inside its skills directory, as the
- * CLI collects them: hidden files are left out. `null` when it has none.
- */
-export const projectSkills = (files: Readonly<Record<string, Uint8Array>>) =>
-  Result.gen(function* () {
-    const skills: Record<string, string> = {};
-
-    for (const [path, content] of Object.entries(files)) {
-      if (!path.startsWith(skillsPrefix) || path.split("/").some((part) => part.startsWith(".")))
-        continue;
-      const text = Result.try(() => strictDecoder.decode(content));
-
-      if (text.isErr()) return yield* invalid(`Skill files must be UTF-8 text: ${path}`);
-      skills[path.slice(skillsPrefix.length)] = text.value;
-    }
-
-    return Result.ok(Object.keys(skills).length ? skills : null);
   });
 
 export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>

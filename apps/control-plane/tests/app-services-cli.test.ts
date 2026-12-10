@@ -424,60 +424,6 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
       ).toBe("read");
   });
 
-  it("sends the skills directory as its own upload part", async () => {
-    await mkdir(join(directory, "skills/triage/references"), { recursive: true });
-    await writeFile(
-      join(directory, "skills/triage/SKILL.md"),
-      "---\nname: triage\ndescription: Triage.\n---\n",
-    );
-    await writeFile(join(directory, "skills/triage/references/states.md"), "States");
-    await writeFile(join(directory, "skills/triage/.DS_Store"), new Uint8Array([255]));
-    await writeFile(
-      join(directory, "skilled.ts"),
-      "import {WorkerEntrypoint} from 'cloudflare:workers'; export class Reader extends WorkerEntrypoint {read(){return 'value';}}",
-    );
-    await writeFile(
-      join(directory, "skilled.jsonc"),
-      JSON.stringify({ name: app.slug, main: "skilled.ts", compatibility_date: "2026-10-01" }),
-    );
-
-    try {
-      await command("deploy", "--config", "skilled.jsonc", "--no-wait", "--json");
-      const upload = requests.findLast((entry) => entry.path.endsWith("/worker"));
-
-      const form = await new Response(upload?.body, {
-        headers: { "content-type": upload?.contentType ?? "" },
-      }).formData();
-
-      expect(
-        contract.appSkillsUpload.parse(
-          JSON.parse(await z.instanceof(File).parse(form.get(contract.appSkillsPart)).text()),
-        ),
-      ).toEqual({
-        files: {
-          "triage/SKILL.md": "---\nname: triage\ndescription: Triage.\n---\n",
-          "triage/references/states.md": "States",
-        },
-      });
-
-      // An app without methods sends its skills as well.
-      await writeFile(
-        join(directory, "skilled.ts"),
-        "export default { fetch: () => new Response() };",
-      );
-      await command("deploy", "--config", "skilled.jsonc", "--no-wait", "--json");
-      const web = requests.findLast((entry) => entry.path.endsWith("/worker"));
-
-      const webForm = await new Response(web?.body, {
-        headers: { "content-type": web?.contentType ?? "" },
-      }).formData();
-
-      expect(webForm.has(contract.appSkillsPart)).toBe(true);
-    } finally {
-      await rm(join(directory, "skills"), { recursive: true });
-    }
-  });
-
   it.each([
     {
       name: "excess overloads",
