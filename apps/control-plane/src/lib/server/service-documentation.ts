@@ -98,7 +98,12 @@ export function presentSkills(skills: z.infer<typeof serviceSkill>[]) {
         const href = String(token?.attrGet("href") ?? "");
 
         if (token && !/^[a-z][a-z0-9+.-]*:/iu.test(href)) {
-          const target = /^[#/]/u.test(href) ? "" : resolve(path, href);
+          // Resolved within the skills directory, as the app's repository lays it out.
+          const resolved = /^[#/]/u.test(href) ? "" : resolve(`${skill.name}/${path}`, href);
+
+          const target = resolved.startsWith(`${skill.name}/`)
+            ? resolved.slice(skill.name.length + 1)
+            : "";
 
           if (Object.hasOwn(skill.files, target))
             token.attrSet("href", `#${skillAnchor(skill.name, target)}`);

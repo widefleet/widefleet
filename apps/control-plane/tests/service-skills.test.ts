@@ -40,6 +40,7 @@ describe("Skills on the API page", () => {
     expect(stock?.references[0]?.html).toContain(
       '<a href="#skill-stock/check-fields.md">itself</a>',
     );
+    expect(stock?.references[0]?.html).toContain('<a href="#skill-stock">the skill</a>');
   });
 
   it("drops the frontmatter but keeps everything after it", () => {
