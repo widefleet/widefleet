@@ -49,6 +49,7 @@ const mimeTypes = new Map([
   ["yml", "application/yaml"],
   ["xml", "application/xml"],
   ["html", "text/html"],
+  ["svg", "image/svg+xml"],
 ]);
 
 const mimeType = (uri: string) =>
@@ -213,10 +214,11 @@ export const mcpSkills = (
   // A page lists the skills of this many apps, so each page reads a bounded number of objects.
   const appsPerPage = 8;
 
-  const rebuilding = "rebuilding";
+  const rebuilding = "rebuilding:";
 
   // The files under a skill folder, or one of its subfolders, as the folder's direct children.
   const directory = (uri: string, prefix: string, files: Record<string, string>) => {
+    if (!uri.startsWith(prefix)) return undefined;
     const path = uri.slice(prefix.length).replace(/\/$/u, "");
 
     if (!path) return undefined;
@@ -248,17 +250,28 @@ export const mcpSkills = (
       const { complete, hostnames: names } = await hostnames();
 
       // While the index is rebuilt, app skills wait, so a later page cannot miss an
-      // app the rebuild places before it. Each page advances the rebuild.
-      if (!complete) return { skills: [...own], nextCursor: rebuilding };
-      const offset = cursor === undefined || cursor === rebuilding ? 0 : Number(cursor);
+      // app the rebuild places before it. Each page advances the rebuild and has its
+      // own cursor, which clients that stop on a repeated cursor keep following.
+      if (!complete) {
+        const step = cursor?.startsWith(rebuilding) ? Number(cursor.slice(rebuilding.length)) : 0;
 
-      if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid cursor");
-      const page = names.slice(offset, offset + appsPerPage);
-      const next = offset + page.length;
+        return { skills: [...own], nextCursor: `${rebuilding}${step + 1}` };
+      }
+
+      // The cursor names the last app listed, so apps added or removed meanwhile
+      // neither repeat nor skip one.
+      const after =
+        cursor === undefined || cursor.startsWith(rebuilding) ? undefined : cursor.slice(1);
+
+      const page = names
+        .filter((name) => after === undefined || name.localeCompare(after, "en") > 0)
+        .slice(0, appsPerPage);
+
+      const last = page.at(-1);
 
       return {
         skills: [...own, ...(await appEntries(page))],
-        ...(next < names.length && { nextCursor: String(next) }),
+        ...(last !== undefined && last !== names.at(-1) && { nextCursor: `>${last}` }),
       };
     },
     get,

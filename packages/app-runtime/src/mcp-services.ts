@@ -154,7 +154,13 @@ export const searchMcpMethods = async (
   // before the index follows. Candidates are checked in rank order until enough
   // still serve, reading a bounded number of apps.
   const verified: { hostname: string; name: string; description: string; uri: string }[] = [];
-  const limit = request.hostname === undefined ? skillResultLimit : Number.POSITIVE_INFINITY;
+
+  // Listing one app's skills without a query returns all of them.
+  const limit =
+    request.hostname !== undefined && !request.query.trim()
+      ? Number.POSITIVE_INFINITY
+      : skillResultLimit;
+
   const checked = new Map<string, Promise<readonly Skill[]>>();
 
   for (const candidate of skills) {
@@ -163,7 +169,7 @@ export const searchMcpMethods = async (
     let served = checked.get(candidate.hostname);
 
     if (!served) {
-      if (checked.size >= skillHostsChecked) break;
+      if (checked.size >= skillHostsChecked) continue;
       served = permittedAppSkills(environment, claims, candidate.hostname).then(
         (app) => app?.catalog.entries ?? [],
       );
