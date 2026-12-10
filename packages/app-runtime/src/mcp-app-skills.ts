@@ -36,9 +36,9 @@ const catalogs = new Map<string, Promise<SkillCatalog | null>>();
 
 const maximumCatalogs = 64;
 
-// Apps one page of the skills tool lists: 16 skills each with descriptions of
-// up to 1 KiB stay well within one tool result.
-const toolAppsPerPage = 32;
+// Apps one page of the skills tool lists: 16 skills each with descriptions of up
+// to 1,024 characters of any script stay within one tool result.
+const toolAppsPerPage = 8;
 
 // Index reads one skills listing may take while the index is rebuilt.
 const rebuildSteps = 5;
