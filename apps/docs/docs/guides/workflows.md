@@ -77,6 +77,37 @@ in UTC. Name weekdays, as in `MON-FRI`. Each instance receives its scheduled tim
 `event.schedule.scheduledTime` and appears in `widefleet workflows list report` with an ID
 such as `scheduled-20261207T0700Z-3f2a9c1b`.
 
+These instances run without a person. To work with a person's connected accounts on a
+schedule, [give each person their own schedule](#give-each-person-their-own-schedule).
+
+## Give each person their own schedule
+
+Create a schedule from app code when a person turns an automation on. It works for that
+person: Widefleet asks them first, on their open page of the app or in their AI client, and
+each occurrence starts an instance that uses their connected accounts.
+
+```ts
+const result = await env.SORT.schedule("0 7 * * MON-FRI", {
+  id: `sort-${caller.id}`,
+  params: { folder: "Inbox" },
+});
+```
+
+`result.status` is `scheduled`, `declined` when the person said no, or `approval_required`
+when nobody could be asked. Scheduling an existing ID replaces that schedule. Each
+occurrence runs on the deployed version and receives `event.schedule` and the `params`.
+
+`listSchedules()` returns every schedule with the person it works for and its next run.
+`cancelSchedule(id)` removes one; instances it already started continue. A schedule
+created without a person, for example from a Workflow's steps, starts instances without one.
+
+Manage schedules from the CLI or on the app's **Workflows** page:
+
+```sh
+widefleet workflows schedules sort
+widefleet workflows cancel-schedule sort sort-PERSON_ID
+```
+
 ## Manage instances
 
 App code can use `create`, `createBatch`, `get`, `deleteBatch`, and instance `status`, `sendEvent`, `pause`, `resume`, `restart`, `terminate`, and `delete`. Batch methods accept 1–100 entries. Instance IDs are scoped to an app and Workflow name. Creation supports native retention and location options.
@@ -115,12 +146,12 @@ The app detail page exposes the same operations. Requests remain visibly pending
 
 HTTP management endpoints are:
 
-| Endpoint under `/api/v1/apps/{appId}` | Purpose                                           |
-| ------------------------------------- | ------------------------------------------------- |
-| `GET /workflows`                      | Current declarations                              |
-| `POST /workflows/query`               | Queue a `list` or `status` query; `platform:read` |
-| `POST /workflows`                     | Queue a mutation; `platform:write`                |
-| `GET /workflows/operations/{jobId}`   | Read a queued operation's state and result        |
+| Endpoint under `/api/v1/apps/{appId}` | Purpose                                                        |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `GET /workflows`                      | Current declarations                                           |
+| `POST /workflows/query`               | Queue a `list`, `status` or `schedules` query; `platform:read` |
+| `POST /workflows`                     | Queue a mutation; `platform:write`                             |
+| `GET /workflows/operations/{jobId}`   | Read a queued operation's state and result                     |
 
 POST bodies contain a `request` object, for example `{"request":{"action":"create","workflow":"process","id":"example-1","params":{"message":"Example"}}}`. Supply a UUID `Idempotency-Key` header. All endpoints require management access to the app. Management payloads are JSON and bounded to 64 KiB; app-side bindings retain native structured-clone values. Management renders non-JSON outputs with `$type` tags (for example `BigInt`, `Map`, and binary values); repeated object references use `$ref` indices. Listings return instance summaries; use `status` for the output.
 
