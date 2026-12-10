@@ -79,6 +79,17 @@ enum Command {
         #[arg(long)]
         payload: PathBuf,
     },
+    /// List the schedules app code created, with the person each works for.
+    Schedules {
+        workflow: String,
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+    /// Remove a schedule app code created.
+    CancelSchedule {
+        workflow: String,
+        id: String,
+    },
     /// Read a previously queued management operation.
     Operation {
         id: Uuid,
@@ -175,6 +186,16 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
         Command::Delete { workflow, id } => {
             value!({ "action": "delete", "workflow": workflow, "id": id })
         }
+        Command::Schedules { workflow, cursor } => {
+            let mut request = value!({ "action": "schedules", "workflow": workflow });
+            if let Some(cursor) = cursor {
+                request["cursor"] = value!(cursor);
+            }
+            request
+        }
+        Command::CancelSchedule { workflow, id } => {
+            value!({ "action": "cancelSchedule", "workflow": workflow, "id": id })
+        }
         Command::SendEvent {
             workflow,
             id,
@@ -184,7 +205,10 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             value!({ "action": "sendEvent", "workflow": workflow, "id": id, "event": { "type": event_type, "payload": read_json(&payload)? } })
         }
     };
-    let query = matches!(request["action"].as_str(), Some("list" | "status"));
+    let query = matches!(
+        request["action"].as_str(),
+        Some("list" | "status" | "schedules")
+    );
     let path = format!("/apps/{app}/workflows{}", if query { "/query" } else { "" });
     let request_id = Uuid::new_v4();
     eprintln!("Workflow operation: {request_id}");
