@@ -100,7 +100,10 @@ const scheduledId = async (occurrence: Occurrence) => {
 
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
 
-  const hash = Array.from(new Uint8Array(digest).slice(0, 4), (byte) =>
+  // Schedules app code names freely get a longer hash than the few declared crons.
+  const length = occurrence.schedule === undefined ? 4 : 12;
+
+  const hash = Array.from(new Uint8Array(digest).slice(0, length), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
 
@@ -568,9 +571,6 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
         };
       }
 
-      // Removing a schedule twice has no further effect, so it needs no receipt.
-      if (request.action === "cancelSchedule")
-        return this.removeSchedule(scope.workflow, request.id);
       const operationKey = `operation/${z.uuid().parse(requestId)}`;
 
       const previous = await this.ctx.storage.get<{
@@ -612,16 +612,18 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
                 scope,
                 workflowOptions.parse({ id: request.id, params: request.params }),
               )
-            : await this.operate(
-                scope,
-                request.id,
-                request.action,
-                request.action === "sendEvent"
-                  ? request.event
-                  : request.action === "restart"
-                    ? { from: request.from }
-                    : undefined,
-              );
+            : request.action === "cancelSchedule"
+              ? await this.removeSchedule(scope.workflow, request.id)
+              : await this.operate(
+                  scope,
+                  request.id,
+                  request.action,
+                  request.action === "sendEvent"
+                    ? request.event
+                    : request.action === "restart"
+                      ? { from: request.from }
+                      : undefined,
+                );
       } catch (error) {
         // Admission errors occur before native execution. Keep ambiguous native
         // failures reserved, but let a rejected request retry after unblocking.
@@ -690,7 +692,13 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     }
 
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (await this.ctx.storage.get<boolean>("deleted")) throw new Error("App is being deleted");
+      // The person may have answered after a deployment or the first occurrence.
+      if (!declares(await this.active(scope), scope.workflow))
+        throw new Error("Workflow is not declared by the current deployment");
+
+      const next = nextCronOccurrence(parsed, Date.now());
+
+      if (next === null) throw new Error("The schedule has no future occurrence");
       const id = options.id ?? crypto.randomUUID();
       const previous = await this.ctx.storage.get<CreatedSchedule>(createdKey(scope.workflow, id));
 
@@ -705,14 +713,14 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
           person: { caller: person.assertion.caller, organizationId: person.organizationId },
         }),
         createdAt: new Date().toISOString(),
-        at,
+        at: next,
         next: previous?.next ?? "",
       };
 
-      await this.due(schedule, at);
+      await this.due(schedule, next);
       const alarm = await this.ctx.storage.getAlarm();
 
-      if (alarm === null || at < alarm) await this.ctx.storage.setAlarm(at);
+      if (alarm === null || next < alarm) await this.ctx.storage.setAlarm(next);
 
       return { status: "scheduled" as const, schedule: scheduleView(schedule) };
     });
@@ -803,6 +811,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       await this.startCreated(now);
 
       if (!state) {
+        await this.expireCreated(now);
         await this.arm([], now, []);
 
         return;
@@ -936,9 +945,12 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     for (const [next, name] of due) {
       const schedule = await this.ctx.storage.get<CreatedSchedule>(name);
 
-      await this.ctx.storage.delete(next);
+      // The key stays until the schedule's next time replaces it, so a reset retries it.
+      if (!schedule || schedule.next !== next) {
+        await this.ctx.storage.delete(next);
+        continue;
+      }
 
-      if (!schedule || schedule.next !== next) continue;
       const cron = parseCron(schedule.cron);
       let latest = schedule.at;
 
@@ -985,6 +997,26 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
 
       if (at === null) await this.ctx.storage.delete(name);
       else await this.due({ ...schedule, at }, at);
+    }
+  }
+  // Expires finished instances of apps whose only schedules app code created.
+  private async expireCreated(now: number) {
+    const [schedule] = (
+      await this.ctx.storage.list<CreatedSchedule>({ prefix: "created/", limit: 1 })
+    ).values();
+
+    if (!schedule) return;
+
+    try {
+      const app = await servingApp(this.env, schedule.hostname, { appId: schedule.appId });
+
+      if (app?.appId === schedule.appId) await this.expire(app, now);
+    } catch (cause) {
+      // The next alarm continues where this one stopped.
+      reportRuntimeException(cause, this.env, {
+        operation: "workflow_schedule",
+        appId: schedule.appId,
+      });
     }
   }
   // Stores a created schedule and when the alarm handles it next.
