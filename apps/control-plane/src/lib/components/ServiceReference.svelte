@@ -8,19 +8,31 @@
 
   const reference = $derived(service.reference);
 
-  // A link from a skill to one of its files opens that file's section.
-  const openLinkedFile = () => {
-    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  // A link to a skill or one of its files opens its section and the skill around it,
+  // also when the address already names it or the page opens on it.
+  const openLinked = (hash: string) => {
+    let target = document.getElementById(decodeURIComponent(hash.slice(1)));
 
-    if (target instanceof HTMLDetailsElement) target.open = true;
+    for (; target; target = target.parentElement?.closest("details") ?? null)
+      if (target instanceof HTMLDetailsElement) target.open = true;
   };
+
+  const followLink = (event: MouseEvent) => {
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
+
+    if (link?.hash.startsWith("#skill-") && link.pathname === location.pathname)
+      openLinked(link.hash);
+  };
+
+  $effect(() => openLinked(location.hash));
 
   const empty = $derived(
     reference !== null && reference.entrypoints.length === 0 && reference.types.length === 0,
   );
 </script>
 
-<svelte:window onhashchange={openLinkedFile} />
+<svelte:window onhashchange={() => openLinked(location.hash)} />
+<svelte:document onclick={followLink} />
 
 {#snippet code(source: string)}<pre
     class="bg-muted overflow-x-auto rounded-lg px-4 py-3 font-mono text-xs leading-6">{source}</pre>{/snippet}
@@ -72,7 +84,7 @@
         <ul class="divide-y border-y">
           {#each service.skills as skill (skill.name)}
             <li>
-              <details class="group">
+              <details id={skill.anchor} class="group scroll-mt-6">
                 <summary
                   class="hover:bg-muted/40 flex cursor-pointer list-none items-start gap-3 px-3 py-2.5 [&::-webkit-details-marker]:hidden"
                 >

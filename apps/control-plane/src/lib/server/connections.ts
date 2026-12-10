@@ -191,7 +191,7 @@ export const createConnectionService = (
           documented: documentation !== null,
           methods: documentation ? contract.listServiceMethods(documentation) : [],
           documentation: selected?.selection ?? null,
-          skills,
+          ...(skills.length && { skills }),
         }),
       );
     }),

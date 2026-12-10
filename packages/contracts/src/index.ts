@@ -650,8 +650,8 @@ export const serviceDescription = serviceCatalogEntry.extend({
   documented: z.boolean(),
   methods: z.array(serviceMethodSummary),
   documentation: serviceMethodSelection.nullable(),
-  // What agents read about using the methods together.
-  skills: z.array(serviceSkill),
+  // What agents read about using the methods together; absent when there are none.
+  skills: z.array(serviceSkill).optional(),
 });
 
 export const servicePath = z.strictObject({ service: z.string().min(1).max(128) });

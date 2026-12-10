@@ -163,6 +163,8 @@ describe("App service connections", () => {
     const skill = (name: string) => `---\nname: ${name}\ndescription: ${name} work.\n---\n`;
 
     expect((await services().reference(principal, target.id)).unwrap().skills).toEqual([]);
+    // Descriptions keep their earlier shape for apps without skills.
+    expect((await services().describe(principal, target.id)).unwrap()).not.toHaveProperty("skills");
 
     (
       await storeSkills(
