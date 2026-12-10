@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-04
+lastModified: 2026-12-10
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
@@ -115,6 +115,50 @@ widefleet services describe inventory-api --entrypoint Reader --method status
 
 The command accepts an app slug or UUID and reads the active deployment. Redeploy
 after editing comments; rolling back the app also restores its API documentation.
+
+## Publish skills for agents
+
+Method documentation explains each method on its own. A skill explains a task that
+uses several methods together, such as which method to call first and which fields
+to trust. Agents read an app's skills before they call its methods.
+
+Add a `skills` directory to the app's project, with one folder per skill:
+
+```text
+skills/
+  find-stock/
+    SKILL.md
+    references/
+      warehouses.md
+```
+
+`SKILL.md` starts with the skill's name, which matches its folder, and a description
+that says when to use it. Agents find the skill by the words of this description:
+
+```md
+---
+name: find-stock
+description: Find which warehouse has an item in stock and how many are reserved.
+---
+
+1. Call `Reader.findItems` with the item name or SKU.
+2. Pick the item whose `sku` matches exactly; names repeat across suppliers.
+3. Read `available`, not `onHand`: reserved units are already promised to orders.
+
+Warehouses use the codes in [references/warehouses.md](references/warehouses.md).
+```
+
+Other text files in the folder are references that the skill links to. An app
+publishes up to 16 skills, each with up to 32 files of 256 KiB and 1 MiB in total.
+
+`widefleet deploy` publishes the skills with the app's API. It reports a skill that
+does not follow this format and leaves out files that Git ignores. After deploying,
+the app's **API** tab lists the skills, and `widefleet services describe inventory-api`
+returns them with their files. Rolling back the app restores the skills of that
+version.
+
+Agents of people who may use the app find its skills through
+[MCP](/guides/mcp#use-app-services).
 
 ## Connect a caller
 
