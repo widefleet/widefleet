@@ -1,5 +1,6 @@
 import { runtimeIdentity } from "../runtime-identity.ts";
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
+import { appQuestionsPath, pageQuestion } from "@platform/contracts";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -236,6 +237,8 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           incoming.protocol = 'https:'; incoming.hostname = 'fixture.apps.example.test'; incoming.port = '';
           const headers = new Headers(request.headers); headers.set('cookie', ${JSON.stringify(identity.cookie)});
           if (incoming.pathname === '/.well-known/widefleet/ready') headers.set('authorization', 'Bearer ' + env.WIDEFLEET_CONTROL_TOKEN);
+          // A browser's WebSocket handshake names the page's origin.
+          if (request.headers.get('upgrade')) headers.set('origin', incoming.origin);
           request = new Request(incoming, new Request(request, {headers}));
           const path = new URL(request.url).pathname;
           if (path === '/fixture/init') {
@@ -301,6 +304,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           durable_objects: {
             bindings: [
               { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "WidefleetWorkflowCatalog" },
+              { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
             ],
           },
           services: [
@@ -444,6 +448,136 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       });
       expect(await status(managed, "complete")).toMatchObject({
         output: { caller: null, callerApp: null },
+      });
+    });
+
+    describe("schedules app code creates", () => {
+      const schedule = z.object({
+        status: z.literal("scheduled"),
+        schedule: z.object({
+          id: z.string(),
+          cron: z.string(),
+          person: z.object({ id: z.string(), name: z.string() }).nullable(),
+          next: z.iso.datetime(),
+        }),
+      });
+
+      // The person's open page of the app, which receives Widefleet's questions.
+      const page = async () => {
+        const address = new URL(`${origin}${appQuestionsPath}`);
+        address.protocol = "ws:";
+        const socket = new WebSocket(address);
+        const questions: z.infer<typeof pageQuestion>[] = [];
+        socket.addEventListener("message", (event) =>
+          questions.push(pageQuestion.parse(JSON.parse(z.string().parse(event.data)))),
+        );
+        await new Promise<void>((resolve, reject) => {
+          socket.addEventListener("open", () => resolve());
+          socket.addEventListener("error", () => reject(new Error("WebSocket failed")));
+        });
+
+        const answer = async (action: "accept" | "decline") => {
+          await vi.waitFor(() => expect(questions).toHaveLength(1));
+          const [question] = questions;
+
+          if (question?.type !== "question") throw new Error("Expected a question");
+
+          socket.send(
+            JSON.stringify({
+              type: "answer",
+              id: question.id,
+              inputResponses: { schedule: { action } },
+            }),
+          );
+
+          return question.inputRequests["schedule"]?.message;
+        };
+
+        return { answer, close: () => socket.close() };
+      };
+
+      it("works for the person who agreed to it, until it is cancelled", async () => {
+        const id = crypto.randomUUID();
+        const open = await page();
+
+        try {
+          const created = call("schedule", id, { cron: "* * * * *" });
+          expect(await open.answer("accept")).toContain("on this schedule");
+
+          const { schedule: entry } = schedule.parse(await created);
+          expect(entry).toMatchObject({ id, cron: "* * * * *" });
+          expect(entry.person).not.toBeNull();
+          expect(await call("schedules", id)).toContainEqual(
+            expect.objectContaining({ id, params: { mode: "props", id } }),
+          );
+          // Management lists them with the person they work for.
+          expect(
+            z
+              .object({ result: z.object({ schedules: z.array(z.json()) }) })
+              .parse(await manage({ action: "schedules", workflow: "fixture" })).result.schedules,
+          ).toContainEqual({ ...entry, params: { mode: "props", id } });
+
+          // The next occurrence starts its own instance, which works for that person.
+          const occurrence = await vi.waitFor(
+            async () => {
+              const listed = z
+                .object({ result: z.object({ instances: z.array(z.object({ id: z.string() })) }) })
+                .parse(await manage({ action: "list", workflow: "fixture" }));
+
+              const found = listed.result.instances.find((instance) =>
+                instance.id.startsWith("scheduled-"),
+              );
+
+              if (!found) throw new Error("No occurrence yet");
+
+              return found.id;
+            },
+            { timeout: 75_000, interval: 1000 },
+          );
+
+          const { output } = z
+            .object({ output: z.looseObject({ caller: z.looseObject({ id: z.string() }) }) })
+            .parse(await status(occurrence, "complete"));
+
+          expect(output.caller.id).toBe(entry.person?.id);
+        } finally {
+          open.close();
+        }
+
+        expect(await call("cancelSchedule", id)).toEqual({ cancelled: true });
+        expect(await call("schedules", id)).not.toContainEqual(expect.objectContaining({ id }));
+      }, 90_000);
+
+      it("creates nothing when the person declines or cannot be asked", async () => {
+        const id = crypto.randomUUID();
+        const open = await page();
+
+        try {
+          const created = call("schedule", id, { cron: "0 7 * * MON-FRI" });
+          await open.answer("decline");
+          expect(await created).toEqual({ status: "declined" });
+        } finally {
+          open.close();
+        }
+
+        await vi.waitFor(async () =>
+          expect(await call("schedule", id, { cron: "0 7 * * MON-FRI" })).toEqual({
+            status: "approval_required",
+          }),
+        );
+        expect(await call("schedules", id)).not.toContainEqual(expect.objectContaining({ id }));
+      });
+
+      it("creates a schedule without a person from a Workflow's steps", async () => {
+        const id = await create("schedule");
+        const { output } = z.object({ output: schedule }).parse(await status(id, "complete"));
+        expect(output.schedule).toMatchObject({ id: `${id}-schedule`, person: null });
+        expect(
+          await manage({ action: "cancelSchedule", workflow: "fixture", id: `${id}-schedule` }),
+        ).toEqual({ result: { cancelled: true } });
+        expect(await call("schedules", id)).not.toContainEqual(
+          expect.objectContaining({ id: `${id}-schedule` }),
+        );
       });
     });
 

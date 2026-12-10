@@ -161,6 +161,34 @@ declare global {
     input?: { inputResponses: Record<string, WidefleetInputResponse>; requestState: State };
   }
 
+  /** A schedule app code created; `person` is who it works for, if anyone. */
+  interface WidefleetSchedule<PARAMS = unknown> {
+    id: string;
+    cron: string;
+    params?: PARAMS;
+    person: { id: string; name: string } | null;
+    /** The next occurrence, as an ISO timestamp. */
+    next: string;
+  }
+
+  /**
+   * Widefleet adds schedules app code creates to every Workflow binding. A schedule a person's
+   * call creates works for that person; Widefleet asks them first. `approval_required` means
+   * nobody could be asked.
+   */
+  interface Workflow<PARAMS = unknown> {
+    schedule(
+      cron: string,
+      options?: { id?: string; params?: PARAMS },
+    ): Promise<
+      | { status: "scheduled"; schedule: WidefleetSchedule<PARAMS> }
+      | { status: "declined" }
+      | { status: "approval_required" }
+    >;
+    listSchedules(): Promise<WidefleetSchedule<PARAMS>[]>;
+    cancelSchedule(id: string): Promise<{ cancelled: boolean }>;
+  }
+
   /** The bindings an app's `env` receives from Widefleet, on top of those in wrangler.jsonc. */
   interface WidefleetEnv {
     WIDEFLEET_DIRECTORY: WidefleetDirectory;
