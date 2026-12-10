@@ -10,6 +10,7 @@ import {
   storeDocumentation,
 } from "../src/lib/server/artifact-documentation.ts";
 import { createArtifactStorage } from "../src/lib/server/artifact-storage.ts";
+import { encodeSkills, storeSkills } from "../src/lib/server/artifact-skills.ts";
 import { createConnectionService } from "../src/lib/server/connections.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
 import { apps, artifacts, deployments } from "../src/lib/server/schema.ts";
@@ -155,6 +156,45 @@ describe("App service connections", () => {
     expect((await services().bind(principal, source.id, "WEB", grant)).unwrap().grants).toEqual({
       WEB: grant,
     });
+  });
+
+  it("shows each skill of the active deployment with its own files", async () => {
+    const target = await app(["Reader"]);
+    const skill = (name: string) => `---\nname: ${name}\ndescription: ${name} work.\n---\n`;
+
+    expect((await services().reference(principal, target.id)).unwrap().skills).toEqual([]);
+
+    (
+      await storeSkills(
+        storage,
+        target.id,
+        target.artifactId,
+        encodeSkills({
+          format: 1,
+          skills: [
+            { name: "count", description: "count work." },
+            { name: "counter", description: "counter work." },
+          ],
+          files: {
+            "count/SKILL.md": skill("count"),
+            "count/references/fields.md": "Fields",
+            "counter/SKILL.md": skill("counter"),
+          },
+        }),
+      )
+    ).unwrap();
+
+    const skills = [
+      {
+        name: "count",
+        description: "count work.",
+        files: { "SKILL.md": skill("count"), "references/fields.md": "Fields" },
+      },
+      { name: "counter", description: "counter work.", files: { "SKILL.md": skill("counter") } },
+    ];
+
+    expect((await services().reference(principal, target.id)).unwrap().skills).toEqual(skills);
+    expect((await services().describe(principal, target.id)).unwrap().skills).toEqual(skills);
   });
 
   it("describes deployed apps that the catalog omits by slug or ID", async () => {

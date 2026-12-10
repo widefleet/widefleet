@@ -8,10 +8,19 @@
 
   const reference = $derived(service.reference);
 
+  // A link from a skill to one of its files opens that file's section.
+  const openLinkedFile = () => {
+    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+
+    if (target instanceof HTMLDetailsElement) target.open = true;
+  };
+
   const empty = $derived(
     reference !== null && reference.entrypoints.length === 0 && reference.types.length === 0,
   );
 </script>
+
+<svelte:window onhashchange={openLinkedFile} />
 
 {#snippet code(source: string)}<pre
     class="bg-muted overflow-x-auto rounded-lg px-4 py-3 font-mono text-xs leading-6">{source}</pre>{/snippet}
@@ -30,10 +39,16 @@
         </dd>
       </div>
     </dl>
-    {#if reference && !empty}<nav aria-label="On this page" class="hidden lg:block">
+    {#if (reference && !empty) || service.skills.length}<nav
+        aria-label="On this page"
+        class="hidden lg:block"
+      >
         <p class="text-muted-foreground mb-2 text-xs">On this page</p>
         <ul class="space-y-1.5 text-xs">
-          {#each reference.entrypoints as entry (entry.name)}
+          {#if service.skills.length}<li>
+              <a href="#skills" class="text-muted-foreground hover:text-foreground">Skills</a>
+            </li>{/if}
+          {#each reference?.entrypoints ?? [] as entry (entry.name)}
             {#each entry.methods as method (method.name)}<li>
                 <a
                   href={`#${entry.name}-${method.name}`}
@@ -41,13 +56,66 @@
                 >
               </li>{/each}
           {/each}
-          {#if reference.types.length}<li>
+          {#if reference?.types.length}<li>
               <a href="#types" class="text-muted-foreground hover:text-foreground">Types</a>
             </li>{/if}
         </ul>
       </nav>{/if}
   </aside>
   <div class="min-w-0">
+    {#if service.entrypoints.length && service.skills.length}
+      <section id="skills" aria-labelledby="skills-heading" class="mb-12 scroll-mt-6">
+        <h2 id="skills-heading" class="text-lg font-semibold">Skills</h2>
+        <p class="text-muted-foreground mt-1 mb-3 text-sm">
+          What agents read about using this API.
+        </p>
+        <ul class="divide-y border-y">
+          {#each service.skills as skill (skill.name)}
+            <li>
+              <details class="group">
+                <summary
+                  class="hover:bg-muted/40 flex cursor-pointer list-none items-start gap-3 px-3 py-2.5 [&::-webkit-details-marker]:hidden"
+                >
+                  <ChevronRight
+                    class="text-muted-foreground mt-1 size-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+                  />
+                  <span class="min-w-0">
+                    <span class="block font-mono text-sm">{skill.name}</span>
+                    <span class="text-muted-foreground block text-sm">{skill.description}</span>
+                  </span>
+                </summary>
+                <div class="space-y-4 px-3 pb-4 pl-9">
+                  <Markdown html={skill.instructions} />
+                  {#if skill.references.length}
+                    <ul class="divide-y border-y">
+                      {#each skill.references as file (file.path)}
+                        <li>
+                          <details id={file.anchor} class="group/file scroll-mt-6">
+                            <summary
+                              class="hover:bg-muted/40 flex cursor-pointer list-none items-center gap-3 px-3 py-2 [&::-webkit-details-marker]:hidden"
+                            >
+                              <ChevronRight
+                                class="text-muted-foreground size-3.5 shrink-0 transition-transform group-open/file:rotate-90 motion-reduce:transition-none"
+                              />
+                              <span class="font-mono text-xs wrap-anywhere">{file.path}</span>
+                            </summary>
+                            <div class="px-3 pb-3 pl-9">
+                              {#if file.html !== null}<Markdown
+                                  html={file.html}
+                                />{:else}{@render code(file.text)}{/if}
+                            </div>
+                          </details>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
+              </details>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
     {#if service.entrypoints.length === 0}
       <p class="text-muted-foreground text-sm">This app does not expose an API.</p>
     {:else if reference && !empty}

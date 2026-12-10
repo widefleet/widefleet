@@ -12,7 +12,7 @@ export * from "./app-skills.ts";
 
 import { z } from "zod";
 import { appSourceSummary, gitBranch, sourceRevision } from "./source.ts";
-import { appSkills } from "./app-skills.ts";
+import { appSkills, appSkillSummary } from "./app-skills.ts";
 
 import {
   appRpcMethod,
@@ -630,9 +630,15 @@ export const serviceCatalogEntry = z.strictObject({
 });
 
 /** An app API's complete documentation, as its reference page presents it. */
+/** A skill of an app's active deployment with its files, by path inside the skill's folder. */
+export const serviceSkill = appSkillSummary.extend({
+  files: z.record(z.string(), z.string()),
+});
+
 export const serviceReference = serviceCatalogEntry.extend({
   deploymentId: identifier,
   documentation: serviceDocumentation.nullable(),
+  skills: z.array(serviceSkill),
 });
 
 /**
@@ -644,6 +650,8 @@ export const serviceDescription = serviceCatalogEntry.extend({
   documented: z.boolean(),
   methods: z.array(serviceMethodSummary),
   documentation: serviceMethodSelection.nullable(),
+  // What agents read about using the methods together.
+  skills: z.array(serviceSkill),
 });
 
 export const servicePath = z.strictObject({ service: z.string().min(1).max(128) });

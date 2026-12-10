@@ -1,5 +1,5 @@
 import MarkdownIt from "markdown-it";
-import type { serviceDocumentation } from "@platform/contracts";
+import type { serviceDocumentation, serviceSkill } from "@platform/contracts";
 import type { z } from "zod";
 
 export function presentServiceDocumentation(documentation: z.infer<typeof serviceDocumentation>) {
@@ -63,4 +63,68 @@ export function presentServiceDocumentation(documentation: z.infer<typeof servic
       examples: render(...type.examples),
     })),
   };
+}
+
+// The frontmatter repeats the name and description the page shows above the skill.
+const frontmatter = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u;
+
+/** The page anchor of a skill's file, which the page gives the file's section. */
+export const skillFileAnchor = (skill: string, path: string) => `skill-${skill}-${path}`;
+
+// Joins a relative link to the folder of the file it appears in.
+const resolve = (from: string, href: string) => {
+  const parts = from.split("/").slice(0, -1);
+
+  for (const part of href.split(/[?#]/u)[0]?.split("/") ?? []) {
+    if (part === "..") parts.pop();
+    else if (part !== "." && part !== "") parts.push(part);
+  }
+
+  return parts.join("/");
+};
+
+/** An app's skills as its API page shows them: SKILL.md first, then its reference files. */
+export function presentSkills(skills: z.infer<typeof serviceSkill>[]) {
+  return skills.map((skill) => {
+    // Links between a skill's files lead to the file on the page; other relative links lead nowhere here.
+    const render = (path: string, source: string) => {
+      const markdown = new MarkdownIt({ html: false });
+      const link = markdown.renderer.rules["link_open"];
+
+      markdown.renderer.rules["link_open"] = (tokens, index, options, environment, self) => {
+        const token = tokens[index];
+        const href = String(token?.attrGet("href") ?? "");
+
+        if (token && !/^[a-z][a-z0-9+.-]*:|^[#/]/iu.test(href)) {
+          const target = resolve(path, href);
+
+          if (Object.hasOwn(skill.files, target) && target !== "SKILL.md")
+            token.attrSet("href", `#${skillFileAnchor(skill.name, target)}`);
+          else token.attrs = (token.attrs ?? []).filter(([name]) => name !== "href");
+        }
+
+        return link
+          ? link(tokens, index, options, environment, self)
+          : self.renderToken(tokens, index, options);
+      };
+
+      return markdown.render(source);
+    };
+
+    return {
+      name: skill.name,
+      description: skill.description,
+      instructions: render("SKILL.md", (skill.files["SKILL.md"] ?? "").replace(frontmatter, "")),
+      references: Object.entries(skill.files)
+        .filter(([path]) => path !== "SKILL.md")
+        .toSorted(([left], [right]) => left.localeCompare(right, "en"))
+        .map(([path, content]) => ({
+          path,
+          anchor: skillFileAnchor(skill.name, path),
+          // Markdown files are shown as documents, other text as it is.
+          html: /\.md$/iu.test(path) ? render(path, content) : null,
+          text: content,
+        })),
+    };
+  });
 }
