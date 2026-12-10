@@ -35,7 +35,8 @@ export const assetSkills = (
       if (!path.startsWith(contract.appSkillsAssetPrefix)) continue;
       const name = path.slice(contract.appSkillsAssetPrefix.length);
 
-      if (name.split("/").some((part) => part.startsWith("."))) continue;
+      // Files beside the skill folders, such as a discovery index.json, belong to no skill.
+      if (!name.includes("/") || name.split("/").some((part) => part.startsWith("."))) continue;
       const bytes = await read(hash);
 
       if (bytes.isErr())

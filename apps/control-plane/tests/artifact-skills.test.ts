@@ -17,6 +17,8 @@ describe("Skills in static assets", () => {
         "---\nname: triage\ndescription: Triage.\n---\n",
       ),
       "/index.html": encoder.encode("<h1>App</h1>"),
+      // A discovery index beside the skill folders belongs to no skill.
+      "/.well-known/agent-skills/index.json": encoder.encode("{}"),
     };
 
     const skills = (await assetSkills(manifest(Object.keys(files)), read(files))).unwrap();

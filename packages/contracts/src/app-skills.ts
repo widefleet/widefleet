@@ -24,7 +24,7 @@ const encoder = new TextEncoder();
 const segment = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 
 /** Whether a path names a file inside a skill folder, such as `triage/SKILL.md`. */
-export const isAppSkillPath = (path: string) => {
+const isAppSkillPath = (path: string) => {
   const parts = path.split("/");
 
   return path.length <= 512 && parts.length >= 2 && parts.every((part) => segment.test(part));
