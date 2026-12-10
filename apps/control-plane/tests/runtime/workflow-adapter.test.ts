@@ -225,7 +225,11 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           }
         }
         export class AppService extends WorkerEntrypoint {
-          async invoke(method, [id, label]) { return (await fetch(${JSON.stringify(observeOrigin)} + '/record?' + new URLSearchParams({ id, label }))).json(); }
+          async invoke(method, [id, label], proof) {
+            // The delegation a service receives from the calling app: the caller and what bounds it.
+            if (method === 'delegation') return proof ? JSON.parse(atob(proof.split('.')[0].replaceAll('-', '+').replaceAll('_', '/'))) : null;
+            return (await fetch(${JSON.stringify(observeOrigin)} + '/record?' + new URLSearchParams({ id, label }))).json();
+          }
         }
         export default { async fetch(request, env, ctx) {
           const incoming = new URL(request.url);
@@ -381,9 +385,64 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       expect(labels(id)).toEqual(["failure"]);
     }, 30000);
 
-    it("runs without a person or calling app, like other background events", async () => {
+    it("acts for a day for the person whose request created the instance", async () => {
       const id = await create("props");
-      expect(await status(id, "complete")).toMatchObject({
+
+      // The steps receive the person, and a delegation for the services they call.
+      const { output } = z
+        .object({
+          output: z.looseObject({
+            caller: z.looseObject({ id: z.string(), issuer: z.url(), name: z.string() }),
+            callerApp: z.null(),
+            callerProof: z.string().min(1),
+          }),
+        })
+        .parse(await status(id, "complete"));
+
+      const before = Date.now();
+      const delegated = await create("delegation");
+      const after = Date.now();
+
+      const { output: delegation } = z
+        .object({
+          output: z.looseObject({
+            caller: z.looseObject({ subject: z.string() }),
+            expiresAt: z.number(),
+          }),
+        })
+        .parse(await status(delegated, "complete"));
+
+      // Services called from a step receive the person, marked as a Workflow's delegation.
+      expect(delegation).toMatchObject({ appId, workflow: true });
+      expect(delegation.caller.subject).toBe(output.caller.id);
+      expect(delegation).not.toHaveProperty("run");
+      // The day starts when the instance is created.
+      expect(delegation.expiresAt).toBeGreaterThanOrEqual(before + 86_400_000);
+      expect(delegation.expiresAt).toBeLessThanOrEqual(after + 86_400_000);
+    });
+
+    it("starts other instances without a person, like other background events", async () => {
+      const parent = await create("child");
+
+      const { output } = z
+        .object({ output: z.object({ child: z.string(), delegation: z.json() }) })
+        .parse(await status(parent, "complete"));
+
+      // App code outside steps acts for the starter as well.
+      expect(output.delegation).toMatchObject({ workflow: true });
+
+      expect(await status(output.child, "complete")).toMatchObject({
+        output: { caller: null, callerApp: null },
+      });
+
+      const managed = crypto.randomUUID();
+      await manage({
+        action: "create",
+        workflow: "fixture",
+        id: managed,
+        params: { mode: "props", id: managed },
+      });
+      expect(await status(managed, "complete")).toMatchObject({
         output: { caller: null, callerApp: null },
       });
     });

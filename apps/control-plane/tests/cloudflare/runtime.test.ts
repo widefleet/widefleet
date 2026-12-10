@@ -1163,6 +1163,29 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect(await json("/workflow/steps")).toEqual([{ id }]);
   }, 35_000);
 
+  it("acts in an app workflow for the person whose request created it", async () => {
+    const id = crypto.randomUUID();
+    const path = `/workflow?id=${id}&mode=delegation`;
+    expect(await json(path, { method: "POST" })).toEqual({ id });
+    await expect.poll(() => json(path), { timeout: 15_000 }).toMatchObject({ status: "complete" });
+
+    const { output } = z
+      .object({
+        output: z.object({
+          caller: z.looseObject({ subject: z.string() }),
+          delegation: z.looseObject({
+            appId: z.string(),
+            workflow: z.literal(true),
+            caller: z.looseObject({ subject: z.string() }),
+          }),
+        }),
+      })
+      .parse(await json(path));
+
+    expect(output.delegation.appId).toBe(app.appId);
+    expect(output.delegation.caller.subject).toBe(output.caller.subject);
+  }, 35_000);
+
   const workflowWorkers = async (id: string) =>
     z
       .array(z.object({ instanceId: z.string(), key: z.string().nullable(), loads: z.number() }))

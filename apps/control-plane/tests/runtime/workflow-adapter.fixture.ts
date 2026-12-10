@@ -73,6 +73,11 @@ export class AppWorkflow extends WorkflowEntrypoint {
       return step.do(event.payload.name, () => this.env.OBSERVE.record(id, 'named'));
     }
     if (mode === 'props') return this.ctx.props;
+    if (mode === 'delegation') return step.do('delegation', () => this.env.OBSERVE.delegation());
+    if (mode === 'child') {
+      const child = await step.do('child', async () => (await this.env.WORKFLOW.create({ id: id + '-child', params: { mode: 'props', id: id + '-child' } })).id);
+      return { child, delegation: await this.env.OBSERVE.delegation() };
+    }
     if (mode === 'output') return step.do('output', async () => ({ integer: 42n, map: new Map([['key', 7]]) }));
     if (mode === 'resources') {
       await step.do('persist', async () => {

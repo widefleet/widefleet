@@ -2,6 +2,7 @@ import { workflowOptions, type CreateOptions } from "./workflow-protocol.ts";
 import { workflowInstanceId } from "@platform/contracts";
 import type { WorkflowBinding, InstanceInput } from "./workflow-catalog.ts";
 import { installFetch } from "./fetch.ts";
+import { currentAppCaller } from "./app-context.ts";
 import { env } from "cloudflare:workers";
 import "./app-bindings.ts";
 import { platformBindings } from "./platform-bindings.ts";
@@ -9,6 +10,8 @@ import { platformBindings } from "./platform-bindings.ts";
 export { callerEntrypoint, namedEntrypoint } from "./app-entrypoint.ts";
 
 export { withBindings } from "./platform-bindings.ts";
+
+export { withAppCaller } from "./app-context.ts";
 
 import { config } from "./config.ts";
 import * as z from "zod";
@@ -474,8 +477,11 @@ class WorkflowFacade {
       delete: () => service().instance(id, "delete"),
     };
   }
+  // Instances remember the person whose call creates them; see WorkflowCatalog.
   async create(options?: CreateOptions) {
-    return this.handle((await requireBinding<WorkflowBinding>(this.name).create(options)).id);
+    return this.handle(
+      (await requireBinding<WorkflowBinding>(this.name).create(options, currentAppCaller())).id,
+    );
   }
   async createBatch(batch: CreateOptions[]) {
     const options = z.array(workflowOptions).min(1).max(100).parse(batch);
@@ -492,9 +498,9 @@ class WorkflowFacade {
 
     if (serializable.length === 0) return [];
 
-    return (await requireBinding<WorkflowBinding>(this.name).createBatch(serializable)).map(
-      ({ id }) => this.handle(id),
-    );
+    return (
+      await requireBinding<WorkflowBinding>(this.name).createBatch(serializable, currentAppCaller())
+    ).map(({ id }) => this.handle(id));
   }
   deleteBatch(ids: string[]) {
     return requireBinding<WorkflowBinding>(this.name).deleteBatch(

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { signAppCaller, verifyAppCaller } from "./app-caller.ts";
+import { readAppCaller, signAppCaller, verifyAppCaller } from "./app-caller.ts";
 
 const secret = "synthetic-app-caller-key-not-for-deployment";
 
@@ -51,5 +51,23 @@ describe("App caller delegation", () => {
     vi.setSystemTime(Date.now() + 1_000);
     await expect(verifyAppCaller(secret, appId, "example", proof)).rejects.toThrow();
     await expect(verifyAppCaller(secret, nextId, "example", next)).rejects.toThrow();
+  });
+
+  it("marks a Workflow's delegation and keeps it readable after it expires", async () => {
+    vi.useFakeTimers();
+
+    const proof = await signAppCaller(secret, appId, "example", caller, Date.now() + 60_000, {
+      workflow: true,
+    });
+
+    expect(await verifyAppCaller(secret, appId, "example", proof)).toMatchObject({
+      caller,
+      workflow: true,
+    });
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(verifyAppCaller(secret, appId, "example", proof)).rejects.toThrow();
+    // Services learn that a Workflow's day ended and run its calls without a person.
+    expect(await readAppCaller(secret, appId, "example", proof)).toMatchObject({ workflow: true });
+    await expect(readAppCaller(secret, nextId, "example", proof)).rejects.toThrow();
   });
 });

@@ -5,7 +5,7 @@ import {
   type WorkflowEvent,
   type WorkflowStep,
 } from "cloudflare:workers";
-import { workflowApp } from "./workflow-app.ts";
+import { workflowApp, workflowProps } from "./workflow-app.ts";
 import { workerCode } from "./worker.ts";
 import type { ParentEnvironment } from "./types.ts";
 import type { WorkflowRunner } from "./workflow-runner.ts";
@@ -30,14 +30,14 @@ class Session extends RpcTarget {
   #writer = this.#control.writable.getWriter();
   #request?: Promise<void>;
   #closing?: Promise<void>;
-  constructor(worker: WorkerStub, options: ReturnType<typeof executionOptions>) {
+  constructor(
+    worker: WorkerStub,
+    options: ReturnType<typeof executionOptions>,
+    props: Awaited<ReturnType<typeof workflowProps>>,
+  ) {
     super();
     this.#worker = worker;
-    // A Workflow has no person or calling app behind it, like other background events.
-    this.#runner = worker.getEntrypoint<WorkflowRunner>("WorkflowRunner", {
-      ...options,
-      props: { caller: null, callerApp: null },
-    });
+    this.#runner = worker.getEntrypoint<WorkflowRunner>("WorkflowRunner", { ...options, props });
   }
   async begin(event: AppEvent) {
     await this.#runner.prepare(event);
@@ -95,6 +95,7 @@ export class WorkflowSessions extends WorkerEntrypoint<ParentEnvironment> {
     return new Session(
       this.env.WIDEFLEET_LOADER.load(await workerCode(app, this.env, this.ctx, start.workflow)),
       options,
+      await workflowProps(start, app, this.env),
     );
   }
 }

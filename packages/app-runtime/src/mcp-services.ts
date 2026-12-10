@@ -249,7 +249,7 @@ export const runMcpService = async (
         claims.mcp.organizationId,
         caller,
         claims.exp * 1000,
-        run.id,
+        { run: run.id },
       )
     : undefined;
 

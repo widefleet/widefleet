@@ -1,6 +1,6 @@
 import { NonRetryableError } from "cloudflare:workflows";
 import { z } from "zod";
-import { workflowInstanceId, workflowRestartFrom } from "@platform/contracts";
+import { type appCaller, workflowInstanceId, workflowRestartFrom } from "@platform/contracts";
 import type {
   WorkflowCronSchedule,
   WorkflowEvent,
@@ -71,6 +71,8 @@ export type Start = {
   params?: WorkflowValue;
   // The occurrence that started a scheduled instance.
   schedule?: WorkflowCronSchedule;
+  // The person whose call created the instance, and until when its steps act for them.
+  starter?: { caller: z.infer<typeof appCaller>; expiresAt: number };
 };
 
 export type AppEvent = WorkflowEvent<WorkflowValue>;

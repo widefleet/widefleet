@@ -11,7 +11,7 @@ import {
 import { activity, insideStep } from "./workflow-activity.ts";
 import { stepCallback, stepConfig } from "./workflow-step-config.ts";
 import ApplicationWorkflow from "widefleet:workflow";
-import { withBindings } from "widefleet:bindings";
+import { withAppCaller, withBindings } from "widefleet:bindings";
 import {
   fault,
   restore,
@@ -142,7 +142,10 @@ export const workflowSteps = {
   },
 };
 
-export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>> {
+// The delegation of the person who started the instance, while it lasts; see workflowProps.
+type Properties = { callerProof?: string };
+
+export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>, Properties> {
   ready() {
     if (!(ApplicationWorkflow.prototype instanceof WorkflowEntrypoint))
       throw new Error("Workflow classes must extend WorkflowEntrypoint");
@@ -172,9 +175,12 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
     if (started) throw new Error("Workflow session already started");
     started = true;
     activity.install((operation) => this.ctx.waitUntil(operation));
+    const proof = this.ctx.props.callerProof;
     void Promise.resolve()
       .then(() =>
-        new ApplicationWorkflow(this.ctx, withBindings(this.env)).run(event, workflowSteps),
+        withAppCaller(proof, () =>
+          new ApplicationWorkflow(this.ctx, withBindings(this.env)).run(event, workflowSteps),
+        ),
       )
       .then(
         (value) => {
@@ -273,7 +279,11 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
     if (!callback) throw new Error("Missing step callback");
 
     try {
-      return { value: await insideStep.run(true, () => callback(context)) };
+      return {
+        value: await withAppCaller(this.ctx.props.callerProof, () =>
+          insideStep.run(true, () => callback(context)),
+        ),
+      };
     } catch (cause) {
       return { error: fault(cause) };
     }
