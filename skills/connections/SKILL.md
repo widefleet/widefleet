@@ -17,7 +17,12 @@ Widefleet's own service, which `search` finds.
 A binding exposes the other app's methods directly, such as
 `env.GMAIL.messagesList(...)` or `env.ERP.listCustomers()`. There is no generic
 invocation API. Call the binding while handling a signed-in person's request: Widefleet
-forwards their identity, and a template uses their own connected account.
+forwards their identity, and a template uses their own connected account. A Workflow
+instance created in that request keeps the person for a day. For an automation that runs
+on a schedule with the person's accounts, create the schedule in code while handling their
+request: `env.WORKFLOW.schedule("0 7 * * MON-FRI", { id, params })`. Widefleet asks them
+first, and each occurrence works for them. Schedules in `wrangler.jsonc`, crons and queues
+run without a person.
 
 A template's methods return a `status`:
 
@@ -28,6 +33,8 @@ A template's methods return a `status`:
   to the app.
 - `declined`: the method changes data, Widefleet asked the person to approve it, and
   they declined, so nothing ran.
+- `approval_required`: in a Workflow, the change needs the person's approval and nobody
+  could be asked.
 
 Widefleet asks for such approvals itself, on the person's open pages of the app; the
 app only receives the final result. The person can let the app change data without
