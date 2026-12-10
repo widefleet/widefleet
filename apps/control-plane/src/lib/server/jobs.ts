@@ -29,6 +29,7 @@ import {
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { lockOrganizationRuntime } from "./organization-runtime.ts";
 import { readDocumentation } from "./artifact-documentation.ts";
+import { readSkills } from "./artifact-skills.ts";
 import type { ArtifactStorage } from "./storage.ts";
 import type { SourceBackend } from "./source-backend.ts";
 import { transact, type Transaction } from "./transactions.ts";
@@ -373,11 +374,16 @@ export const createJobService = (
         ? (await readDocumentation(storage, artifact.appId, artifact.id)).unwrap()
         : null;
 
+      const skills = artifact
+        ? (await readSkills(storage, artifact.appId, artifact.id)).unwrap()
+        : null;
+
       return Result.ok({
         ...runtime,
         appSecrets,
         serviceDocumentation:
           artifact && documentation ? { artifactId: artifact.id, documentation } : undefined,
+        appSkills: artifact && skills ? { artifactId: artifact.id, skills } : undefined,
       });
     }),
   artifact: (agentId: string, jobId: string, leaseToken: string) =>

@@ -17,6 +17,8 @@ import { sourceOperation, type SourceBackend } from "./source-backend.ts";
 import type { ArtifactStorage } from "./storage.ts";
 import { transact, type Transaction } from "./transactions.ts";
 import { encodeDocumentation, storeDocumentation } from "./artifact-documentation.ts";
+import { encodeSkills, storeSkills } from "./artifact-skills.ts";
+import { checkAppSkills } from "@platform/app-runtime/skills";
 import { prepareModules, storeModules, type WorkerModule } from "./worker-modules.ts";
 
 const getSession = async (
@@ -131,6 +133,7 @@ export const createUploadService = (
     appId: string,
     metadata: z.infer<typeof contract.workerMetadata>,
     documentation: z.infer<typeof contract.serviceDocumentation> | null,
+    skills: Record<string, string> | null,
     modules: WorkerModule[],
     requestId: string,
     options: {
@@ -139,6 +142,22 @@ export const createUploadService = (
       secrets?: Readonly<Record<string, string>>;
     } = {},
   ) => {
+    // Checked before the app is locked: skills reach agents only as published, so
+    // an invalid skill fails the deployment with the reason.
+    const checked = skills
+      ? await Result.tryPromise({
+          try: () => checkAppSkills(skills),
+          catch: (cause) =>
+            new InvalidOperation({
+              code: "BAD_REQUEST",
+              message: cause instanceof Error ? cause.message : "Invalid skills",
+            }),
+        })
+      : Result.ok(null);
+
+    if (checked.isErr()) return checked;
+    const encodedSkills = checked.value && encodeSkills(checked.value);
+
     const prepared = await transact(database, (transaction) =>
       Result.gen(async function* () {
         const locked = yield* Result.await(managedApp(transaction, principal, appId));
@@ -298,6 +317,8 @@ export const createUploadService = (
             });
           }
 
+          yield* Result.await(storeSkills(storage, appId, artifactId, encodedSkills));
+
           return enqueueDeployment(transaction, record, artifactId, requestId, {
             hosted: Boolean(execution),
           });
@@ -306,6 +327,8 @@ export const createUploadService = (
         yield* Result.await(storeModules(storage, `apps/${appId}`, modules));
 
         yield* Result.await(storeDocumentation(storage, appId, artifactId, encoded));
+
+        yield* Result.await(storeSkills(storage, appId, artifactId, encodedSkills));
 
         await transaction.insert(artifacts).values({
           id: artifactId,

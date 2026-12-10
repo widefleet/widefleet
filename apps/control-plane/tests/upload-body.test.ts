@@ -80,6 +80,25 @@ describe("App multipart upload", () => {
     expect((await read(request(body))).isErr()).toBe(true);
   });
 
+  it("reads skills from their own part, separate from the module list", async () => {
+    const files = { "triage/SKILL.md": "---\nname: triage\ndescription: Triage.\n---\n" };
+
+    const part = (value: { files: Record<string, string | number> }) =>
+      new Blob([JSON.stringify(value)], { type: "application/json" });
+
+    const body = form();
+
+    expect((await read(request(body))).unwrap().skills).toBeNull();
+    body.set(contract.appSkillsPart, part({ files }), "skills.json");
+    const upload = (await read(request(body))).unwrap();
+    expect(upload.skills).toEqual(files);
+    expect(upload.modules.map((module) => module.name)).toEqual(["worker.js"]);
+    body.append(contract.appSkillsPart, part({ files }), "skills.json");
+    expect((await read(request(body))).isErr()).toBe(true);
+    body.set(contract.appSkillsPart, part({ files: { "triage/SKILL.md": 1 } }), "skills.json");
+    expect((await read(request(body))).isErr()).toBe(true);
+  });
+
   it("rejects JSON bodies, repeated or oversized metadata and non-file modules", async () => {
     expect(
       (

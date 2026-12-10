@@ -387,6 +387,13 @@ pub struct PublishedServiceDocumentation {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishedAppSkills {
+    pub artifact_id: Uuid,
+    pub skills: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RuntimePackages {
     #[serde(
         default,
@@ -400,5 +407,7 @@ pub struct RuntimePackages {
         skip_serializing_if = "Option::is_none"
     )]
     pub service_documentation: Option<PublishedServiceDocumentation>,
+    #[serde(default, rename = "appSkills", skip_serializing_if = "Option::is_none")]
+    pub app_skills: Option<PublishedAppSkills>,
     pub runtime: RuntimeRelease,
 }

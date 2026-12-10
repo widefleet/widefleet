@@ -605,6 +605,7 @@ it("compares allowed origins with the latest deployment's declaration", async ()
         network: { backend: ["https://second.example.test"] },
       }),
       null,
+      null,
       [{ name: "worker.js", type: "esm", bytes: new TextEncoder().encode(worker) }],
       crypto.randomUUID(),
     )
@@ -660,6 +661,7 @@ it("does not install over an app deployed while the template builds", async () =
           bindings: [],
           assets: { upload_session: session.id, binding: "ASSETS" },
         }),
+        null,
         null,
         [{ name: "worker.js", type: "esm", bytes: new TextEncoder().encode(worker) }],
         crypto.randomUUID(),

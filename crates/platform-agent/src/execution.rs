@@ -4,8 +4,8 @@ use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions, path::Path 
 use platform_core::{
     Error, Result,
     model::{
-        Artifact, Binding, Job, JobKind, Module, ModuleType, PublishedApp, PublishedCapability,
-        PublishedServiceDocumentation, ReleaseModule, RuntimePackages,
+        Artifact, Binding, Job, JobKind, Module, ModuleType, PublishedApp, PublishedAppSkills,
+        PublishedCapability, PublishedServiceDocumentation, ReleaseModule, RuntimePackages,
     },
     sha256,
 };
@@ -193,13 +193,47 @@ async fn publish_service_documentation(
             "Service documentation does not match the app artifact".into(),
         ));
     }
-    let key = ObjectPath::from(format!(
-        "{root}apps/{app_id}/service-documentation/{artifact_id}.json"
-    ));
-    let bytes = serde_json::to_vec(&documentation.documentation)?;
+    publish_immutable(
+        store,
+        &format!("{root}apps/{app_id}/service-documentation/{artifact_id}.json"),
+        serde_json::to_vec(&documentation.documentation)?,
+        "The immutable service documentation contains different data",
+    )
+    .await
+}
+
+async fn publish_app_skills(
+    store: &Arc<dyn ObjectStore>,
+    root: &str,
+    app_id: uuid::Uuid,
+    artifact_id: uuid::Uuid,
+    skills: &PublishedAppSkills,
+) -> Result<()> {
+    if skills.artifact_id != artifact_id {
+        return Err(Error::invalid(
+            "App skills do not match the app artifact".into(),
+        ));
+    }
+    publish_immutable(
+        store,
+        &format!("{root}apps/{app_id}/skills/{artifact_id}.json"),
+        serde_json::to_vec(&skills.skills)?,
+        "The immutable app skills contain different data",
+    )
+    .await
+}
+
+/// Writes an artifact's object once; a retry must carry the same bytes.
+async fn publish_immutable(
+    store: &Arc<dyn ObjectStore>,
+    key: &str,
+    bytes: Vec<u8>,
+    conflict: &str,
+) -> Result<()> {
+    let path = ObjectPath::from(key);
     match store
         .put_opts(
-            &key,
+            &path,
             bytes.clone().into(),
             PutOptions {
                 mode: PutMode::Create,
@@ -210,12 +244,10 @@ async fn publish_service_documentation(
     {
         Ok(_) => Ok(()),
         Err(object_store::Error::AlreadyExists { .. }) => {
-            if read(store, key.as_ref()).await?.as_deref() == Some(bytes.as_slice()) {
+            if read(store, path.as_ref()).await?.as_deref() == Some(bytes.as_slice()) {
                 Ok(())
             } else {
-                Err(Error::invalid(
-                    "The immutable service documentation contains different data".into(),
-                ))
+                Err(Error::invalid(conflict.into()))
             }
         }
         Err(error) => Err(storage_error(error)),
@@ -598,6 +630,16 @@ pub async fn prepare(
             )
             .await?;
         }
+        if let Some(skills) = &packages.app_skills {
+            publish_app_skills(
+                &store,
+                &package_key(job, ""),
+                app.artifact.app_id,
+                app.artifact.id,
+                skills,
+            )
+            .await?;
+        }
         put(
             &store,
             &package_key(
@@ -624,6 +666,7 @@ pub async fn prepare(
         packages: RuntimePackages {
             app_secrets: None,
             service_documentation: None,
+            app_skills: None,
             ..packages.clone()
         },
     })
@@ -1130,6 +1173,38 @@ mod tests {
         next.documentation = json!({"changed":true});
         assert!(
             publish_service_documentation(&store, root, app, next.artifact_id, &next)
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn app_skills_are_bound_to_immutable_app_artifacts() -> Result<()> {
+        let store: Arc<dyn ObjectStore> = Arc::new(object_store::memory::InMemory::new());
+        let root = "organizations/fixture/r2/widefleet-packages/";
+        let app = uuid::Uuid::new_v4();
+        let mut skills = PublishedAppSkills {
+            artifact_id: uuid::Uuid::new_v4(),
+            skills: json!({"format":1,"skills":[],"files":{}}),
+        };
+        publish_app_skills(&store, root, app, skills.artifact_id, &skills).await?;
+        publish_app_skills(&store, root, app, skills.artifact_id, &skills).await?;
+        let bytes = read(
+            &store,
+            &format!("{root}apps/{app}/skills/{}.json", skills.artifact_id),
+        )
+        .await?
+        .ok_or_else(|| Error::invalid("Missing app skills".into()))?;
+        assert_eq!(serde_json::from_slice::<Value>(&bytes)?, skills.skills);
+        assert!(
+            publish_app_skills(&store, root, app, uuid::Uuid::new_v4(), &skills)
+                .await
+                .is_err()
+        );
+        skills.skills = json!({"changed":true});
+        assert!(
+            publish_app_skills(&store, root, app, skills.artifact_id, &skills)
                 .await
                 .is_err()
         );

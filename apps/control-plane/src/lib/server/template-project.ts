@@ -1,6 +1,11 @@
 // Splits a template's files into the sources the app builder bundles and the
 // static assets the control plane uploads, with the CLI's asset limits.
-import { assetManifest, bindingName, requiredSecrets } from "@platform/contracts";
+import {
+  appSkillsDirectory,
+  assetManifest,
+  bindingName,
+  requiredSecrets,
+} from "@platform/contracts";
 import { buildSourcePath } from "@platform/contracts/builds";
 import { parseJsonc } from "@platform/contracts/jsonc";
 import { Result } from "better-result";
@@ -100,6 +105,22 @@ export const namedProject = (files: Readonly<Record<string, Uint8Array>>, slug: 
 
     return Result.ok({ ...files, [path]: new TextEncoder().encode(renamed) });
   });
+
+const skillsPrefix = `${appSkillsDirectory}/`;
+
+/**
+ * The skills a project publishes, by path inside its skills directory, as the
+ * CLI collects them: hidden files are left out. `null` when it has none.
+ */
+export const projectSkills = (files: Readonly<Record<string, Uint8Array>>) => {
+  const skills = Object.entries(files).flatMap(([path, content]) =>
+    path.startsWith(skillsPrefix) && !path.split("/").some((part) => part.startsWith("."))
+      ? [[path.slice(skillsPrefix.length), decoder.decode(content)] as const]
+      : [],
+  );
+
+  return skills.length ? Object.fromEntries(skills) : null;
+};
 
 export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
   Result.gen(function* () {

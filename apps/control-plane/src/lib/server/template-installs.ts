@@ -15,7 +15,14 @@ import { z } from "zod";
 import type { AppBuilder } from "./app-builder.ts";
 import { templateDescription, templateSources } from "./app-templates.ts";
 import { hashAsset } from "./asset-hash.ts";
-import { buildInput, declaredSecrets, namedProject, templateProject } from "./template-project.ts";
+import {
+  buildInput,
+  declaredSecrets,
+  namedProject,
+  projectSkills,
+  templateProject,
+} from "./template-project.ts";
+import { checkAppSkills } from "@platform/app-runtime/skills";
 import type { createAppSecrets } from "./app-secrets.ts";
 import type { createAppSource } from "./app-source.ts";
 import type { createAppService } from "./apps.ts";
@@ -141,6 +148,18 @@ export const createTemplateInstalls = (
           code: "BAD_REQUEST",
           message: "The template's template.md has no readable description",
         });
+
+      const skills = projectSkills(files);
+
+      if (skills) {
+        const checked = await Result.tryPromise(() => checkAppSkills(skills));
+
+        if (checked.isErr())
+          return yield* new InvalidOperation({
+            code: "BAD_REQUEST",
+            message: `The template's skills are not deployable: ${checked.error.cause instanceof Error ? checked.error.cause.message : "invalid skills"}`,
+          });
+      }
 
       const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];
       const required = declaredSecrets(wrangler && decoder.decode(wrangler));
@@ -310,6 +329,7 @@ export const createTemplateInstalls = (
         installed.id,
         metadata,
         documented.documentation,
+        skills,
         modules,
         crypto.randomUUID(),
         {
