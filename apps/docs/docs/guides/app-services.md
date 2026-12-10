@@ -125,15 +125,19 @@ methods, so agents can read them before they call the app. An app can also hold 
 skills, such as the steps of a task across other apps; its access settings decide who
 reads them.
 
-Add a `skills` directory to the app's project, with one folder per skill:
+Put the skills in the app's static assets under `.well-known/agent-skills/`, with one
+folder per skill. In a SvelteKit app this is `static/.well-known/agent-skills/`; in a
+TanStack Start app or a template, `public/.well-known/agent-skills/`:
 
 ```text
-skills/
+static/.well-known/agent-skills/
   find-stock/
     SKILL.md
     references/
       warehouses.md
 ```
+
+An app needs a static assets directory to hold skills.
 
 `SKILL.md` starts with the skill's name, which matches its folder, and a description
 that says when to use it. Agents find the skill by the words of this description:
@@ -155,8 +159,8 @@ Other text files in the folder are references that the skill links to. An app
 publishes up to 16 skills with up to 32 files each. A file holds up to 256 KiB, and all
 skills of an app together up to 1 MiB.
 
-`widefleet deploy` publishes the skills with the app's API. It reports a skill that
-does not follow this format and leaves out files that Git ignores. After deploying,
+`widefleet deploy` publishes the skills with the app and reports a skill that does not
+follow this format. After deploying,
 the app's **API** tab lists the skills for its owner, collaborators and administrators,
 and `widefleet services describe inventory-api` returns them with their files. Rolling
 back the app restores the skills of that version.
