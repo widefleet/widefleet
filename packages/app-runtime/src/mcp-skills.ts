@@ -1,6 +1,5 @@
 import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
-import type { PlatformSkills } from "./mcp-app-skills.ts";
 
 export const mcpInstructions = [
   "Widefleet builds, deploys and runs your organization's internal apps,",
@@ -15,7 +14,13 @@ export const mcpInstructions = [
   "(the skills tool, or skill://apps/SKILL.md and skill://connections/SKILL.md).",
 ].join(" ");
 
-/** Widefleet's own skills, which the runtime build embeds, by skill name. */
+/** Widefleet's own skills, which the runtime build embeds. */
+export interface PlatformSkills {
+  catalog: () => Promise<SkillCatalog>;
+  files: Record<string, string>;
+}
+
+/** Widefleet's own skills by skill name, as the build embeds them. */
 export const platformSkills = (skills: Record<string, string>): PlatformSkills => {
   const files = Object.fromEntries(
     Object.entries(skills).map(([name, source]) => [`${name}/SKILL.md`, source]),

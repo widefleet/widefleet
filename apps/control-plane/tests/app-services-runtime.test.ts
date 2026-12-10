@@ -232,6 +232,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
             assets: Record<string, string>;
             documentation?: z.input<typeof serviceDocumentation> | undefined;
             skills?: z.input<typeof appSkills> | undefined;
+            refresh?: boolean;
           }
         | z.infer<typeof appSecretPreparation>
         | { key: string }
@@ -270,9 +271,19 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
       assets: Record<string, string> = {},
       documentation?: z.input<typeof serviceDocumentation>,
       skills?: z.input<typeof appSkills>,
+      refresh = true,
     ) => {
       const app = { ...snapshot(appId, code, version), ...changes };
-      const response = await request("/seed", { app, source: code, assets, documentation, skills });
+
+      const response = await request("/seed", {
+        app,
+        source: code,
+        assets,
+        documentation,
+        skills,
+        refresh,
+      });
+
       expect(response.status, await response.clone().text()).toBe(200);
 
       return app;
@@ -462,7 +473,7 @@ export default { async fetch(request, env, ctx) {
     if(url.pathname.startsWith('/workload/')) return runtime.fetch(new Request((url.searchParams.get('origin') ?? 'https://auth.apps.example.test')+url.pathname),env,ctx);
     if(url.pathname === '/executions') return Response.json(executions);
     if(url.pathname === '/seed') {
-      const {app,source,assets,documentation,skills} = await request.json();
+      const {app,source,assets,documentation,skills,refresh} = await request.json();
       await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/modules/'+app.modules[0].sha256,source);
       for(const [path,content] of Object.entries(assets)) await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/assets/'+app.manifest[path].hash,content);
       if(documentation) await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/service-documentation/'+app.id+'.json',JSON.stringify(documentation));
@@ -470,6 +481,7 @@ export default { async fetch(request, env, ctx) {
       await env.WIDEFLEET_PACKAGES.put('hosts/'+app.hostname+'.json',JSON.stringify(app));
       await env.AUTH_CONFIG.put('organizations/widefleet/configuration',${JSON.stringify(encrypted)});
       await env.AUTH_CONFIG.put('apps/'+app.hostname, JSON.stringify({organizationId:'widefleet',appId:app.appId,access:{revision:1,groups:[]}}));
+      if(refresh===false) return Response.json(true);
       const indexed=await refreshIndex(ctx,app.hostname);
       if(!indexed.ok) return new Response(indexed.status+' '+await indexed.text(),{status:500});
       return Response.json(true);
@@ -1270,6 +1282,8 @@ export default { async fetch(request, env, ctx) {
 
       const referenceUri = `skill://${service.hostname}/count-stock/references/fields.md`;
 
+      const codesUri = `skill://${service.hostname}/count-stock/references/codes.json`;
+
       const appSkillText =
         "---\nname: count-stock\ndescription: Counts warehouse stock from inventory records.\n---\nRead each record with Reader.read.\n";
 
@@ -1288,6 +1302,7 @@ export default { async fetch(request, env, ctx) {
         files: {
           "count-stock/SKILL.md": appSkillText,
           "count-stock/references/fields.md": "Each record has a version.",
+          "count-stock/references/codes.json": '{"HAM":"Hamburg"}',
         },
       });
       await setup();
@@ -1308,10 +1323,21 @@ export default { async fetch(request, env, ctx) {
       expect(
         (await parsed(skillMatches, rpc("search", { hostname: service.hostname }))).skills,
       ).toEqual(skillSearch.skills);
-      expect(await parsed(z.json(), rpc("skills", { uri: appSkillUri }))).toEqual({
+
+      const readSkill = await parsed(
+        z.strictObject({
+          hostname: z.string(),
+          uri: z.string(),
+          files: z.array(z.string()),
+          content: z.string(),
+        }),
+        rpc("skills", { uri: appSkillUri }),
+      );
+
+      expect({ ...readSkill, files: readSkill.files.toSorted() }).toEqual({
         hostname: service.hostname,
         uri: appSkillUri,
-        files: [appSkillUri, referenceUri],
+        files: [appSkillUri, referenceUri, codesUri].toSorted(),
         content: appSkillText,
       });
       expect(await parsed(z.json(), rpc("skills", { uri: referenceUri }))).toMatchObject({
@@ -1330,8 +1356,23 @@ export default { async fetch(request, env, ctx) {
           .result.skills.map(({ uri }) => uri),
       ).toContain(appSkillUri);
       expect(await send("resources/read", { uri: referenceUri })).toMatchObject({
-        result: { contents: [{ uri: referenceUri, text: "Each record has a version." }] },
+        result: {
+          contents: [
+            { uri: referenceUri, text: "Each record has a version.", mimeType: "text/markdown" },
+          ],
+        },
       });
+
+      expect(await send("resources/read", { uri: codesUri })).toMatchObject({
+        result: { contents: [{ uri: codesUri, mimeType: "application/json" }] },
+      });
+      // resources/list keeps naming Widefleet's own skills.
+      expect(
+        z
+          .object({ result: z.object({ resources: z.array(z.object({ uri: z.string() })) }) })
+          .parse(await send("resources/list", {}))
+          .result.resources.map(({ uri }) => uri),
+      ).toContain(skillUri);
 
       // Someone without access to the app neither finds nor reads its skills.
       const outsider = await issue("bob");
@@ -1344,7 +1385,16 @@ export default { async fetch(request, env, ctx) {
       expect((await parsed(skillList, rpc("skills", {}, outsider))).appSkills).toEqual([]);
       expect(await send("resources/read", { uri: appSkillUri }, outsider)).toHaveProperty("error");
 
-      // A version without skills takes them away.
+      // A version without skills takes them away, even before the index follows a rollback.
+      await publish(targetId, target("v1"), "v1", {}, {}, docs, undefined, false);
+      expect(
+        z
+          .object({ services: z.record(z.string(), z.object({ skills: z.array(z.json()) })) })
+          .parse(await (await request("/index")).json()).services[service.hostname]?.skills,
+      ).toHaveLength(1);
+      expect(
+        (await parsed(skillMatches, rpc("search", { query: "count warehouse stock" }))).skills,
+      ).toEqual([]);
       await publish(targetId, target("v1"), "v1", {}, {}, docs);
       await setup();
       expect((await rpc("skills", { uri: appSkillUri })).isError).toBe(true);

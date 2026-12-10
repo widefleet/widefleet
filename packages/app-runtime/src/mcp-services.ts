@@ -28,6 +28,7 @@ import {
   readManagementDocumentation,
 } from "./mcp-management.ts";
 import { readServiceIndex } from "./service-index.ts";
+import { permittedAppSkills } from "./mcp-app-skills.ts";
 import type { ParentEnvironment } from "./types.ts";
 
 const target = async (
@@ -123,10 +124,9 @@ export const searchMcpMethods = async (
   // The index can trail a failed refresh. Authorize each returned service against
   // its current route; describe and call check it again.
   const hostnames = [
-    ...new Set([
-      ...page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
-      ...skills.map((skill) => skill.hostname),
-    ]),
+    ...new Set(
+      page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
+    ),
   ];
 
   const allowed = new Set(
@@ -146,6 +146,20 @@ export const searchMcpMethods = async (
     ).flat(),
   );
 
+  // Skills come from the artifact each app serves now, which a rollback can change
+  // before the index follows.
+  const served = new Map(
+    await Promise.all(
+      [...new Set(skills.map((skill) => skill.hostname))].map(
+        async (hostname) =>
+          [
+            hostname,
+            (await permittedAppSkills(environment, claims, hostname))?.catalog.entries ?? [],
+          ] as const,
+      ),
+    ),
+  );
+
   return {
     ...page,
     complete,
@@ -156,11 +170,13 @@ export const searchMcpMethods = async (
           ? [{ appId, hostname, entrypoint, method, summary }]
           : [],
     ),
-    skills: skills.flatMap(({ hostname, name, description }) =>
-      allowed.has(hostname)
-        ? [{ hostname, name, description, uri: `skill://${hostname}/${name}/SKILL.md` }]
-        : [],
-    ),
+    skills: skills.flatMap(({ hostname, name }) => {
+      const skill = served.get(hostname)?.find((entry) => entry.frontmatter.name === name);
+
+      return skill
+        ? [{ hostname, name, description: skill.frontmatter.description, uri: skill.uri }]
+        : [];
+    }),
   };
 };
 

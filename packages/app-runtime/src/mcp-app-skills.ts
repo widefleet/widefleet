@@ -5,23 +5,23 @@ import {
   type SkillCatalog,
   type SkillSource,
 } from "@modelcontextprotocol/server/ext/skills";
-import { hasAppAccess, type appSkills, type mcpClaims } from "@platform/contracts";
+import {
+  hasAppAccess,
+  userConnectionEntrypoint,
+  type appSkills,
+  type mcpClaims,
+} from "@platform/contracts";
 import type { z } from "zod";
 import { readAppSkills } from "./catalog.ts";
 import { servingApp } from "./hosts.ts";
 import { serviceRoute } from "./mcp-authorization.ts";
 import { readServiceIndex } from "./service-index.ts";
+import type { PlatformSkills } from "./mcp-skills.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 
 type Claims = z.infer<typeof mcpClaims>;
 
 type Files = z.infer<typeof appSkills>["files"];
-
-/** Widefleet's own skills, which the runtime build embeds. */
-export interface PlatformSkills {
-  catalog: () => Promise<SkillCatalog>;
-  files: Record<string, string>;
-}
 
 // An app's skills are served at skill://<hostname>/<skill>/<file>. Hostnames
 // always contain a dot; the names of Widefleet's own skills cannot.
@@ -34,6 +34,19 @@ const platformSkillUri = /^skill:\/\/(.+)$/;
 const catalogs = new Map<string, Promise<SkillCatalog | null>>();
 
 const maximumCatalogs = 64;
+
+// Index reads one skills listing may take while the index is rebuilt.
+const rebuildSteps = 5;
+
+// What clients receive a file as, by its extension.
+const mimeType = (uri: string) =>
+  /\.md$/iu.test(uri)
+    ? "text/markdown"
+    : /\.json$/iu.test(uri)
+      ? "application/json"
+      : /\.csv$/iu.test(uri)
+        ? "text/csv"
+        : "text/plain";
 
 const appCatalog = (app: PublishedApp, files: Files) => {
   const key = `${app.id}/${app.hostname}`;
@@ -81,7 +94,7 @@ export const permittedAppSkills = async (
     !app ||
     app.appId !== route.appId ||
     app.organizationId !== route.organizationId ||
-    !app.metadata.entrypoints?.length
+    !app.metadata.entrypoints?.some((entrypoint) => entrypoint !== userConnectionEntrypoint)
   )
     return null;
 
@@ -136,18 +149,31 @@ export const mcpSkills = (
     return permitted;
   };
 
-  // Hostnames of apps whose serving artifacts publish skills, by the index; each is checked again when read.
-  const hostnames = async () => {
-    const { services } = await readServiceIndex(environment, claims.mcp.organizationId);
+  // Hostnames of apps whose serving artifacts publish skills, by the index; each
+  // is checked again when read. While the index is rebuilt, each read advances
+  // the rebuild, so a listing reads a few steps before it reports a partial list.
+  const indexed = async () => {
+    let index = await readServiceIndex(environment, claims.mcp.organizationId);
 
-    return Object.entries(services)
-      .filter(
-        ([, service]) =>
-          service.skills.length && hasAppAccess(service.access.groups, claims.mcp.identity.groups),
-      )
-      .map(([hostname]) => hostname)
-      .toSorted((left, right) => left.localeCompare(right, "en"));
+    for (let step = 1; !index.complete && step < rebuildSteps; step++)
+      index = await readServiceIndex(environment, claims.mcp.organizationId);
+
+    return {
+      complete: index.complete,
+      hostnames: Object.entries(index.services)
+        .filter(
+          ([, service]) =>
+            service.skills.length &&
+            hasAppAccess(service.access.groups, claims.mcp.identity.groups),
+        )
+        .map(([hostname]) => hostname)
+        .toSorted((left, right) => left.localeCompare(right, "en")),
+    };
   };
+
+  let listing: ReturnType<typeof indexed> | undefined;
+
+  const hostnames = () => (listing ??= indexed());
 
   const appEntries = async (names: string[]) =>
     (await Promise.all(names.map(app))).flatMap((permitted) =>
@@ -186,7 +212,7 @@ export const mcpSkills = (
       const offset = cursor === undefined ? 0 : Number(cursor);
 
       if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid cursor");
-      const names = await hostnames();
+      const { hostnames: names } = await hostnames();
       const page = names.slice(offset, offset + appsPerPage);
       const next = offset + page.length;
 
@@ -202,7 +228,16 @@ export const mcpSkills = (
     async read(uri) {
       const text = await read(uri);
 
-      return text === undefined ? undefined : { text, mimeType: "text/markdown" };
+      return text === undefined ? undefined : { text, mimeType: mimeType(uri) };
+    },
+    // resources/list names Widefleet's own skills, as for clients without the Skills extension.
+    async listResources() {
+      return (await platform.catalog()).entries.map((skill) => ({
+        uri: skill.uri,
+        name: skill.frontmatter.name,
+        description: skill.frontmatter.description,
+        mimeType: "text/markdown",
+      }));
     },
   };
 
@@ -245,11 +280,12 @@ export const mcpSkills = (
         return { ...summary(skill), content: (await read(skill.uri)) ?? "" };
       }
 
-      const permitted = (await Promise.all((await hostnames()).map(app))).flatMap(
-        (entry) => entry ?? [],
-      );
+      const { complete, hostnames: names } = await hostnames();
+      const permitted = (await Promise.all(names.map(app))).flatMap((entry) => entry ?? []);
 
       return {
+        // false while the service list is being rebuilt; list again to include the remaining apps.
+        complete,
         skills: own.map((skill) => summary(skill)),
         appSkills: permitted.flatMap((entry) =>
           entry.catalog.entries.map((skill) => summary(skill, entry.hostname)),
