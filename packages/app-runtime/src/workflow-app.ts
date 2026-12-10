@@ -1,4 +1,3 @@
-import { authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import { readApp } from "./catalog.ts";
 import { servingApp } from "./hosts.ts";
 import { callerProps, signAppCaller } from "./app-caller.ts";
@@ -36,20 +35,6 @@ export const workflowApp = async (start: Start, environment: ParentEnvironment) 
   };
 };
 
-// The organization the app's sign-in admits people for, which their delegations name.
-export const appOrganization = async (
-  environment: ParentEnvironment,
-  hostname: string,
-  appId: string,
-) => {
-  const value = await environment.AUTH_CONFIG.get(authRouteKey(hostname));
-
-  if (value === null) return undefined;
-  const route = authRoute.parse(JSON.parse(value));
-
-  return route.appId === appId ? route.organizationId : undefined;
-};
-
 // Steps act for the person whose call created the instance, like that call did, until their
 // day ends; their calls then run without a person. `caller` stays the same, so replaying
 // earlier steps takes the same path. Other instances, like other background work, have
@@ -63,12 +48,8 @@ export const workflowProps = async (
 
   if (!starter) return { caller: null, callerApp: null };
 
-  const organizationId =
-    starter.expiresAt > Date.now()
-      ? await appOrganization(environment, start.hostname, app.appId)
-      : undefined;
-
-  if (organizationId === undefined) return { caller: callerProps(starter.caller), callerApp: null };
+  if (starter.expiresAt <= Date.now())
+    return { caller: callerProps(starter.caller), callerApp: null };
 
   return {
     caller: callerProps(starter.caller),
@@ -76,7 +57,7 @@ export const workflowProps = async (
     callerProof: await signAppCaller(
       environment.WIDEFLEET_CONTROL_TOKEN,
       app.appId,
-      organizationId,
+      starter.organizationId,
       starter.caller,
       starter.expiresAt,
       { workflow: true },

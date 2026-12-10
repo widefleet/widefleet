@@ -115,11 +115,14 @@ export class AppService extends WorkerEntrypoint<
 
   async invoke(method: string, args: AppValue[], proof?: string) {
     const { sourceAppId } = this.ctx.props;
-    const assertion = await this.#assertion(proof);
+    let assertion = await this.#assertion(proof);
     let input: ReturnType<typeof answeredInput> | undefined;
     let cancelled = false;
 
     for (;;) {
+      // An answer that arrives after a Workflow's day with its starter calls without a person.
+      if (assertion?.workflow && assertion.expiresAt <= Date.now()) assertion = null;
+
       const { target, connector } = await this.#target(assertion, input);
       const value = await invokeApp(target, method, args);
       const question = requestedInput(value);

@@ -71,8 +71,9 @@ export type Start = {
   params?: WorkflowValue;
   // The occurrence that started a scheduled instance.
   schedule?: WorkflowCronSchedule;
-  // The person whose call created the instance, and until when its steps act for them.
-  starter?: { caller: z.infer<typeof appCaller>; expiresAt: number };
+  // The person whose call created the instance, the organization that admitted them, and
+  // until when its steps act for them.
+  starter?: { caller: z.infer<typeof appCaller>; organizationId: string; expiresAt: number };
 };
 
 export type AppEvent = WorkflowEvent<WorkflowValue>;
