@@ -148,11 +148,6 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
               .max(1024)
               .optional()
               .describe("URI of a skill or one of its files, as listed or searched."),
-            cursor: z
-              .string()
-              .max(253)
-              .optional()
-              .describe("The cursor a listing returned, to list the following apps' skills."),
           },
           annotations: { readOnlyHint: true },
         },

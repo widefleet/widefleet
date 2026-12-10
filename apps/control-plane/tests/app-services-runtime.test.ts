@@ -232,7 +232,6 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
             assets: Record<string, string>;
             documentation?: z.input<typeof serviceDocumentation> | undefined;
             skills?: z.input<typeof appSkills> | undefined;
-            refresh?: boolean;
           }
         | z.infer<typeof appSecretPreparation>
         | { key: string }
@@ -271,7 +270,6 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
       assets: Record<string, string> = {},
       documentation?: z.input<typeof serviceDocumentation>,
       skills?: z.input<typeof appSkills>,
-      refresh = true,
     ) => {
       const app = { ...snapshot(appId, code, version), ...changes };
 
@@ -281,7 +279,6 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
         assets,
         documentation,
         skills,
-        refresh,
       });
 
       expect(response.status, await response.clone().text()).toBe(200);
@@ -473,7 +470,7 @@ export default { async fetch(request, env, ctx) {
     if(url.pathname.startsWith('/workload/')) return runtime.fetch(new Request((url.searchParams.get('origin') ?? 'https://auth.apps.example.test')+url.pathname),env,ctx);
     if(url.pathname === '/executions') return Response.json(executions);
     if(url.pathname === '/seed') {
-      const {app,source,assets,documentation,skills,refresh} = await request.json();
+      const {app,source,assets,documentation,skills} = await request.json();
       await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/modules/'+app.modules[0].sha256,source);
       for(const [path,content] of Object.entries(assets)) await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/assets/'+app.manifest[path].hash,content);
       if(documentation) await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/service-documentation/'+app.id+'.json',JSON.stringify(documentation));
@@ -481,7 +478,6 @@ export default { async fetch(request, env, ctx) {
       await env.WIDEFLEET_PACKAGES.put('hosts/'+app.hostname+'.json',JSON.stringify(app));
       await env.AUTH_CONFIG.put('organizations/widefleet/configuration',${JSON.stringify(encrypted)});
       await env.AUTH_CONFIG.put('apps/'+app.hostname, JSON.stringify({organizationId:'widefleet',appId:app.appId,access:{revision:1,groups:[]}}));
-      if(refresh===false) return Response.json(true);
       const indexed=await refreshIndex(ctx,app.hostname);
       if(!indexed.ok) return new Response(indexed.status+' '+await indexed.text(),{status:500});
       return Response.json(true);
@@ -1323,10 +1319,6 @@ export default { async fetch(request, env, ctx) {
       expect(
         (await parsed(skillMatches, rpc("search", { hostname: service.hostname }))).skills,
       ).toEqual(skillSearch.skills);
-      // A hostname that names no app lists nothing.
-      expect((await parsed(skillMatches, rpc("search", { hostname: "inventory" }))).skills).toEqual(
-        [],
-      );
 
       const readSkill = await parsed(
         z.strictObject({
@@ -1371,7 +1363,7 @@ export default { async fetch(request, env, ctx) {
         result: { contents: [{ uri: codesUri, mimeType: "application/json" }] },
       });
 
-      // Directory reads list a skill folder's direct children, as before for Widefleet's skills.
+      // Directory reads list the files of Widefleet's own skills, as before.
       const folder = (uri: string) =>
         send("resources/directory/read", { uri }).then(
           (response) =>
@@ -1386,14 +1378,6 @@ export default { async fetch(request, env, ctx) {
               .parse(response).result.resources,
         );
 
-      expect(await folder(`skill://${service.hostname}/count-stock`)).toEqual([
-        {
-          uri: `skill://${service.hostname}/count-stock/references`,
-          name: "references",
-          mimeType: "inode/directory",
-        },
-        { uri: appSkillUri, name: "SKILL.md", mimeType: "text/markdown" },
-      ]);
       expect((await folder("skill://apps")).map(({ uri }) => uri)).toEqual([skillUri]);
 
       // resources/list keeps naming Widefleet's own skills.
@@ -1415,16 +1399,7 @@ export default { async fetch(request, env, ctx) {
       expect((await parsed(skillList, rpc("skills", {}, outsider))).appSkills).toEqual([]);
       expect(await send("resources/read", { uri: appSkillUri }, outsider)).toHaveProperty("error");
 
-      // A version without skills takes them away, even before the index follows a rollback.
-      await publish(targetId, target("v1"), "v1", {}, {}, docs, undefined, false);
-      expect(
-        z
-          .object({ services: z.record(z.string(), z.object({ skills: z.array(z.json()) })) })
-          .parse(await (await request("/index")).json()).services[service.hostname]?.skills,
-      ).toHaveLength(1);
-      expect(
-        (await parsed(skillMatches, rpc("search", { query: "count warehouse stock" }))).skills,
-      ).toEqual([]);
+      // A version without skills takes them away.
       await publish(targetId, target("v1"), "v1", {}, {}, docs);
       await setup();
       expect((await rpc("skills", { uri: appSkillUri })).isError).toBe(true);

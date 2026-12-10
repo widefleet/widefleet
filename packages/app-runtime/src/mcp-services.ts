@@ -28,8 +28,6 @@ import {
   readManagementDocumentation,
 } from "./mcp-management.ts";
 import { readServiceIndex } from "./service-index.ts";
-import { permittedAppSkills } from "./mcp-app-skills.ts";
-import type { Skill } from "@modelcontextprotocol/server/ext/skills";
 import type { ParentEnvironment } from "./types.ts";
 
 const target = async (
@@ -76,9 +74,6 @@ const managementMethods = async (
 // Skills an app publishes about its methods; a search returns the best few.
 const skillResultLimit = 5;
 
-// Apps whose serving artifacts one search reads to confirm its skill results.
-const skillHostsChecked = 10;
-
 export const searchMcpMethods = async (
   environment: ParentEnvironment,
   claims: z.infer<typeof mcpClaims>,
@@ -121,16 +116,20 @@ export const searchMcpMethods = async (
               : [],
           ),
           request,
-          Number.POSITIVE_INFINITY,
+          // Listing one app's skills without a query returns all of them.
+          request.hostname !== undefined && !request.query.trim()
+            ? Number.POSITIVE_INFINITY
+            : skillResultLimit,
         )
       : [];
 
   // The index can trail a failed refresh. Authorize each returned service against
   // its current route; describe and call check it again.
   const hostnames = [
-    ...new Set(
-      page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
-    ),
+    ...new Set([
+      ...page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
+      ...skills.map((skill) => skill.hostname),
+    ]),
   ];
 
   const allowed = new Set(
@@ -150,69 +149,6 @@ export const searchMcpMethods = async (
     ).flat(),
   );
 
-  // Skills come from the artifact each app serves now, which a rollback can change
-  // before the index follows. Candidates are checked in rank order until enough
-  // still serve, reading a bounded number of apps.
-  const verified: { hostname: string; name: string; description: string; uri: string }[] = [];
-
-  // Listing one app's skills without a query returns all of them.
-  const limit =
-    request.hostname !== undefined && !request.query.trim()
-      ? Number.POSITIVE_INFINITY
-      : skillResultLimit;
-
-  const checked = new Map<string, Promise<readonly Skill[]>>();
-
-  // Listing one app's skills reads them once from the artifact it serves, which also
-  // finds skills the index has not caught up with. Management has no skills.
-  const listing =
-    request.offset === 0 &&
-    request.hostname !== undefined &&
-    request.hostname !== management.hostname &&
-    !request.query.trim()
-      ? ((await permittedAppSkills(environment, claims, request.hostname))?.catalog.entries ?? [])
-      : null;
-
-  if (listing)
-    for (const skill of listing)
-      verified.push({
-        hostname: request.hostname ?? "",
-        name: skill.frontmatter.name,
-        description: skill.frontmatter.description,
-        uri: skill.uri,
-      });
-
-  const candidates = listing ? [] : skills;
-
-  for (const candidate of candidates) {
-    if (verified.length >= limit) break;
-
-    let served = checked.get(candidate.hostname);
-
-    if (!served) {
-      if (checked.size >= skillHostsChecked) continue;
-      served = permittedAppSkills(environment, claims, candidate.hostname).then(
-        (app) => app?.catalog.entries ?? [],
-      );
-      checked.set(candidate.hostname, served);
-    }
-
-    // A skill whose description changed since the index read it may no longer match the query.
-    const skill = (await served).find(
-      (entry) =>
-        entry.frontmatter.name === candidate.name &&
-        entry.frontmatter.description === candidate.description,
-    );
-
-    if (skill)
-      verified.push({
-        hostname: candidate.hostname,
-        name: candidate.name,
-        description: skill.frontmatter.description,
-        uri: skill.uri,
-      });
-  }
-
   return {
     ...page,
     complete,
@@ -223,7 +159,11 @@ export const searchMcpMethods = async (
           ? [{ appId, hostname, entrypoint, method, summary }]
           : [],
     ),
-    skills: verified,
+    skills: skills.flatMap(({ hostname, name, description }) =>
+      allowed.has(hostname)
+        ? [{ hostname, name, description, uri: `skill://${hostname}/${name}/SKILL.md` }]
+        : [],
+    ),
   };
 };
 
