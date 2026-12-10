@@ -38,7 +38,11 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () 
       });
       response.setHeader("content-type", "application/json");
 
-      if (request.method === "POST" && request.url === `/api/v1/apps/${appId}/workflows`) {
+      if (
+        request.method === "POST" &&
+        (request.url === `/api/v1/apps/${appId}/workflows` ||
+          request.url === `/api/v1/apps/${appId}/workflows/query`)
+      ) {
         operationId = z.uuid().parse(request.headers["idempotency-key"]);
         response.end(
           JSON.stringify({ id: operationId, state: "queued", message: null, result: null }),
@@ -71,7 +75,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () 
     );
   });
 
-  const cli = (...args: string[]) =>
+  const workflows = (...args: string[]) =>
     execute(
       process.env["CLI_BINARY"] ??
         fileURLToPath(
@@ -80,7 +84,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () 
             import.meta.url,
           ),
         ),
-      ["workflows", "restart", "example", "run-1", "--app", appId, ...args],
+      ["workflows", ...args, "--app", appId],
       {
         timeout: 10000,
         env: {
@@ -91,6 +95,8 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () 
         },
       },
     );
+
+  const cli = (...args: string[]) => workflows("restart", "example", "run-1", ...args);
 
   it("submits the selected name, occurrence and type and waits for confirmation", async () => {
     const result = await cli(
@@ -151,5 +157,20 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () 
       "Step not found in workflow history",
     );
     expect(requests.map(({ method }) => method)).toEqual(["POST", "GET"]);
+  });
+
+  it("lists schedules as a query and removes one as a change", async () => {
+    await workflows("schedules", "example", "--no-wait");
+    await workflows("cancel-schedule", "example", "morning", "--no-wait");
+    expect(requests.map(({ path, body }) => [path, z.json().parse(JSON.parse(body))])).toEqual([
+      [
+        `/api/v1/apps/${appId}/workflows/query`,
+        { request: { action: "schedules", workflow: "example" } },
+      ],
+      [
+        `/api/v1/apps/${appId}/workflows`,
+        { request: { action: "cancelSchedule", workflow: "example", id: "morning" } },
+      ],
+    ]);
   });
 });

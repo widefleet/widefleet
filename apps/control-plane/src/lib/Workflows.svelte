@@ -118,6 +118,18 @@
     };
   });
 
+  const scheduled = (value: string) => value === "schedules" || value === "cancelSchedule";
+
+  // Instance IDs and page cursors do not carry over between instances and schedules.
+  const choose = (next: string) => {
+    if (scheduled(next) !== scheduled(action)) {
+      id = "";
+      cursor = "";
+    }
+
+    action = next;
+  };
+
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
 
@@ -132,7 +144,8 @@
       if (action === "create" && !id) id = crypto.randomUUID();
       let input;
 
-      if (action === "list") input = { action, workflow: name, cursor: cursor || undefined };
+      if (action === "list" || action === "schedules")
+        input = { action, workflow: name, cursor: cursor || undefined };
       else if (action === "create")
         input = { action, workflow: name, id, params: z.json().parse(JSON.parse(payload)) };
       else if (action === "sendEvent")
@@ -212,7 +225,7 @@
     <div class="space-y-2">
       <Label for="workflow-action">Action</Label><NativeSelect
         id="workflow-action"
-        bind:value={action}
+        bind:value={() => action, choose}
         disabled={busy}
         class="w-full"
       >
@@ -224,14 +237,23 @@
         <option value="restart">Restart from the beginning</option><option value="restartFrom"
           >Restart from a step</option
         ><option value="terminate">Terminate</option><option value="delete">Delete instance</option>
+        <option value="schedules">List schedules</option><option value="cancelSchedule"
+          >Remove schedule</option
+        >
       </NativeSelect>
     </div>
-    {#if action !== "list"}<div class="space-y-2">
-        <Label for="workflow-instance">Instance ID</Label><Input
+    {#if action !== "list" && action !== "schedules"}<div class="space-y-2">
+        <Label for="workflow-instance"
+          >{action === "cancelSchedule" ? "Schedule ID" : "Instance ID"}</Label
+        ><Input
           id="workflow-instance"
           bind:value={id}
           required={action !== "create"}
-          placeholder={action === "create" ? "Generated automatically" : "Instance ID"}
+          placeholder={action === "create"
+            ? "Generated automatically"
+            : action === "cancelSchedule"
+              ? "Schedule ID"
+              : "Instance ID"}
           disabled={busy}
         />
       </div>
@@ -308,6 +330,13 @@
     {/if}
     {#if action === "delete"}<Feedback
         >The instance and its stored steps will be permanently deleted.</Feedback
+      >{/if}
+    {#if action === "schedules"}<p class="text-muted-foreground text-xs leading-5">
+        Schedules your app's code created, with the person each one works for. Schedules in
+        wrangler.jsonc change with a deployment.
+      </p>{/if}
+    {#if action === "cancelSchedule"}<Feedback
+        >The schedule starts no further instances. Instances it already started continue.</Feedback
       >{/if}
     <Button type="submit" disabled={busy}>{busy ? "Processing request …" : "Run action"}</Button>
   </form>

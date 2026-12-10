@@ -2345,6 +2345,11 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
     .set({ state: "active", activeDeploymentId: deploymentId })
     .where(eq(apps.id, record.id));
   await page.goto(`/widefleet/apps/${record.id}/workflows`, { waitUntil: "networkidle" });
+  // Removing a schedule asks for its own ID; an instance's does not carry over.
+  await page.getByLabel("Action", { exact: true }).selectOption("status");
+  await page.getByLabel("Instance ID", { exact: true }).fill("morning");
+  await page.getByLabel("Action", { exact: true }).selectOption("cancelSchedule");
+  await expect(page.getByLabel("Schedule ID", { exact: true })).toHaveValue("");
   await page.getByLabel("Action", { exact: true }).selectOption("restartFrom");
   await page.getByLabel("Instance ID", { exact: true }).fill("run-1");
   await page.getByLabel("Step name", { exact: true }).fill("approval");
