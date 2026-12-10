@@ -434,7 +434,7 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
     await writeFile(join(directory, "skills/triage/.DS_Store"), new Uint8Array([255]));
     await writeFile(
       join(directory, "skilled.ts"),
-      "export default { fetch: () => new Response() };",
+      "import {WorkerEntrypoint} from 'cloudflare:workers'; export class Reader extends WorkerEntrypoint {read(){return 'value';}}",
     );
     await writeFile(
       join(directory, "skilled.jsonc"),
@@ -459,6 +459,21 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
           "triage/references/states.md": "States",
         },
       });
+
+      // A web app without methods publishes no skills, so the CLI does not read them.
+      await writeFile(join(directory, "skills/triage/logo.png"), new Uint8Array([255, 216]));
+      await writeFile(
+        join(directory, "skilled.ts"),
+        "export default { fetch: () => new Response() };",
+      );
+      await command("deploy", "--config", "skilled.jsonc", "--no-wait", "--json");
+      const web = requests.findLast((entry) => entry.path.endsWith("/worker"));
+
+      const webForm = await new Response(web?.body, {
+        headers: { "content-type": web?.contentType ?? "" },
+      }).formData();
+
+      expect(webForm.has(contract.appSkillsPart)).toBe(false);
     } finally {
       await rm(join(directory, "skills"), { recursive: true });
     }

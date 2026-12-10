@@ -471,7 +471,11 @@ async fn publish(
         .collect();
     let service_documentation =
         crate::service_docs::extract(project, temporary.path(), &entrypoints).await?;
-    let skills = crate::skills::collect(project).await?;
+    let skills = if crate::skills::published(&service_documentation) {
+        crate::skills::collect(project).await?
+    } else {
+        None
+    };
     let worker = bundled.source;
     if worker.len() > 20 * 1024 * 1024 {
         return Err(Error::invalid("Worker exceeds 20 MiB".into()));

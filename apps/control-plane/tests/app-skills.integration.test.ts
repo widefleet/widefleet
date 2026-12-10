@@ -111,7 +111,11 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
   expect(rejected.isErr() && rejected.error.message).toContain("must match");
   expect(await deployments()).toEqual([]);
 
-  const files = { "triage/SKILL.md": skill("triage", "Triages new issues.") };
+  const files = {
+    "triage/SKILL.md": skill("triage", "Triages new issues."),
+    "triage/references/states.md": "States",
+  };
+
   const sessionId = await session();
   const requestId = crypto.randomUUID();
   const published = (await publish(sessionId, files, requestId)).unwrap();
@@ -128,8 +132,12 @@ it("publishes an app's skills with its artifact and rejects invalid ones with th
     ),
   ).toEqual({ format: 1, skills: [{ name: "triage", description: "Triages new issues." }], files });
 
-  // A retry of the same upload must carry the same skills.
-  expect((await publish(sessionId, files, requestId)).isOk()).toBe(true);
+  // A retry of the same upload must carry the same skills, in any order.
+  expect(
+    (
+      await publish(sessionId, Object.fromEntries(Object.entries(files).toReversed()), requestId)
+    ).isOk(),
+  ).toBe(true);
   expect(
     await publish(sessionId, { "triage/SKILL.md": skill("triage", "Something else.") }, requestId),
   ).toMatchObject({ error: { code: "CONFLICT" } });

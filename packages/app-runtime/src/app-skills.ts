@@ -18,7 +18,11 @@ export const checkAppSkills = async (input: Record<string, string>) => {
     throw new Error(
       `Invalid skills: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,
     );
-  const files = parsed.data;
+
+  // Sorted by path, so the same files always store the same bytes.
+  const files = Object.fromEntries(
+    Object.entries(parsed.data).toSorted(([left], [right]) => (left < right ? -1 : 1)),
+  );
 
   let catalog: SkillCatalog;
 

@@ -149,9 +149,6 @@ export const createTemplateInstalls = (
           message: "The template's template.md has no readable description",
         });
 
-      // From the whole project, as a server build of the saved source collects them.
-      const skills = yield* projectSkills(project);
-
       const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];
       const required = declaredSecrets(wrangler && decoder.decode(wrangler));
 
@@ -213,8 +210,13 @@ export const createTemplateInstalls = (
         }),
       );
 
-      // Checked before the app exists, by the rule publishing applies.
-      if (skills && contract.publishesSkills(documented.documentation)) {
+      // Read from the whole project, as a server build of the saved source collects them,
+      // and checked before the app exists, by the rule publishing applies.
+      const skills = contract.publishesSkills(documented.documentation)
+        ? yield* projectSkills(project)
+        : null;
+
+      if (skills) {
         const checked = await Result.tryPromise(() => checkAppSkills(skills));
 
         if (checked.isErr())

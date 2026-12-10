@@ -7,6 +7,22 @@ use std::path::{Path, PathBuf};
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 const MAX_TOTAL_BYTES: u64 = 1024 * 1024;
 
+/// Skills explain how to combine an app's methods, so only an app whose API
+/// documentation has an entrypoint with methods publishes them, as the control
+/// plane decides. The personal connection entrypoint is Widefleet's own.
+pub fn published(documentation: &Value) -> bool {
+    documentation["entrypoints"]
+        .as_array()
+        .is_some_and(|entrypoints| {
+            entrypoints.iter().any(|entry| {
+                entry["name"] != "UserConnection"
+                    && entry["methods"]
+                        .as_array()
+                        .is_some_and(|methods| !methods.is_empty())
+            })
+        })
+}
+
 /// Collects the app's skills from the `skills` directory of the project: one
 /// folder per skill with its `SKILL.md`. Hidden files are left out, and so are
 /// files Git ignores, so a deploy publishes what a server build of the commit
@@ -87,7 +103,7 @@ async fn tracked(project: &Path) -> Result<Option<Vec<PathBuf>>> {
             .args(args);
         command
     };
-    let Ok(output) = git(&[
+    let output = match git(&[
         "ls-files",
         "-z",
         "--cached",
@@ -98,15 +114,16 @@ async fn tracked(project: &Path) -> Result<Option<Vec<PathBuf>>> {
     ])
     .output()
     .await
-    else {
-        return Ok(None);
+    {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
     };
     if !output.status.success() {
-        let probe = git(&["rev-parse", "--is-inside-work-tree"])
-            .output()
-            .await?;
-        if !probe.status.success()
-            && String::from_utf8_lossy(&probe.stderr).contains("not a git repository")
+        // Git searched the parent directories and found no repository. A repository
+        // named by the environment that Git cannot open is an error instead.
+        if std::env::var_os("GIT_DIR").is_none()
+            && String::from_utf8_lossy(&output.stderr).contains("not a git repository (or any")
         {
             return Ok(None);
         }
