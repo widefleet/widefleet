@@ -39,7 +39,7 @@ pub async fn collect(project: &Path) -> Result<Option<Value>> {
             "skills must be a directory with one folder per skill".into(),
         ));
     }
-    let paths = match tracked(project).await? {
+    let paths = match tracked(project).await {
         Some(paths) => paths,
         None => walk(&root)?,
     };
@@ -91,63 +91,24 @@ pub async fn collect(project: &Path) -> Result<Option<Value>> {
     Ok((!files.is_empty()).then(|| json!({ "files": files })))
 }
 
-// The skill files Git tracks or would add; `None` outside a Git repository or
-// without Git. A repository Git cannot read is an error: walking it instead
-// would publish files that Git ignores.
-async fn tracked(project: &Path) -> Result<Option<Vec<PathBuf>>> {
-    let git = |args: &[&str]| {
-        let mut command = tokio::process::Command::new("git");
-        command
-            .current_dir(project)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            // The message for a directory outside a repository is read below.
-            .env("LC_ALL", "C")
-            .env("LANGUAGE", "C")
-            .args(args);
-        command
-    };
-    let output = match git(&[
-        "ls-files",
-        "-z",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        "skills",
-    ])
-    .output()
-    .await
-    {
-        Ok(output) => output,
-        // Without Git, only a project outside a repository can be walked.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return if project
-                .ancestors()
-                .any(|directory| directory.join(".git").exists())
-            {
-                Err(Error::invalid(
-                    "Install Git to deploy skills from a Git repository, so files it ignores stay out"
-                        .into(),
-                ))
-            } else {
-                Ok(None)
-            };
-        }
-        Err(error) => return Err(error.into()),
-    };
-    if !output.status.success() {
-        // Git searched the parent directories and found no repository. A repository
-        // named by the environment that Git cannot open is an error instead.
-        if std::env::var_os("GIT_DIR").is_none()
-            && String::from_utf8_lossy(&output.stderr).contains("not a git repository (or any")
-        {
-            return Ok(None);
-        }
-        return Err(Error::invalid(format!(
-            "Could not list the skill files Git tracks: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
+// The skill files Git tracks or would add; `None` without Git or outside a repository.
+async fn tracked(project: &Path) -> Option<Vec<PathBuf>> {
+    let output = tokio::process::Command::new("git")
+        .current_dir(project)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "skills",
+        ])
+        .output()
+        .await
+        .ok()
+        .filter(|output| output.status.success())?;
     let mut paths: Vec<PathBuf> = output
         .stdout
         .split(|byte| *byte == 0)
@@ -156,7 +117,7 @@ async fn tracked(project: &Path) -> Result<Option<Vec<PathBuf>>> {
         .collect();
     paths.sort();
     paths.dedup();
-    Ok(Some(paths))
+    Some(paths)
 }
 
 fn walk(root: &Path) -> Result<Vec<PathBuf>> {
