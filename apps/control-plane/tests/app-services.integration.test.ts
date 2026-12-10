@@ -197,6 +197,16 @@ describe("App service connections", () => {
 
     expect((await services().reference(principal, target.id)).unwrap().skills).toEqual(skills);
     expect((await services().describe(principal, target.id)).unwrap().skills).toEqual(skills);
+
+    // Someone who does not manage the app sees its API but not its skills.
+    const member = {
+      ...principal,
+      id: "member-only",
+      application: { ...principal.application, admin: false },
+    };
+
+    expect((await services().reference(member, target.id)).unwrap().skills).toEqual([]);
+    expect((await services().describe(member, target.id)).unwrap()).not.toHaveProperty("skills");
   });
 
   it("describes deployed apps that the catalog omits by slug or ID", async () => {

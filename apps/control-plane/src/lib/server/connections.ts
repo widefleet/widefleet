@@ -71,18 +71,23 @@ const activeService = (
           ),
           artifactId: record.artifactId,
           documented: record.documentation !== null,
+          // Skills reach only people who may use the app. The control plane cannot
+          // evaluate the app's access groups, so it shows skills to those who manage it.
+          managed: (await readableApp(transaction, principal, record.app.id)).isOk(),
         });
       }),
     );
 
-    const { artifactId, documented, ...description } = described;
+    const { artifactId, documented, managed, ...description } = described;
 
     // Read outside the transaction: the artifact, its documentation and its skills never change.
     const documentation = documented
       ? yield* Result.await(readDocumentation(storage, description.appId, artifactId))
       : null;
 
-    const published = yield* Result.await(readSkills(storage, description.appId, artifactId));
+    const published = managed
+      ? yield* Result.await(readSkills(storage, description.appId, artifactId))
+      : null;
 
     return Result.ok({ ...description, documentation, skills: serviceSkills(published) });
   });
