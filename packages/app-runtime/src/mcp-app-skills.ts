@@ -176,9 +176,6 @@ export const mcpSkills = (
     return served && path !== undefined ? platform.files[path] : undefined;
   };
 
-  // A page lists the skills of this many apps, so each page reads a bounded number of objects.
-  const appsPerPage = 8;
-
   // The files of one of Widefleet's own skill folders, as its directory listing.
   const directory = (uri: string) => {
     const folder = /^skill:\/\/([a-z0-9-]+)\/?$/u.exec(uri)?.[1];
@@ -196,24 +193,10 @@ export const mcpSkills = (
   };
 
   const source: SkillSource = {
-    async list({ cursor }) {
-      const own = cursor === undefined ? (await platform.catalog()).entries : [];
+    async list() {
       const { hostnames: names } = await hostnames();
 
-      // The cursor names the last app listed, so apps added or removed meanwhile
-      // neither repeat nor skip one.
-      const after = cursor?.startsWith(">") ? cursor.slice(1) : undefined;
-
-      const page = names
-        .filter((name) => after === undefined || name.localeCompare(after, "en") > 0)
-        .slice(0, appsPerPage);
-
-      const last = page.at(-1);
-
-      return {
-        skills: [...own, ...(await appEntries(page))],
-        ...(last !== undefined && last !== names.at(-1) && { nextCursor: `>${last}` }),
-      };
+      return { skills: [...(await platform.catalog()).entries, ...(await appEntries(names))] };
     },
     get,
     async read(uri) {
