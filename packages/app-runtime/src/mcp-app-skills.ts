@@ -36,6 +36,10 @@ const catalogs = new Map<string, Promise<SkillCatalog | null>>();
 
 const maximumCatalogs = 64;
 
+// Apps one page of the skills tool lists: 16 skills each with descriptions of
+// up to 1 KiB stay well within one tool result.
+const toolAppsPerPage = 32;
+
 // Index reads one skills listing may take while the index is rebuilt.
 const rebuildSteps = 5;
 
@@ -316,7 +320,11 @@ export const mcpSkills = (
     extension: () => new SkillsExtension({ source }),
 
     // The skills tool, for every client.
-    async tool(input: { name?: string | undefined; uri?: string | undefined }) {
+    async tool(input: {
+      name?: string | undefined;
+      uri?: string | undefined;
+      cursor?: string | undefined;
+    }) {
       if (input.uri !== undefined) {
         const content = await read(input.uri);
 
@@ -350,16 +358,26 @@ export const mcpSkills = (
         return { ...summary(skill), content: (await read(skill.uri)) ?? "" };
       }
 
+      // Pages of apps, so a listing of many apps stays within one tool result.
       const { complete, hostnames: names } = await hostnames();
-      const permitted = (await Promise.all(names.map(app))).flatMap((entry) => entry ?? []);
+      const after = input.cursor;
+
+      const page = names
+        .filter((name) => after === undefined || name.localeCompare(after, "en") > 0)
+        .slice(0, toolAppsPerPage);
+
+      const permitted = (await Promise.all(page.map(app))).flatMap((entry) => entry ?? []);
+      const last = page.at(-1);
 
       return {
         // false while the service list is being rebuilt; list again to include the remaining apps.
         complete,
-        skills: own.map((skill) => listed(skill)),
+        ...(after === undefined && { skills: own.map((skill) => listed(skill)) }),
         appSkills: permitted.flatMap((entry) =>
           entry.catalog.entries.map((skill) => listed(skill, entry.hostname)),
         ),
+        // Pass as cursor to list the following apps; null after the last.
+        cursor: last !== undefined && last !== names.at(-1) ? last : null,
       };
     },
   };

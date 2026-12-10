@@ -169,7 +169,11 @@ export const searchMcpMethods = async (
     request.offset === 0 && request.hostname !== undefined && !request.query.trim()
       ? (
           (await permittedAppSkills(environment, claims, request.hostname))?.catalog.entries ?? []
-        ).map((skill) => ({ hostname: request.hostname ?? "", name: skill.frontmatter.name }))
+        ).map((skill) => ({
+          hostname: request.hostname ?? "",
+          name: skill.frontmatter.name,
+          description: skill.frontmatter.description,
+        }))
       : skills;
 
   for (const candidate of candidates) {
@@ -185,7 +189,12 @@ export const searchMcpMethods = async (
       checked.set(candidate.hostname, served);
     }
 
-    const skill = (await served).find((entry) => entry.frontmatter.name === candidate.name);
+    // A skill whose description changed since the index read it may no longer match the query.
+    const skill = (await served).find(
+      (entry) =>
+        entry.frontmatter.name === candidate.name &&
+        entry.frontmatter.description === candidate.description,
+    );
 
     if (skill)
       verified.push({
