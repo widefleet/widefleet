@@ -40,10 +40,10 @@
 <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_15rem]">
   <aside class="space-y-8 text-sm lg:order-last" aria-label="API details">
     <dl class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-3 text-xs lg:grid-cols-1">
-      <div class="contents lg:block">
-        <dt class="text-muted-foreground lg:mb-1.5">Entrypoints</dt>
-        <dd class="font-mono wrap-anywhere">{service.entrypoints.join(", ")}</dd>
-      </div>
+      {#if service.entrypoints.length}<div class="contents lg:block">
+          <dt class="text-muted-foreground lg:mb-1.5">Entrypoints</dt>
+          <dd class="font-mono wrap-anywhere">{service.entrypoints.join(", ")}</dd>
+        </div>{/if}
       <div class="contents lg:block">
         <dt class="text-muted-foreground lg:mb-1.5">Deployment</dt>
         <dd class="truncate font-mono" title={service.deploymentId}>
@@ -75,11 +75,11 @@
       </nav>{/if}
   </aside>
   <div class="min-w-0">
-    {#if service.entrypoints.length && service.skills.length}
+    {#if service.skills.length}
       <section id="skills" aria-labelledby="skills-heading" class="mb-12 scroll-mt-6">
         <h2 id="skills-heading" class="text-lg font-semibold">Skills</h2>
         <p class="text-muted-foreground mt-1 mb-3 text-sm">
-          What agents read about using this API.
+          What agents read before they use this app.
         </p>
         <ul class="divide-y border-y">
           {#each service.skills as skill (skill.name)}
