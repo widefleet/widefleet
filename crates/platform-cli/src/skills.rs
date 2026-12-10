@@ -116,7 +116,20 @@ async fn tracked(project: &Path) -> Result<Option<Vec<PathBuf>>> {
     .await
     {
         Ok(output) => output,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        // Without Git, only a project outside a repository can be walked.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return if project
+                .ancestors()
+                .any(|directory| directory.join(".git").exists())
+            {
+                Err(Error::invalid(
+                    "Install Git to deploy skills from a Git repository, so files it ignores stay out"
+                        .into(),
+                ))
+            } else {
+                Ok(None)
+            };
+        }
         Err(error) => return Err(error.into()),
     };
     if !output.status.success() {
