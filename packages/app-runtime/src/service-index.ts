@@ -95,12 +95,13 @@ const indexedState = async (
   if (!app || app.appId !== route.appId || app.organizationId !== route.organizationId) return null;
   const entrypoints = app.metadata.entrypoints ?? [];
 
-  if (!entrypoints.length) return null;
-
   const [documentation, skills] = await Promise.all([
-    readServiceDocumentation(environment, app),
+    entrypoints.length ? readServiceDocumentation(environment, app) : null,
     readAppSkills(environment, app),
   ]);
+
+  // An app without entrypoints is indexed for the skills it holds.
+  if (!entrypoints.length && !skills?.skills.length) return null;
 
   return indexedService.parse({
     appId: app.appId,

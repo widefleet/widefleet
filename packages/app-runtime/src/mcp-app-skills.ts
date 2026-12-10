@@ -4,7 +4,7 @@ import {
   type Skill,
   type SkillSource,
 } from "@modelcontextprotocol/server/ext/skills";
-import { hasAppAccess, userConnectionEntrypoint, type mcpClaims } from "@platform/contracts";
+import { hasAppAccess, type mcpClaims } from "@platform/contracts";
 import type { z } from "zod";
 import { readAppSkills } from "./catalog.ts";
 import { servingApp } from "./hosts.ts";
@@ -60,14 +60,7 @@ export const permittedAppSkills = async (
     organizationId: route.organizationId,
   });
 
-  // Skills explain an app's API, so only apps with service entrypoints publish them.
-  if (
-    !app ||
-    app.appId !== route.appId ||
-    app.organizationId !== route.organizationId ||
-    !app.metadata.entrypoints?.some((entrypoint) => entrypoint !== userConnectionEntrypoint)
-  )
-    return null;
+  if (!app || app.appId !== route.appId || app.organizationId !== route.organizationId) return null;
 
   const skills = await readAppSkills(environment, app);
 

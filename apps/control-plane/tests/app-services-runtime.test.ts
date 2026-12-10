@@ -1399,6 +1399,30 @@ export default { async fetch(request, env, ctx) {
       expect((await parsed(skillList, rpc("skills", {}, outsider))).appSkills).toEqual([]);
       expect(await send("resources/read", { uri: appSkillUri }, outsider)).toHaveProperty("error");
 
+      // An app without entrypoints, which only holds skills, serves them as well.
+      await publish(
+        targetId,
+        target("v1"),
+        "v1",
+        { metadata: { ...snapshot(targetId, target("v1")).metadata, entrypoints: [] } },
+        {},
+        undefined,
+        {
+          format: 1,
+          skills: [
+            { name: "count-stock", description: "Counts warehouse stock from inventory records." },
+          ],
+          files: { "count-stock/SKILL.md": appSkillText },
+        },
+      );
+      await setup();
+      expect(
+        (await parsed(skillMatches, rpc("search", { query: "count warehouse stock" }))).skills,
+      ).toMatchObject([{ uri: appSkillUri }]);
+      expect(await parsed(z.json(), rpc("skills", { uri: appSkillUri }))).toMatchObject({
+        content: appSkillText,
+      });
+
       // A version without skills takes them away.
       await publish(targetId, target("v1"), "v1", {}, {}, docs);
       await setup();
