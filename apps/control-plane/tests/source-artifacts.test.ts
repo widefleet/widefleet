@@ -123,4 +123,20 @@ describe("Artifacts source backend", () => {
     await source.remove("id");
     expect(binding.delete).toHaveBeenCalledTimes(2);
   });
+
+  it("accepts only an HTTPS origin on the default port as the installation's Git origin", () => {
+    const { binding } = fixture();
+
+    expect(
+      createArtifactsSource(binding, { gitOrigin: "https://git.example.test" }).gitOrigin,
+    ).toBe("https://git.example.test");
+
+    for (const gitOrigin of [
+      "http://git.example.test",
+      "https://git.example.test:8443",
+      "https://git.example.test/git",
+      "https://user:secret@git.example.test",
+    ])
+      expect(() => createArtifactsSource(binding, { gitOrigin })).toThrow("HTTPS origin");
+  });
 });

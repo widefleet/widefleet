@@ -93,6 +93,10 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
     let sourcePreview = false;
     let preparationFailure = false;
     let preparations = 0;
+    const gitAddresses: unknown[] = [];
+    const credentialAddresses: unknown[] = [];
+    // Like a control plane from before the installation's Git address.
+    let ignoreGitUrl = false;
     let sourceTarget = { supported: false, branch: "main", preview: false };
     const checkedTargets: z.infer<typeof contract.sourceDeployTargetInput>[] = [];
     let expireSourceLookup = false;
@@ -153,10 +157,28 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         return;
       }
 
+      if (/\/source(\/prepare)?$/.test(request.url ?? ""))
+        gitAddresses.push(request.headers[contract.gitAddressHeader]);
+
       if (request.method === "POST" && request.url?.endsWith("-credential")) {
+        // Like the control plane, which checks the address and returns it.
+        const backend = "https://backend.example.test/apps/source.git";
+        const requested = request.headers[contract.gitUrlHeader];
+        credentialAddresses.push(requested);
+
+        const url = ignoreGitUrl ? backend : String(requested ?? backend);
+
+        if (![backend, "https://git.example.test/apps/source.git"].includes(url)) {
+          response
+            .writeHead(400)
+            .end(JSON.stringify({ message: "This Git address is not the app's repository" }));
+
+          return;
+        }
+
         response.end(
           JSON.stringify({
-            url: "https://git.example.test/apps/source.git",
+            url,
             username: "x",
             password: "synthetic-git-password",
             expiresAt: "2027-01-01T00:00:00.000Z",
@@ -987,6 +1009,107 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       }
     });
 
+    it("saves source to the given address, whatever addresses the checkout's remotes have", async () => {
+      const project = join(state, "project with spaces");
+      const repository = join(state, "given-source.git");
+      const earlier = join(state, "earlier-source.git");
+      const current = "https://git.example.test/apps/source.git";
+
+      // An earlier address of the repository and a mirror with its path.
+      const remotes = {
+        widefleet: "https://backend.example.test/apps/source.git",
+        mirror: "https://mirror.example.test/apps/source.git",
+      };
+
+      sourceTarget = { supported: true, branch: "main", preview: false };
+      sourceRepository = { url: current, branch: "main", commit: null };
+      await execute("git", ["init", "--bare", repository]);
+      await execute("git", ["init", "--bare", earlier]);
+      await execute("git", ["init", "--initial-branch=main", project]);
+
+      for (const [name, url] of Object.entries(remotes))
+        await execute("git", ["-C", project, "remote", "add", name, url]);
+
+      vi.stubEnv("GIT_CONFIG_COUNT", "3");
+      vi.stubEnv("GIT_CONFIG_KEY_0", `url.${pathToFileURL(repository).href}.insteadOf`);
+      vi.stubEnv("GIT_CONFIG_VALUE_0", current);
+      vi.stubEnv("GIT_CONFIG_KEY_1", `url.${pathToFileURL(earlier).href}.insteadOf`);
+      vi.stubEnv("GIT_CONFIG_VALUE_1", remotes.widefleet);
+      vi.stubEnv("GIT_CONFIG_KEY_2", `url.${pathToFileURL(earlier).href}.insteadOf`);
+      vi.stubEnv("GIT_CONFIG_VALUE_2", remotes.mirror);
+      gitAddresses.length = 0;
+      credentialAddresses.length = 0;
+
+      try {
+        const { source: saved } = z
+          .object({ source: contract.sourceRevision })
+          .parse(JSON.parse((await cli("--no-wait", "--json")).stdout));
+
+        expect(
+          (await execute("git", ["--git-dir", repository, "rev-parse", "main"])).stdout.trim(),
+        ).toBe(saved.commit);
+        expect((await execute("git", ["--git-dir", earlier, "branch"])).stdout).toBe("");
+        expect(gitAddresses).toEqual(["installation"]);
+        expect(credentialAddresses).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(join(project, ".git"), { recursive: true, force: true });
+        await rm(repository, { recursive: true, force: true });
+        await rm(earlier, { recursive: true, force: true });
+      }
+    });
+
+    it("connects new remotes to the given address and keeps earlier ones", async () => {
+      const project = join(state, "project with spaces");
+      const earlier = "https://backend.example.test/apps/source.git";
+      const current = "https://git.example.test/apps/source.git";
+      sourceRepository = { url: current, branch: "main", commit: null };
+
+      const connect = (remote: string) =>
+        execute(
+          join(state, "installation", executableName),
+          [
+            "source",
+            "connect",
+            "--app",
+            app.id,
+            "--config",
+            join(project, "wrangler.jsonc"),
+            "--remote",
+            remote,
+          ],
+          { env: { ...process.env, PLATFORM_URL: origin, PLATFORM_ACCESS_TOKEN: accessToken } },
+        );
+
+      const git = async (...args: string[]) =>
+        (await execute("git", ["-C", project, ...args])).stdout.trim();
+
+      try {
+        await execute("git", ["init", "--initial-branch=main", project]);
+        await git("remote", "add", "existing", earlier);
+        await git("remote", "add", "foreign", "https://backend.example.test/apps/other.git");
+        await git("remote", "add", "mirror", "https://mirror.example.test/apps/source.git");
+
+        // The control plane confirms the earlier address.
+        expect(JSON.parse((await connect("existing")).stdout)).toMatchObject({ url: earlier });
+        expect(await git("remote", "get-url", "existing")).toBe(earlier);
+        expect(await git("config", "--get", `credential.${earlier}.helper`)).toContain(
+          `--repository-url '${earlier}'`,
+        );
+
+        expect(JSON.parse((await connect("widefleet")).stdout)).toMatchObject({ url: current });
+        expect(await git("remote", "get-url", "widefleet")).toBe(current);
+        expect(await git("config", "--get", `credential.${current}.helper`)).toContain(
+          `--repository-url '${current}'`,
+        );
+
+        await expect(connect("foreign")).rejects.toThrow("Remote foreign already points elsewhere");
+        await expect(connect("mirror")).rejects.toThrow("Remote mirror already points elsewhere");
+      } finally {
+        await rm(join(project, ".git"), { recursive: true, force: true });
+      }
+    });
+
     it("does not require branch confirmation without source storage or with --no-source", async () => {
       const project = join(state, "project with spaces");
       await execute("git", ["init", "--initial-branch=feature", project]);
@@ -1009,7 +1132,12 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
     });
 
     it("issues Git credentials only for the configured repository and respects read-only scope", async () => {
-      const credential = async (input: string, extra: string[] = [], operation = "get") => {
+      const credential = async (
+        input: string,
+        extra: string[] = [],
+        operation = "get",
+        repository = "https://git.example.test/apps/source.git",
+      ) => {
         const result = executeCli(
           join(state, "installation", executableName),
           [
@@ -1018,7 +1146,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
             "--app",
             app.id,
             "--repository-url",
-            "https://git.example.test/apps/source.git",
+            repository,
             ...extra,
             operation,
           ],
@@ -1058,6 +1186,41 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       expect((await credential(input, [], "store")).stdout).toBe("");
       expect((await credential(input, [], "erase")).stdout).toBe("");
       expect(requests).toEqual([]);
+
+      // An earlier address of the repository gets a credential for that address.
+      expect(
+        (
+          await credential(
+            "protocol=https\nhost=backend.example.test\npath=apps/source.git\n\n",
+            [],
+            "get",
+            "https://backend.example.test/apps/source.git",
+          )
+        ).stdout,
+      ).toBe("username=x\npassword=synthetic-git-password\n\n");
+
+      // A rolled back control plane names the backend's address of the same
+      // repository, whose credential works at the installation's address too.
+      ignoreGitUrl = true;
+
+      try {
+        expect((await credential(input)).stdout).toBe(
+          "username=x\npassword=synthetic-git-password\n\n",
+        );
+      } finally {
+        ignoreGitUrl = false;
+      }
+
+      // The control plane refuses another repository's address.
+      const other = "https://git.example.test/apps/other.git";
+      await expect(
+        credential(
+          "protocol=https\nhost=git.example.test\npath=apps/other.git\n\n",
+          [],
+          "get",
+          other,
+        ),
+      ).rejects.toMatchObject({ stdout: "" });
     });
 
     it.each([

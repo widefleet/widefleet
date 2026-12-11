@@ -9,7 +9,7 @@
 // of the build image, for agents that edit a project without a computer. That
 // container reaches only the npm registry and receives no credentials.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import { sourceCredential } from "@platform/contracts";
+import { gitUrlHeader, sourceCredential } from "@platform/contracts";
 import { dependencyFileLimits, type dependencyFiles } from "@platform/contracts";
 import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import {
@@ -128,10 +128,40 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
       if (request.method === "PUT" && url.pathname.endsWith("/worker"))
         headers.set("idempotency-key", build);
 
-      return fetch(new Request(request, { headers }), { redirect: "manual" });
+      const response = await fetch(new Request(request, { headers }), { redirect: "manual" });
+
+      if (response.ok && url.pathname.endsWith("/source/prepare"))
+        return this.#preparedAtBuildAddress(response);
+
+      return response;
     }
 
     return denied(request);
+  }
+
+  /**
+   * `widefleet deploy` saves source to the address the build cloned from, which
+   * it keeps when the installation changes its Git address during the build.
+   */
+  async #preparedAtBuildAddress(response: Response) {
+    const { repository } = this.ctx.props;
+
+    // Only the address changes; other fields pass as the control plane sent them.
+    const prepared = z
+      .looseObject({ repository: z.looseObject({ url: z.url() }).nullable() })
+      .parse(await response.json());
+
+    if (
+      prepared.repository &&
+      new URL(prepared.repository.url).pathname === new URL(repository).pathname
+    )
+      prepared.repository.url = repository;
+
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+
+    return new Response(JSON.stringify(prepared), { status: response.status, headers });
   }
 
   /**
@@ -150,6 +180,8 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
           authorization: platform.authorization,
           "x-widefleet-organization": platform.organizationId,
           "content-type": "application/json",
+          // The credential is for exactly the address this build clones from.
+          [gitUrlHeader]: repository,
         },
         body: "{}",
       },
@@ -159,7 +191,9 @@ export class Outbound extends WorkerEntrypoint<Env, OutboundProps> {
 
     const credential = sourceCredential.parse(await response.json());
 
-    if (credential.url !== repository)
+    // A rolled back control plane may name another address of the repository;
+    // repository credentials work at every origin serving its path.
+    if (new URL(credential.url).pathname !== new URL(repository).pathname)
       throw new Error("The repository credential is for another repository");
 
     return `Basic ${btoa(`${credential.username}:${credential.password}`)}`;

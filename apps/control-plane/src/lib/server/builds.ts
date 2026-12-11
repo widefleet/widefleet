@@ -26,7 +26,7 @@ import type { SecretEncryption } from "./secret-encryption.ts";
 import type { BuildPolicy } from "./runtime-extension.ts";
 import type { SignIn } from "./sso-policy.ts";
 import { appBuilds, apps, artifacts, deployments } from "./schema.ts";
-import { sourceOperation, type SourceBackend } from "./source-backend.ts";
+import { installationUrl, sourceOperation, type SourceBackend } from "./source-backend.ts";
 import { readOnly, transact } from "./transactions.ts";
 
 /** The longest a build runs, in seconds; a build policy admits at most this. */
@@ -467,7 +467,8 @@ export const executeBuild = async (
       organizationId: actor.application.organizationId,
       token: await createBuildToken(services.encryption, id),
     },
-    repository: { url: repository.url },
+    // Builds clone from the address people see, so their logs show it too.
+    repository: { url: installationUrl(source, repository.url) },
     source: contract.sourceRevision.parse({
       commit: build.commit,
       branch: build.branch,

@@ -219,6 +219,54 @@ describe("App source repositories", () => {
     expect(backend.remove).not.toHaveBeenCalled();
   });
 
+  it("gives the installation's Git address on request and checks the address of credentials", async () => {
+    const own = createAppSource(environment.database.db, {
+      ...backend,
+      gitOrigin: "https://git.widefleet.test",
+    });
+
+    const app = await create();
+
+    const preview = (
+      await service.create(creator, {
+        slug: "source-app-review",
+        displayName: "Review",
+        parentId: app.id,
+        previewBranch: "review",
+      })
+    ).unwrap();
+
+    const installation = `https://git.widefleet.test/apps/${app.id}.git`;
+
+    // Clients that do not ask keep the Git backend's address.
+    expect((await own.prepare(creator, app.id)).unwrap().repository?.url).toBe(url(app.id));
+    expect((await own.prepare(creator, app.id, "installation")).unwrap().repository?.url).toBe(
+      installation,
+    );
+    expect((await own.read(creator, preview.id, "installation")).unwrap().repository?.url).toBe(
+      installation,
+    );
+    expect((await own.credential(creator, app.id, "read")).unwrap().url).toBe(url(app.id));
+
+    // Each address of the repository, also through a preview, gets a credential for it.
+    for (const address of [url(app.id), installation])
+      for (const id of [app.id, preview.id])
+        expect((await own.credential(creator, id, "write", address)).unwrap().url).toBe(address);
+
+    for (const address of [
+      `https://git.widefleet.test/apps/${preview.id}.git`,
+      `https://elsewhere.test/apps/${app.id}.git`,
+    ])
+      expect(await own.credential(creator, app.id, "write", address)).toMatchObject({
+        error: { code: "BAD_REQUEST" },
+      });
+
+    // Without its own origin, an installation knows only the backend's address.
+    expect(await source.credential(creator, app.id, "write", installation)).toMatchObject({
+      error: { code: "BAD_REQUEST" },
+    });
+  });
+
   it("keeps the main branch and preview assignment fixed during preparation", async () => {
     const app = await create();
 
