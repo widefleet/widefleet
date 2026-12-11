@@ -859,3 +859,105 @@ test("keeps an open tab on its organization after another tab switches", async (
     await context.close();
   }
 });
+
+test("shows an uploaded organization logo in the organization menu", async ({ browser }) => {
+  const { alpha, context } = await organizationSession(browser);
+
+  try {
+    const page = await context.newPage();
+    await page.goto(`/${alpha}/settings/general`);
+    await page.waitForLoadState("networkidle");
+    const trigger = page.getByRole("link", { name: "Choose organization: Alpha" });
+    await expect(trigger.locator("img")).toHaveCount(0);
+
+    // A wide SVG becomes a square raster image before it leaves the browser.
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "logo.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#c8102e"/></svg>',
+      ),
+    });
+    await expect(trigger.locator("img")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Change logo" })).toBeVisible();
+
+    const storedLogo = async () => {
+      const [record] = await environment.database.db
+        .select({ logo: organization.logo })
+        .from(organization)
+        .where(eq(organization.id, alpha));
+
+      return record?.logo ?? null;
+    };
+
+    // The new logo shows before the server confirms it.
+    await expect
+      .poll(storedLogo)
+      .toMatch(new RegExp(`^/organizations/${alpha}/logo\\?v=[0-9a-f]{16}$`));
+    const stored = { logo: await storedLogo() };
+    const logo = await context.request.get(stored?.logo ?? "");
+    expect(logo.headers()["content-type"]).toBe("image/png");
+
+    const unchanged = await context.request.get(stored?.logo ?? "", {
+      headers: { "if-none-match": logo.headers()["etag"] ?? "" },
+    });
+
+    expect(unchanged.status()).toBe(304);
+
+    // The logo shows after a reload and in the menu entry of every organization it belongs to.
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(trigger.locator("img")).toHaveAttribute("src", stored?.logo ?? "");
+    await trigger.click();
+    await expect(page.getByRole("menuitem", { name: /Alpha/ }).locator("img")).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /Beta/ }).locator("img")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // The organization chooser shows it too.
+    await page.goto("/organizations");
+    await expect(
+      page.getByRole("link", { name: /Alpha/ }).locator(`img[src="${stored?.logo ?? ""}"]`),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: /Beta/ }).locator("img")).toHaveCount(0);
+    await page.goBack();
+    await page.waitForLoadState("networkidle");
+
+    // Only members read it.
+    const outsider = environment.users.createUser({
+      name: "Outsider",
+      email: `outsider-${crypto.randomUUID()}@example.test`,
+    });
+
+    await environment.users.saveUser(outsider);
+    const outsiderLogin = await environment.users.login({ userId: outsider.id });
+
+    const denied = await fetch(`${environment.configuration.PLATFORM_URL}${stored?.logo ?? ""}`, {
+      headers: {
+        cookie: outsiderLogin.cookies.map(({ name, value }) => `${name}=${value}`).join("; "),
+      },
+    });
+
+    expect(denied.status).toBe(404);
+
+    await page.getByRole("button", { name: "Remove logo" }).click();
+    await expect(trigger.locator("img")).toHaveCount(0);
+    await expect(trigger.getByText("A", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Upload logo" })).toBeVisible();
+    await expect.poll(storedLogo).toBeNull();
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(trigger.locator("img")).toHaveCount(0);
+    expect((await context.request.get(stored?.logo ?? "")).status()).toBe(404);
+
+    const remaining = await storage.send(
+      new ListObjectsV2Command({
+        Bucket: environment.environment.S3_BUCKET,
+        Prefix: `organizations/${alpha}/logo/`,
+      }),
+    );
+
+    expect(remaining.KeyCount).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
