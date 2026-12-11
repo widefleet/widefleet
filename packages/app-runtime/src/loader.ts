@@ -265,7 +265,14 @@ const dispatchApp = async (
   // Widefleet owns this path on every app host, before the app's assets and redirects.
   if (url.pathname.startsWith(accountConnectionPath))
     return authenticated
-      ? connectAccount(request, environment, context, app, authenticated.caller)
+      ? connectAccount(
+          request,
+          environment,
+          context,
+          app,
+          authenticated.caller,
+          authenticated.frameAncestors,
+        )
       : new Response(null, { status: 404 });
 
   // Questions from services the app calls as the person appear on the app's open pages.
