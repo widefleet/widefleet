@@ -47,6 +47,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   return response;
 };
 
+// The error page shows the request ID, which finds the server's report in the logs.
 export const handleError: HandleServerError = ({ kind, error: cause, event }) => {
-  if (kind === "unknown" || cause.status >= 500) captureError(cause, event);
+  if (kind !== "unknown" && cause.status < 500) return;
+  captureError(cause, event);
+
+  return { reference: event.locals.requestId };
 };
