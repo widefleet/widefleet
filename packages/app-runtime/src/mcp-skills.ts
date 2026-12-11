@@ -9,6 +9,7 @@ export const mcpInstructions = [
   "Search also returns skills that apps publish about using their methods; read a matching skill with the skills tool before calling the app.",
   "Apps are built and deployed with the Widefleet CLI in your shell.",
   "If the CLI has no session, run the command that cli_login returns instead of asking the user to sign in.",
+  "If an app or preview in a browser you control shows a sign-in page, open the link that browser_login returns instead of asking the user to sign in.",
   "Follow the CLI workflow at https://widefleet.com/SKILL.md to build, change or deploy an app.",
   "Before writing an app's code, read the apps and connections skills",
   "(the skills tool, or skill://apps/SKILL.md and skill://connections/SKILL.md).",
