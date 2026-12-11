@@ -432,7 +432,7 @@ describe("Dataverse personal account app", () => {
       })
     ).text();
 
-    expect(sending).toContain("sends something to other people");
+    expect(sending).toContain("It can send something to other people.");
     expect(upstream.calls.filter(({ url }) => url.endsWith("$batch"))).toHaveLength(0);
 
     // A known action that only reads asks nothing.
