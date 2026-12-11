@@ -134,6 +134,11 @@ In the UI, open the caller's **Connections** tab, choose **Browse app APIs** and
 then **Connect** beside the provider. Select the API entrypoint, enter a binding
 name and choose **Connect API**.
 
+Agents on Widefleet's MCP server connect it with the `bind` method of Widefleet's
+own service, which `search` finds. Pass the caller's ID as `appId`, the binding
+name as `binding`, and the provider's `appId` and `entrypoint`, as `search` returns
+them for its methods, as `app` and `entrypoint`. `findApp` returns the caller's ID.
+
 Generate the binding's types from the provider's API documentation:
 
 ```sh

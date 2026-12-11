@@ -129,26 +129,4 @@ App telemetry currently covers HTTP console records and exceptions. RPC and Cron
 
 ## Connect to other apps
 
-Connect this app to an installed template, such as Gmail or Outlook, or to another app's API, and call its methods directly, for example `env.GMAIL.messagesList(...)`. After the first deploy, the app's owner or a collaborator connects it from this project. `widefleet services` lists each app's entrypoints:
-
-```sh
-widefleet connect gmail --as GMAIL --entrypoint default
-widefleet services types gmail --as GMAIL --entrypoint default --output src/gmail.d.ts
-widefleet connections
-```
-
-Declare the binding in another file, such as `src/bindings.d.ts`:
-
-```ts
-import type { GMAIL } from "./gmail.d.ts";
-
-declare global {
-  namespace Cloudflare {
-    interface Env {
-      GMAIL: GMAIL;
-    }
-  }
-}
-```
-
-Agents on Widefleet's MCP server use the `bind` method of Widefleet's own service. An explicit `--app NAME` selects another app. Previews start without connections; code rollback keeps the current ones. See [app services](https://widefleet.com/docs/guides/app-services#connect-a-caller).
+Connect this app to an installed template, such as Gmail or Outlook, or to another app's API, and call its methods directly from server code, for example `env.GMAIL.messagesList(...)`. After the first deploy, the app's owner or a collaborator connects it with `widefleet connect`; agents on Widefleet's MCP server use the `bind` method of Widefleet's own service. See [Connect a caller](https://widefleet.com/docs/guides/app-services#connect-a-caller).
