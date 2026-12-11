@@ -42,7 +42,7 @@ After the first deploy, set one sentence with `widefleet catalog describe APP_UU
 
 External destinations require platform grants. Inspect `widefleet network` before assuming an API is reachable. An authorized owner/admin can use `widefleet network allow https://api.example.com`; add `--browser` only for browser access. Use the normal login with `network:manage` when changing grants. Network state is separate from Wrangler configuration and survives code rollback.
 CSP allows same-origin worker scripts when enabled by an organization administrator and blocks frames and objects; do not bypass platform controls in app code.
-Inspect `widefleet connector bindings` for granted IT connectors. Call their native RPC methods, such as `env.ERP.listCustomers()`, using the interface supplied by IT. There is no connection initialization or generic invocation API.
+To use another app, such as an installed template for Gmail or Outlook or a company system, connect this app to it. The app's owner or a collaborator connects it: with the CLI, `widefleet connect gmail --as GMAIL`, then `widefleet services types gmail --as GMAIL --output src/gmail.d.ts` for its types; over Widefleet's MCP tools, the `bind` method of Widefleet's own service, which `search` finds; `describe` shows the other app's methods. Call the binding's methods directly from server code while handling the person's request, such as `env.GMAIL.messagesList(...)`; there is no generic invocation API. Widefleet's `connections` skill explains the results these calls return. See https://widefleet.com/docs/guides/app-services.md#connect-a-caller.
 
 ## Error reporting
 
