@@ -127,6 +127,6 @@ The command resolves `name` in `wrangler.jsonc` using read-only access. An expli
 
 App telemetry currently covers HTTP console records and exceptions. RPC and Cron logs and native distributed traces are not available through this channel. Tail delivery has no persistent retry queue.
 
-## IT connector bindings
+## Connect to other apps
 
-After IT grants a connector, call its native RPC methods directly, for example `env.ERP.listCustomers()`. IT supplies the connector's TypeScript interface. Use the normal CLI login and `widefleet connector bind erp --as ERP` from this app project (administrator permission required); `widefleet connector bindings` shows the current mapping and activation state. An explicit `--app NAME` selects another app. Configure grants separately for previews; code rollback retains the current grants. Connector code and its optional Durable Objects are deployed separately with `widefleet connector deploy`.
+Connect this app to an installed template, such as Gmail or Outlook, or to another app's API, and call its methods directly from server code, for example `env.GMAIL.messagesList(...)`. After the first deploy, the app's owner or a collaborator connects it with `widefleet connect`; agents on Widefleet's MCP server use the `bind` method of Widefleet's own service. See [Connect a caller](https://widefleet.com/docs/guides/app-services#connect-a-caller).
