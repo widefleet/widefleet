@@ -258,9 +258,10 @@ const result = await env.OFFERS.send(offerId);
 ```
 
 Without an answer, the method is called with the questions cancelled
-(`action: "cancel"`). In a [Workflow](/guides/workflows#work-for-the-person-who-started-it),
-a question nobody could answer returns `{ status: "approval_required" }` to the
-calling app instead.
+(`action: "cancel"`). In a
+[Workflow instance that works for a person](/guides/workflows#work-for-the-person-who-started-it),
+a question nobody answered returns `{ status: "approval_required" }` to the calling
+app instead.
 
 Widefleet keeps `requestState` private to the service. Answers reach only the same
 method with the same arguments, for the same caller, and accepted content matches

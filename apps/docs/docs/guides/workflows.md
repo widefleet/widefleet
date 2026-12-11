@@ -117,8 +117,13 @@ Its steps receive them in `this.ctx.props.caller`, and the
 call use that person's connected accounts, as the request did:
 
 ```ts
-export class Sort extends WorkflowEntrypoint<Environment, Parameters> {
-  async run(event: WorkflowEvent<Parameters>, step: WorkflowStep) {
+import type { MAIL } from "./mail.d.ts";
+
+type SortEnvironment = { MAIL: MAIL };
+type SortParameters = { ids: string[] };
+
+export class Sort extends WorkflowEntrypoint<SortEnvironment, SortParameters> {
+  async run(event: WorkflowEvent<SortParameters>, step: WorkflowStep) {
     const result = await step.do("archive", () => this.env.MAIL.archive(event.payload.ids));
 
     if (result.status === "approval_required") return { archived: false };
@@ -129,7 +134,7 @@ export class Sort extends WorkflowEntrypoint<Environment, Parameters> {
 ```
 
 When a change needs the person's approval, Widefleet asks on their open page of the
-app. If nobody can answer, the call returns `{ status: "approval_required" }`.
+app. If nobody answers in time, the call returns `{ status: "approval_required" }`.
 
 Instances from the `schedules` you declare, from the CLI, the API or the app detail page,
 and from another instance's steps work without a person. After 24 hours, calls from the
@@ -264,6 +269,6 @@ Supported operations are `step.do`, `step.sleep`, `step.sleepUntil` and `step.wa
 
 Short global `setTimeout` waits and `fetch` calls (including response body methods such as `json()` and `text()`) can run between steps while another branch waits for an event. They repeat on replay. Command delivery has a 60-second timeout; use durable steps for longer work. Put other asynchronous I/O, such as direct app service calls, Node APIs and manual stream reads, inside `step.do`, and use `step.sleep` for durable delays.
 
-Function-valued retry delays, step rollback handlers and rollback-on-termination are not supported. Unsupported options are rejected. Workflow facets and cross-app bindings are not part of this interface.
+Function-valued retry delays, step rollback handlers and rollback-on-termination are not supported. Unsupported options are rejected. Workflow facets and Workflow bindings to other apps are not part of this interface.
 
 Cloudflare's `@cloudflare/dynamic-workflows` helper cannot directly supply this transport on celld 0.6.2: dynamic Workflow entrypoint lookup and native step-object transport are unavailable. The platform preserves the supported app API with its own transport.
