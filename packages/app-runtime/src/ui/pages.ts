@@ -32,13 +32,22 @@ export type McpPage =
 // shortcut: no DNS lookup, so a public name pointing at a private address still passes; browsers' Private Network Access blocks most of those.
 export const usableLogo = (uri: string | undefined) => {
   if (!uri?.startsWith("https://") || uri.length > 2048) return undefined;
-  const { hostname } = new URL(uri);
+  // A trailing dot names the same host: "printer.local." is "printer.local".
+  const hostname = new URL(uri).hostname.replace(/\.$/, "");
 
   const internal =
     !hostname.includes(".") ||
     hostname.startsWith("[") ||
     /^[\d.]+$/.test(hostname) ||
-    /\.(local|localhost|internal|lan|home\.arpa)$/.test(hostname);
+    /(^|\.)(local|localhost|internal|lan|home\.arpa)$/.test(hostname);
 
   return internal ? undefined : uri;
 };
+
+/**
+ * The client's own logo, or else the touch icon of the host its metadata document came from,
+ * as PostHog does. Only that fallback is tied to the host; an explicit logo_uri can point anywhere.
+ */
+export const clientLogo = (logoUri: string | undefined, clientHost: string | undefined) =>
+  usableLogo(logoUri) ??
+  (clientHost ? usableLogo(`https://${clientHost}/apple-touch-icon.png`) : undefined);
