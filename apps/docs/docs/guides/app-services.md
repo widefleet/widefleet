@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-04
+lastModified: 2026-12-12
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
@@ -288,8 +288,13 @@ retain their selected code and secret snapshot. A caller does not need to be
 redeployed after a provider update. Code rollback preserves current connection
 grants and desired secrets. Previews start without inherited connections or secrets.
 
-Widefleet rejects cross-organization grants and connection cycles. Disconnect
-consumers and wait for activation before removing an entrypoint or deleting its app:
+Two apps can connect to each other, for example to show each other's records,
+but an app cannot connect to itself. A call that passes through more than eight
+connected apps fails, so apps that keep calling each other stop. This limit requires
+app runtime 0.7.25 or newer: [update the runtime](/reference/runtime) before
+connecting two apps to each other. Widefleet rejects cross-organization grants.
+Disconnect consumers and wait for activation before removing an entrypoint or
+deleting its app:
 
 ```sh
 widefleet disconnect INVENTORY
