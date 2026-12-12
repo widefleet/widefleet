@@ -1,4 +1,4 @@
-import { resolveAppService, checkServiceCycle } from "./app-services.ts";
+import { resolveAppService } from "./app-services.ts";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, inArray, or } from "drizzle-orm";
@@ -78,8 +78,9 @@ export const validateCapabilityChange = async (
   const grants = contract.capabilityGrants.parse(app.capabilities);
 
   if (grant?.app) {
+    if (grant.app === app.id)
+      throw new InvalidOperation({ code: "CONFLICT", message: "An app cannot connect to itself" });
     await resolveAppService(transaction, app.organizationId, grant);
-    await checkServiceCycle(transaction, app.organizationId, app.id, grant.app);
     grants[name] = { app: grant.app, entrypoint: grant.entrypoint };
   } else delete grants[name];
 

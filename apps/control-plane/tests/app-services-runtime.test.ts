@@ -3061,6 +3061,45 @@ export default { async fetch(request, env, ctx) {
         marker: "private-field",
       });
     });
+    it("lets connected apps call each other and stops the calls after eight hops", async () => {
+      const metadata = { ...snapshot(relayId, identityRelay).metadata, entrypoints: ["Relay"] };
+
+      const hop = `import {WorkerEntrypoint} from 'cloudflare:workers';
+export class Relay extends WorkerEntrypoint {
+  async hop(count) { try { return await this.env.NEXT.hop(count + 1); } catch (error) { return {count, error: error.message}; } }
+}`;
+
+      const next = (app: string) => ({
+        NEXT: {
+          organizationId: "widefleet",
+          app,
+          hostname: `${app}.apps.example.test`,
+          entrypoint: "Relay",
+        },
+      });
+
+      await publish(relayId, hop, "v1", { metadata, capabilities: next(identityTargetId) });
+      await publish(identityTargetId, hop, "v1", { metadata, capabilities: next(relayId) });
+      await publish(
+        identitySourceId,
+        `export default {async fetch(request, env) { return Response.json(await env.NEXT.hop(1)); }};`,
+        "v1",
+        {
+          metadata: { ...metadata, web: true, entrypoints: ["default"] },
+          capabilities: next(relayId),
+        },
+      );
+
+      const response = await request("/identity/hop");
+      expect(response.status, await response.clone().text()).toBe(200);
+
+      const result = z
+        .object({ count: z.number(), error: z.string() })
+        .parse(await response.json());
+
+      expect(result.count).toBe(8);
+      expect(result.error).toContain("nested more than 8 deep");
+    });
     it("names a missing entrypoint when the app starts and keeps other exported values", async () => {
       const metadata = snapshot(relayId, identityRelay).metadata;
       // A plain exported value next to the API keeps working, as before.
