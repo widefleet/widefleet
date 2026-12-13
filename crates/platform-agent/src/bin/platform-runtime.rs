@@ -6,8 +6,19 @@ use serde::Deserialize;
 use serde_json::json;
 use std::{os::unix::process::CommandExt, path::PathBuf};
 
+#[path = "platform-runtime/migrate.rs"]
+mod migrate;
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Import a stopped celld installation from the configured object store.
+    Migrate,
+}
+
 #[derive(Parser)]
 struct Options {
+    #[command(subcommand)]
+    command: Option<Action>,
     #[arg(
         long,
         env = "PLATFORM_RUNTIME_CONFIGURATION",
@@ -73,7 +84,12 @@ async fn main() -> Result<()> {
     let prefix = format!("organizations/{}", installation.organization_id);
     let current = format!("{prefix}/{}", workerd::CURRENT);
     let installed = read(store.as_ref(), current.clone()).await?;
-    if installed.is_none()
+    let migrating = options.command.is_some();
+    if migrating && installed.is_some() {
+        return Err(Error::invalid("A workerd deployment already exists".into()));
+    }
+    if !migrating
+        && installed.is_none()
         && read(store.as_ref(), format!("{prefix}/deploy/current.json"))
             .await?
             .is_some()
@@ -88,6 +104,7 @@ async fn main() -> Result<()> {
             ));
         }
         Some(_) => {}
+        None if migrating => return Err(Error::invalid("Missing celld control token".into())),
         None => {
             store
                 .put(
@@ -104,6 +121,13 @@ async fn main() -> Result<()> {
     } else {
         let release: RuntimeRelease =
             serde_json::from_slice(&tokio::fs::read(&options.release).await?)?;
+        if migrating
+            && read(store.as_ref(), format!("{prefix}/app-secrets-keyring.json"))
+                .await?
+                .is_none()
+        {
+            return Err(Error::invalid("Missing celld app secret keyring".into()));
+        }
         let secrets_keys =
             runtime::secrets_keys(store.as_ref(), &installation.organization_id).await?;
         let config = runtime::configuration(
@@ -114,6 +138,17 @@ async fn main() -> Result<()> {
             options.app_https_port,
         )?;
         let loader = runtime::loader(&release)?;
+        if migrating {
+            return migrate::run(
+                &options,
+                &installation,
+                &storage,
+                store.as_ref(),
+                config,
+                loader,
+            )
+            .await;
+        }
         let deployment =
             workerd::Deployment::stage(store.as_ref(), &prefix, config, loader.as_bytes().to_vec())
                 .await?;

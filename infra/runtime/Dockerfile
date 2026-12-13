@@ -26,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=build /source/.tools/workerd /usr/local/bin/workerd
 COPY LICENSE /usr/share/licenses/widefleet/LICENSE
 COPY infra/runtime/licenses/workerd /usr/share/licenses/workerd
+COPY infra/runtime/licenses/celld /usr/share/licenses/celld-ltx
 COPY crates/platform-cli/licenses/tsrs-LICENSE.txt /usr/share/licenses/tsrs/LICENSE
 COPY crates/platform-cli/licenses/tsrs-NOTICE.txt /usr/share/licenses/tsrs/NOTICE
 COPY --from=native /source/target/release/platform-runtime /usr/local/bin/platform-runtime

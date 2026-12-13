@@ -179,6 +179,7 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
           cargo build --workspace
+          RUN_MIGRATION_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/migration.test.ts
           cargo clippy -p platform-service-docs-wasm -p platform-app-icons-wasm --target wasm32-wasip1 -- -D warnings
           cargo build --profile wasm -p platform-service-docs-wasm -p platform-app-icons-wasm --target wasm32-wasip1
           RUN_WASM_TESTS=1 pnpm exec vitest run packages/service-docs

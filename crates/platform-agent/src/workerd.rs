@@ -72,6 +72,10 @@ fn props(value: Value) -> Result<String> {
 }
 
 pub fn render(config: &Value) -> Result<String> {
+    render_template(config, include_str!("workerd/runtime.capnp"))
+}
+
+pub fn render_template(config: &Value, template: &str) -> Result<String> {
     let mut bindings = Vec::new();
     let mut operator = Vec::new();
     let vars = config["vars"]
@@ -136,8 +140,9 @@ pub fn render(config: &Value) -> Result<String> {
     let crons = entries(&config["triggers"]["crons"]).collect::<Vec<_>>();
     // Substitute only the template's slots. Text inside a binding is never a template.
     let mut output = String::new();
-    for piece in include_str!("workerd/runtime.capnp").split('@') {
+    for piece in template.split('@') {
         match piece {
+            "storage" => output.push_str(include_str!("workerd/storage.capnp")),
             "bindings" => output.push_str(&bindings.join("\n")),
             "operator" => output.push_str(&operator.join("\n")),
             "consumers" => output.push_str(&props(consumers.clone())?),
