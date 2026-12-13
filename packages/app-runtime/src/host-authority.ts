@@ -1,36 +1,19 @@
 import { DurableObject } from "cloudflare:workers";
 import { inJurisdiction } from "@platform/contracts/jurisdiction";
-import { importLegacyHost } from "./host-import.ts";
+import { storedHost, storeHost } from "./host-import.ts";
 import {
   hostPublication,
   hostRecord,
   samePublication,
   type HostPublication,
-  type HostRecord,
 } from "./host-protocol.ts";
 import type { ParentEnvironment } from "./types.ts";
 
-const recordKey = "record";
-
-/**
- * Decides which publication serves one hostname. Each hostname has its own
- * object, so a lookup reads one strongly consistent record next to where the
- * app is used instead of the artifact bucket. The record is never deleted: a
- * removal keeps its owner and generation, so a delayed first publication of a
- * removed app still fails its expected generation.
- */
+// Keep the existing RPCs alive until the control plane also writes R2 directly.
+// For each hostname the transfer and old callers' commits share one input gate.
+// Retain the former record for inspection, but never replay it after the handoff.
 export class HostAuthority extends DurableObject<ParentEnvironment> {
-  #record() {
-    const stored = this.ctx.storage.kv.get(recordKey);
-
-    return stored === undefined ? null : hostRecord.parse(stored);
-  }
-
-  // Until the object holds a record, each request first imports the hostname's
-  // earlier record, before any lookup or commit can interleave. Afterwards the
-  // object never reads it again.
-  async #imported(hostname: string) {
-    if (this.ctx.storage.kv.get(recordKey) !== undefined) return;
+  #pending(hostname: string) {
     const namespace = this.env.WIDEFLEET_HOSTS;
 
     if (
@@ -41,46 +24,54 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
     )
       throw new Error("The hostname does not belong to this host authority");
 
-    await this.ctx.blockConcurrencyWhile(async () => {
-      if (this.ctx.storage.kv.get(recordKey) !== undefined) return;
-      const record = await importLegacyHost(this.env.WIDEFLEET_PACKAGES, hostname);
+    if (this.ctx.storage.kv.get("transferred")) return null;
+    const record = this.ctx.storage.kv.get("record");
 
-      if (record) this.ctx.storage.kv.put(recordKey, record);
-    });
+    return record === undefined ? null : hostRecord.parse(record);
   }
 
-  async lookup(hostname: string): Promise<HostRecord | null> {
-    await this.#imported(hostname);
-
-    return this.#record();
+  async lookup(hostname: string) {
+    return (
+      this.#pending(hostname) ?? (await storedHost(this.env.WIDEFLEET_PACKAGES, hostname)).record
+    );
   }
 
-  // Applies only if the caller read the current generation, unless the exact
-  // publication is already committed, so a retry after a lost acknowledgement
-  // succeeds without another generation.
+  async #transfer(hostname: string) {
+    const record = this.#pending(hostname);
+    const bucket = this.env.WIDEFLEET_PACKAGES;
+
+    if (!record) return storedHost(bucket, hostname);
+    const previous = await bucket.head(`hosts/${hostname}.json`);
+    const result = await storeHost(bucket, hostname, record, previous?.etag ?? null);
+    this.ctx.storage.kv.put("transferred", true);
+
+    return result;
+  }
+
+  async transfer(hostname: string) {
+    return this.ctx.blockConcurrencyWhile(async () => (await this.#transfer(hostname)).record);
+  }
+
   async commit(hostname: string, expected: number, input: HostPublication) {
     const publication = hostPublication.parse(input);
 
-    await this.#imported(hostname);
-    const current = this.#record();
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const { record: current, etag } = await this.#transfer(hostname);
 
-    if (current && samePublication(current, publication))
-      return { committed: true as const, record: current };
+      if (current && samePublication(current, publication))
+        return { committed: true as const, record: current };
 
-    if ((current?.generation ?? 0) !== expected)
-      return { committed: false as const, record: current };
+      if (
+        (current?.generation ?? 0) !== expected ||
+        (current?.appId === publication.appId &&
+          publication.deploymentSequence < current.deploymentSequence)
+      )
+        return { committed: false as const, record: current };
 
-    // An older deployment of the same app may retry, but must never replace newer code.
-    if (
-      current?.appId === publication.appId &&
-      publication.deploymentSequence < current.deploymentSequence
-    )
-      return { committed: false as const, record: current };
+      const record = hostRecord.parse({ ...publication, generation: expected + 1 });
+      await storeHost(this.env.WIDEFLEET_PACKAGES, hostname, record, etag);
 
-    const record = hostRecord.parse({ ...publication, generation: (current?.generation ?? 0) + 1 });
-
-    this.ctx.storage.kv.put(recordKey, record);
-
-    return { committed: true as const, record };
+      return { committed: true as const, record };
+    });
   }
 }

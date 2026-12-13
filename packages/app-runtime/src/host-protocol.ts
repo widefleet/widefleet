@@ -46,13 +46,21 @@ export const hostPublication = z.discriminatedUnion("state", [
 ]);
 
 // Each commit increments the generation. A hostname without a record is at generation 0.
-const generation = { generation: z.number().int().positive() };
+const generation = z.number().int().positive();
 
 /** A committed publication. */
 export const hostRecord = z.discriminatedUnion("state", [
-  z.strictObject({ ...serving, ...generation }),
-  z.strictObject({ ...removed, ...generation }),
+  z.strictObject({ ...serving, generation }),
+  z.strictObject({ ...removed, generation }),
 ]);
+
+// Direct R2 writes must also invalidate the previous control plane's expected generation.
+export const nextHostGeneration = (current: { customMetadata?: Record<string, string> } | null) =>
+  String(
+    current
+      ? generation.parse(Number(current.customMetadata?.["widefleet_host_generation"] ?? 1)) + 1
+      : 1,
+  );
 
 export type HostPublication = z.infer<typeof hostPublication>;
 
@@ -68,6 +76,7 @@ export const samePublication = (record: HostPublication | null, publication: Hos
 
 export const hostRequest = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read"), hostname }),
+  z.strictObject({ action: z.literal("transfer"), hostname }),
   z.strictObject({
     action: z.literal("commit"),
     hostname,

@@ -32,6 +32,13 @@ export const manageHosts = async (request: Request, environment: ParentEnvironme
 
   if (!input.success) return Response.json({ error: input.error.message }, { status: 400 });
 
+  if (input.data.action === "transfer")
+    return Response.json({
+      record: await authority(namespace, environment, input.data.hostname).transfer(
+        input.data.hostname,
+      ),
+    });
+
   if (input.data.action === "read")
     return Response.json({
       record: await authority(namespace, environment, input.data.hostname).lookup(
