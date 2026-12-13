@@ -187,6 +187,7 @@ export const createRuntime = ({
       authentication?.allowUser,
       encryption,
       settings,
+      observation,
     ),
     mcpManagement: createMcpManagement(database.db, configuration, settings, auth),
     directoryConnection: createDirectoryConnection(

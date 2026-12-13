@@ -18,6 +18,7 @@ import type { Database } from "./database.ts";
 import type { OrganizationAccess } from "./application-context.ts";
 import { organizationRuntimes, organizationSettings } from "./schema.ts";
 import { DatabaseUnavailable } from "./errors.ts";
+import { observe, type Observation } from "./observation.ts";
 
 // Page requests read the sign-in from their session instead of a token.
 export const sessionSignIn = (
@@ -52,6 +53,7 @@ export const createIdentityService = (
   encryption?: SecretEncryption,
   /** Resolves company SSO; without it, Copilot connector tokens cannot authenticate. */
   companySettings?: Pick<CliLoginSettings, "resolve">,
+  observation?: Observation,
 ) => {
   const memberships = (signIn: SignIn) =>
     Result.tryPromise({
@@ -130,11 +132,27 @@ export const createIdentityService = (
 
       const record = matching[0];
 
-      if (!record || matching.length !== 1)
+      if (!record || matching.length !== 1) {
+        const named =
+          "organizationSlug" in selection ? selection.organizationSlug : (requested ?? undefined);
+
+        // Only an organization the caller named is recorded, so a denied default stays silent.
+        if (named !== undefined)
+          observe(observation, {
+            event: "organization_access_denied",
+            id: crypto.randomUUID(),
+            userId: signIn.userId,
+            properties: {
+              requested_organization: named.slice(0, 100),
+              selection: "organizationSlug" in selection ? "slug" : "id",
+            },
+          });
+
         return yield* new AuthenticationFailed({
           code: "FORBIDDEN",
           message: "This organization is unavailable or you are no longer a member",
         });
+      }
 
       if (record.ssoRequired && signIn.identityOrganizationId !== record.organizationId)
         return yield* new AuthenticationFailed({
