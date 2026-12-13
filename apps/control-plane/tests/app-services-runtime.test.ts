@@ -283,6 +283,9 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
 
       expect(response.status, await response.clone().text()).toBe(200);
 
+      // Only the browser-facing source is reused across consecutive HTTP tests.
+      if (appId === identitySourceId) await new Promise((resolve) => setTimeout(resolve, 1_000));
+
       return app;
     };
 

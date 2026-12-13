@@ -51,7 +51,7 @@ import { serveAsset } from "./assets.ts";
 import { preparePage, publicPaths, servePublic } from "./web-app.ts";
 import { connectPage, questionsDialogPath, questionsScriptPath } from "./app-questions.ts";
 import { questionsDialog, questionsScript } from "#app-questions";
-import { readApp } from "./catalog.ts";
+import { readApp, readServingApp } from "./catalog.ts";
 import { refreshServiceIndex } from "./service-index.ts";
 import type { WorkflowRunner } from "./workflow-runner.ts";
 import type { Events } from "./events.ts";
@@ -166,30 +166,29 @@ const dispatchApp = async (
 ) => {
   const url = new URL(request.url);
   const candidate = request.headers.get("x-widefleet-candidate");
-  let key;
+
+  const identity = authenticated
+    ? { appId: authenticated.appId, organizationId: authenticated.organizationId }
+    : {};
+
+  let selected;
 
   if (candidate) {
     const [appId, version] = z
       .tuple([publishedApp.shape.appId, publishedApp.shape.version])
       .parse(candidate.split("/"));
 
-    key = `versions/${appId}/${version}.json`;
+    selected = readApp(environment, `versions/${appId}/${version}.json`, identity);
   } else {
     if (!/^[a-z0-9.-]+$/.test(url.hostname)) return new Response(null, { status: 400 });
-    key = `hosts/${url.hostname}.json`;
+    // Management can also probe the current publication without a candidate.
+    selected = authenticated
+      ? readServingApp(environment, url.hostname, identity)
+      : readApp(environment, `hosts/${url.hostname}.json`);
   }
 
   const [app, availability] = await Promise.all([
-    readApp(
-      environment,
-      key,
-      authenticated
-        ? {
-            appId: authenticated.appId,
-            organizationId: authenticated.organizationId,
-          }
-        : {},
-    ).catch(unavailable),
+    selected.catch(unavailable),
     authenticated
       ? readOrganizationAvailability(environment, authenticated.organizationId)
       : { blocked: false },
@@ -352,7 +351,7 @@ const publicRequest = async (request: Request, environment: ParentEnvironment) =
   const url = new URL(request.url);
 
   if (!/^[a-z0-9.-]+$/.test(url.hostname)) return new Response(null, { status: 400 });
-  const app = await readApp(environment, `hosts/${url.hostname}.json`).catch(unavailable);
+  const app = await readServingApp(environment, url.hostname).catch(unavailable);
 
   if (app instanceof Response) return app;
 
