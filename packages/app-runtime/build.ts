@@ -124,7 +124,7 @@ await writeFile(
     version,
     celld: "0.6.3-widefleet.2",
     workflows: 1,
-    cloudflare: 1,
+    cloudflare: 2,
     search: 1,
     schedules: 1,
     main: "loader.js",

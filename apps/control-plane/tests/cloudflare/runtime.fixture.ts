@@ -288,6 +288,7 @@ export class CloudflareWorkflowCatalog extends RuntimeWorkflowCatalog {
 
 // Lists what the authority stored.
 export class HostAuthority extends RuntimeHostAuthority {
+  seed(record) { this.ctx.storage.kv.put('record', record); }
   async storedKeys() {
     return [...this.ctx.storage.kv.list()].map(([key]) => key);
   }
@@ -445,7 +446,17 @@ export default {
       await env.WIDEFLEET_PACKAGES.delete(url.searchParams.get('key'));
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === '/fixture/authority') {
+      const { hostname, record, version } = await request.json();
+      if (version) await env.WIDEFLEET_PACKAGES.put('versions/' + version.appId + '/' + version.version + '.json', JSON.stringify(version));
+      if (record) await env.WIDEFLEET_HOSTS.getByName(hostname).seed(record);
+      return new Response(null, {status:204});
+    }
     if (url.pathname === '/fixture/legacy-hosts') {
+      if (request.method === 'DELETE') {
+        await env.WIDEFLEET_PACKAGES.delete('hosts/' + url.searchParams.get('hostname') + '.json');
+        return new Response(null, { status: 204 });
+      }
       if (request.method === 'PUT') {
         const { hostname, record, sequence } = await request.json();
         await env.WIDEFLEET_PACKAGES.put('hosts/' + hostname + '.json', JSON.stringify(record), { customMetadata: { widefleet_deployment_sequence: String(sequence) } });

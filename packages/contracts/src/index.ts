@@ -553,7 +553,7 @@ export const runtimeRelease = z.strictObject({
     .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/),
   celld: z.enum(["0.6.2", "0.6.3-widefleet.1", "0.6.3-widefleet.2"]),
   workflows: z.literal(1).optional(),
-  cloudflare: z.literal(1).optional(),
+  cloudflare: z.literal([1, 2]).optional(),
   // The runtime accepts service-index refreshes from publishers.
   search: z.literal(1).optional(),
   // The runtime starts Workflow schedules once a publisher reports an activation.

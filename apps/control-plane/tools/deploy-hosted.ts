@@ -35,6 +35,8 @@ import {
   initializeCloudflareInstallation,
   type InitializationPlatform,
 } from "./cloudflare-initialization.ts";
+import { apps } from "../src/lib/server/schema.ts";
+import { transferHosts } from "./transfer-hosts.ts";
 import { deployHostedRuntime, waitForRuntime } from "./hosted-runtime.ts";
 
 const execute = promisify(execFile);
@@ -365,6 +367,31 @@ try {
     },
   );
 
+  // The new runtime accepts writes from the previous control plane and transfers
+  // new publications itself. Only switch writers after every prior host is in R2.
+  const management = (await platform()).APP_RUNTIME;
+
+  if (!management) throw new Error("App runtime is not configured");
+
+  const transferPublications = async () => {
+    const hosts = await database.db
+      .select({
+        hostname: apps.hostname,
+        id: apps.id,
+        state: apps.state,
+        removedAt: apps.removedAt,
+        activeDeploymentId: apps.activeDeploymentId,
+      })
+      .from(apps);
+
+    const counts = await transferHosts(management, hosts);
+    console.info(
+      `Verified ${counts.total} hostnames in R2: ${counts.serving} serving, ${counts.removed} removed`,
+    );
+  };
+
+  await transferPublications();
+
   const bootstrapFile = bootstrap
     ? await write("bootstrap.json", JSON.stringify(bootstrap))
     : undefined;
@@ -433,6 +460,20 @@ try {
     "--secrets-file",
     controlSecrets,
   ]);
+  // Include hosts created during the rollout. A later release may remove the
+  // compatibility entrypoint only after both the transfer and writer switch succeeded.
+  await transferPublications();
+  await wrangler([
+    "r2",
+    "object",
+    "put",
+    `${names.artifacts}/migrations/hosts-r2.json`,
+    "--file",
+    await write("hosts-r2.json", JSON.stringify({ runtime: release.version })),
+    ...(installation.jurisdiction ? ["--jurisdiction", installation.jurisdiction] : []),
+    "--remote",
+  ]);
+
   console.info(`Hosted installation deployed: ${installation.platformUrl}`);
 
   // Seals values under earlier key versions again under the active one. It runs

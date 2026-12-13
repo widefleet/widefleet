@@ -1,3 +1,4 @@
+import { transferHosts } from "../../tools/transfer-hosts.ts";
 import { runtimeIdentity } from "../runtime-identity.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import type { Unstable_DevWorker } from "wrangler";
 import { cloudflareLog } from "@platform/app-runtime/logs";
 import { publishedApp, publishedHost, runtimeRelease } from "@platform/contracts";
-import type { HostRequest } from "@platform/app-runtime/hosts";
+import type { HostRequest, hostRecord } from "@platform/app-runtime/hosts";
 import release from "@platform/app-runtime/release" with { type: "json" };
 import { z } from "zod";
 import { hashAsset } from "../../src/lib/server/asset-hash.ts";
@@ -292,6 +293,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
 
   it("protects runtime management endpoints and app assets from unauthenticated requests", async () => {
     for (const path of [
+      "/.well-known/widefleet/hosts",
       "/.well-known/widefleet/runtime",
       "/.well-known/widefleet/ready",
       "/.well-known/widefleet/workflows",
@@ -702,6 +704,19 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       .parse(await response.json());
   };
 
+  const seedAuthority = async (
+    hostname: string,
+    record?: z.infer<typeof hostRecord>,
+    version?: z.infer<typeof publishedApp>,
+  ) => {
+    const response = await fetchApp("/fixture/authority", {
+      method: "POST",
+      body: JSON.stringify({ hostname, record, version }),
+    });
+
+    expect(response.status).toBe(204);
+  };
+
   it("keeps newer code when an older deployment of the same app retries", async () => {
     const host = `retry-${crypto.randomUUID()}.example.test`;
     const appId = crypto.randomUUID();
@@ -713,6 +728,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       deploymentSequence: 7,
     } as const;
 
+    await seedAuthority(host, undefined, { ...app, hostname: host, appId, version: newer.version });
     expect(
       await hostAuthority({ action: "commit", hostname: host, expected: 0, publication: newer }),
     ).toEqual({ committed: true, record: { ...newer, generation: 1 } });
@@ -728,6 +744,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     ).toEqual({ committed: false, record: { ...newer, generation: 1 } });
 
     // The exact publication after a lost acknowledgement needs no second commit.
+    await seedAuthority(host, undefined, { ...app, hostname: host, appId, version: newer.version });
     expect(
       await hostAuthority({ action: "commit", hostname: host, expected: 0, publication: newer }),
     ).toEqual({ committed: true, record: { ...newer, generation: 1 } });
@@ -763,6 +780,171 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       .object({ etag: z.string(), body: z.json() })
       .nullable()
       .parse(await json(`/fixture/legacy-hosts?hostname=${host}`));
+
+  it("checks all distinct hosts before switching the control plane", async () => {
+    const active = {
+      hostname,
+      id: app.appId,
+      state: "active" as const,
+      activeDeploymentId: app.deploymentId,
+      removedAt: null,
+    };
+
+    const previous = {
+      ...active,
+      id: crypto.randomUUID(),
+      state: "deleting" as const,
+      removedAt: new Date(),
+      activeDeploymentId: null,
+    };
+
+    const empty = { ...active, hostname: "unpublished.example.test", activeDeploymentId: null };
+    const removed = { ...previous, hostname: "gone.example.test" };
+
+    await seedAuthority(removed.hostname, {
+      state: "removed",
+      appId: removed.id,
+      deploymentSequence: 4,
+      generation: 3,
+    });
+
+    const management = {
+      fetch: (
+        url: string,
+        init: { method: string; headers: Record<string, string>; body: string },
+      ) => fetchApp(new URL(url).pathname, init),
+    };
+
+    await expect(transferHosts(management, [active, previous, empty, removed])).resolves.toEqual({
+      total: 3,
+      serving: 1,
+      removed: 1,
+    });
+    const deleting = { ...removed, removedAt: null, activeDeploymentId: crypto.randomUUID() };
+    await expect(transferHosts(management, [deleting])).resolves.toMatchObject({ removed: 1 });
+    await expect(transferHosts(management, [{ ...deleting, state: "active" }])).rejects.toThrow(
+      "Missing publication",
+    );
+    await expect(transferHosts(management, [previous])).rejects.toThrow(
+      "Unexpected publication owner",
+    );
+    await expect(
+      transferHosts(management, [{ ...active, hostname: empty.hostname }]),
+    ).rejects.toThrow("Missing publication");
+  });
+
+  it("transfers the serving version and preserves a concurrent settings change on retry", async () => {
+    const host = `transfer-${crypto.randomUUID()}.example.test`;
+    const old = { ...app, hostname: host, version: crypto.randomUUID() };
+    const active = { ...old, version: crypto.randomUUID() };
+    const next = { ...active, version: crypto.randomUUID(), capabilityRevision: 7 };
+
+    const record = {
+      state: "serving",
+      appId: app.appId,
+      version: active.version,
+      deploymentSequence: 4,
+      generation: 9,
+    } as const;
+
+    await legacyHost(host, old, 3);
+    await seedAuthority(host, record, active);
+    await seedAuthority(host, undefined, next);
+    expect(await hostAuthority({ action: "read", hostname: host })).toEqual({ record });
+    expect((await legacyObject(host))?.body).toEqual(old);
+
+    const publication = {
+      state: "serving",
+      appId: app.appId,
+      version: next.version,
+      deploymentSequence: 4,
+    } as const;
+
+    const [, committed] = await Promise.all([
+      hostAuthority({ action: "transfer", hostname: host }),
+      hostAuthority({ action: "commit", hostname: host, expected: 9, publication }),
+    ]);
+
+    expect(committed.committed).toBe(true);
+    expect(await hostAuthority({ action: "transfer", hostname: host })).toEqual({
+      record: { ...publication, generation: 10 },
+    });
+    expect((await legacyObject(host))?.body).toEqual(next);
+    expect(
+      (
+        await hostAuthority({
+          action: "commit",
+          hostname: host,
+          expected: 9,
+          publication: { ...publication, version: old.version },
+        })
+      ).committed,
+    ).toBe(false);
+  });
+
+  it("does not switch to a stale R2 entry if the version is missing or belongs elsewhere", async () => {
+    const host = `missing-${crypto.randomUUID()}.example.test`;
+    const old = { ...app, hostname: host, version: crypto.randomUUID() };
+
+    const record = {
+      state: "serving",
+      appId: app.appId,
+      version: crypto.randomUUID(),
+      deploymentSequence: 8,
+      generation: 13,
+    } as const;
+
+    await legacyHost(host, old, 3);
+    await seedAuthority(host, record);
+
+    for (const version of [undefined, { ...app, version: record.version }]) {
+      if (version) await seedAuthority(host, undefined, version);
+
+      const response = await fetchApp("/.well-known/widefleet/hosts", {
+        method: "POST",
+        body: JSON.stringify({ action: "transfer", hostname: host }),
+      });
+
+      expect(response.ok).toBe(false);
+      expect(await hostAuthority({ action: "read", hostname: host })).toEqual({ record });
+      expect((await legacyObject(host))?.body).toEqual(old);
+    }
+
+    const repaired = { ...old, version: record.version };
+    await seedAuthority(host, undefined, repaired);
+    expect(await hostAuthority({ action: "transfer", hostname: host })).toEqual({ record });
+    expect((await legacyObject(host))?.body).toEqual(repaired);
+  });
+
+  it("transfers a removal without a snapshot and never resurrects the archived record", async () => {
+    const host = `removed-${crypto.randomUUID()}.example.test`;
+
+    const record = {
+      state: "removed",
+      appId: app.appId,
+      deploymentSequence: 5,
+      generation: 6,
+    } as const;
+
+    await seedAuthority(host, record);
+    expect(await hostAuthority({ action: "transfer", hostname: host })).toEqual({ record });
+    expect((await legacyObject(host))?.body).toEqual({ deleted: true, appId: app.appId });
+
+    const replacement = {
+      ...app,
+      appId: crypto.randomUUID(),
+      hostname: host,
+      version: crypto.randomUUID(),
+    };
+
+    await legacyHost(host, replacement, 10);
+    expect((await hostAuthority({ action: "transfer", hostname: host })).record).toMatchObject({
+      state: "serving",
+      appId: replacement.appId,
+      version: replacement.version,
+      deploymentSequence: 10,
+    });
+  });
 
   it("serves an earlier host record on its first lookup, with its sequence and removals", async () => {
     const servingHost = `imported-${crypto.randomUUID()}.example.test`;
@@ -872,6 +1054,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       const first = { state: "serving", appId, version, deploymentSequence: 3 } as const;
 
       if (published)
+        await seedAuthority(host, undefined, { ...app, hostname: host, appId, version });
+
+      if (published)
         expect(
           (
             await hostAuthority({
@@ -893,9 +1078,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           publication: removal,
         }),
       ).toEqual({ committed: true, record: { ...removal, generation: published ? 2 : 1 } });
+      // A removal started under the previous control plane still deletes the R2 key.
+      await fetchApp(`/fixture/legacy-hosts?hostname=${host}`, { method: "DELETE" });
+      expect(await legacyObject(host)).toBeNull();
       expect(
         await hostAuthority({ action: "commit", hostname: host, expected: 0, publication: first }),
       ).toEqual({ committed: false, record: { ...removal, generation: published ? 2 : 1 } });
+      expect((await legacyObject(host))?.body).toEqual({ deleted: true, appId });
     }
   });
 

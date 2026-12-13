@@ -767,7 +767,7 @@ describe("Hosted infrastructure deployment coordination", () => {
     protocol: 3,
     auth: 1,
     workflows: 1,
-    cloudflare: 1,
+    cloudflare: 2,
     celld: "0.6.3-widefleet.2",
     version: "99.0.0",
     main: "loader.js",
