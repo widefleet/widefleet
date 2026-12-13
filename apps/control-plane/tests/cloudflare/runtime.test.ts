@@ -785,6 +785,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     const active = {
       hostname,
       id: app.appId,
+      state: "active" as const,
       activeDeploymentId: app.deploymentId,
       removedAt: null,
     };
@@ -792,6 +793,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     const previous = {
       ...active,
       id: crypto.randomUUID(),
+      state: "deleting" as const,
       removedAt: new Date(),
       activeDeploymentId: null,
     };
@@ -818,6 +820,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       serving: 1,
       removed: 1,
     });
+    const deleting = { ...removed, removedAt: null, activeDeploymentId: crypto.randomUUID() };
+    await expect(transferHosts(management, [deleting])).resolves.toMatchObject({ removed: 1 });
+    await expect(transferHosts(management, [{ ...deleting, state: "active" }])).rejects.toThrow(
+      "Missing publication",
+    );
     await expect(transferHosts(management, [previous])).rejects.toThrow(
       "Unexpected publication owner",
     );

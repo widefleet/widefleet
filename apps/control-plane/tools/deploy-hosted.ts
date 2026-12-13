@@ -378,6 +378,7 @@ try {
       .select({
         hostname: apps.hostname,
         id: apps.id,
+        state: apps.state,
         removedAt: apps.removedAt,
         activeDeploymentId: apps.activeDeploymentId,
       })

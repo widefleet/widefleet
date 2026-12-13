@@ -1,7 +1,10 @@
 import { hostManagementPath, hostReadResponse } from "@platform/app-runtime/hosts";
 import type { apps } from "../src/lib/server/schema.ts";
 
-type Host = Pick<typeof apps.$inferSelect, "hostname" | "id" | "removedAt" | "activeDeploymentId">;
+type Host = Pick<
+  typeof apps.$inferSelect,
+  "hostname" | "id" | "state" | "removedAt" | "activeDeploymentId"
+>;
 
 // Removal erases operation history. Include removed apps and previews, but transfer
 // a reused hostname only once, checking it against its current owner.
@@ -42,7 +45,10 @@ export const transferHosts = async (
 
       serving++;
     } else {
-      if (app.activeDeploymentId && !app.removedAt)
+      // Unpublish writes the removal before cleanup clears the active deployment.
+      const unpublished = app.state === "deleting" && record?.appId === app.id;
+
+      if (app.activeDeploymentId && !app.removedAt && !unpublished)
         throw new Error(`Missing publication for app ${app.id}`);
 
       if (record) removed++;
