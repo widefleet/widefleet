@@ -1,4 +1,3 @@
-import { nextHostGeneration } from "@platform/app-runtime/hosts";
 import type { CloudflareWorkersModule } from "@cloudflare/workers-types";
 import * as contract from "@platform/contracts";
 import { and, eq, gt, isNull } from "drizzle-orm";
@@ -88,9 +87,6 @@ export const createCloudflareRemover = (
             {
               onlyIf: current ? { etagMatches: current.etag } : { etagDoesNotMatch: "*" },
               httpMetadata: { contentType: "application/json" },
-              customMetadata: {
-                widefleet_host_generation: nextHostGeneration(current),
-              },
             },
           );
 

@@ -1044,13 +1044,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           durable_objects: {
             bindings: [
               { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "CloudflareWorkflowCatalog" },
-              { name: "WIDEFLEET_HOSTS", class_name: "HostAuthority" },
             ],
           },
-          migrations: [
-            { tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] },
-            { tag: "v2", new_sqlite_classes: ["HostAuthority"] },
-          ],
+          migrations: [{ tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] }],
           kv_namespaces: [
             { binding: "AUTH_CONFIG", id: "auth-config" },
             ...[first, preview].map((entry) => ({

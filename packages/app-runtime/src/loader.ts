@@ -19,6 +19,9 @@ export { WorkloadIdentity } from "./workload-identity.ts";
 
 export { AppDirectory } from "./app-directory.ts";
 
+// Keep the namespace intact until the R2 cutover has been verified.
+export class HostAuthority extends DurableObject<ParentEnvironment> {}
+
 export { AppOAuth } from "./app-oauth.ts";
 
 import { callerProps, signAppCaller } from "./app-caller.ts";
@@ -35,7 +38,7 @@ export { AppService } from "./app-service.ts";
 import { createAuthHandler, manageAuthConfiguration } from "@platform/auth-proxy";
 import { authControlPath, authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import { manageMcpConnections, mcpConnectionsPath } from "./mcp-connections.ts";
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { appEventConfiguration } from "@platform/contracts";
 import { publishedApp } from "@platform/contracts";
 import { z } from "zod";
@@ -49,9 +52,6 @@ import { preparePage, publicPaths, servePublic } from "./web-app.ts";
 import { connectPage, questionsDialogPath, questionsScriptPath } from "./app-questions.ts";
 import { questionsDialog, questionsScript } from "#app-questions";
 import { readApp } from "./catalog.ts";
-import { manageHosts, servingApp } from "./hosts.ts";
-import { HostUnavailable } from "./host-lookup.ts";
-import { hostManagementPath } from "./host-protocol.ts";
 import { refreshServiceIndex } from "./service-index.ts";
 import type { WorkflowRunner } from "./workflow-runner.ts";
 import type { Events } from "./events.ts";
@@ -83,8 +83,6 @@ export { AppQuestions } from "./app-questions.ts";
 export { McpQuestions, McpRun, McpRunner } from "./mcp-runs.ts";
 
 export { BrowserLogins } from "./browser-logins.ts";
-
-export { HostAuthority } from "./host-authority.ts";
 
 export { Telemetry } from "./telemetry.ts";
 
@@ -148,6 +146,12 @@ const organizationBlocked = async (environment: ParentEnvironment, app: Publishe
   return availability.blocked;
 };
 
+const unavailable = () =>
+  new Response("App availability could not be read", {
+    status: 503,
+    headers: { "cache-control": "no-store" },
+  });
+
 const dispatchApp = async (
   request: Request,
   environment: ParentEnvironment,
@@ -162,31 +166,36 @@ const dispatchApp = async (
 ) => {
   const url = new URL(request.url);
   const candidate = request.headers.get("x-widefleet-candidate");
+  let key;
 
-  const identity = authenticated
-    ? { appId: authenticated.appId, organizationId: authenticated.organizationId }
-    : {};
-
-  let selected;
-
-  // Readiness checks a candidate by its version before any hostname serves it.
   if (candidate) {
     const [appId, version] = z
       .tuple([publishedApp.shape.appId, publishedApp.shape.version])
       .parse(candidate.split("/"));
 
-    selected = readApp(environment, `versions/${appId}/${version}.json`, identity);
+    key = `versions/${appId}/${version}.json`;
   } else {
     if (!/^[a-z0-9.-]+$/.test(url.hostname)) return new Response(null, { status: 400 });
-    selected = servingApp(environment, url.hostname, identity);
+    key = `hosts/${url.hostname}.json`;
   }
 
   const [app, availability] = await Promise.all([
-    selected,
+    readApp(
+      environment,
+      key,
+      authenticated
+        ? {
+            appId: authenticated.appId,
+            organizationId: authenticated.organizationId,
+          }
+        : {},
+    ).catch(unavailable),
     authenticated
       ? readOrganizationAvailability(environment, authenticated.organizationId)
       : { blocked: false },
   ]);
+
+  if (app instanceof Response) return app;
 
   if (!app) return new Response("App is not published", { status: 404 });
 
@@ -343,7 +352,9 @@ const publicRequest = async (request: Request, environment: ParentEnvironment) =
   const url = new URL(request.url);
 
   if (!/^[a-z0-9.-]+$/.test(url.hostname)) return new Response(null, { status: 400 });
-  const app = await servingApp(environment, url.hostname);
+  const app = await readApp(environment, `hosts/${url.hostname}.json`).catch(unavailable);
+
+  if (app instanceof Response) return app;
 
   if (!app || app.metadata.web === false) return new Response(null, { status: 404 });
 
@@ -357,20 +368,6 @@ const publicRequest = async (request: Request, environment: ParentEnvironment) =
     await servePublic(request, environment, app, url.pathname),
     app.network.policy.browser,
   );
-};
-
-// An app whose publication cannot be read is unavailable, not unpublished.
-const available = async (response: Promise<Response>) => {
-  try {
-    return await response;
-  } catch (error) {
-    if (!(error instanceof HostUnavailable)) throw error;
-
-    return new Response("App availability could not be read", {
-      status: 503,
-      headers: { "cache-control": "no-store" },
-    });
-  }
 };
 
 const isManagementRequest = (request: Request) =>
@@ -399,8 +396,6 @@ const manageRuntime = async (
 
   if (url.pathname === "/.well-known/widefleet/rekey")
     return rekeyRuntimeStorage(request, environment);
-
-  if (url.pathname === hostManagementPath) return manageHosts(request, environment);
 
   if (url.pathname === "/.well-known/widefleet/workflows") {
     if (request.method !== "POST") return new Response(null, { status: 403 });
@@ -509,20 +504,18 @@ export default {
     }
 
     if (request.method === "GET" && publicPaths.has(new URL(request.url).pathname))
-      return available(publicRequest(request, environment));
+      return publicRequest(request, environment);
 
     return createAuthHandler(
       environment,
       (authenticated, appId, organizationId, caller, frameAncestors, allowBrowserWorkers) =>
-        available(
-          dispatchApp(authenticated, environment, context, {
-            appId,
-            organizationId,
-            caller,
-            frameAncestors,
-            allowBrowserWorkers,
-          }),
-        ),
+        dispatchApp(authenticated, environment, context, {
+          appId,
+          organizationId,
+          caller,
+          frameAncestors,
+          allowBrowserWorkers,
+        }),
       appUserAnalytics(environment),
       { redeem: (id) => redeemBrowserLogin(environment, id) },
     ).fetch(request);
@@ -542,7 +535,7 @@ export default {
     for (let offset = 0; offset < hosts.length; offset += concurrency) {
       const results = await Promise.allSettled(
         hosts.slice(offset, offset + concurrency).map(async (host) => {
-          const app = await servingApp(environment, host);
+          const app = await readApp(environment, `hosts/${host}.json`);
 
           if (!app || !app.metadata.crons.includes(controller.cron)) return;
 
@@ -575,7 +568,7 @@ export default {
     const target = (await eventConfiguration(environment)).events.queues[batch.queue];
 
     if (!target) throw new Error("Queue has no application consumer");
-    const app = await servingApp(environment, target.hostname);
+    const app = await readApp(environment, `hosts/${target.hostname}.json`);
 
     if (!app || !app.metadata.queue_consumers.some((consumer) => consumer.queue === target.queue))
       throw new Error("Queue consumer is not published");

@@ -1,4 +1,3 @@
-import { nextHostGeneration } from "@platform/app-runtime/hosts";
 import { appUrl } from "./apps.ts";
 import { configuredSecretEncryption } from "./secret-encryption.ts";
 import { storedAppSecrets } from "./app-secrets.ts";
@@ -337,7 +336,6 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
             const body = JSON.stringify(published);
 
             const customMetadata = {
-              widefleet_host_generation: nextHostGeneration(current),
               widefleet_deployment_sequence: String(
                 command.kind === "deploy" ? sequence : servingSequence,
               ),

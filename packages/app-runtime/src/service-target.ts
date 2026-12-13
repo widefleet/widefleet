@@ -1,5 +1,5 @@
 import { hasAppAccess, userConnectionEntrypoint } from "@platform/contracts";
-import { servingApp } from "./hosts.ts";
+import { readApp } from "./catalog.ts";
 import { serviceRoute } from "./mcp-authorization.ts";
 import type { ParentEnvironment } from "./types.ts";
 
@@ -14,7 +14,7 @@ export const appTarget = async (
 
   if (!route || route.organizationId !== organizationId) return null;
 
-  const app = await servingApp(environment, hostname, {
+  const app = await readApp(environment, `hosts/${hostname}.json`, {
     appId: route.appId,
     organizationId: route.organizationId,
   });
