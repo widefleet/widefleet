@@ -30,9 +30,19 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
     return record === undefined ? null : hostRecord.parse(record);
   }
 
+  // The previous control plane can still delete hosts/ during removal cleanup.
+  // Never treat that gap as generation zero or replay a serving version into it.
+  #removed() {
+    const record = this.ctx.storage.kv.get("removal");
+
+    return record === undefined ? null : hostRecord.parse(record);
+  }
+
   async lookup(hostname: string) {
     return (
-      this.#pending(hostname) ?? (await storedHost(this.env.WIDEFLEET_PACKAGES, hostname)).record
+      this.#pending(hostname) ??
+      (await storedHost(this.env.WIDEFLEET_PACKAGES, hostname)).record ??
+      this.#removed()
     );
   }
 
@@ -40,9 +50,30 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
     const record = this.#pending(hostname);
     const bucket = this.env.WIDEFLEET_PACKAGES;
 
-    if (!record) return storedHost(bucket, hostname);
+    if (!record) {
+      const current = await storedHost(bucket, hostname);
+      const removal = current.record ? null : this.#removed();
+
+      return removal ? storeHost(bucket, hostname, removal, null) : current;
+    }
+
     const previous = await bucket.head(`hosts/${hostname}.json`);
+
+    // A prior attempt may have completed the PUT but lost its acknowledgement.
+    // Never replace a different publication by a writer already using R2.
+    if (previous?.customMetadata?.["widefleet_host_generation"] !== undefined) {
+      const current = await storedHost(bucket, hostname);
+
+      if (
+        current.record?.generation !== record.generation ||
+        !samePublication(current.record, record)
+      )
+        throw new Error("The R2 publication changed before the transfer");
+    }
+
     const result = await storeHost(bucket, hostname, record, previous?.etag ?? null);
+
+    if (record.state === "removed") this.ctx.storage.kv.put("removal", record);
     this.ctx.storage.kv.put("transferred", true);
 
     return result;
@@ -58,8 +89,11 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const { record: current, etag } = await this.#transfer(hostname);
 
-      if (current && samePublication(current, publication))
+      if (current && samePublication(current, publication)) {
+        if (current.state === "removed") this.ctx.storage.kv.put("removal", current);
+
         return { committed: true as const, record: current };
+      }
 
       if (
         (current?.generation ?? 0) !== expected ||
@@ -70,6 +104,8 @@ export class HostAuthority extends DurableObject<ParentEnvironment> {
 
       const record = hostRecord.parse({ ...publication, generation: expected + 1 });
       await storeHost(this.env.WIDEFLEET_PACKAGES, hostname, record, etag);
+
+      if (record.state === "removed") this.ctx.storage.kv.put("removal", record);
 
       return { committed: true as const, record };
     });

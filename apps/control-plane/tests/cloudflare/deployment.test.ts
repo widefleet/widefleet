@@ -43,6 +43,7 @@ import {
   deployments,
   jobs,
   organizationRuntimes,
+  runtimeReleases,
 } from "../../src/lib/server/schema.ts";
 import { keySet, keyVersion } from "../keyring.fixture.ts";
 
@@ -3353,12 +3354,35 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(await unauthorized.json()).toEqual({ error: "Administrator permission is required" });
       expect(unauthorized.status).toBe(400);
 
+      const legacy = { ...runtimeRelease("97.0.0"), cloudflare: 1 };
+      const body = JSON.stringify(legacy);
+      const checksum = createHash("sha256").update(body).digest("hex");
+      await environment.database.db
+        .insert(runtimeReleases)
+        .values({ version: legacy.version, checksum });
+
+      const stored = await worker.fetch(
+        `http://fixture/storage?key=packages/sha256/${checksum}.json`,
+        {
+          method: "PUT",
+          body,
+        },
+      );
+
+      expect(stored.status).toBe(204);
+
       for (const [path, input, error] of [
         ["/runtime?nonadmin", runtimeRelease("99.4.0"), "Administrator permission is required"],
         [
           "/runtime",
+          { version: legacy.version },
+          "This release does not support Cloudflare runtime protocol 2",
+        ],
+        ["/runtime", legacy, "This release does not support Cloudflare runtime protocol 2"],
+        [
+          "/runtime",
           { ...runtimeRelease("99.4.0"), cloudflare: undefined },
-          "This release does not support Cloudflare runtime protocol 1",
+          "This release does not support Cloudflare runtime protocol 2",
         ],
         ["/runtime", { version: "98.0.0" }, "This runtime version has not been installed"],
       ] as const) {

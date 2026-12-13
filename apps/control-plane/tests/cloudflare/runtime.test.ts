@@ -1071,9 +1071,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           publication: removal,
         }),
       ).toEqual({ committed: true, record: { ...removal, generation: published ? 2 : 1 } });
+      // A removal started under the previous control plane still deletes the R2 key.
+      await fetchApp(`/fixture/legacy-hosts?hostname=${host}`, { method: "DELETE" });
+      expect(await legacyObject(host)).toBeNull();
       expect(
         await hostAuthority({ action: "commit", hostname: host, expected: 0, publication: first }),
       ).toEqual({ committed: false, record: { ...removal, generation: published ? 2 : 1 } });
+      expect((await legacyObject(host))?.body).toEqual({ deleted: true, appId });
     }
   });
 
