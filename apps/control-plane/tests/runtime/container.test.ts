@@ -9,8 +9,10 @@ import * as contract from "@platform/contracts";
 import { sql } from "drizzle-orm";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { get, type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -410,23 +412,35 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         expect.objectContaining({ id: deployment.id, status: "succeeded" }),
       ]);
 
-      const appResponse = (authenticated = false) => {
-        const headers = new Headers({
+      // Node fetch replaces Host with the loopback destination. Send the app
+      // hostname on the wire, as the edge proxy does.
+      const appResponse = async (authenticated = false) => {
+        const url = await runtimeUrl();
+
+        const headers: OutgoingHttpHeaders = {
           host: app.hostname,
           "x-forwarded-host": app.hostname,
           "x-forwarded-proto": "https",
           accept: "text/html",
+        };
+
+        if (authenticated) headers.cookie = identity.cookie;
+
+        const response = await new Promise<IncomingMessage>((resolve, reject) => {
+          get(url, { headers, agent: false }, resolve).on("error", reject);
         });
 
-        if (authenticated) headers.set("cookie", identity.cookie);
-
-        return runtimeRequest("/", { redirect: "manual", headers });
+        return {
+          status: response.statusCode,
+          headers: response.headers,
+          body: await text(response),
+        };
       };
 
-      expect(await (await appResponse(true)).text()).toBe("release image works");
+      expect((await appResponse(true)).body).toBe("release image works");
       const unauthenticated = await appResponse();
       expect(unauthenticated.status).toBe(302);
-      expect(unauthenticated.headers.get("x-widefleet-access-revision")).toBe(`${app.id}:0`);
+      expect(unauthenticated.headers["x-widefleet-access-revision"]).toBe(`${app.id}:0`);
 
       const usedImage = await execute("docker", ["inspect", runtimeName, "--format", "{{.Image}}"]);
 
@@ -441,7 +455,7 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
       expect(usedImage.stdout.trim()).toBe(selectedImage.stdout.trim());
       await execute("docker", ["restart", runtimeName]);
       await vi.waitFor(
-        async () => expect(await (await appResponse(true)).text()).toBe("release image works"),
+        async () => expect((await appResponse(true)).body).toBe("release image works"),
         { timeout: 45_000 },
       );
       await request(`/apps/${app.id}`, "DELETE");
