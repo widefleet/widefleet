@@ -6,8 +6,7 @@ import {
 } from "@modelcontextprotocol/server/ext/skills";
 import { hasAppAccess, type mcpClaims } from "@platform/contracts";
 import type { z } from "zod";
-import { readAppSkills } from "./catalog.ts";
-import { servingApp } from "./hosts.ts";
+import { readApp, readAppSkills } from "./catalog.ts";
 import { serviceRoute } from "./mcp-authorization.ts";
 import { readServiceIndex } from "./service-index.ts";
 import type { PlatformSkills } from "./mcp-skills.ts";
@@ -55,7 +54,7 @@ export const permittedAppSkills = async (
   )
     return null;
 
-  const app = await servingApp(environment, hostname, {
+  const app = await readApp(environment, `hosts/${hostname}.json`, {
     appId: route.appId,
     organizationId: route.organizationId,
   });

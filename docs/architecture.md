@@ -56,13 +56,9 @@ Previews have independent app resources within the same organization. Long-runni
 
 Backend network enforcement lives in the trusted loader outside app code, while browser restrictions depend on response CSP. See [backend egress](../packages/app-runtime/src/egress.ts), [browser policy](../packages/app-runtime/src/csp.ts) and the public [network guide](https://widefleet.com/docs/guides/network).
 
-## Each hosted hostname has one publication authority
-
-The control plane publishes to R2. During the upgrade the previous control plane can still commit through the [hostname's Durable Object](../packages/app-runtime/src/host-authority.ts). Its commits and the initial transfer are serialized per hostname. Once the R2 write is verified, the old record is retained but no longer authoritative. Replaying a deployment must never copy that record over later R2 changes. A rollback to a version that still treats it as authoritative would serve stale data.
+## Workflow schedules follow the serving version
 
 Workflow schedules run on the alarm of the app's [Workflow catalog](../packages/app-runtime/src/workflow-catalog.ts), which reads them from the serving version. A publication does not reach the catalog by itself, so both publishers call the runtime's `schedule` action after every activation and repeat it until it succeeds: the control plane inside its retried activation step, the agent from its recovery journal. A publisher that skips this call leaves the previous schedule running.
-
-The record keeps the deployment sequence and, after removal, its owner, so an older or delayed publication cannot replace newer code or revive a removed app. A lookup failure is an availability error, never an unpublished app. The runtime caches parsed `versions/` snapshots per isolate, so a snapshot must never change after activation: a change to published content needs a new version.
 
 The JavaScript runtime and agent share the product version. Runtime activation can happen independently, but the package protocol and celld version must match the agent's supported contract. Contract changes require a matching agent release. Before upgrading celld, review the [native runtime pitfalls](runtime-implementation.md).
 

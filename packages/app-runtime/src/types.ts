@@ -26,10 +26,6 @@ export type ParentEnvironment = {
   WIDEFLEET_MCP_RUNNERS: DurableObjectNamespace<import("./mcp-runs.ts").McpRunner>;
   WIDEFLEET_MCP_QUESTIONS: DurableObjectNamespace<import("./mcp-runs.ts").McpQuestions>;
   WIDEFLEET_BROWSER_LOGINS: DurableObjectNamespace<import("./browser-logins.ts").BrowserLogins>;
-  // Hosted installations decide what serves each hostname in a Durable Object.
-  // Without it, the runtime reads the `hosts/` records the agent publishes.
-  WIDEFLEET_HOSTS?: DurableObjectNamespace<import("./host-authority.ts").HostAuthority>;
-  WIDEFLEET_HOST_LOCATION?: string;
   // The jurisdiction of a Cloudflare installation, where its Durable Objects run.
   WIDEFLEET_JURISDICTION?: string;
   WIDEFLEET_LOADER: WorkerLoader;
@@ -57,8 +53,7 @@ export type ParentEnvironment = {
     | DurableObjectNamespace<import("./app-questions.ts").AppQuestions>
     | DurableObjectNamespace<import("./mcp-runs.ts").McpRunner>
     | DurableObjectNamespace<import("./mcp-runs.ts").McpQuestions>
-    | DurableObjectNamespace<import("./browser-logins.ts").BrowserLogins>
-    | DurableObjectNamespace<import("./host-authority.ts").HostAuthority>;
+    | DurableObjectNamespace<import("./browser-logins.ts").BrowserLogins>;
 };
 
 export type BindingProperties = { name: string };

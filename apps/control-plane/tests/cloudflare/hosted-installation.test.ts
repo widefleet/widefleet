@@ -21,7 +21,11 @@ import {
   runtimeReleases,
 } from "../../src/lib/server/schema.ts";
 import { CloudflareBindingUpdatePending } from "../../src/lib/server/cloudflare-binding-updates.ts";
-import { deployHostedRuntime, waitForRuntime } from "../../tools/hosted-runtime.ts";
+import {
+  deployHostedRuntime,
+  requireHostTransfer,
+  waitForRuntime,
+} from "../../tools/hosted-runtime.ts";
 import { hostedConfigurations, hostedInstallation } from "../../tools/hosted-configuration.ts";
 import { checkHostedJurisdiction, provisionHostedResources } from "../../tools/hosted-resources.ts";
 
@@ -812,6 +816,47 @@ describe("Hosted infrastructure deployment coordination", () => {
   });
   afterAll(async () => {
     await environment.close();
+  });
+
+  it("only bootstraps the host transfer marker on an empty installation", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hosts-"));
+    const file = join(directory, "hosts-r2.json");
+    const database = environment.database.db;
+
+    const check = (wrangler: (args: string[]) => Promise<void>) =>
+      requireHostTransfer(database, wrangler, "artifacts", "eu", file, release.version);
+
+    try {
+      await check(async (args) => {
+        expect(args).toEqual([
+          "r2",
+          "object",
+          "put",
+          "artifacts/migrations/hosts-r2.json",
+          "--file",
+          file,
+          "--jurisdiction",
+          "eu",
+          "--remote",
+        ]);
+        expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ runtime: release.version });
+      });
+      await rm(file);
+      await database.update(organizationRuntimes).set({ appliedRuntime: { version: "98.0.0" } });
+      await expect(
+        check(async (args) => {
+          expect(args[2]).toBe("get");
+          throw new Error("Missing transfer marker");
+        }),
+      ).rejects.toThrow("Missing transfer marker");
+      await expect(check(async () => writeFile(file, "{}"))).rejects.toThrow();
+      await check(async (args) => {
+        expect(args[2]).toBe("get");
+        await writeFile(file, JSON.stringify({ runtime: "98.0.0" }));
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("blocks unconfirmed binding changes and accepts an observed confirmation", async () => {
