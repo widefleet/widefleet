@@ -18,7 +18,7 @@ pub async fn verify_native(docker: &Docker, configuration: &Configuration) -> Re
     let output = execute_output(
         docker,
         &configuration.runtime_container,
-        vec!["celld".into(), "--version".into()],
+        vec!["workerd".into(), "--version".into()],
     )
     .await?;
     crate::native::verify(&output, "Installed runtime")
@@ -63,19 +63,8 @@ pub async fn verify_storage(
 
 pub async fn ensure(docker: &Docker, configuration: &Configuration) -> Result<String> {
     let address = "127.0.0.1";
-    activate(docker, &configuration.runtime_container, address).await?;
+    activate(docker, &configuration.runtime_container).await?;
     Ok(address.into())
-}
-
-async fn operator(
-    docker: &Docker,
-    container: &str,
-    address: &str,
-    port: u16,
-    path: &str,
-    method: &str,
-) -> Result<Value> {
-    operator_headers(docker, container, address, port, path, method, &[]).await
 }
 
 async fn operator_headers(
@@ -118,28 +107,48 @@ pub async fn execute_output(
     execute_with_environment(docker, container, command, Vec::new(), None).await
 }
 
-pub async fn execute_native(
-    docker: &Docker,
-    configuration: &Configuration,
-    job: &Job,
-    mut command: Vec<String>,
-) -> Result<Vec<u8>> {
-    let storage = configuration.storage.resolve()?;
-    command.extend(storage.arguments(&job.organization_id, true));
-    // Docker exec does not inherit environment added by the container entrypoint.
-    let environment = storage
-        .environment(true)
-        .into_iter()
-        .map(|(name, value)| format!("{name}={value}"))
-        .collect();
-    execute_with_environment(
+pub async fn query(docker: &Docker, container: &str, database: &str, sql: &str) -> Result<Vec<u8>> {
+    let output = execute_with_environment(
         docker,
-        &configuration.runtime_container,
-        command,
-        environment,
-        None,
+        container,
+        vec![
+            "curl".into(),
+            "--fail-with-body".into(),
+            "--silent".into(),
+            "--show-error".into(),
+            "--unix-socket".into(),
+            platform_agent::workerd::OPERATOR.into(),
+            "--json".into(),
+            "@-".into(),
+            format!("http://operator/{database}"),
+        ],
+        Vec::new(),
+        Some(serde_json::to_vec(&value!({"sql":sql}))?),
     )
-    .await
+    .await?;
+    let result: Value = serde_json::from_slice(&output)?;
+    let responses = result
+        .as_array()
+        .ok_or_else(|| Error::invalid(format!("D1 query failed: {}", result["error"])))?;
+    let mut rows = Vec::new();
+    if responses.is_empty() {
+        return Err(Error::invalid("Missing D1 result".into()));
+    }
+    for response in responses {
+        if response["success"] != true {
+            return Err(Error::invalid(format!(
+                "D1 query failed: {}",
+                response["error"]
+            )));
+        }
+        if let Some(results) = response["results"].as_array() {
+            for row in results {
+                serde_json::to_writer(&mut rows, row)?;
+                rows.push(b'\n');
+            }
+        }
+    }
+    Ok(rows)
 }
 
 async fn execute_with_environment(
@@ -188,7 +197,7 @@ async fn execute_with_environment(
     let result = docker.inspect_exec(&exec.id).await.map_err(docker_error)?;
     if result.exit_code != Some(0) {
         return Err(Error::invalid(format!(
-            "celld operator request failed: {}{}",
+            "Runtime operator request failed: {}{}",
             String::from_utf8_lossy(&bytes),
             String::from_utf8_lossy(&errors)
         )));
@@ -196,67 +205,50 @@ async fn execute_with_environment(
     Ok(bytes)
 }
 
-// celld 0.6.1 can retain a detached queue's distant retention alarm after a
-// consumer is attached. Its supported resume command rearms the backlog.
-pub async fn wake_queue(
-    docker: &Docker,
-    configuration: &Configuration,
-    job: &Job,
-    queue: &str,
-) -> Result<()> {
-    let command = |operation: &str| {
-        vec![
-            "celld".into(),
-            "queue".into(),
-            operation.into(),
-            queue.into(),
-            "--json".into(),
-        ]
-    };
-    let info: Value = serde_json::from_slice(
-        &execute_native(docker, configuration, job, command("info")).await?,
-    )?;
-    match info.get("paused").and_then(Value::as_bool) {
-        Some(false) => {
-            execute_native(docker, configuration, job, command("resume")).await?;
-        }
-        Some(true) => {} // Preserve an operator's explicit pause.
-        None => {
-            return Err(Error::invalid(
-                "celld queue info omitted its paused state".into(),
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub async fn activate(docker: &Docker, container: &str, address: &str) -> Result<()> {
-    let mut ready = false;
+async fn activate(docker: &Docker, container: &str) -> Result<()> {
     for _ in 0..30 {
-        if operator(docker, container, address, 8081, "/state", "GET")
-            .await
-            .is_ok()
-        {
-            ready = true;
-            break;
+        let command = vec![
+            "curl".into(),
+            "--fail".into(),
+            "--silent".into(),
+            "--max-time".into(),
+            "2".into(),
+            "http://127.0.0.1:8081/ready".into(),
+        ];
+        // The socket can accept requests before this node holds its cluster lease.
+        if execute_output(docker, container, command).await.is_ok() {
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
-    if !ready {
-        return Err(Error::invalid(
-            "App runtime did not become ready; inspect its container logs".into(),
-        ));
-    }
-    Ok(())
+    Err(Error::invalid(
+        "App runtime did not become ready; inspect its container logs".into(),
+    ))
 }
 
-pub async fn reload(docker: &Docker, container: &str, address: &str) -> Result<()> {
-    let response = operator(docker, container, address, 8081, "/reload", "POST").await?;
-    if response.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(Error::invalid(format!(
-            "celld rejected the deployment: {response}"
-        )));
-    }
+pub async fn reload(docker: &Docker, container: &str) -> Result<()> {
+    docker
+        .restart_container(container, None)
+        .await
+        .map_err(docker_error)?;
+    activate(docker, container).await?;
+    execute_json(
+        docker,
+        container,
+        vec![
+            "curl".into(),
+            "--silent".into(),
+            "--fail-with-body".into(),
+            "--max-time".into(),
+            "60".into(),
+            "--unix-socket".into(),
+            platform_agent::workerd::OPERATOR.into(),
+            "-X".into(),
+            "POST".into(),
+            "http://operator/activate".into(),
+        ],
+    )
+    .await?;
     Ok(())
 }
 
@@ -454,30 +446,37 @@ pub async fn app_workflow_request(
     let body = serde_json::to_string(
         &value!({ "appId": app_id, "hostname": hostname, "requestId": request_id, "request": request }),
     )?;
-    let response = execute_json(
-        docker,
-        container,
-        vec![
-            "curl".into(),
-            "--silent".into(),
-            "--show-error".into(),
-            "--fail-with-body".into(),
-            "--max-time".into(),
-            "60".into(),
-            "-H".into(),
-            format!("Authorization: Bearer {token}"),
-            "-H".into(),
-            "Content-Type: application/json".into(),
-            "--data-binary".into(),
-            body,
-            "http://127.0.0.1:8080/.well-known/widefleet/workflows".into(),
-        ],
-    )
-    .await?;
-    response
-        .get("result")
-        .cloned()
-        .ok_or_else(|| Error::invalid("Workflow runtime returned no result".into()))
+    let command = vec![
+        "curl".into(),
+        "--silent".into(),
+        "--show-error".into(),
+        "--max-time".into(),
+        "60".into(),
+        "-H".into(),
+        format!("Authorization: Bearer {token}"),
+        "-H".into(),
+        "Content-Type: application/json".into(),
+        "--data-binary".into(),
+        body,
+        "http://127.0.0.1:8080/.well-known/widefleet/workflows".into(),
+    ];
+    // After an abrupt node loss the catalog can still be leased to the
+    // previous process. Keep the same request ID for catalog deduplication.
+    let mut retries = 45;
+    loop {
+        let response = execute_json(docker, container, command.clone()).await?;
+        if let Some(result) = response.get("result") {
+            return Ok(result.clone());
+        }
+        let message = response["error"]
+            .as_str()
+            .unwrap_or("Workflow runtime returned no result");
+        if message != "Network connection lost." || retries == 0 {
+            return Err(Error::invalid(message.into()));
+        }
+        retries -= 1;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }
 
 #[cfg(test)]

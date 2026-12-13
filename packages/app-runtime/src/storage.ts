@@ -204,14 +204,23 @@ export class KeyValue extends WorkerEntrypoint<
 
     if (cacheTtl !== undefined) options.cacheTtl = cacheTtl;
 
-    return [
-      ...(await this.#observe("read", keys.length, () =>
-        nativeBinding(this.env, this.ctx.props.name, "kv_namespace").getWithMetadata<Json>(
-          keys,
-          options,
-        ),
-      )),
-    ];
+    const namespace = nativeBinding(this.env, this.ctx.props.name, "kv_namespace");
+
+    return this.#observe("read", keys.length, async () => {
+      const results = await namespace.getWithMetadata<Json>(keys, options);
+
+      // A bulk miss can be a bare null. Some native implementations also
+      // omit keys such as "__proto__" when building the response object.
+      return Promise.all(
+        [...new Set(keys)].map(async (key) => {
+          const entry = results.has(key)
+            ? results.get(key)
+            : await namespace.getWithMetadata<Json>(key, options);
+
+          return [key, entry ?? { value: null, metadata: null, cacheStatus: null }] as const;
+        }),
+      );
+    });
   }
   list(options?: KVNamespaceListOptions) {
     return this.#observe("list", 1, () =>

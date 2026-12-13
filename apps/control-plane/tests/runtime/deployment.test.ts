@@ -36,17 +36,17 @@ const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const runRuntime = process.env["RUN_RUNTIME_TESTS"] === "1";
 
-// Each local checkout can reserve its own control-plane/proxy port pair.
+// Each local checkout can reserve its own control-plane/proxy ports.
 const proxyPort = z.coerce
   .number()
   .int()
-  .min(1024)
+  .min(1025)
   .max(65534)
   .parse(process.env["RUNTIME_TEST_PORT"] ?? 25430);
 
 const serverPort = proxyPort + 1;
 
-describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
+describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
   let server: ReturnType<typeof spawn>;
   let s3: S3Client;
@@ -396,7 +396,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
       "--network",
       `platform-execution-${organizationId}`,
       "--publish",
-      "127.0.0.1::8080",
+      `127.0.0.1:${proxyPort - 1}:8080`,
       "--volume",
       `${state}/${organizationId}:/state`,
       "--volume",
@@ -445,7 +445,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
   const agent = async (
     runtimeContainer = `platform-execution-${organizationId}`,
     platformUrl = environment.configuration.PLATFORM_URL,
-    celld = join(root, ".tools/celld"),
+    workerd = join(root, ".tools/workerd"),
     edge?: { proxy: string; auth: string },
   ) => {
     runtimeOrigin = `http://${(await execute("docker", ["port", `platform-execution-${organizationId}`, "8080/tcp"])).stdout.trim()}`;
@@ -463,7 +463,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         PLATFORM_ROUTING_DIRECTORY: join(state, "routes"),
         APP_DOMAIN: environment.configuration.APP_DOMAIN,
         TLS_MODE: "cloudflare",
-        CELLD_BINARY: celld,
+        WORKERD_BINARY: workerd,
         PLATFORM_PROXY_URL: edge?.proxy,
         PLATFORM_APP_RUNTIME_URL: edge?.auth ?? runtimeOrigin,
         PLATFORM_RUNTIME_KEY_FILE: join(state, "auth-key"),
@@ -472,7 +472,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         FLEET_S3_BUCKET: environment.configuration.S3_BUCKET,
         FLEET_S3_ACCESS_KEY_ID: "local-tests",
         FLEET_S3_SECRET_ACCESS_KEY: "local-tests-only",
-        // Runtime transport is tested separately with a real local celld. This
+        // Runtime transport is tested separately with a real local workerd. This
         // fixture checks recreation/state and must not contact an external host.
         PLATFORM_RUNTIME_PLATFORM_URL: "http://telemetry.invalid",
       },
@@ -656,6 +656,24 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     return z.json().parse(await response.json());
   };
 
+  const currentDeployment = async () => {
+    const object = await s3.send(
+      new GetObjectCommand({
+        Bucket: environment.configuration.S3_BUCKET,
+        Key: `organizations/${organizationId}/workerd/current.json`,
+      }),
+    );
+
+    return z
+      .object({
+        config: z.object({
+          queues: z.object({ consumers: z.array(z.object({ queue: z.string() })) }),
+          triggers: z.object({ crons: z.array(z.string()) }),
+        }),
+      })
+      .parse(JSON.parse((await object.Body?.transformToString()) ?? "{}"));
+  };
+
   const bundledRuntime = async () =>
     contract.runtimeRelease.parse(
       JSON.parse(
@@ -700,26 +718,26 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
   it("rejects mismatched native binaries without changing the running runtime", async () => {
     appDirectory = state;
     const runtime = await bundledRuntime();
-    const binary = join(state, "mismatched-celld");
-    await writeFile(binary, '#!/bin/sh\nprintf "celld 0.0.0\\n"\n', { mode: 0o755 });
+    const binary = join(state, "mismatched-workerd");
+    await writeFile(binary, '#!/bin/sh\nprintf "workerd 0.0.0\\n"\n', { mode: 0o755 });
 
     const before = await s3.send(
       new GetObjectCommand({
         Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/deploy/current.json`,
+        Key: `organizations/${organizationId}/workerd/current.json`,
       }),
     );
 
     const pointer = await before.Body?.transformToString();
     await manageRuntime("/runtime", runtime);
     await expect(agent(undefined, undefined, binary)).rejects.toThrow(
-      "Publisher binary requires celld 0.6.3-widefleet.2",
+      "Publisher binary requires workerd 2026-12-10",
     );
 
     const after = await s3.send(
       new GetObjectCommand({
         Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/deploy/current.json`,
+        Key: `organizations/${organizationId}/workerd/current.json`,
       }),
     );
 
@@ -1194,7 +1212,19 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     const read = async (path: string) =>
       z.json().parse(JSON.parse((await appRequest(app.id, "GET", path)).stdout));
 
-    expect(await read("/?operation=kv")).toMatchObject({ bytes: [0, 128, 255], count: 3 });
+    expect(await read("/?operation=kv")).toMatchObject({
+      bytes: [0, 128, 255],
+      count: 3,
+      bulk: [
+        ["stream", "stream"],
+        ["delete", null],
+        ["__proto__", "ordinary key"],
+      ],
+      bulkJson: [
+        ["json", { value: { ok: true }, metadata: { kind: "fixture" } }],
+        ["delete", { value: null, metadata: null }],
+      ],
+    });
     await read("/?operation=enqueue");
 
     try {
@@ -1202,32 +1232,6 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         .poll(() => read("/?operation=queue-result"), { timeout: 20000 })
         .toMatchObject({ implicit: true, retried: true, dead: true, background: true });
     } catch (cause) {
-      const queues = await Promise.all(
-        ["fixture", "dead"].map(async (queue) => {
-          const identity = `r${createHash("sha256").update(`${app.id}/queue/${queue}`).digest("hex").slice(0, 40)}`;
-
-          try {
-            const info = await execute("docker", [
-              "exec",
-              `platform-execution-${organizationId}`,
-              "celld",
-              "queue",
-              "info",
-              identity,
-              "--bucket",
-              `s3://${environment.configuration.S3_BUCKET}/organizations/${organizationId}`,
-              "--endpoint",
-              "http://internal-app-platform-test-rustfs-1:9000",
-              "--json",
-            ]);
-
-            return `${queue}: ${info.stdout}`;
-          } catch (error) {
-            return `${queue}: ${String(error)}`;
-          }
-        }),
-      );
-
       const logs = await execute("docker", [
         "logs",
         "--tail",
@@ -1235,12 +1239,9 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         `platform-execution-${organizationId}`,
       ]);
 
-      throw new Error(
-        `Queue delivery state:\n${queues.join("\n")}\n${logs.stdout}\n${logs.stderr}`,
-        {
-          cause,
-        },
-      );
+      throw new Error(`Queue delivery logs:\n${logs.stdout}\n${logs.stderr}`, {
+        cause,
+      });
     }
 
     const config = z
@@ -1256,16 +1257,9 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     for (const queue of ["fixture", "dead"]) {
       const identity = `r${createHash("sha256").update(`${app.id}/queue/${queue}`).digest("hex").slice(0, 40)}`;
 
-      const attachment = await s3.send(
-        new GetObjectCommand({
-          Bucket: environment.configuration.S3_BUCKET,
-          Key: `organizations/${organizationId}/deploy/queues/${identity}/consumer.json`,
-        }),
-      );
-
-      expect(JSON.parse((await attachment.Body?.transformToString()) ?? "{}")).not.toHaveProperty(
-        "consumer",
-      );
+      expect((await currentDeployment()).config.queues.consumers).not.toContainEqual({
+        queue: identity,
+      });
     }
 
     // Hold readiness after the native reload, before selecting the app snapshot.
@@ -1295,7 +1289,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     await agent();
 
     const marker = (name: string) =>
-      `organizations/${organizationId}/r2/widefleet-packages/_fixture/${name}`;
+      `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/_fixture/${name}`;
 
     const hold = () =>
       s3.send(
@@ -1378,16 +1372,9 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
       await waiting();
       const identity = `r${createHash("sha256").update(`${app.id}/queue/fixture`).digest("hex").slice(0, 40)}`;
 
-      const attachment = await s3.send(
-        new GetObjectCommand({
-          Bucket: environment.configuration.S3_BUCKET,
-          Key: `organizations/${organizationId}/deploy/queues/${identity}/consumer.json`,
-        }),
-      );
-
-      expect(JSON.parse((await attachment.Body?.transformToString()) ?? "{}")).not.toHaveProperty(
-        "consumer",
-      );
+      expect((await currentDeployment()).config.queues.consumers).not.toContainEqual({
+        queue: identity,
+      });
       expect(await read("/?operation=queue-probe")).toBeNull();
     } finally {
       await release();
@@ -1399,22 +1386,6 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         .poll(() => read("/?operation=queue-probe"), { timeout: 20000 })
         .toBe("probe-new");
     } catch (cause) {
-      const identity = `r${createHash("sha256").update(`${app.id}/queue/fixture`).digest("hex").slice(0, 40)}`;
-
-      const info = await execute("docker", [
-        "exec",
-        `platform-execution-${organizationId}`,
-        "celld",
-        "queue",
-        "info",
-        identity,
-        "--bucket",
-        `s3://${environment.configuration.S3_BUCKET}/organizations/${organizationId}`,
-        "--endpoint",
-        "http://internal-app-platform-test-rustfs-1:9000",
-        "--json",
-      ]);
-
       const logs = await execute("docker", [
         "logs",
         "--tail",
@@ -1422,7 +1393,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         `platform-execution-${organizationId}`,
       ]);
 
-      throw new Error(`Queue state: ${info.stdout}\n${logs.stdout}\n${logs.stderr}`, { cause });
+      throw new Error(`Queue logs:\n${logs.stdout}\n${logs.stderr}`, { cause });
     }
 
     const consumerConfiguration = config["queues"];
@@ -1495,37 +1466,12 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
 
     const identity = `r${createHash("sha256").update(`${app.id}/queue/fixture`).digest("hex").slice(0, 40)}`;
 
-    const detached = await s3.send(
-      new GetObjectCommand({
-        Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/deploy/queues/${identity}/consumer.json`,
-      }),
-    );
+    expect((await currentDeployment()).config.queues.consumers).not.toContainEqual({
+      queue: identity,
+    });
 
-    expect(JSON.parse((await detached.Body?.transformToString()) ?? "{}")).not.toHaveProperty(
-      "consumer",
-    );
-
-    // The old cron cell must still be startable after its subscription is
-    // removed so it can retire the alarm;
-    // celld otherwise retries restoration until local storage fills up.
-    const retired = await execute("docker", [
-      "exec",
-      `platform-execution-${organizationId}`,
-      "curl",
-      "--silent",
-      "--show-error",
-      "--fail",
-      "--max-time",
-      "10",
-      "--output",
-      "/dev/null",
-      "--write-out",
-      "%{http_code}",
-      `http://platform-execution-${organizationId}:8081/do/.cron:widefleet`,
-    ]);
-
-    expect(retired.stdout).toBe("204");
+    const active = await currentDeployment();
+    expect(active.config.triggers.crons).toEqual([]);
     await expect(appRequest(app.id)).rejects.toThrow("404");
   }, 180000);
 
@@ -1862,7 +1808,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     const nativeBefore = await s3.send(
       new GetObjectCommand({
         Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/deploy/current.json`,
+        Key: `organizations/${organizationId}/workerd/current.json`,
       }),
     );
 
@@ -1885,7 +1831,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     const nativeAfter = await s3.send(
       new GetObjectCommand({
         Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/deploy/current.json`,
+        Key: `organizations/${organizationId}/workerd/current.json`,
       }),
     );
 
@@ -1976,7 +1922,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
     await s3.send(
       new PutObjectCommand({
         Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/r2/widefleet-packages/versions/${unrelated.id}/unreadable.json`,
+        Key: `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/versions/${unrelated.id}/unreadable.json`,
         Body: "unrelated history fixture",
       }),
     );
@@ -1994,7 +1940,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
       "deleting",
     );
     await agent();
-    const packages = `organizations/${organizationId}/r2/widefleet-packages`;
+    const packages = `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages`;
 
     for (const target of [app, preview]) {
       for (const prefix of [
@@ -2004,7 +1950,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         `${packages}/versions/${target.id}/`,
         ...["files", "replacement"].map(
           (bucket) =>
-            `organizations/${organizationId}/r2/r${createHash("sha256").update(`${target.id}/r2/${bucket}`).digest("hex").slice(0, 40)}/`,
+            `organizations/${organizationId}/workerd/v1/services/r2/r${createHash("sha256").update(`${target.id}/r2/${bucket}`).digest("hex").slice(0, 40)}/`,
         ),
       ]) {
         expect(
@@ -2316,7 +2262,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         join(project, "migrations", transaction, "migration.sql"),
         `INSERT INTO items VALUES (4, 'must roll back');\n${statement};\nINSERT INTO missing_table VALUES (1);`,
       );
-      await expect(migrate("apply")).rejects.toThrow("not authorized");
+      await expect(migrate("apply")).rejects.toThrow("To execute a transaction");
       const remaining = await inspect();
       expect(remaining.items).toHaveLength(3);
       expect(remaining.history).toHaveLength(4);
@@ -2591,7 +2537,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
 
     const retainedVersions = {
       Bucket: environment.configuration.S3_BUCKET,
-      Prefix: `organizations/${organizationId}/r2/widefleet-packages/workflow-versions/${app.id}/`,
+      Prefix: `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/workflow-versions/${app.id}/`,
     };
 
     expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(1);
@@ -2800,7 +2746,7 @@ describe.runIf(runRuntime)("CLI, agent and celld with persistent D1/R2", () => {
         await s3.send(
           new ListObjectsV2Command({
             Bucket: environment.configuration.S3_BUCKET,
-            Prefix: `organizations/${organizationId}/r2/widefleet-packages/workflow-versions/${app.id}/`,
+            Prefix: `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/workflow-versions/${app.id}/`,
           }),
         )
       ).KeyCount,

@@ -26,8 +26,8 @@ pub struct Configuration {
         default_value = "app-platform-runtime"
     )]
     pub runtime_container: String,
-    #[arg(long, env = "CELLD_BINARY", default_value = "celld")]
-    pub celld: PathBuf,
+    #[arg(long, env = "WORKERD_BINARY", default_value = "workerd")]
+    pub workerd: PathBuf,
     #[command(flatten)]
     pub storage: crate::storage::StorageOptions,
     /// Traefik watches this persistent directory independently of the agent.

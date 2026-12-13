@@ -366,7 +366,10 @@ pub struct RuntimeRelease {
     pub auth: u32,
     pub protocol: u32,
     pub version: String,
-    pub celld: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub celld: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workerd: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflows: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

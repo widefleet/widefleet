@@ -112,11 +112,7 @@ where
 async fn recover(docker: &Docker, configuration: &Configuration, job: &Job) -> Result<()> {
     if let Some(recovery) = execution::recover(configuration, job).await? {
         if recovery.reload {
-            let address = docker::ensure(docker, configuration).await?;
-            docker::reload(docker, &configuration.runtime_container, &address).await?;
-        }
-        for queue in recovery.wake {
-            docker::wake_queue(docker, configuration, job, &queue).await?;
+            docker::reload(docker, &configuration.runtime_container).await?;
         }
         // The runtime reads the schedules of the version now serving. Until this
         // succeeds, the journal keeps the activation for the next recovery.
@@ -269,7 +265,7 @@ async fn execute(
         }
         let address = docker::ensure(docker, configuration).await?;
         if prepared.changed {
-            docker::reload(docker, &configuration.runtime_container, &address).await?;
+            docker::reload(docker, &configuration.runtime_container).await?;
         }
         docker::check_runtime(
             docker,

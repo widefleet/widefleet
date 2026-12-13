@@ -67,10 +67,26 @@ pub async fn secrets_keys(store: &dyn ObjectStore, organization_id: &str) -> Res
     Ok(value)
 }
 
-pub fn supports_celld(version: &str) -> bool {
-    // Fork releases keep the runtime protocol, so packages built for earlier
-    // engines still run on the pinned one.
-    matches!(version, "0.6.2" | "0.6.3-widefleet.1" | "0.6.3-widefleet.2")
+pub fn supports(release: &RuntimeRelease) -> bool {
+    match (release.workerd.as_deref(), release.celld.as_deref()) {
+        (Some(crate::workerd::VERSION), None) => true,
+        // Existing installations can still select their stored JS loader releases.
+        (None, Some("0.6.2" | "0.6.3-widefleet.1" | "0.6.3-widefleet.2")) => true,
+        _ => false,
+    }
+}
+
+pub fn loader(release: &RuntimeRelease) -> Result<&str> {
+    let [module] = release.modules.as_slice() else {
+        return Err(Error::invalid("Expected one bundled runtime loader".into()));
+    };
+    if module.name != "loader.js"
+        || release.main != module.name
+        || platform_core::sha256(module.source.as_bytes()) != module.sha256
+    {
+        return Err(Error::invalid("Invalid bundled runtime module".into()));
+    }
+    Ok(&module.source)
 }
 
 pub fn configuration(
@@ -80,28 +96,18 @@ pub fn configuration(
     app_domain: Option<&str>,
     app_https_port: u16,
 ) -> Result<Value> {
-    if release.protocol != 3 || release.auth != 1 || !supports_celld(&release.celld) {
+    if release.protocol != 3 || release.auth != 1 || !supports(release) {
         return Err(Error::invalid(
-            "Unsupported runtime installation protocol or celld version".into(),
+            "Unsupported runtime installation protocol or engine version".into(),
         ));
     }
     let mut config = json!({
-        "name": "widefleet", "main": release.main, "no_bundle": true,
-        "compatibility_date": "2026-10-01", "compatibility_flags": ["nodejs_compat"],
-        "worker_loaders": [{ "binding": "WIDEFLEET_LOADER" }],
         "vars": { "WIDEFLEET_CONTROL_TOKEN": token, "WIDEFLEET_SECRETS_KEYS": secrets_keys, "WIDEFLEET_MANAGEMENT_HTTP": "true", "WIDEFLEET_CONFIGURATION": "{\"crons\":{},\"queues\":{}}" },
         "r2_buckets": [{ "binding": "WIDEFLEET_PACKAGES", "bucket_name": "widefleet-packages" }],
         "kv_namespaces": [
             { "binding": "AUTH_CONFIG", "id": "widefleet-auth" },
             { "binding": "USER_PICTURES", "id": "widefleet-user-pictures" }
         ],
-        "services": [],
-        "durable_objects": { "bindings": [
-            { "name": "WIDEFLEET_APP_QUESTIONS", "class_name": "AppQuestions" },
-            { "name": "WIDEFLEET_MCP_RUNNERS", "class_name": "McpRunner" },
-            { "name": "WIDEFLEET_MCP_QUESTIONS", "class_name": "McpQuestions" },
-            { "name": "WIDEFLEET_BROWSER_LOGINS", "class_name": "BrowserLogins" }
-        ] },
     });
     if let Some(domain) = app_domain {
         let port = if app_https_port == 443 {
@@ -112,11 +118,6 @@ pub fn configuration(
         config["vars"]["WIDEFLEET_WORKLOAD_ISSUER"] =
             json!(format!("https://auth.{domain}{port}/workload"));
         config["vars"]["WIDEFLEET_MCP_ORIGIN"] = json!(format!("https://mcp.{domain}{port}"));
-    }
-    if release.workflows == Some(1) {
-        config["services"] = json!([{ "binding": "WIDEFLEET_WORKFLOW_SESSIONS", "service": "widefleet", "entrypoint": "WorkflowSessions" }]);
-        config["workflows"] = json!([{ "binding": "WIDEFLEET_WORKFLOWS", "name": "widefleet-apps", "class_name": "AppWorkflow" }]);
-        config["durable_objects"]["bindings"].as_array_mut().ok_or_else(|| Error::invalid("Invalid runtime object bindings".into()))?.push(json!({ "name": "WIDEFLEET_WORKFLOW_CATALOG", "class_name": "WidefleetWorkflowCatalog" }));
     }
     Ok(config)
 }
@@ -130,7 +131,8 @@ mod tests {
             auth: 1,
             protocol: 3,
             version: "1.0.0".into(),
-            celld: "0.6.3-widefleet.2".into(),
+            workerd: None,
+            celld: Some("0.6.3-widefleet.2".into()),
             workflows: None,
             cloudflare: None,
             search: None,
@@ -151,13 +153,13 @@ mod tests {
             )?;
             assert_eq!(configured["vars"]["WIDEFLEET_WORKLOAD_ISSUER"], issuer);
         }
-        release.celld = "0.6.2".into();
+        release.celld = Some("0.6.2".into());
         assert!(super::configuration(&release, "control", "secrets", None, 443).is_ok());
-        release.celld = "0.5.0".into();
+        release.celld = Some("0.5.0".into());
         assert!(super::configuration(&release, "control", "secrets", None, 443).is_err());
-        release.celld = "0.6.3-widefleet.1".into();
+        release.celld = Some("0.6.3-widefleet.1".into());
         assert!(super::configuration(&release, "control", "secrets", None, 443).is_ok());
-        release.celld = "0.6.3-widefleet.2".into();
+        release.celld = Some("0.6.3-widefleet.2".into());
         let unconfigured = super::configuration(&release, "control", "secrets", None, 443)?;
         assert!(
             unconfigured["vars"]

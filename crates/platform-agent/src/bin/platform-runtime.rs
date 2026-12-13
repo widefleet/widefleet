@@ -1,10 +1,10 @@
 use clap::Parser;
 use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjectPath};
-use platform_agent::{runtime, storage::StorageOptions};
+use platform_agent::{runtime, storage::StorageOptions, workerd};
 use platform_core::{Error, Result, model::RuntimeRelease};
 use serde::Deserialize;
 use serde_json::json;
-use std::{net::ToSocketAddrs, os::unix::process::CommandExt, path::PathBuf, process::Command};
+use std::{os::unix::process::CommandExt, path::PathBuf};
 
 #[derive(Parser)]
 struct Options {
@@ -20,10 +20,12 @@ struct Options {
         default_value = "/opt/widefleet-runtime/release.json"
     )]
     release: PathBuf,
-    #[arg(long, env = "CELLD_BINARY", default_value = "/usr/local/bin/celld")]
-    celld: PathBuf,
-    #[arg(long, env = "CELLD_ADVERTISE")]
-    advertise: Option<String>,
+    #[arg(long, env = "WORKERD_BINARY", default_value = "/usr/local/bin/workerd")]
+    workerd: PathBuf,
+    #[arg(long, default_value = "/state")]
+    state: PathBuf,
+    #[arg(long, default_value = "0.0.0.0:8080")]
+    listen: std::net::SocketAddr,
     #[arg(long, env = "APP_DOMAIN")]
     app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
@@ -69,6 +71,15 @@ async fn main() -> Result<()> {
     let storage = options.storage.resolve()?;
     let store = storage.object_store()?;
     let prefix = format!("organizations/{}", installation.organization_id);
+    let current = format!("{prefix}/{}", workerd::CURRENT);
+    let installed = read(store.as_ref(), current.clone()).await?;
+    if installed.is_none()
+        && read(store.as_ref(), format!("{prefix}/deploy/current.json"))
+            .await?
+            .is_some()
+    {
+        return Err(Error::invalid("Existing celld storage. Stop the old runtime and run platform-runtime migrate before starting workerd".into()));
+    }
     let key = format!("{prefix}/control-token");
     match read(store.as_ref(), key.clone()).await? {
         Some(value) if value != installation.control_token.as_bytes() => {
@@ -88,11 +99,9 @@ async fn main() -> Result<()> {
         }
     }
 
-    // A container restart must preserve runtime updates and installed bindings.
-    if read(store.as_ref(), format!("{prefix}/deploy/current.json"))
-        .await?
-        .is_none()
-    {
+    let deployment: workerd::Deployment = if let Some(bytes) = installed {
+        serde_json::from_slice(&bytes)?
+    } else {
         let release: RuntimeRelease =
             serde_json::from_slice(&tokio::fs::read(&options.release).await?)?;
         let secrets_keys =
@@ -104,65 +113,45 @@ async fn main() -> Result<()> {
             options.app_domain.as_deref(),
             options.app_https_port,
         )?;
-        let directory = tempfile::tempdir()?;
-        for module in &release.modules {
-            if module.name != "loader.js"
-                || platform_core::sha256(module.source.as_bytes()) != module.sha256
-            {
-                return Err(Error::invalid("Invalid bundled runtime module".into()));
-            }
-            tokio::fs::write(directory.path().join(&module.name), &module.source).await?;
-        }
-        tokio::fs::write(
-            directory.path().join("wrangler.json"),
-            serde_json::to_vec(&config)?,
-        )
+        let loader = runtime::loader(&release)?;
+        let deployment =
+            workerd::Deployment::stage(store.as_ref(), &prefix, config, loader.as_bytes().to_vec())
+                .await?;
+        store
+            .put(
+                &ObjectPath::from(current),
+                serde_json::to_vec(&deployment)?.into(),
+            )
+            .await
+            .map_err(storage_error)?;
+        deployment
+    };
+    tokio::fs::create_dir_all(options.state.join("disk")).await?;
+    deployment
+        .install(store.as_ref(), &prefix, &options.state)
         .await?;
-        let status = tokio::process::Command::new(&options.celld)
-            .arg("deploy")
-            .arg(directory.path())
-            .args(storage.arguments(&installation.organization_id, false))
-            .envs(storage.environment(false))
-            .status()
-            .await?;
-        if !status.success() {
-            return Err(Error::invalid("Initial runtime deployment failed".into()));
-        }
+    let socket = options.state.join("operator.sock");
+    if socket.try_exists()? {
+        tokio::fs::remove_file(socket).await?;
     }
-
     let arguments = storage.arguments(&installation.organization_id, false);
     tokio::fs::write(
-        "/state/runtime.json",
+        options.state.join("runtime.json"),
         serde_json::to_vec(&json!({
             "organizationId": installation.organization_id, "arguments": arguments,
             "azureAccount": std::env::var("AZURE_STORAGE_ACCOUNT_NAME").ok(),
         }))?,
     )
     .await?;
-    let advertise = match options.advertise {
-        Some(value) => value,
-        None => {
-            let hostname = std::env::var("HOSTNAME")
-                .map_err(|_| Error::invalid("Set CELLD_ADVERTISE outside Docker".into()))?;
-            (hostname.as_str(), 8081)
-                .to_socket_addrs()?
-                .find(|address| address.is_ipv4())
-                .ok_or_else(|| Error::invalid("Runtime hostname has no IPv4 address".into()))?
-                .to_string()
-        }
-    };
-    let error = Command::new(options.celld)
-        .args(arguments)
-        .envs(storage.environment(false))
-        .args([
-            "--listen",
-            "0.0.0.0:8080",
-            "--internal-listen",
-            "0.0.0.0:8081",
-            "--advertise",
-            &advertise,
-            "--trust-forwarded-headers",
-        ])
-        .exec();
+    let error = workerd::server(
+        &options.workerd,
+        &options.state,
+        &storage,
+        &installation.organization_id,
+        &installation.control_token,
+    )?
+    .arg("--cluster-addr=127.0.0.1:8081")
+    .arg(format!("--socket-addr=http={}", options.listen))
+    .exec();
     Err(error.into())
 }

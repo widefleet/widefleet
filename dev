@@ -21,7 +21,7 @@ fi
 case "${1:-up}" in
   up)
     if [[ "$(docker info --format '{{.OSType}}/{{.Architecture}}')" != linux/x86_64 ]]; then
-      echo 'The pinned celld MVP requires a Linux x86-64 Docker engine.' >&2
+      echo 'The pinned workerd MVP requires a Linux x86-64 Docker engine.' >&2
       exit 1
     fi
     mkdir -p "$WIDEFLEET_LOCAL_DATA"

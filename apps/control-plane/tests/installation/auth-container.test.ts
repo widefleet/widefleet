@@ -52,7 +52,7 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")("Installed auth p
       expect((await fixture.login()).location).toBe("https://notes.apps.example.test/");
       expect((await fixture.app(login.cookie)).status).toBe(200);
       expect((await docker("exec", fixture.name, "cat", "/proc/1/comm")).stdout.trim()).toBe(
-        "celld",
+        "workerd",
       );
       await expect(docker("exec", fixture.name, "sh", "-c", "command -v node")).rejects.toThrow();
       await expect(

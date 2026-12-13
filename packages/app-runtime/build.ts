@@ -122,7 +122,7 @@ await writeFile(
     protocol: 3,
     auth: 1,
     version,
-    celld: "0.6.3-widefleet.2",
+    workerd: "2026-12-10",
     workflows: 1,
     cloudflare: 2,
     search: 1,
