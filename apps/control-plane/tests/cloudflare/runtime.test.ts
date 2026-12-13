@@ -127,6 +127,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     return z.json().parse(JSON.parse(body));
   };
 
+  // HTTP requests reuse a hostname's publication for up to one second.
+  const servedReadsExpired = () => new Promise((resolve) => setTimeout(resolve, 1_000));
+
   const publish = async (record: z.infer<typeof publishedApp>, source = appSource) => {
     const response = await fetchApp("/fixture/publish", {
       method: "POST",
@@ -141,6 +144,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     });
 
     expect(response.status).toBe(204);
+    await servedReadsExpired();
   };
 
   const start = async (logs = "cloudflare") => {
@@ -627,6 +631,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
   });
 
   it("starts the KV lookup alongside the R2 host read", async () => {
+    await servedReadsExpired();
     expect(
       (
         await fetchApp("/asset.txt", {
@@ -636,7 +641,23 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     ).toBe(200);
   });
 
+  it("reuses a completed HTTP read for public paths, but rechecks readiness", async () => {
+    const host = `cache-${crypto.randomUUID()}.example.test`;
+    const initial = publishedApp.parse({ ...app, hostname: host, version: crypto.randomUUID() });
+    await publish(initial);
+    expect((await fetchApp("/asset.txt", undefined, host)).status).toBe(200);
+    const headers = { "x-fixture-storage-mode": "host-error" };
+
+    expect((await fetchApp("/manifest.webmanifest", { headers }, host)).status).toBe(200);
+    expect((await fetchApp(`/fixture/delete-object?key=hosts/${host}.json`)).status).toBe(204);
+    expect((await fetchApp("/.well-known/widefleet/ready", undefined, host)).status).toBe(404);
+    await servedReadsExpired();
+    expect((await fetchApp("/asset.txt", undefined, host)).status).toBe(404);
+  });
+
   it("reports an unreadable publication as unavailable, not unpublished", async () => {
+    await servedReadsExpired();
+
     for (const path of ["/asset.txt", "/manifest.webmanifest"]) {
       const response = await fetchApp(path, {
         headers: { "x-fixture-storage-mode": "host-error" },
