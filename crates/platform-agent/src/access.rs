@@ -10,18 +10,16 @@ pub fn publication(job: &Job) -> Result<Value> {
         .access
         .as_ref()
         .ok_or_else(|| Error::invalid("App job has no access rules".into()))?;
-    if access.groups.len() > 100
-        || access.groups.iter().any(|group| {
-            group.is_empty()
-                || group.trim() != group
-                || group.chars().count() > 256
-                || group.contains(',')
-                || group.chars().any(|character| character.is_ascii_control())
-        })
+    let mut published = serde_json::to_value(access)?;
+    // A runtime that reads only groups accepts a rule that names no people.
+    if access.people.is_empty()
+        && let Some(rule) = published.as_object_mut()
     {
-        return Err(Error::invalid("Invalid app access groups".into()));
+        rule.remove("people");
     }
-    Ok(json!({ "organizationId": job.organization_id, "appId": job.app_id()?, "access": access }))
+    Ok(
+        json!({ "organizationId": job.organization_id, "appId": job.app_id()?, "access": published }),
+    )
 }
 
 pub fn origin(configuration: &Configuration) -> Result<Url> {
@@ -123,11 +121,9 @@ fn observation(headers: &str) -> String {
 
 pub async fn verify(docker: &Docker, configuration: &Configuration, job: &Job) -> Result<()> {
     let expected = marker(job)?;
-    if job
-        .access
-        .as_ref()
-        .is_some_and(|access| access.revision == 0 && access.groups.is_empty())
-    {
+    if job.access.as_ref().is_some_and(|access| {
+        access.revision == 0 && access.groups.is_empty() && access.people.is_empty()
+    }) {
         // KV publication confirms the initial unrestricted rule. Later access
         // changes additionally verify that ingress serves the requested revision.
         return Ok(());
@@ -192,7 +188,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn publishes_exact_group_names_and_rejects_ambiguous_groups() -> Result<()> {
+    fn publishes_exact_group_names() -> Result<()> {
         let mut job: Job = serde_json::from_value(json!({
             "id": uuid::Uuid::new_v4(), "organizationId": uuid::Uuid::new_v4(), "appId": uuid::Uuid::new_v4(),
             "kind": "configure", "hostname": "review.notes.apps.example.test", "attempt": 1,
@@ -205,13 +201,45 @@ mod tests {
             json!(["team&allowed_groups=other", "engineering"])
         );
         assert!(published.get("upstream").is_none());
-        job.access
-            .as_mut()
-            .ok_or_else(|| Error::invalid("No access snapshot".into()))?
-            .groups = vec!["engineering,other".into()];
-        assert!(publication(&job).is_err());
         job.access = None;
         assert!(publication(&job).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn publishes_the_people_a_rule_names() -> Result<()> {
+        let job: Job = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4(), "organizationId": uuid::Uuid::new_v4(), "appId": uuid::Uuid::new_v4(),
+            "kind": "configure", "hostname": "notes.apps.example.test", "attempt": 1,
+            "leaseToken": uuid::Uuid::new_v4(), "leaseUntil": "2099-01-01T00:00:00Z",
+            "access": {
+                "revision": 3, "groups": [],
+                "people": [{ "issuer": "https://login.example.test/tenant/v2.0", "subject": "person-1" }]
+            }
+        }))?;
+        assert_eq!(
+            publication(&job)?["access"]["people"],
+            json!([{ "issuer": "https://login.example.test/tenant/v2.0", "subject": "person-1" }])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reads_and_publishes_rules_without_people_as_before() -> Result<()> {
+        let rule = json!({ "revision": 2, "groups": ["engineering"] });
+        let job: Job = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4(), "organizationId": uuid::Uuid::new_v4(), "appId": uuid::Uuid::new_v4(),
+            "kind": "configure", "hostname": "notes.apps.example.test", "attempt": 1,
+            "leaseToken": uuid::Uuid::new_v4(), "leaseUntil": "2099-01-01T00:00:00Z",
+            "access": rule
+        }))?;
+        assert!(
+            job.access
+                .as_ref()
+                .is_some_and(|access| access.people.is_empty())
+        );
+        // A runtime that reads only groups accepts the rule.
+        assert_eq!(publication(&job)?["access"], rule);
         Ok(())
     }
 

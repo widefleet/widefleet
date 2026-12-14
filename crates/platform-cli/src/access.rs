@@ -26,9 +26,9 @@ pub struct Options {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Show access groups, inheritance and activation for the app and its previews.
+    /// Show the groups and people with access, inheritance and activation for the app and its previews.
     Show,
-    /// Replace the app's group list. All previews inherit it automatically.
+    /// Replace the app's groups and people. All previews inherit them automatically.
     Set(Change),
 }
 
@@ -38,16 +38,36 @@ struct Change {
     #[arg(
         long = "group",
         value_name = "GROUP_ID",
-        required_unless_present = "all_authenticated",
+        required_unless_present_any = ["all_authenticated", "people"],
         conflicts_with = "all_authenticated"
     )]
     groups: Vec<String>,
-    /// Allow every company SSO user. Anonymous access remains disabled.
+    /// An allowed person's ID, as `widefleet people search` shows it. Repeat for additional people.
+    #[arg(
+        long = "person",
+        value_name = "PERSON_ID",
+        required_unless_present_any = ["all_authenticated", "groups"],
+        conflicts_with = "all_authenticated"
+    )]
+    people: Vec<String>,
+    /// Allow everyone who signs in to the organization. Anonymous access remains disabled.
     #[arg(long)]
     all_authenticated: bool,
     /// Return after saving, without waiting for the app and published previews.
     #[arg(long)]
     no_wait: bool,
+}
+
+#[derive(Serialize)]
+struct PolicyChange {
+    revision: u64,
+    groups: Vec<String>,
+    people: Vec<PersonChange>,
+}
+
+#[derive(Serialize)]
+struct PersonChange {
+    subject: String,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -154,12 +174,16 @@ fn output(state: &State, json_output: bool) -> Result<()> {
     } else {
         println!("All existing and new previews inherit these rules automatically.");
     }
-    if state.status.policy.groups.is_empty() {
-        println!("All authenticated company SSO users may access the app.");
+    let policy = &state.status.policy;
+    if policy.groups.is_empty() && policy.people.is_empty() {
+        println!("Everyone who signs in to the organization may access the app.");
     } else {
-        println!("Membership in any one of these groups is required:");
-        for group in &state.status.policy.groups {
-            println!("  {group}");
+        println!("Members of these groups and these people may access the app:");
+        for group in &policy.groups {
+            println!("  group  {group}");
+        }
+        for person in &policy.people {
+            println!("  person {}", person.subject);
         }
     }
     for preview in &state.previews {
@@ -192,13 +216,16 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             "Only the app owner or an administrator can change access rules".into(),
         ));
     }
-    let policy = AppAccessSnapshot {
+    // The platform names each person under the issuer the organization's apps sign in with now.
+    let people = change
+        .people
+        .into_iter()
+        .map(|subject| PersonChange { subject })
+        .collect();
+    let policy = PolicyChange {
         revision: current.status.policy.revision,
-        groups: if change.all_authenticated {
-            Vec::new()
-        } else {
-            change.groups
-        },
+        groups: change.groups,
+        people,
     };
     let token = auth::access_token(api, credentials).await?;
     let mut current: State = json(

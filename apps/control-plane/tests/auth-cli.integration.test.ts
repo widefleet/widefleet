@@ -177,7 +177,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
         agents: createAgentService(database),
         jobs: createJobService(database, storage, environment.encryption),
         network: createNetworkService(database),
-        appAccess: createAppAccessService(database),
+        appAccess: createAppAccessService(database, async () => null),
         workflows: createWorkflowService(database),
         migrations: createMigrationService(database, storage),
         connections: createConnectionService(environment.database.db, storage),

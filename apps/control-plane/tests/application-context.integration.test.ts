@@ -234,7 +234,10 @@ describe("Mandatory application context", () => {
       service.grant(first.principal, b.unwrap().id, first.person.id),
       service.create(first.principal, { ...input, slug: "preview", parentId: b.unwrap().id }),
       createNetworkService(environment.database.db).read(first.principal, b.unwrap().id),
-      createAppAccessService(environment.database.db).read(first.principal, b.unwrap().id),
+      createAppAccessService(environment.database.db, async () => null).read(
+        first.principal,
+        b.unwrap().id,
+      ),
     ])
       expect(await operation).toMatchObject({ error: { code: "NOT_FOUND" } });
     expect(await environment.database.db.select().from(jobs)).toEqual([]);
@@ -468,7 +471,7 @@ describe("Mandatory application context", () => {
       .update(apps)
       .set({ parentId: parent.id })
       .where(eq(apps.id, foreign.id));
-    const access = createAppAccessService(environment.database.db);
+    const access = createAppAccessService(environment.database.db, async () => null);
     expect((await access.read(first.principal, parent.id)).unwrap().previews).toEqual([]);
     expect(
       await access.change(first.principal, parent.id, { revision: 0, groups: ["engineering"] }),
