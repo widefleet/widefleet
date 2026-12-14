@@ -10,29 +10,25 @@ pub fn publication(job: &Job) -> Result<Value> {
         .access
         .as_ref()
         .ok_or_else(|| Error::invalid("App job has no access rules".into()))?;
-    if access.groups.len() > 100
-        || access.groups.iter().any(|group| {
-            group.is_empty()
-                || group.trim() != group
-                || group.chars().count() > 256
-                || group.contains(',')
-                || group.chars().any(|character| character.is_ascii_control())
-        })
-    {
+    if access.groups.iter().any(|group| {
+        group.is_empty()
+            || group.trim() != group
+            || group.chars().count() > 256
+            || group.contains(',')
+            || group.chars().any(|character| character.is_ascii_control())
+    }) {
         return Err(Error::invalid("Invalid app access groups".into()));
     }
-    if access.people.len() > 500
-        || access.people.iter().any(|person| {
-            Url::parse(&person.issuer).is_err()
-                || person.subject.is_empty()
-                || person.subject.trim() != person.subject
-                || person.subject.chars().count() > 256
-                || person
-                    .subject
-                    .chars()
-                    .any(|character| character.is_ascii_control())
-        })
-    {
+    if access.people.iter().any(|person| {
+        Url::parse(&person.issuer).is_err()
+            || person.subject.is_empty()
+            || person.subject.trim() != person.subject
+            || person.subject.chars().count() > 256
+            || person
+                .subject
+                .chars()
+                .any(|character| character.is_ascii_control())
+    }) {
         return Err(Error::invalid("Invalid app access people".into()));
     }
     let mut published = serde_json::to_value(access)?;

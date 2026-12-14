@@ -20,7 +20,6 @@ export const appAccessGroup = z
 
 export const appAccessGroups = z
   .array(appAccessGroup)
-  .max(100)
   .refine((groups) => new Set(groups).size === groups.length, "Group IDs must be unique");
 
 /**
@@ -47,7 +46,6 @@ export const appAccessPerson = z.strictObject({
 
 export const appAccessPeople = z
   .array(appAccessPerson)
-  .max(500)
   .refine(
     (people) =>
       new Set(people.map((person) => JSON.stringify([person.issuer, person.subject]))).size ===
@@ -77,10 +75,7 @@ export const publishedAppAccess = (rule: {
 // A person without an issuer is named under the issuer the organization's apps sign in with now.
 export const appAccessChange = z.strictObject({
   groups: appAccessGroups,
-  people: z
-    .array(appAccessPerson.partial({ issuer: true }))
-    .max(500)
-    .optional(),
+  people: z.array(appAccessPerson.partial({ issuer: true })).optional(),
   revision: z.number().int().nonnegative(),
 });
 
