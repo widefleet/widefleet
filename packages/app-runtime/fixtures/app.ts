@@ -54,6 +54,11 @@ export default {
 
         if (query.has("host")) headers.set("host", query.get("host") ?? "");
 
+        if (query.has("credentials")) {
+          headers.set("authorization", "Bearer fixture");
+          headers.set("cookie", "session=fixture");
+        }
+
         const response = await fetch(query.get("target") ?? "", {
           redirect,
           headers,
@@ -79,6 +84,10 @@ export default {
 
       if (operation === "websocket") {
         const socket = new WebSocket(query.get("target") ?? "");
+        await new Promise<void>((resolve, reject) => {
+          socket.addEventListener("open", () => resolve());
+          socket.addEventListener("error", () => reject(new Error("WebSocket connection failed")));
+        });
         socket.close();
 
         return Response.json({ connected: true });

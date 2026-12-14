@@ -106,22 +106,6 @@ const eventConfiguration = async (environment: ParentEnvironment) => {
   };
 };
 
-const run = async <T>(
-  app: PublishedApp,
-  environment: ParentEnvironment,
-  context: ExecutionContext,
-  operation: (worker: WorkerStub) => Promise<T>,
-) => {
-  const worker = appWorker(app, environment, context);
-
-  try {
-    return await operation(worker);
-  } catch (cause) {
-    worker.dispose?.();
-    throw cause;
-  }
-};
-
 const managementRequest = (request: Request, environment: ParentEnvironment) => {
   const token = z.string().min(32).safeParse(environment.WIDEFLEET_CONTROL_TOKEN);
 
@@ -207,14 +191,12 @@ const dispatchApp = async (
 
   if (url.pathname === "/.well-known/widefleet/ready") {
     try {
-      await run(app, environment, context, (worker) =>
-        worker
-          .getEntrypoint<Events>(
-            "Events",
-            executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-          )
-          .ready(),
-      );
+      await appWorker(app, environment, context)
+        .getEntrypoint<Events>(
+          "Events",
+          executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
+        )
+        .ready();
 
       for (const binding of app.metadata.bindings) {
         if (binding.type !== "workflow") continue;
@@ -223,16 +205,12 @@ const dispatchApp = async (
           await workerCode(app, environment, context, binding.workflow_name),
         );
 
-        try {
-          await worker
-            .getEntrypoint<WorkflowRunner>(
-              "WorkflowRunner",
-              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-            )
-            .ready();
-        } finally {
-          worker.dispose?.();
-        }
+        await worker
+          .getEntrypoint<WorkflowRunner>(
+            "WorkflowRunner",
+            executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
+          )
+          .ready();
       }
     } catch (cause) {
       // The deployment shows this as its failure, so whoever deploys sees why the app did not
@@ -323,20 +301,16 @@ const dispatchApp = async (
       )
     : undefined;
 
-  // celld forwards incoming request cancellation only when the signal is
-  // explicitly supplied to the subrequest.
-  const response = await run(app, environment, context, (worker) =>
-    worker
-      .getEntrypoint(undefined, {
-        ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
-        props: {
-          caller: authenticated ? callerProps(authenticated.caller) : null,
-          callerApp: null,
-          callerProof: proof,
-        },
-      })
-      .fetch(request, { signal: request.signal }),
-  );
+  const response = await appWorker(app, environment, context)
+    .getEntrypoint(undefined, {
+      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
+      props: {
+        caller: authenticated ? callerProps(authenticated.caller) : null,
+        callerApp: null,
+        callerProof: proof,
+      },
+    })
+    .fetch(request);
 
   return browserPolicy(
     preparePage(app, response),
@@ -540,14 +514,12 @@ export default {
 
           if (await organizationBlocked(environment, app)) return;
 
-          const result = await run(app, environment, context, (worker) =>
-            worker
-              .getEntrypoint<Events>(
-                "Events",
-                executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
-              )
-              .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime }),
-          );
+          const result = await appWorker(app, environment, context)
+            .getEntrypoint<Events>(
+              "Events",
+              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
+            )
+            .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime });
 
           if (result.error && !result.noRetry) throw new Error(result.error);
         }),

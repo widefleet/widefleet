@@ -117,7 +117,7 @@ export const workflowSteps = {
     const functionConfig = stepCallback.safeParse(config);
 
     if (rollback !== undefined || (functionConfig.success && callback !== undefined))
-      throw new Error("Workflow rollback is not supported by celld");
+      throw new Error("Workflow rollback is not supported by the self-hosted runtime");
     const invoke = functionConfig.success ? functionConfig.data : callback;
 
     if (!invoke) throw new Error("A step callback is required");

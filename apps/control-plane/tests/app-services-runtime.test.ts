@@ -1,8 +1,7 @@
+import { prepareRuntime, startWorkerd } from "./runtime/workerd.fixture.ts";
 import { workloadToken } from "@platform/app-runtime/workload";
 import { chromium, expect as expectPage } from "@playwright/test";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { once } from "node:events";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -197,12 +196,12 @@ const snapshot = (appId: string, source: string, version = "v1") =>
     network: { revision: 1, policy: { backend: [], browser: [] } },
   });
 
-describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld"])(
+describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["cloudflare", "workerd"])(
   "App-to-app runtime on %s",
   (backend) => {
     let directory: string;
     let harness: TestHarness | undefined;
-    let native: ReturnType<typeof spawn> | undefined;
+    let native: Awaited<ReturnType<typeof startWorkerd>> | undefined;
     let origin: string;
     let identityIssuer: string;
     // The organization's publication with a connected Entra directory, which apps read themselves.
@@ -367,7 +366,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
         logLevel: "silent",
       });
       await writeFile(
-        join(directory, "fixture.js"),
+        join(directory, "index.js"),
         `
 import * as workers from 'cloudflare:workers';
 import {mcpFixture} from './mcp-fixture.js';
@@ -522,94 +521,73 @@ export default { async fetch(request, env, ctx) {
   } catch (cause) { return new Response(String(cause), {status:409}); }
 }};`,
       );
-      await build({
-        entryPoints: [join(directory, "fixture.js")],
-        outfile: join(directory, "bundle.js"),
-        bundle: true,
-        format: "esm",
-        platform: "neutral",
-        external: ["cloudflare:*", "node:*"],
-        logLevel: "silent",
-      });
-      await writeFile(
-        join(directory, "wrangler.json"),
-        JSON.stringify({
-          name: "app-service-test",
-          main: "bundle.js",
-          no_bundle: true,
-          compatibility_date: "2026-10-01",
-          compatibility_flags: ["nodejs_compat"],
-          vars: {
-            WIDEFLEET_EXECUTION_LIMITS: JSON.stringify(executionProfiles),
-            WIDEFLEET_HTTP_AVAILABILITY: "kv",
-            WIDEFLEET_CONTROL_TOKEN: token,
-            WIDEFLEET_SECRETS_KEYS: keySet(
-              keyVersion("test", Buffer.alloc(32, 0xab).toString("base64url")),
-              earlierKey,
-            ),
-            WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
-            WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
-            WIDEFLEET_MCP_HOSTNAMES: JSON.stringify({ "widefleet-mcp.example.org": "widefleet" }),
-            POSTHOG_PROJECT_TOKEN: "phc_synthetic_fixture",
-            POSTHOG_SCOPE: "fixture",
-          },
-          worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
-          r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: "packages" }],
-          kv_namespaces: [
-            { binding: "AUTH_CONFIG", id: "auth" },
-            { binding: "STATE", id: "state" },
-          ],
-          durable_objects: {
-            bindings: [
-              { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
-              { name: "WIDEFLEET_MCP_RUNNERS", class_name: "McpRunner" },
-              { name: "WIDEFLEET_MCP_QUESTIONS", class_name: "McpQuestions" },
-              { name: "WIDEFLEET_BROWSER_LOGINS", class_name: "BrowserLogins" },
-            ],
-          },
-          migrations: [
-            {
-              tag: "v1",
-              new_sqlite_classes: ["AppQuestions", "McpRunner", "McpQuestions", "BrowserLogins"],
-            },
-          ],
-        }),
-      );
 
-      if (backend === "workerd") {
+      const vars = {
+        WIDEFLEET_EXECUTION_LIMITS: JSON.stringify(executionProfiles),
+        WIDEFLEET_HTTP_AVAILABILITY: "kv",
+        WIDEFLEET_CONTROL_TOKEN: token,
+        WIDEFLEET_SECRETS_KEYS: keySet(
+          keyVersion("test", Buffer.alloc(32, 0xab).toString("base64url")),
+          earlierKey,
+        ),
+        WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
+        WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
+        WIDEFLEET_MCP_HOSTNAMES: JSON.stringify({ "widefleet-mcp.example.org": "widefleet" }),
+        POSTHOG_PROJECT_TOKEN: "phc_synthetic_fixture",
+        POSTHOG_SCOPE: "fixture",
+      };
+
+      if (backend === "cloudflare") {
+        await build({
+          entryPoints: [join(directory, "index.js")],
+          outfile: join(directory, "bundle.js"),
+          bundle: true,
+          format: "esm",
+          platform: "neutral",
+          external: ["cloudflare:*", "node:*"],
+          logLevel: "silent",
+        });
+        await writeFile(
+          join(directory, "wrangler.json"),
+          JSON.stringify({
+            name: "app-service-test",
+            main: "bundle.js",
+            no_bundle: true,
+            compatibility_date: "2026-10-01",
+            compatibility_flags: ["nodejs_compat"],
+            vars,
+            worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
+            r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: "packages" }],
+            kv_namespaces: [
+              { binding: "AUTH_CONFIG", id: "auth" },
+              { binding: "STATE", id: "state" },
+            ],
+            durable_objects: {
+              bindings: [
+                { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
+                { name: "WIDEFLEET_MCP_RUNNERS", class_name: "McpRunner" },
+                { name: "WIDEFLEET_MCP_QUESTIONS", class_name: "McpQuestions" },
+                { name: "WIDEFLEET_BROWSER_LOGINS", class_name: "BrowserLogins" },
+              ],
+            },
+            migrations: [
+              {
+                tag: "v1",
+                new_sqlite_classes: ["AppQuestions", "McpRunner", "McpQuestions", "BrowserLogins"],
+              },
+            ],
+          }),
+        );
+
         const { createTestHarness } = await import("wrangler");
         harness = createTestHarness({
           workers: [{ configPath: join(directory, "wrangler.json") }],
         });
         origin = String((await harness.listen()).url).replace(/\/$/, "");
       } else {
-        const reservation = createServer();
-        reservation.listen(0, "127.0.0.1");
-        await once(reservation, "listening");
-        const port = z.object({ port: z.number() }).parse(reservation.address()).port;
-        await new Promise<void>((resolve, reject) =>
-          reservation.close((error) => (error ? reject(error) : resolve())),
-        );
-        native = spawn(
-          process.env["CELLD_BINARY"] ?? join(root, ".tools/celld"),
-          ["dev", directory, "--port", String(port), "--no-watch"],
-          { stdio: ["ignore", "pipe", "pipe"] },
-        );
-        let output = "";
-        native.stdout?.on("data", (chunk: Buffer) => {
-          output += chunk.toString();
-        });
-        native.stderr?.on("data", (chunk: Buffer) => {
-          output += chunk.toString();
-        });
-        origin = `http://127.0.0.1:${port}`;
-        await vi.waitFor(
-          async () => {
-            if (native?.exitCode !== null) throw new Error(output);
-            expect((await fetch(`${origin}/.well-known/celld/health`)).ok).toBe(true);
-          },
-          { timeout: 20000 },
-        );
+        await prepareRuntime(directory, vars);
+        native = await startWorkerd(directory, "runtime.capnp");
+        origin = native.origin;
       }
 
       await secrets(1, "synthetic-one");
@@ -620,13 +598,7 @@ export default { async fetch(request, env, ctx) {
       await harness?.close();
       collector.close();
 
-      if (native && native.exitCode === null) {
-        const exited = once(native, "exit");
-        native.kill("SIGTERM");
-        const timeout = setTimeout(() => native?.kill("SIGKILL"), 5000);
-        await exited;
-        clearTimeout(timeout);
-      }
+      await native?.stop();
 
       if (directory) await rm(directory, { recursive: true, force: true });
     });

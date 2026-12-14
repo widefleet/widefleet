@@ -117,7 +117,7 @@ class DatabaseFacade {
     return this.bookmark;
   }
   dump() {
-    throw new Error("D1 dump() is not implemented in celld");
+    throw new Error("D1 dump() is not supported in apps");
   }
 }
 
@@ -305,7 +305,7 @@ const hex = (value: string | ArrayBuffer | ArrayBufferView | undefined) => {
 };
 
 const normalizePut = (options?: R2PutOptions) => {
-  if (options?.ssecKey) throw new Error("R2 customer-key encryption is unavailable in celld");
+  if (options?.ssecKey) throw new Error("R2 customer-key encryption is not supported in apps");
 
   return {
     ...options,
@@ -370,7 +370,7 @@ class ObjectsFacade {
     return result === null ? null : restoreObject(result);
   }
   async get(key: string, options?: R2GetOptions) {
-    if (options?.ssecKey) throw new Error("R2 customer-key encryption is unavailable in celld");
+    if (options?.ssecKey) throw new Error("R2 customer-key encryption is not supported in apps");
 
     const response = await this.request({
       method: "get",
@@ -520,8 +520,7 @@ class WorkflowFacade {
 }
 
 // Define facades before evaluating the app. Native service handles themselves
-// are resolved lazily from the current environment: celld initializes env
-// after module evaluation.
+// are resolved lazily from the current environment.
 for (const descriptor of config.metadata.bindings) {
   let facade;
 

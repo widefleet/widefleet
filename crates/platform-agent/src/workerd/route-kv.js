@@ -10,7 +10,7 @@ export default {
    * @param {Parameters<import("./services").NamespaceService["fetch"]>[1]} env
    * @param {{props: {namespace: string}}} ctx
    */
-  fetch(request, env, ctx) {
+  async fetch(request, env, ctx) {
     if (ctx.props?.namespace) return kv.fetch(request, env, ctx);
     const namespace = request.headers.get("x-namespace");
 
@@ -33,7 +33,11 @@ export default {
         }),
       );
 
-      return kv.fetch(new Request(request, { method: "PUT", body }), env, { props: { namespace } });
+      const response = await kv.fetch(new Request(request, { method: "PUT", body }), env, {
+        props: { namespace },
+      });
+
+      return remaining < 0 ? new Response("KV value exceeds 25 MiB", { status: 413 }) : response;
     }
 
     return kv.fetch(request, env, { props: { namespace } });
