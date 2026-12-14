@@ -2013,7 +2013,7 @@ export default { async fetch(request, env, ctx) {
         route: {
           organizationId: "widefleet",
           appId: z.string().parse(removed.split(".")[0]),
-          access: { revision: 1, groups: [], people: [] },
+          access: { revision: 1, groups: [] },
         },
       });
       expect((await marker()).remaining).toBe(11 * 32 - 50);

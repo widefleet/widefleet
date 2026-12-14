@@ -2623,7 +2623,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       );
 
     const first = await claim();
-    expect(first.access).toEqual({ revision: 0, groups: [], people: [] });
+    expect(first.access).toEqual({ revision: 0, groups: [] });
     expect((await json(path, "PATCH", { groups: ["finance"], revision: 0 })).status).toBe(200);
     expect((await complete(first, 0)).status).toBe(200);
     expect(await (await json(path, "GET")).json()).toMatchObject({
@@ -2655,7 +2655,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       error: null,
     });
     const current = await claim();
-    expect(current.access).toEqual({ revision: 3, groups: ["audit"], people: [] });
+    expect(current.access).toEqual({ revision: 3, groups: ["audit"] });
     expect((await complete(current, 3, "failed")).status).toBe(200);
     expect(await (await json(path, "GET")).json()).toMatchObject({
       state: "failed",
@@ -2680,7 +2680,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect((await complete(rollback, 3)).status).toBe(200);
     expect((await json(path, "PATCH", { groups: [], revision: 3 })).status).toBe(200);
     const unrestricted = await claim();
-    expect(unrestricted.access).toEqual({ revision: 4, groups: [], people: [] });
+    expect(unrestricted.access).toEqual({ revision: 4, groups: [] });
     expect((await complete(unrestricted, 4)).status).toBe(200);
     expect(await (await json(path, "GET")).json()).toMatchObject({
       state: "active",

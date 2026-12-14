@@ -196,10 +196,10 @@ export const createJobService = (
       }
 
       const access = app
-        ? contract.appAccessSnapshot.parse({
+        ? contract.publishedAppAccess({
             revision: app.accessRevision,
-            groups: app.accessGroups,
-            people: app.accessPeople,
+            groups: contract.appAccessGroups.parse(app.accessGroups),
+            people: contract.appAccessPeople.parse(app.accessPeople),
           })
         : null;
 

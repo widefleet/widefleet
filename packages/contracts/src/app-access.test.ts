@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { appAccessChange, appAccessSnapshot, appAccessUpdate, hasAppAccess } from "./app-access.ts";
+import {
+  appAccessChange,
+  appAccessSnapshot,
+  appAccessUpdate,
+  hasAppAccess,
+  publishedAppAccess,
+} from "./app-access.ts";
 
 describe("app access group restrictions", () => {
   it.each([
@@ -47,7 +53,21 @@ describe("people in app access rules", () => {
   });
 
   it("reads a rule published before people could be named as naming none", () => {
-    expect(appAccessSnapshot.parse({ revision: 2, groups: ["engineering"] }).people).toEqual([]);
+    expect(appAccessSnapshot.parse({ revision: 2, groups: ["engineering"] })).toEqual({
+      revision: 2,
+      groups: ["engineering"],
+    });
+    expect(hasAppAccess({ groups: [] }, caller)).toBe(true);
+  });
+
+  it("publishes a rule without people as before people could be named", () => {
+    expect(publishedAppAccess({ revision: 1, groups: ["engineering"], people: [] })).toEqual({
+      revision: 1,
+      groups: ["engineering"],
+    });
+    expect(
+      publishedAppAccess({ revision: 1, groups: [], people: [{ issuer, subject: "person-1" }] }),
+    ).toEqual({ revision: 1, groups: [], people: [{ issuer, subject: "person-1" }] });
   });
 
   it("rejects duplicate or ambiguous people and keeps people out of a change that leaves them out", () => {
