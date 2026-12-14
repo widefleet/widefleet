@@ -48,7 +48,8 @@ Vitest exercises PostgreSQL and S3 through real local services. Playwright start
 Enable the additional integration suites after building their local binaries and images:
 
 ```sh
-bash tools/install-celld.sh
+bash tools/install-workerd.sh
+pnpm --filter @platform/app-runtime build
 bash tools/cargo.sh build --workspace
 docker build -f infra/runtime/Dockerfile -t app-platform-runtime:0.1.0 .
 docker build -f infra/agent/Dockerfile -t app-platform-agent:0.1.0 .
@@ -75,7 +76,7 @@ With `./dev up` running, `RUN_LOCAL_TESTS=1 pnpm exec vitest run apps/control-pl
 
 ### Workflows
 
-After the integration setup above has installed celld, run the Workflow adapter checks with synthetic data:
+Run the Workflow adapter checks with synthetic data after installing workerd as shown above.
 
 ```sh
 pnpm --filter @platform/app-runtime build
@@ -89,7 +90,8 @@ RUN_DYNAMIC_TESTS=1 pnpm exec vitest run \
 ```sh
 docker compose -f infra/test/compose.yaml up -d --wait
 docker compose -f infra/test/telemetry.yaml up -d --wait
-bash tools/install-celld.sh
+bash tools/install-workerd.sh
+pnpm --filter @platform/app-runtime build
 RUN_TELEMETRY_TESTS=1 pnpm exec vitest run apps/control-plane/tests/telemetry.integration.test.ts
 RUN_CAPTURE_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/error-capture.test.ts
 ```
