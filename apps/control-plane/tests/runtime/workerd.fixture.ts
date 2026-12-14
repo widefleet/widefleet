@@ -36,11 +36,13 @@ export const prepareRuntime = async (directory: string, vars: Record<string, str
 
   const path = join(directory, "runtime.capnp");
   const template = await readFile(path, "utf8");
+  const storage = await readFile(join(directory, "storage.capnp"), "utf8");
   // Use the agent's services with private on-disk buckets for each test suite.
   await writeFile(
     path,
     template
       .replace("@bindings@", () => bindings.join("\n"))
+      .replace("@storage@", () => storage)
       .replaceAll("bucket = (path =", 'bucket = (localDisk = "do-storage", path ='),
   );
 };

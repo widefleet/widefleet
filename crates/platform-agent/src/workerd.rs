@@ -72,6 +72,10 @@ fn props(value: Value) -> Result<String> {
 }
 
 pub fn render(config: &Value) -> Result<String> {
+    render_template(config, include_str!("workerd/runtime.capnp"))
+}
+
+pub fn render_template(config: &Value, template: &str) -> Result<String> {
     let mut bindings = Vec::new();
     let vars = config["vars"]
         .as_object()
@@ -105,8 +109,9 @@ pub fn render(config: &Value) -> Result<String> {
     }
     // Substitute only the template's slots. Text inside a binding is never a template.
     let mut output = String::new();
-    for piece in include_str!("workerd/runtime.capnp").split('@') {
+    for piece in template.split('@') {
         match piece {
+            "storage" => output.push_str(include_str!("workerd/storage.capnp")),
             "bindings" => output.push_str(&bindings.join("\n")),
             text => output.push_str(text),
         }
@@ -114,17 +119,22 @@ pub fn render(config: &Value) -> Result<String> {
     Ok(output)
 }
 
-pub async fn write_config(dir: &Path, config: &Value) -> Result<()> {
+pub async fn write_storage_services(dir: &Path) -> Result<()> {
     for (name, source) in [
         ("paths.js", include_str!("workerd/paths.js")),
-        ("operator.js", include_str!("workerd/operator.js")),
-        ("storage.js", include_str!("workerd/storage.js")),
         ("route-d1.js", include_str!("workerd/route-d1.js")),
         ("route-kv.js", include_str!("workerd/route-kv.js")),
         ("route-r2.js", include_str!("workerd/route-r2.js")),
     ] {
         tokio::fs::write(dir.join(name), source).await?;
     }
+    Ok(())
+}
+
+pub async fn write_config(dir: &Path, config: &Value) -> Result<()> {
+    write_storage_services(dir).await?;
+    tokio::fs::write(dir.join("operator.js"), include_str!("workerd/operator.js")).await?;
+    tokio::fs::write(dir.join("storage.js"), include_str!("workerd/storage.js")).await?;
     tokio::fs::write(dir.join("runtime.capnp"), render(config)?).await?;
     Ok(())
 }

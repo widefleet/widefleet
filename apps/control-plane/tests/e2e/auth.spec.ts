@@ -3484,7 +3484,8 @@ test.describe("workspace experience", () => {
     context,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto("/widefleet/settings/agents");
+    // Hydration can close the native details before the enhanced form handles submission.
+    await page.goto("/widefleet/settings/agents", { waitUntil: "networkidle" });
 
     const previousAgents = await page
       .getByRole("list", { name: "Deployment agents" })

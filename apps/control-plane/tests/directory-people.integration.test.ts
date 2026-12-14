@@ -38,7 +38,7 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     ] as const) {
       const user = environment.users.createUser({
         name,
-        email: `${key}-${organizationId}@example.test`,
+        email: `directory-${key}@example.test`,
         emailVerified: verified,
       });
 
@@ -70,7 +70,7 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
   const person = (key: keyof typeof people, name: string) => ({
     id: people[key],
     name,
-    email: `${key}-${organizationId}@example.test`,
+    email: `directory-${key}@example.test`,
     jobTitle: null,
     department: null,
     picture: `/oauth2/pictures/${people[key]}`,
