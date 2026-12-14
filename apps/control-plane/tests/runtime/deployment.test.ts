@@ -914,6 +914,20 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
       const source = `export default { async fetch(request, env) {
         const key = "x".repeat(512);
+        if (new URL(request.url).pathname === "/oversize") {
+          let count = 0;
+          try {
+            await env.KV.put("large", new ReadableStream({
+              pull(controller) {
+                if (++count > 27) controller.close();
+                else controller.enqueue(new Uint8Array(1024 * 1024));
+              },
+            }));
+          } catch {
+            return Response.json({ rejected: true, stored: await env.KV.get("large") });
+          }
+          return Response.json({ rejected: false });
+        }
         if (request.method === "POST") {
           await env.DB.exec("CREATE TABLE sample (value TEXT)");
           await env.DB.prepare("INSERT INTO sample VALUES (?)").bind(env.TAG).run();
@@ -966,6 +980,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         }
       }
 
+      const oversized = await appRequest(first.id, "GET", "/oversize");
+      expect(JSON.parse(oversized.stdout)).toEqual({ rejected: true, stored: null });
       expect(await started()).toEqual(before);
     } finally {
       await execute("docker", ["rm", "-f", peer]).catch(() => undefined);
