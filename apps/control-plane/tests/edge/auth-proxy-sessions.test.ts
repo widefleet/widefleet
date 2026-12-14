@@ -17,7 +17,10 @@ describe("Auth proxy session lifecycle", () => {
   let configuration: z.infer<typeof authConfiguration>;
   let cookie: string;
   let appFailure = false;
-  const access = { revision: 0, groups: ["accounting"] };
+
+  const people: { issuer: string; subject: string }[] = [];
+
+  const access = { revision: 0, groups: ["accounting"], people };
 
   const apps = {
     pictures: memoryPictures(),
@@ -566,6 +569,20 @@ describe("Auth proxy session lifecycle", () => {
     access.groups = [];
     access.revision++;
     expect((await visit()).status).toBe(200);
+  });
+
+  it("admits a person the rule names under this organization's sign-in", async () => {
+    access.groups = ["reviewers"];
+    access.people = [{ issuer: idp.origin, subject: "pairwise-subject" }];
+    access.revision++;
+    expect((await visit()).status).toBe(200);
+    // The same subject from another provider is someone else.
+    access.people = [{ issuer: "https://other.example.test", subject: "pairwise-subject" }];
+    access.revision++;
+    expect((await visit()).status).toBe(403);
+    access.groups = ["accounting"];
+    access.people = [];
+    access.revision++;
   });
 
   it("invalidates sessions when the identity source changes but preserves client-secret rotation", async () => {

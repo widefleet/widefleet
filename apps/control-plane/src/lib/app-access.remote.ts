@@ -119,10 +119,16 @@ export const changeAccessGroup = command(
     const access = queryValue(await runtime.appAccess.read(principal, appId));
     const others = access.groups.filter((current) => current !== group);
 
-    if (action === "remove" && !last && !others.length && access.groups.length)
+    if (
+      action === "remove" &&
+      !last &&
+      !others.length &&
+      !access.people.length &&
+      access.groups.length
+    )
       error(
         409,
-        "Another change removed the other groups, so this would allow everyone. Check the list and try again.",
+        "Another change removed the other groups and people, so this would allow everyone. Check the list and try again.",
       );
 
     queryValue(

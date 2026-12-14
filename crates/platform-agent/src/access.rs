@@ -21,6 +21,20 @@ pub fn publication(job: &Job) -> Result<Value> {
     {
         return Err(Error::invalid("Invalid app access groups".into()));
     }
+    if access.people.len() > 500
+        || access.people.iter().any(|person| {
+            Url::parse(&person.issuer).is_err()
+                || person.subject.is_empty()
+                || person.subject.trim() != person.subject
+                || person.subject.chars().count() > 256
+                || person
+                    .subject
+                    .chars()
+                    .any(|character| character.is_ascii_control())
+        })
+    {
+        return Err(Error::invalid("Invalid app access people".into()));
+    }
     Ok(json!({ "organizationId": job.organization_id, "appId": job.app_id()?, "access": access }))
 }
 
@@ -123,11 +137,9 @@ fn observation(headers: &str) -> String {
 
 pub async fn verify(docker: &Docker, configuration: &Configuration, job: &Job) -> Result<()> {
     let expected = marker(job)?;
-    if job
-        .access
-        .as_ref()
-        .is_some_and(|access| access.revision == 0 && access.groups.is_empty())
-    {
+    if job.access.as_ref().is_some_and(|access| {
+        access.revision == 0 && access.groups.is_empty() && access.people.is_empty()
+    }) {
         // KV publication confirms the initial unrestricted rule. Later access
         // changes additionally verify that ingress serves the requested revision.
         return Ok(());
@@ -212,6 +224,38 @@ mod tests {
         assert!(publication(&job).is_err());
         job.access = None;
         assert!(publication(&job).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn publishes_the_people_a_rule_names_and_rejects_ambiguous_ones() -> Result<()> {
+        let mut job: Job = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4(), "organizationId": uuid::Uuid::new_v4(), "appId": uuid::Uuid::new_v4(),
+            "kind": "configure", "hostname": "notes.apps.example.test", "attempt": 1,
+            "leaseToken": uuid::Uuid::new_v4(), "leaseUntil": "2099-01-01T00:00:00Z",
+            "access": {
+                "revision": 3, "groups": [],
+                "people": [{ "issuer": "https://login.example.test/tenant/v2.0", "subject": "person-1" }]
+            }
+        }))?;
+        assert_eq!(
+            publication(&job)?["access"]["people"],
+            json!([{ "issuer": "https://login.example.test/tenant/v2.0", "subject": "person-1" }])
+        );
+        let access = job
+            .access
+            .as_mut()
+            .ok_or_else(|| Error::invalid("No access snapshot".into()))?;
+        access.people[0].subject = " person-1".into();
+        assert!(publication(&job).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn reads_rules_published_before_people_as_naming_none() -> Result<()> {
+        let snapshot: platform_core::model::AppAccessSnapshot =
+            serde_json::from_value(json!({ "revision": 2, "groups": ["engineering"] }))?;
+        assert!(snapshot.people.is_empty());
         Ok(())
     }
 

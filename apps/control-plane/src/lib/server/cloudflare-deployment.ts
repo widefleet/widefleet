@@ -251,6 +251,7 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
             const access = contract.appAccessSnapshot.parse({
               revision: app.accessRevision,
               groups: app.accessGroups,
+              people: app.accessPeople,
             });
 
             const network = contract.networkSnapshot.parse({
