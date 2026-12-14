@@ -97,23 +97,11 @@ export const getAccessGroup = query.batch(
   async (inputs) => {
     const { directory, organization } = await pageDirectory(inputs);
 
-    const ids = [...new Set(inputs.map(({ id }) => id))];
-
     const found = answer(
       await Result.gen(async function* () {
-        const scope = yield* organization;
-        const groups: z.infer<typeof directoryGroup>[] = [];
-
-        // The directory looks up at most 100 groups at a time; a rule can list more.
-        for (let start = 0; start < ids.length; start += 100) {
-          const page = yield* Result.await(
-            directory.groups.lookup(scope, { ids: ids.slice(start, start + 100) }),
-          );
-
-          groups.push(...page.groups);
-        }
-
-        return Result.ok({ groups });
+        return directory.groups.lookup(yield* organization, {
+          ids: [...new Set(inputs.map(({ id }) => id))],
+        });
       }),
     );
 
@@ -131,23 +119,11 @@ export const getAccessPerson = query.batch(
   async (inputs) => {
     const { directory, organization } = await pageDirectory(inputs);
 
-    const ids = [...new Set(inputs.map(({ id }) => id))];
-
     const found = answer(
       await Result.gen(async function* () {
-        const scope = yield* organization;
-        const people: z.infer<typeof directoryPerson>[] = [];
-
-        // The directory looks up at most 100 people at a time; a rule can name more.
-        for (let start = 0; start < ids.length; start += 100) {
-          const page = yield* Result.await(
-            directory.people.lookup(scope, { ids: ids.slice(start, start + 100) }),
-          );
-
-          people.push(...page.people);
-        }
-
-        return Result.ok({ people });
+        return directory.people.lookup(yield* organization, {
+          ids: [...new Set(inputs.map(({ id }) => id))],
+        });
       }),
     );
 
