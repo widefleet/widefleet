@@ -386,23 +386,27 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
   const startRuntime = async (
     image = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "app-platform-runtime:0.1.0",
+    peer?: string,
   ) => {
+    const primary = `platform-execution-${organizationId}`;
     await execute("docker", [
       "run",
       "-d",
       "--name",
-      `platform-execution-${organizationId}`,
+      peer ?? primary,
       "--user=0",
+      // Separate disks and processes, one loopback network for cluster RPC.
       "--network",
-      `platform-execution-${organizationId}`,
-      "--publish",
-      `127.0.0.1:${proxyPort - 1}:8080`,
+      peer ? `container:${primary}` : primary,
+      ...(peer ? [] : ["--publish", `127.0.0.1:${proxyPort - 1}:8080`]),
       "--volume",
-      `${state}/${organizationId}:/state`,
+      `${state}/${peer ?? organizationId}:/state`,
       "--volume",
       `${state}:/agent-state:ro`,
       "--volume",
       `${state}/installation.json:/runtime-config/installation.json:ro`,
+      "--env",
+      `APP_DOMAIN=${environment.configuration.APP_DOMAIN}`,
       "--env",
       "FLEET_S3_ENDPOINT=http://internal-app-platform-test-rustfs-1:9000",
       "--env",
@@ -412,7 +416,29 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "--env",
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       image,
+      ...(peer ? ["--listen=127.0.0.1:8083", "--cluster-addr=127.0.0.1:8082"] : []),
     ]);
+
+    if (peer) {
+      await vi.waitFor(
+        async () => {
+          await execute("docker", [
+            "exec",
+            peer,
+            "curl",
+            "--fail",
+            "--silent",
+            "-H",
+            `Authorization: Bearer ${runtimeControlToken}`,
+            "http://127.0.0.1:8083/.well-known/widefleet/runtime",
+          ]);
+        },
+        { timeout: 45_000 },
+      );
+
+      return;
+    }
+
     runtimeOrigin = `http://${(await execute("docker", ["port", `platform-execution-${organizationId}`, "8080/tcp"])).stdout.trim()}`;
     await vi.waitFor(
       async () =>
@@ -603,7 +629,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     return contract.deployment.parse(await response.json());
   };
 
-  const appRequest = (appId: string, method = "GET", path = "/") =>
+  const appRequest = (appId: string, method = "GET", path = "/", port = 8080) =>
     execute("docker", [
       "exec",
       `platform-execution-${organizationId}`,
@@ -624,7 +650,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ...(path === "/.well-known/widefleet/ready"
         ? ["-H", `Authorization: Bearer ${runtimeControlToken}`]
         : []),
-      `http://127.0.0.1:8080${path}`,
+      `http://127.0.0.1:${port}${path}`,
     ]);
 
   const appState = async (appId: string, method = "GET") =>
@@ -864,6 +890,87 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     await request(`/apps/${healthy.id}`, "DELETE");
     await agent();
   }, 120000);
+
+  it("adds isolated app storage on two running nodes without reloading either runtime", async () => {
+    const primary = `platform-execution-${organizationId}`;
+    const peer = `${primary}-peer`;
+
+    const started = async () =>
+      (await execute("docker", ["inspect", "--format", "{{.State.StartedAt}}", primary, peer]))
+        .stdout;
+
+    const first = await createApp("storage-a");
+    await publish(
+      first.id,
+      "before",
+      "export default { fetch() { return new Response('before') } }",
+      [],
+    );
+    await agent();
+
+    try {
+      await startRuntime(undefined, peer);
+      const before = await started();
+
+      const source = `export default { async fetch(request, env) {
+        const key = "x".repeat(512);
+        if (request.method === "POST") {
+          await env.DB.exec("CREATE TABLE sample (value TEXT)");
+          await env.DB.prepare("INSERT INTO sample VALUES (?)").bind(env.TAG).run();
+          await env.KV.put(key,env.TAG,{metadata:{owner:env.TAG},expirationTtl:3600});
+          const upload = await env.FILES.createMultipartUpload("a//b");
+          await upload.complete([await upload.uploadPart(1,env.TAG)]);
+        }
+        const item = await env.KV.getWithMetadata(key);
+        const file = await env.FILES.get("a//b");
+        return Response.json([
+          await env.DB.prepare("SELECT value FROM sample").first("value"),
+          item.value, item.metadata.owner, (await env.KV.get([key])).get(key),
+          file.key, await file.text(), (await env.FILES.list({prefix:"a/"})).objects.map(o=>o.key),
+          "WIDEFLEET_STORAGE" in env,
+        ]);
+      }}`;
+
+      const apps = [first, await createApp("storage-b")];
+
+      for (const app of apps) {
+        await publish(app.id, "storage", source, [
+          { type: "plain_text", name: "TAG", text: app.slug },
+          { type: "d1", name: "DB", database_name: "sample" },
+          { type: "kv_namespace", name: "KV", id: "sample" },
+          { type: "r2_bucket", name: "FILES", bucket_name: "sample" },
+        ]);
+        const result = await agent();
+        expect(result.stdout + result.stderr).not.toContain(
+          "Publishing the shared fleet's native configuration",
+        );
+      }
+
+      for (const [index, app] of apps.entries()) {
+        await appRequest(app.id, "POST", "/", index === 0 ? 8080 : 8083);
+      }
+
+      for (const { id, slug } of apps) {
+        for (const port of [8080, 8083]) {
+          const result = await appRequest(id, "GET", "/", port);
+          expect(JSON.parse(result.stdout)).toEqual([
+            slug,
+            slug,
+            slug,
+            slug,
+            "a//b",
+            slug,
+            ["a//b"],
+            false,
+          ]);
+        }
+      }
+
+      expect(await started()).toEqual(before);
+    } finally {
+      await execute("docker", ["rm", "-f", peer]).catch(() => undefined);
+    }
+  }, 120_000);
 
   it("installs a release outside the workspace, initializes an independent app, deploys it and saves a note and photo", async () => {
     appDirectory = join(state, "independent app");
@@ -1271,13 +1378,20 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       export * from './fixture-original.js';
       export default { ...runtime, async fetch(request, env, ctx) {
         if (request.headers.has('x-widefleet-candidate') && await env.WIDEFLEET_PACKAGES.get('_fixture/hold')) {
-          await env.WIDEFLEET_PACKAGES.put('_fixture/waiting', 'yes');
+          await env.WIDEFLEET_PACKAGES.put('_fixture/waiting', request.headers.get('x-widefleet-candidate'));
           while (await env.WIDEFLEET_PACKAGES.get('_fixture/hold')) await new Promise(resolve => setTimeout(resolve, 25));
         }
         if (new URL(request.url).pathname === '/fixture/crons')
           return Response.json(JSON.parse(env.WIDEFLEET_CONFIGURATION).crons);
         if (new URL(request.url).pathname === '/fixture/pending-resource') {
-          return Response.json('${`B_r${createHash("sha256").update(`${app.id}/kv/only-candidate`).digest("hex").slice(0, 40)}`}' in env);
+          const store = env.WIDEFLEET_PACKAGES;
+          const waiting = await store.get('_fixture/waiting');
+          const candidate = waiting && await (await store.get('versions/' + await waiting.text() + '.json')).json();
+          const active = await (await store.get('hosts/${app.hostname}.json')).json();
+          return Response.json({
+            staged: candidate?.nativeBindings.TEMP ?? null,
+            serving: active.nativeBindings.TEMP ?? null,
+          });
         }
         const response = await runtime.fetch(request, env, ctx);
         if (new URL(request.url).pathname === '/.well-known/widefleet/runtime' && response.ok) return Response.json({ runtimeVersion: '0.1.98' });
@@ -1410,7 +1524,10 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
     try {
       await waiting();
-      expect(await read("/fixture/pending-resource")).toBe(true);
+      expect(await read("/fixture/pending-resource")).toEqual({
+        staged: `B_r${createHash("sha256").update(`${app.id}/kv/only-candidate`).digest("hex").slice(0, 40)}`,
+        serving: null,
+      });
 
       if (!activeAgent) throw new Error("Missing agent process");
       activeAgent.kill("SIGKILL");
@@ -1448,7 +1565,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     await cli("deploy", app.id, "--no-wait");
     const recovered = await agent();
     expect(recovered.stdout + recovered.stderr).not.toContain(publicationMessage);
-    expect(await read("/fixture/pending-resource")).toBe(false);
+    expect(await read("/fixture/pending-resource")).toEqual({ staged: null, serving: null });
     await manageRuntime("/runtime", currentPackages.runtime);
     await agent();
 

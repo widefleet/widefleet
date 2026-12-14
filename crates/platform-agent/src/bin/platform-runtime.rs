@@ -37,6 +37,8 @@ struct Options {
     state: PathBuf,
     #[arg(long, default_value = "0.0.0.0:8080")]
     listen: std::net::SocketAddr,
+    #[arg(long, default_value = "127.0.0.1:8081")]
+    cluster_addr: std::net::SocketAddr,
     #[arg(long, env = "APP_DOMAIN")]
     app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
@@ -121,6 +123,11 @@ async fn main() -> Result<()> {
     } else {
         let release: RuntimeRelease =
             serde_json::from_slice(&tokio::fs::read(&options.release).await?)?;
+        if migrating && release.workerd.is_none() {
+            return Err(Error::invalid(
+                "Migration requires the bundled workerd loader".into(),
+            ));
+        }
         if migrating
             && read(store.as_ref(), format!("{prefix}/app-secrets-keyring.json"))
                 .await?
@@ -185,7 +192,7 @@ async fn main() -> Result<()> {
         &installation.organization_id,
         &installation.control_token,
     )?
-    .arg("--cluster-addr=127.0.0.1:8081")
+    .arg(format!("--cluster-addr={}", options.cluster_addr))
     .arg(format!("--socket-addr=http={}", options.listen))
     .exec();
     Err(error.into())

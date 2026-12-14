@@ -292,18 +292,14 @@ async fn send(request: reqwest::RequestBuilder, header: Value) -> Result<()> {
 
 fn deployment(mut config: Value, manifest: &Value) -> Result<Value> {
     let mut producers = vec![];
-    let mut d1 = vec![];
-    let mut kv = vec![];
-    let mut r2 = vec![];
+    // App snapshots already carry the physical storage IDs. Only the private
+    // importer needs static bindings to restore the actual data.
     for item in manifest["raw_metadata"]["bindings"]
         .as_array()
         .ok_or("Missing celld bindings")?
     {
         let name = item["name"].as_str().ok_or("Missing binding name")?;
         match item["type"].as_str() {
-            Some("d1") => d1.push(json!({"binding":name,"database_id":item["database_id"]})),
-            Some("r2_bucket") => r2.push(json!({"binding":name,"bucket_name":item["bucket_name"]})),
-            Some("kv") => kv.push(json!({"binding":name,"id":item["id"]})),
             Some("queue") => producers.push(json!({"binding":name,"queue":item["queue"]})),
             Some("plain_text") if name == "WIDEFLEET_CONFIGURATION" => {
                 config["vars"][name] = item["text"].clone()
@@ -311,9 +307,6 @@ fn deployment(mut config: Value, manifest: &Value) -> Result<Value> {
             _ => {}
         }
     }
-    config["d1_databases"] = json!(d1);
-    config["kv_namespaces"] = json!(kv);
-    config["r2_buckets"] = json!(r2);
     config["triggers"] = json!({"crons":manifest["crons"]});
     config["queues"] = json!({"producers":producers,"consumers":manifest["queue_consumers"]});
     workerd::render(&config)?;
@@ -403,7 +396,7 @@ async fn import(
         workerd::render_template(&resources, include_str!("import.capnp"))?,
     )
     .await?;
-    fs::write(dir.join("paths.js"), include_str!("../../workerd/paths.js")).await?;
+    workerd::write_storage_services(dir).await?;
     fs::write(dir.join("import.js"), include_str!("import.js")).await?;
     if !source.list("workerd").await?.is_empty() {
         return Err("Migration requires an empty workerd prefix".into());

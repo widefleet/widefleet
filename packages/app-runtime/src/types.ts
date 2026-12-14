@@ -14,7 +14,10 @@ export type NativeBindings = {
   queue: Queue<Json | ArrayBuffer>;
 };
 
+type StorageFactory = <K extends keyof NativeBindings>(kind: K, id: string) => NativeBindings[K];
+
 export type ParentEnvironment = {
+  WIDEFLEET_STORAGE?: StorageFactory;
   AUTH_CONFIG: KVNamespace;
   USER_PICTURES: KVNamespace;
   WIDEFLEET_WORKFLOW_CATALOG: DurableObjectNamespace<
@@ -46,6 +49,7 @@ export type ParentEnvironment = {
     | NativeBindings[keyof NativeBindings]
     | string
     | Fetcher
+    | StorageFactory
     | WorkerLoader
     | Workflow<import("./workflow-protocol.ts").Start>
     | DurableObjectNamespace<import("./workflow-catalog.ts").WorkflowCatalog>

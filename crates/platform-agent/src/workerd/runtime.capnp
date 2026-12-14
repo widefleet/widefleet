@@ -2,6 +2,7 @@ using Workerd = import "/workerd/workerd.capnp";
 const flow :Workerd.ServiceDesignator = (
  name = "workflows", entrypoint = "WorkflowBinding", props = (json = "{\"workflow\":\"widefleet-apps\"}"));
 const config :Workerd.Config = (
+ extensions = [(modules = [(name = "widefleet:storage", internal = true, esModule = embed "storage.js")])],
  services = [
  # The trusted parent contacts configured identity providers and approved
  # private origins. Each app has its own globalOutbound through Gateway.
@@ -16,6 +17,11 @@ const config :Workerd.Config = (
   compatibilityDate = "2026-10-01",
   bindings = [
    (name = "WIDEFLEET_LOADER", workerLoader = ()),
+   (name = "WIDEFLEET_STORAGE", wrapped = (moduleName = "widefleet:storage", innerBindings = [
+     (name = "db", service = "d1"),
+     (name = "kv", service = "kv"),
+     (name = "objects", r2Bucket = "r2"),
+   ])),
    @bindings@
    (name = "WIDEFLEET_APP_QUESTIONS", durableObjectNamespace = "AppQuestions"),
    (name = "WIDEFLEET_MCP_RUNNERS", durableObjectNamespace = "McpRunner"),
@@ -59,7 +65,7 @@ const config :Workerd.Config = (
  (name = "operator", worker = (
   modules = [(name = "operator.js", esModule = embed "operator.js")],
   compatibilityDate = "2026-10-01",
-  bindings = [@operator@],
+  bindings = [(name = "DATABASE", service = "d1"), @operator@],
  )),
  ],
  sockets = [

@@ -5,6 +5,7 @@ import {
 } from "@platform/contracts";
 import type { z } from "zod";
 import type { ParentEnvironment } from "./types.ts";
+import { dynamicStorage } from "./native-binding.ts";
 import { loadModules } from "./worker-modules.ts";
 import { runtimeExtension } from "#runtime-extension";
 import type { WorkerIdentity } from "./runtime-extension.ts";
@@ -74,7 +75,8 @@ const prepareWorkerBindings = (
 
     const name = input.nativeBindings[binding.name];
 
-    if (!name || !environment[name]) throw new Error("Worker resource is not installed");
+    if (!name || (!environment[name] && !dynamicStorage(environment, name, binding.type)))
+      throw new Error("Worker resource is not installed");
     const options = { props: { name } };
 
     switch (binding.type) {

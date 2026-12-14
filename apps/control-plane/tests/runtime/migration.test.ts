@@ -1,5 +1,6 @@
 import {
   CreateBucketCommand,
+  GetObjectCommand,
   DeleteBucketCommand,
   DeleteObjectsCommand,
   ListObjectsV2Command,
@@ -91,6 +92,13 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
 
     const hostname = "fixture.apps.example.test";
     const appId = randomUUID();
+
+    const resource = (kind: string) =>
+      "r" + createHash("sha256").update(`${appId}/${kind}/fixture`).digest("hex").slice(0, 40);
+
+    const db = resource("d1");
+    const files = resource("r2");
+    const kv = resource("kv");
     const identity = await runtimeIdentity();
     const hash = createHash("sha256").update(source).digest("hex");
 
@@ -115,7 +123,7 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
         ],
       },
       modules: [{ name: "app.js", type: "esm", sha256: hash, size: Buffer.byteLength(source) }],
-      nativeBindings: { DB: "DB", FILES: "FILES", KV: "KV" },
+      nativeBindings: { DB: "B_" + db, FILES: "B_" + files, KV: "B_" + kv },
       manifest: {},
     };
 
@@ -223,15 +231,15 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
             WIDEFLEET_CONFIGURATION: '{"crons":{},"queues":{}}',
           },
           worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
-          d1_databases: [{ binding: "DB", database_id: "fixture", database_name: "fixture" }],
+          d1_databases: [{ binding: app.nativeBindings.DB, database_id: db, database_name: db }],
           r2_buckets: [
             { binding: "WIDEFLEET_PACKAGES", bucket_name: "widefleet-packages" },
-            { binding: "FILES", bucket_name: "fixture" },
+            { binding: app.nativeBindings.FILES, bucket_name: files },
           ],
           kv_namespaces: [
             { binding: "AUTH_CONFIG", id: "widefleet-auth" },
             { binding: "USER_PICTURES", id: "widefleet-user-pictures" },
-            { binding: "KV", id: "fixture" },
+            { binding: app.nativeBindings.KV, id: kv },
           ],
         }),
       );
@@ -304,6 +312,16 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       await expect(execute(runtime, [...args, "migrate"], { env })).rejects.toThrow(
         "already exists",
       );
+
+      const pointer = await s3.send(
+        new GetObjectCommand({ Bucket: bucket, Key: prefix + "workerd/current.json" }),
+      );
+
+      const installed = await pointer.Body?.transformToString();
+      expect(installed).toContain("WIDEFLEET_PACKAGES");
+
+      for (const id of [db, kv, files]) expect(installed).not.toContain(id);
+
       child = spawn(runtime, args, { env, stdio: "inherit" });
       await ready();
       expect(await call("/")).toBe(before);
