@@ -99,6 +99,10 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
     const namespaces = new Map<string, string>();
 
     const migrations = new Map<string, DatabaseSync>();
+    let schedules: { cron: string }[] = [];
+    let scheduleMode = "normal";
+    let scheduleWrites = 0;
+    let delayedSchedule: (() => void) | undefined;
 
     const nativeBinding = z.object({
       name: z.string(),
@@ -321,6 +325,36 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
             namespaces.set(title, id);
             ok({ title, id });
           }
+        } else if (url.pathname.endsWith("/schedules")) {
+          if (request.method === "PUT") {
+            const target = z.array(z.object({ cron: z.string() })).parse(JSON.parse(body));
+            scheduleWrites++;
+
+            if (target.some((entry) => entry.cron === "61 * * * *")) {
+              response.statusCode = 400;
+              response.end();
+
+              return;
+            }
+
+            const mode = scheduleMode;
+            scheduleMode = "normal";
+
+            if (mode === "delayed")
+              delayedSchedule = () => {
+                schedules = target;
+              };
+            else schedules = target;
+
+            if (mode !== "normal") {
+              response.statusCode = 503;
+              response.end();
+
+              return;
+            }
+          }
+
+          ok({ schedules });
         } else if (url.pathname.endsWith("/r2/buckets")) {
           const { name } = z.object({ name: z.string() }).parse(JSON.parse(body));
 
@@ -667,6 +701,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       import {checkServiceConsumers} from ${JSON.stringify(server + "app-services.ts")};
                   import {lockOrganizationRuntime} from ${JSON.stringify(server + "organization-runtime.ts")};
       import { createCloudflareDeployment } from ${JSON.stringify(server + "cloudflare-deployment.ts")};
+      import { createCloudflareEvents } from ${JSON.stringify(server + "cloudflare-events.ts")};
+      import { createCloudflareProvisioner } from ${JSON.stringify(server + "cloudflare-provisioning.ts")};
       import { createCloudflareExecution } from ${JSON.stringify(server + "cloudflare-execution.ts")};
       import { withCloudflareDatabase } from ${JSON.stringify(server + "cloudflare-database.ts")};
       import { createArtifactStorage } from ${JSON.stringify(server + "artifact-storage.ts")};
@@ -843,6 +879,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           const written = await env.ARTIFACTS.put('hosts/'+input.hostname+'.json',JSON.stringify(input.app),{onlyIf:{etagDoesNotMatch:'*'}});
           return Response.json({written:written!==null});
         }
+        if (url.hostname === 'fixture' && url.pathname === '/stale-stage') {
+          const input = await request.json();
+          try {
+            await withCloudflareDatabase(env,({db})=>createCloudflareEvents(env.ARTIFACTS,db,createCloudflareProvisioner({accountId:env.CLOUDFLARE_ACCOUNT_ID,token:env.CLOUDFLARE_API_TOKEN,runtimeName:env.APP_RUNTIME_NAME}),env.APP_RUNTIME_NAME).stage(input.id,input.app,input.sequence));
+            return new Response(null,{status:204});
+          } catch {return new Response(null,{status:409});}
+        }
         if (url.hostname === 'fixture' && url.pathname === '/stale-provision') {
           try {await createCloudflareDeployment(env).provision(await request.json());return new Response(null,{status:204});}
           catch (error) {return Response.json({error:error.message},{status:409});}
@@ -866,6 +909,10 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
             return service.create(principal, input.appId, input.id, input.request);
           });
           return Response.json(result.isErr() ? {error: result.error.message} : result.value, {status:result.isErr()?400:200});
+        }
+        if (url.hostname === 'fixture' && url.pathname === '/cron') {
+          await runtime.scheduled({cron:url.searchParams.get('cron'),scheduledTime:Date.now(), noRetry(){}}, env, ctx);
+          return new Response(null, {status:204});
         }
         if (url.hostname === 'fixture' && url.pathname === '/history') {
           const result = await withCloudflareDatabase(env, async ({ db }) => {
@@ -921,6 +968,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
             WIDEFLEET_SECRETS_KEYS: keySet(
               keyVersion("test", Buffer.alloc(32, 0xaa).toString("base64url")),
             ),
+            WIDEFLEET_CONFIGURATION: JSON.stringify({ source: "r2" }),
           },
           hyperdrive: [
             {
@@ -1620,7 +1668,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
     it("automatically confirms an applied binding update after a lost acknowledgement", async () => {
       const before = bindingRequests;
       bindingMode = "lost-response";
-      await dispatch(lostResponse);
+      await dispatch(lostResponse, "fast-retries");
       await completed(lostResponse.command.id);
       expect(bindingRequests).toBe(before + 1);
       expect((await authenticatedFetch(`https://${lostResponse.hostname}/resources`)).status).toBe(
@@ -1780,12 +1828,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       return z.json().parse(await response.json());
     };
 
-    it("provisions KV and app Workflows together and isolates production from previews", async () => {
+    it("provisions KV, Cron and app Workflows together and isolates production from previews", async () => {
       for (const entry of [first, preview]) {
         const next = await seedDeployment(environment.database.db, {
           appId: entry.appId,
           source: capabilitiesSource,
           bindings: capabilityBindings,
+          crons: ["*/5 * * * *"],
         });
 
         await seed(next);
@@ -1794,6 +1843,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       }
 
       expect(namespaces.size).toBe(2);
+      expect(schedules).toEqual([{ cron: "*/5 * * * *" }]);
 
       for (const entry of [first, preview]) {
         expect(settings.get(`B_${resourceName(entry.appId, "kv", "cache")}`)).toMatchObject({
@@ -1804,6 +1854,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       await appJson(first, "/kv", { method: "PUT", body: "production" });
       expect(await appJson(first, "/kv")).toBe("production");
       expect(await appJson(preview, "/kv")).toBeNull();
+      expect(
+        (await worker.fetch("http://fixture/cron?cron=" + encodeURIComponent("*/5 * * * *")))
+          .status,
+      ).toBe(204);
+
+      for (const entry of [first, preview])
+        expect(await appJson(entry, "/cron")).toBe("*/5 * * * *");
     }, 100_000);
 
     it("manages native app Workflows through the existing service and preserves request identity", async () => {
@@ -1881,6 +1938,79 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(await environment.database.db.select().from(jobs)).toHaveLength(0);
     }, 100_000);
 
+    it("updates and removes event subscriptions without changing another app", async () => {
+      const next = await seedDeployment(environment.database.db, {
+        appId: first.appId,
+        source: capabilitiesSource,
+        bindings: capabilityBindings,
+        crons: ["10 * * * *"],
+      });
+
+      await seed(next);
+      await dispatch(next);
+      await completed(next.command.id);
+      expect(schedules).toEqual([{ cron: "*/5 * * * *" }, { cron: "10 * * * *" }]);
+      await worker.fetch("http://fixture/cron?cron=" + encodeURIComponent("10 * * * *"));
+      expect(await appJson(first, "/cron")).toBe("10 * * * *");
+      await worker.fetch("http://fixture/cron?cron=" + encodeURIComponent("*/5 * * * *"));
+      expect(await appJson(first, "/cron")).toBe("10 * * * *");
+
+      const rollback = await seedDeployment(environment.database.db, {
+        appId: first.appId,
+        source: capabilitiesSource,
+        bindings: capabilityBindings,
+        crons: ["*/5 * * * *"],
+      });
+
+      await seed(rollback);
+      await dispatch(rollback);
+      await completed(rollback.command.id);
+      expect(schedules).toEqual([{ cron: "*/5 * * * *" }]);
+    }, 60_000);
+    it("recovers an unacknowledged schedule update without sending it twice", async () => {
+      const before = scheduleWrites;
+
+      const entry = await seedDeployment(environment.database.db, {
+        appId: first.appId,
+        source: capabilitiesSource,
+        bindings: capabilityBindings,
+        crons: ["10 * * * *"],
+      });
+
+      scheduleMode = "lost-response";
+      await seed(entry);
+      await dispatch(entry, "fast-retries");
+      await completed(entry.command.id);
+      // Staging adds the new cron; publication removes the old app's cron only if no other app uses it.
+      expect(scheduleWrites - before).toBe(1);
+      expect(schedules).toEqual([{ cron: "*/5 * * * *" }, { cron: "10 * * * *" }]);
+    }, 30_000);
+
+    it("retains uncertain schedules until confirmed and removes staged routes on a later code-only deployment", async () => {
+      const before = scheduleWrites;
+
+      const entry = await seedDeployment(environment.database.db, {
+        appId: lostResponse.appId,
+        crons: ["20 * * * *"],
+      });
+
+      scheduleMode = "delayed";
+      await seed(entry);
+      await dispatch(entry, "fast-retries");
+      await expect.poll(() => nativeStatus(entry.command.id), { timeout: 30_000 }).toBe("errored");
+      expect((await operation(entry.command.id))?.error).toContain("unconfirmed");
+      expect(scheduleWrites).toBe(before + 1);
+
+      if (!delayedSchedule) throw new Error("Missing delayed schedule");
+      delayedSchedule();
+      delayedSchedule = undefined;
+      const codeOnly = await seedDeployment(environment.database.db, { appId: lostResponse.appId });
+      await seed(codeOnly);
+      await dispatch(codeOnly);
+      await completed(codeOnly.command.id);
+      expect(schedules).toEqual([{ cron: "*/5 * * * *" }, { cron: "10 * * * *" }]);
+      expect(scheduleWrites).toBe(before + 2);
+    }, 45_000);
     it("returns large app Workflow outputs without re-encoding them into management checkpoints", async () => {
       await manage(first, "workflows", {
         action: "create",
@@ -1937,6 +2067,25 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         .toBe("errored");
       expect(await operation(first.command.id)).toEqual(before);
     }, 20_000);
+    it("delivers a shared cron to more than four distinct Dynamic Workers", async () => {
+      for (let index = 0; index < 6; index++) {
+        const entry = await seedDeployment(environment.database.db, {
+          source: "export default {fetch(){return new Response('cron fixture');},scheduled(){}};",
+          bindings: [],
+          crons: ["30 * * * *"],
+        });
+
+        await seed(entry);
+        await dispatch(entry);
+        await completed(entry.command.id);
+      }
+
+      const response = await worker.fetch(
+        "http://fixture/cron?cron=" + encodeURIComponent("30 * * * *"),
+      );
+
+      expect(response.status, await response.clone().text()).toBe(204);
+    }, 30_000);
     it("returns accepted migration history after the deployed D1 binding is removed", async () => {
       if (!appliedMigration) throw new Error("Migration fixture missing");
       expect(
@@ -1991,6 +2140,44 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         )
         .toContain("Workflow instance not found");
     }, 20_000);
+
+    it("removes explicitly rejected cron stages so corrected and unrelated deployments can proceed", async () => {
+      const before = await host(lostResponse.hostname);
+
+      const rejected = await seedDeployment(environment.database.db, {
+        appId: lostResponse.appId,
+        crons: ["61 * * * *"],
+      });
+
+      await seed(rejected);
+      await dispatch(rejected, "fast-retries");
+      await expect
+        .poll(() => nativeStatus(rejected.command.id), { timeout: 15_000 })
+        .toBe("errored");
+      expect(await host(lostResponse.hostname)).toEqual(before);
+
+      const unrelated = await seedDeployment(environment.database.db, {
+        source: "export default {fetch(){return new Response('valid');},scheduled(){}};",
+        bindings: [],
+        crons: ["40 * * * *"],
+      });
+
+      await seed(unrelated);
+      await dispatch(unrelated);
+      await completed(unrelated.command.id);
+
+      const corrected = await seedDeployment(environment.database.db, {
+        appId: lostResponse.appId,
+        crons: ["50 * * * *"],
+      });
+
+      await seed(corrected);
+      await dispatch(corrected);
+      await completed(corrected.command.id);
+      expect(schedules).toContainEqual({ cron: "40 * * * *" });
+      expect(schedules).toContainEqual({ cron: "50 * * * *" });
+      expect(schedules).not.toContainEqual({ cron: "61 * * * *" });
+    }, 30_000);
 
     it("resumes a deployment with a registration checkpoint from before the upgrade", async () => {
       const entry = await seedDeployment(environment.database.db, {
@@ -2684,6 +2871,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
 
       expect(catalog.status).toBe(400);
 
+      const stale = await worker.fetch("http://fixture/stale-stage", {
+        method: "POST",
+        body: JSON.stringify({ app: published, id: crypto.randomUUID(), sequence: 99999 }),
+      });
+
+      expect(stale.status).toBe(409);
+
       const provision = await worker.fetch("http://fixture/stale-provision", {
         method: "POST",
         body: JSON.stringify(preview.command),
@@ -2841,7 +3035,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
     const runtimeStatus = async () =>
       contract.runtimeStatus.parse(await (await worker.fetch("http://fixture/runtime")).json());
 
-    it("updates and rolls back runtime code without rewriting app bindings", async () => {
+    it("updates and rolls back runtime code without rewriting app bindings or subscriptions", async () => {
       await selectRuntime(contract.runtimeRelease.parse(release));
       await expect
         .poll(runtimeStatus, { timeout: 15000 })
@@ -2849,6 +3043,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
 
       const before = JSON.stringify({
         bindings: [...settings],
+        schedules,
         bindingTag,
       });
 
@@ -2862,14 +3057,14 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(
         (await environment.database.db.select().from(organizationRuntimes))[0]?.appliedRuntime,
       ).toMatchObject({ version: next.version });
-      expect(JSON.stringify({ bindings: [...settings], bindingTag })).toBe(before);
+      expect(JSON.stringify({ bindings: [...settings], schedules, bindingTag })).toBe(before);
       expect(await environment.database.db.select().from(jobs)).toHaveLength(0);
 
       await selectRuntime({ version: release.version });
       await expect
         .poll(runtimeStatus, { timeout: 15000 })
         .toMatchObject({ activeVersion: release.version, state: "succeeded" });
-      expect(JSON.stringify({ bindings: [...settings], bindingTag })).toBe(before);
+      expect(JSON.stringify({ bindings: [...settings], schedules, bindingTag })).toBe(before);
       expect((await runtimeStatus()).versions).toContain(next.version);
     }, 20000);
 

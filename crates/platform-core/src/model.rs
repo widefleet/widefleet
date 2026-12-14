@@ -167,6 +167,8 @@ pub struct WorkerMetadata {
     pub network: Option<NetworkDeclaration>,
     #[serde(flatten)]
     pub worker: WorkerConfiguration,
+    #[serde(default)]
+    pub crons: Vec<String>,
     /// Wrangler's `secrets.required`: app secrets each deployment of this
     /// version requires.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

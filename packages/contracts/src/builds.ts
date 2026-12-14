@@ -52,6 +52,7 @@ export const bundleRequest = z.strictObject({ files: buildSources });
 export const builtWorker = workerConfiguration.extend({
   web: z.boolean(),
   entrypoints: z.array(bindingName).max(32),
+  crons: z.array(z.string().min(1)),
   network: networkDeclaration.optional(),
   required_secrets: requiredSecrets.optional(),
 });

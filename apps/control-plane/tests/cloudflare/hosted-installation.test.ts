@@ -105,6 +105,7 @@ describe("Hosted resource provisioning", () => {
     const executionLimits = {
       http: { cpuMs: 100, subRequests: 50 },
       service: { cpuMs: 250, subRequests: 50 },
+      cron: { cpuMs: 1000, subRequests: 200 },
       workflow: { cpuMs: 5000, subRequests: 500 },
       readiness: { cpuMs: 100, subRequests: 10 },
     };
@@ -598,6 +599,7 @@ describe("Hosted resource provisioning", () => {
     });
 
     expect(configs.runtime.vars).toEqual({
+      WIDEFLEET_CONFIGURATION: JSON.stringify({ source: "r2" }),
       WIDEFLEET_LOGS: "cloudflare",
       WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
       WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",

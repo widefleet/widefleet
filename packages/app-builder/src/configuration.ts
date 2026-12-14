@@ -35,6 +35,7 @@ export const wranglerConfiguration = z.strictObject({
   r2_buckets: z.array(z.strictObject({ binding: z.string(), bucket_name: z.string() })).default([]),
   kv_namespaces: z.array(z.strictObject({ binding: z.string(), id: z.string() })).default([]),
   assets: z.strictObject({ directory: z.string(), binding: z.string() }).optional(),
+  triggers: z.strictObject({ crons: z.array(z.string()).default([]) }).default({ crons: [] }),
   workflows: z
     .array(
       z.strictObject({
@@ -165,6 +166,7 @@ export const workerMetadata = (
     entrypoints: exports.filter(
       (name) => !configuration.workflows.some((workflow) => workflow.class_name === name),
     ),
+    crons: configuration.triggers.crons,
     network: declaration.network,
     required_secrets: configuration.secrets?.required,
   });

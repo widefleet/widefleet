@@ -10,6 +10,7 @@ import { cloudflareRemovalCommand, removalTarget } from "./cloudflare-removal-co
 import { removalResources, removeCloudflareResource } from "./cloudflare-removal-resources.ts";
 import { createCloudflareProvisioner } from "./cloudflare-provisioning.ts";
 import { updateCloudflareBindings } from "./cloudflare-binding-updates.ts";
+import { createCloudflareEvents } from "./cloudflare-events.ts";
 import { retryable } from "./cloudflare-deployment.ts";
 import { apps, artifacts, cloudflareOperations } from "./schema.ts";
 import { finishAppRemoval } from "./app-removal.ts";
@@ -94,6 +95,15 @@ export const createCloudflareRemover = (
 
           return true;
         }),
+      ),
+    events: (target: z.infer<typeof removalTarget>) =>
+      withCloudflareDatabase(bindings, ({ db }) =>
+        createCloudflareEvents(
+          bindings.ARTIFACTS,
+          db,
+          provisioner,
+          configuration.APP_RUNTIME_NAME,
+        ).remove(target.id, target.hostname),
       ),
     purgeWorkflows: async (target: z.infer<typeof removalTarget>, id: string) => {
       const response = await runtime.fetch(
@@ -233,6 +243,9 @@ export const executeCloudflareRemoval = async (
         .catch((cause: unknown) =>
           console.error("The service search index could not be refreshed", cause),
         );
+      await step.do(`remove-events-${target.id}`, options, () =>
+        retryable(() => runner.events(target)),
+      );
 
       for (let page = 0; ; page++) {
         const done = await step.do(`purge-workflows-${target.id}-${page}`, options, () =>

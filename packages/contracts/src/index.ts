@@ -1,3 +1,5 @@
+export { appEventConfiguration } from "./app-events.ts";
+
 export { workerHostname } from "./hostnames.ts";
 
 export * from "./source.ts";
@@ -456,9 +458,9 @@ export const workerMetadata = workerConfiguration
         "Service entrypoints must be unique and cannot use platform names",
       )
       .optional(),
-    // Older CLIs and stored snapshots include these even for apps without events.
-    crons: z.tuple([]).optional(),
-    queue_consumers: z.tuple([]).optional(),
+    crons: z.array(z.string().min(1)).default([]),
+    // Older clients and stored snapshots include this field even when no queue is configured.
+    queue_consumers: z.tuple([]).default([]),
     required_secrets: requiredSecrets.optional(),
     assets: z.strictObject({ upload_session: identifier, binding: bindingName.default("ASSETS") }),
   })

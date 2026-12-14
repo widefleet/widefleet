@@ -16,6 +16,7 @@
   "worker_loaders": [{ "binding": "WIDEFLEET_LOADER" }],
   "r2_buckets": [{ "binding": "WIDEFLEET_PACKAGES", "bucket_name": "widefleet-artifacts" }],
   "vars": {
+    "WIDEFLEET_CONFIGURATION": "{\"source\":\"r2\"}",
     "WIDEFLEET_LOGS": "cloudflare",
     "WIDEFLEET_WORKLOAD_ISSUER": "https://auth.apps.example.com/workload",
   },

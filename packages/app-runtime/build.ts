@@ -41,6 +41,7 @@ if (extension && !isAbsolute(extension))
 
 const compile = async (entry: string, define: Record<string, string>) => {
   const alias = new Map([
+    ["widefleet:app", "./__widefleet_app.js"],
     ["widefleet:workflow", "./__widefleet_workflow.js"],
     ["widefleet:bindings", "./__widefleet_bindings.js"],
   ]);
@@ -62,6 +63,7 @@ const compile = async (entry: string, define: Record<string, string>) => {
     external: [
       "cloudflare:workers",
       "cloudflare:workflows",
+      "./__widefleet_app.js",
       "./__widefleet_workflow.js",
       "./__widefleet_bindings.js",
       "node:*",

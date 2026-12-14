@@ -53,6 +53,7 @@ export const seedDeployment = async (
     source?: string;
     bindings?: z.infer<typeof contract.workerBinding>[];
     groups?: string[];
+    crons?: string[];
     requiredSecrets?: string[];
   } = {},
 ) => {
@@ -94,6 +95,7 @@ export const seedDeployment = async (
       main_module: "app.js",
       compatibility_date: "2026-10-01",
       assets: { binding: "ASSETS", upload_session: crypto.randomUUID() },
+      crons: options.crons ?? [],
       required_secrets: options.requiredSecrets,
       bindings: options.bindings ?? [
         { type: "d1", name: "DB", database_name: "data" },
@@ -152,4 +154,5 @@ export default {
     if (path === '/kv' && request.method === 'PUT') await env.KV.put('value', await request.text());
     return Response.json(await env.KV.get(path.slice(1) === 'kv' ? 'value' : path.slice(1)));
   },
+  async scheduled(controller, env) { await env.KV.put('cron', controller.cron); },
 };`;
