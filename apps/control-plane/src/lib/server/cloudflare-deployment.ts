@@ -248,9 +248,10 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
 
             if (command.kind === "deploy") validateAppQueues(bindings, metadata);
 
-            const access = contract.appAccessSnapshot.parse({
+            const access = contract.publishedAppAccess({
               revision: app.accessRevision,
-              groups: app.accessGroups,
+              groups: contract.appAccessGroups.parse(app.accessGroups),
+              people: contract.appAccessPeople.parse(app.accessPeople),
             });
 
             const network = contract.networkSnapshot.parse({

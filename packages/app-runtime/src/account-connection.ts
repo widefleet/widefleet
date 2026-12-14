@@ -63,11 +63,11 @@ export const connectAccount = async (
 
     if (!grant || !target || target.app.appId !== grant.app) return back("failed");
 
-    // The auth proxy applies the connector's groups when the browser opens it; check them here
+    // The auth proxy applies the connector's access rule when the browser opens it; check it here
     // instead, so the person stays in the app.
     const groups = (request.headers.get("x-auth-request-groups") ?? "").split(",").filter(Boolean);
 
-    if (!hasAppAccess(target.route.access.groups, groups)) return back("access");
+    if (!hasAppAccess(target.route.access, { ...caller, groups })) return back("access");
 
     const connection = userConnection(
       environment,

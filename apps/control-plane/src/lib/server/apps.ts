@@ -416,6 +416,7 @@ const provisionApp = async (
 
     let hostname = hostnameFor(input.slug);
     let accessGroups: string[] = [];
+    let accessPeople: z.infer<typeof contract.appAccessPeople> = [];
     let accessRevision = 0;
 
     const previewName =
@@ -457,6 +458,7 @@ const provisionApp = async (
           }),
         );
       accessGroups = contract.appAccessGroups.parse(parent.value.accessGroups);
+      accessPeople = contract.appAccessPeople.parse(parent.value.accessPeople);
       accessRevision = parent.value.accessRevision;
 
       if (input.previewBranch === "main")
@@ -495,6 +497,7 @@ const provisionApp = async (
         parentId: input.parentId,
         sourceBranch: input.previewBranch ?? null,
         accessGroups,
+        accessPeople,
         accessRevision,
         organizationId: execution.organizationId,
         ownerId: principal.id,

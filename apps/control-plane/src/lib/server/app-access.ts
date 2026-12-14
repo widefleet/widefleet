@@ -19,10 +19,18 @@ const descendants = (appId: string, organizationId: string) => sql`${apps.id} in
   ) select id from previews
 )`;
 
+// A stable order, so saving the same people again keeps the revision.
+const sortPeople = (people: z.infer<typeof contract.appAccessPeople>) =>
+  people
+    .map((person) => ({ person, key: JSON.stringify([person.issuer, person.subject]) }))
+    .sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+    .map(({ person }) => person);
+
 const status = (app: typeof apps.$inferSelect) =>
   contract.appAccessStatus.parse({
     revision: app.accessRevision,
     groups: app.accessGroups,
+    people: app.accessPeople,
     appliedRevision: app.appliedAccessRevision,
     state: app.accessError
       ? "failed"
@@ -64,7 +72,7 @@ export const validateAccessChange = async (
   transaction: Transaction,
   principal: Pick<Principal, "id" | "admin" | "application">,
   appId: string,
-  input: z.infer<typeof contract.appAccessChange>,
+  input: Pick<z.infer<typeof contract.appAccessUpdate>, "revision">,
 ) => {
   const access = await managedApp(transaction, principal, appId);
 
@@ -99,7 +107,7 @@ export const applyAccessChange = async (
   transaction: Transaction,
   principal: Pick<Principal, "id" | "admin" | "application">,
   appId: string,
-  input: z.infer<typeof contract.appAccessChange>,
+  input: z.infer<typeof contract.appAccessUpdate>,
   enqueue = true,
 ) => {
   const access = await validateAccessChange(transaction, principal, appId, input);
@@ -107,16 +115,18 @@ export const applyAccessChange = async (
   if (access.isErr()) return access;
   const app = access.value;
   const groups = contract.appAccessGroups.parse(input.groups).sort();
-
   const current = contract.appAccessGroups.parse(app.accessGroups).sort();
+  const named = sortPeople(contract.appAccessPeople.parse(app.accessPeople));
+  const people = input.people ? sortPeople(input.people) : named;
 
-  const changed = JSON.stringify(groups) !== JSON.stringify(current);
+  const changed = JSON.stringify([groups, people]) !== JSON.stringify([current, named]);
   const revision = app.accessRevision + Number(changed);
 
   const [updated] = await transaction
     .update(apps)
     .set({
       accessGroups: groups,
+      accessPeople: people,
       accessRevision: revision,
       accessError: null,
     })
@@ -133,6 +143,7 @@ export const applyAccessChange = async (
     .update(apps)
     .set({
       accessGroups: groups,
+      accessPeople: people,
       accessRevision: revision,
       accessError: null,
     })
@@ -152,7 +163,12 @@ export const applyAccessChange = async (
   return Result.ok(await present(transaction, principal, updated));
 };
 
-export const createAppAccessService = (database: Database, execution?: HostedExecution) => ({
+export const createAppAccessService = (
+  database: Database,
+  // The issuer the organization's apps sign people in with now, or null while it is unknown.
+  signInIssuer: (organizationId: string) => Promise<string | null>,
+  execution?: HostedExecution,
+) => ({
   read: (principal: Pick<Principal, "id" | "admin" | "application">, appId: string) =>
     readOnly(database, async (transaction) => {
       const access = await readableApp(transaction, principal, appId);
@@ -166,9 +182,51 @@ export const createAppAccessService = (database: Database, execution?: HostedExe
     appId: string,
     input: z.infer<typeof contract.appAccessChange>,
   ) =>
-    execution
-      ? execution.access(principal, appId, input)
-      : transact(database, (transaction) =>
-          applyAccessChange(transaction, principal, appId, input),
+    Result.gen(async function* () {
+      const update = yield* Result.await(
+        nameUnder(input, () => signInIssuer(principal.application.organizationId)),
+      );
+
+      return Result.ok(
+        yield* Result.await(
+          execution
+            ? execution.access(principal, appId, update)
+            : transact(database, (transaction) =>
+                applyAccessChange(transaction, principal, appId, update),
+              ),
         ),
+      );
+    }),
 });
+
+// Names each person the change adds without an issuer under the organization's app sign-in.
+const nameUnder = async (
+  input: z.infer<typeof contract.appAccessChange>,
+  signInIssuer: () => Promise<string | null>,
+) => {
+  const issuer = input.people?.some((person) => person.issuer === undefined)
+    ? await signInIssuer()
+    : undefined;
+
+  if (issuer === null)
+    return Result.err(
+      new InvalidOperation({
+        code: "CONFLICT",
+        message: "The organization's sign-in configuration is unavailable. Try again later.",
+      }),
+    );
+
+  const update = contract.appAccessUpdate.safeParse({
+    ...input,
+    people: input.people?.map((person) => ({ ...person, issuer: person.issuer ?? issuer })),
+  });
+
+  return update.success
+    ? Result.ok(update.data)
+    : Result.err(
+        new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: update.error.issues[0]?.message ?? "Invalid access rule",
+        }),
+      );
+};

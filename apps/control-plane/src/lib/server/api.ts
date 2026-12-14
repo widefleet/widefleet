@@ -28,7 +28,10 @@ import { mcpStatementOrganization } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpDocumentation, mcpProcedures, type McpMeta } from "./mcp-service.ts";
 
 // The inputs that decide which MCP calls the person confirms first.
-const accessGroups = z.object({ groups: z.array(z.string()) });
+const accessRule = z.object({
+  groups: z.array(z.string()),
+  people: z.array(z.unknown()).optional(),
+});
 
 const workflowAction = z.object({ request: z.object({ action: z.string() }) });
 
@@ -1438,11 +1441,16 @@ export const createApi = (runtime: Runtime) => {
         mcp: {
           name: "setAccess",
           summary:
-            "Change who may use an app. An empty group list lets everyone who signs in to the organization use it.",
-          confirm: (input) =>
-            accessGroups.safeParse(input).data?.groups.length === 0
+            "Change who may use an app: members of its groups and the people it names by their ID from searchPeople. Leaving out people keeps the people it names. Without groups and people, everyone who signs in to the organization may use it.",
+          confirm: (input) => {
+            const rule = accessRule.safeParse(input).data;
+
+            return rule?.groups.length === 0 && rule.people?.length === 0
               ? "Let everyone who signs in to the organization use this app."
-              : "Change who may use this app.",
+              : rule?.groups.length === 0 && !rule.people
+                ? "Remove every group from who may use this app. Unless it names people, everyone who signs in to the organization may then use it."
+                : "Change who may use this app.";
+          },
         },
       })
       .input(contract.appPath.extend(contract.appAccessChange.shape))
@@ -1670,10 +1678,12 @@ export const createApi = (runtime: Runtime) => {
       ),
     claimJob: agent
       .route({ method: "POST", path: "/agent/jobs/claim" })
-      .input(z.object({ accessRules: z.literal(1).optional() }).default({}))
+      .input(
+        z.object({ accessRules: z.union([z.literal(1), z.literal(2)]).optional() }).default({}),
+      )
       .output(contract.job.nullable())
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.jobs.claim(context.agent.id, input.accessRules === 1)),
+        unwrap(await runtime.jobs.claim(context.agent.id, input.accessRules ?? 0)),
       ),
     heartbeat: agent
       .route({ method: "POST", path: "/agent/jobs/{jobId}/heartbeat" })
