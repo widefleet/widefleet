@@ -396,6 +396,16 @@
                 >
                   More match. Refine your search.
                 </p>{/if}
+              {#if typed}
+                {@const value = typed}
+                <Command.Item
+                  value={`group-id:${value}`}
+                  onSelect={() => add({ kind: "group", id: value })}
+                >
+                  <span class="min-w-0 flex-1 truncate">Add <code>{value}</code> as a group ID</span
+                  >
+                </Command.Item>
+              {/if}
               {#if typedPerson}
                 {@const value = typedPerson}
                 <Command.Item
@@ -404,16 +414,6 @@
                 >
                   <span class="min-w-0 flex-1 truncate"
                     >Add <code>{value}</code> as a person ID</span
-                  >
-                </Command.Item>
-              {/if}
-              {#if typed}
-                {@const value = typed}
-                <Command.Item
-                  value={`group-id:${value}`}
-                  onSelect={() => add({ kind: "group", id: value })}
-                >
-                  <span class="min-w-0 flex-1 truncate">Add <code>{value}</code> as a group ID</span
                   >
                 </Command.Item>
               {/if}

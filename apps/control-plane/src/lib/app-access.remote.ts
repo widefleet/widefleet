@@ -119,11 +119,23 @@ export const getAccessPerson = query.batch(
   async (inputs) => {
     const { directory, organization } = await pageDirectory(inputs);
 
+    const ids = [...new Set(inputs.map(({ id }) => id))];
+
     const found = answer(
       await Result.gen(async function* () {
-        return directory.people.lookup(yield* organization, {
-          ids: [...new Set(inputs.map(({ id }) => id))],
-        });
+        const scope = yield* organization;
+        const people: z.infer<typeof directoryPerson>[] = [];
+
+        // The directory looks up at most 100 people at a time; a rule can name more.
+        for (let start = 0; start < ids.length; start += 100) {
+          const page = yield* Result.await(
+            directory.people.lookup(scope, { ids: ids.slice(start, start + 100) }),
+          );
+
+          people.push(...page.people);
+        }
+
+        return Result.ok({ people });
       }),
     );
 
