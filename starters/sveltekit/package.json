@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "types": "node tools/types.ts",
-    "build": "vite build && node tools/prepare.ts",
+    "build": "vite build",
     "typecheck": "pnpm types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "oxlint --type-aware --deny-warnings .",
     "format": "oxfmt --write .",
