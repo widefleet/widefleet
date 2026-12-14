@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { appRpcMethod } from "@platform/contracts";
 
-// The common RPC contract is deliberately value based. celld does not transfer
-// callbacks, RPC targets or streams across isolates.
+// App RPC accepts values only. Callbacks, RPC targets and streams are excluded.
 export type AppValue = string | number | boolean | bigint | object | null | undefined;
 
 export const appMethod = (method: string) => {

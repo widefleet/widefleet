@@ -813,8 +813,7 @@ pub(crate) async fn bundle(
         .current_dir(project)
         .kill_on_drop(true);
     if node_compat {
-        // Match celld 0.6.1's builtin resolution, including package subpaths.
-        // https://github.com/denoland/celld/blob/v0.6.1/crates/celld/engine_api.rs
+        // Externalize Node builtins, including package subpaths.
         let builtins = [
             "assert",
             "async_hooks",
@@ -854,8 +853,7 @@ pub(crate) async fn bundle(
             "worker_threads",
             "zlib",
         ];
-        // The agent uses no_bundle, so supply the builtin-only CommonJS bridge
-        // that celld's own bundler would normally provide. npm code stays bundled.
+        // CommonJS dependencies may require Node builtins at runtime.
         let require_builtin = r#"var require = (specifier) => {
   const builtin = globalThis.process.getBuiltinModule(specifier);
   if (builtin !== undefined) return builtin;

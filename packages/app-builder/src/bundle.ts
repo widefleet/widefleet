@@ -51,7 +51,7 @@ const builtins = [
   "zlib",
 ];
 
-// celld resolves only builtins through this bridge; npm code stays bundled.
+// Only Node builtins are resolved at runtime. npm dependencies stay bundled.
 const requireBuiltin = `var require = (specifier) => {
   const builtin = globalThis.process.getBuiltinModule(specifier);
   if (builtin !== undefined) return builtin;
