@@ -1,7 +1,7 @@
 ---
 title: Storage backends
 description: "Configure storage for a self-hosted Widefleet installation: S3-compatible storage, Azure Blob Storage or Google Cloud Storage, credentials and existing data."
-lastModified: 2026-10-23
+lastModified: 2026-12-14
 ---
 
 The control plane and deployment agent support S3-compatible storage, Azure Blob Storage and Google Cloud Storage. S3 remains the default when the provider variables are omitted. The default Compose installation uses RustFS. Maintained [Compose service selections](/self-hosting/external-services) connect the same installation to existing external S3, Azure Blob or GCS resources. See [initialization and existing data](#initialization-and-existing-data) when changing storage.
@@ -58,6 +58,6 @@ The Compose `initialize` service creates missing S3 buckets. In Azure/GCS mode i
 
 Changing a provider, bucket, endpoint or account is not a data migration. Before publishing or deleting an app with an existing runtime container, the agent checks that the configured fleet location matches that container. A mismatch stops the job before publishing data or removing the container. No automatic migration of stored artifacts, D1/R2 data or existing runtime containers is included. Preserve the matching storage settings for all existing apps until a migration procedure has been designed and verified.
 
-Object versions, snapshots, soft-deleted objects and retention policies are managed by the storage operator. App deletion removes routes, app snapshots, artifact files and declared R2 objects. Native D1/KV/queue cells can remain after their app references are removed: celld 0.6.1 has no supported per-app physical purge in a shared fleet. Do not delete live cell files manually. Provider-retained historical versions also remain governed by the storage provider. Cloud replication and soft deletion do not replace a coordinated backup of PostgreSQL, fleet storage and local runtime state.
+Object versions, snapshots, soft-deleted objects and retention policies are managed by the storage operator. App deletion removes routes, app snapshots, artifact files and declared R2 objects. D1 and KV data can remain in shared storage after app removal. Do not delete files from a running runtime. Provider-retained historical versions also remain governed by the storage provider. Cloud replication and soft deletion do not replace a coordinated backup of PostgreSQL, fleet storage and local runtime state.
 
 For installation checks, follow [start and verify](/self-hosting/external-services#start-and-verify).

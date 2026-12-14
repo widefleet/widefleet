@@ -1,14 +1,14 @@
 ---
 title: Runtime compatibility
 description: Supported runtime integrations and verified differences from Cloudflare.
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
-Widefleet uses **celld 0.6.3-widefleet.2**, a Widefleet build of celld 0.6.3.
+Widefleet 0.7.24 used **celld 0.6.3-widefleet.2**, a Widefleet build of celld 0.6.3.
 See the [native release notes](https://github.com/widefleet/celld/releases/tag/v0.6.3-widefleet.2)
 and [platform version requirements](/self-hosting/installation#versions-and-updates).
 
-This reference compares Widefleet with Cloudflare's hosted platform, its local
+This reference compares the previous celld runtime with Cloudflare's hosted platform, its local
 `workerd` runtime and Cloudflare OS.
 
 ## Native runtime differences
@@ -19,7 +19,7 @@ This reference compares Widefleet with Cloudflare's hosted platform, its local
 | Streams over RPC               | Streams cannot cross isolates through custom RPC; a local Dynamic Worker to service-binding call fails cloning.                                    | Cloudflare RPC supports byte-oriented readable/writable streams with flow control. Widefleet uses native Fetcher service bindings for individual KV and R2 values while preserving the public app API.                                                                           |
 | Streams over service `fetch()` | Host-backed HTTP bodies can be forwarded. JavaScript-created streams are fully buffered when crossing isolates.                                    | Cloudflare supports streaming request/response bodies. In Widefleet, `KV.put(key, request.body)` avoids an extra full adapter buffer for host-backed bodies.                                                                                                                     |
 | Forwarded RPC stubs            | An RPC stub cannot cross an isolate boundary; a loaded Worker entrypoint cannot be passed to another Worker.                                       | Cloudflare supports forwarding received stubs. Widefleet supports direct calls through granted service bindings.                                                                                                                                                                 |
-| Dynamic Worker tails           | Tails cover `fetch`, not RPC, with at most 256 KiB of serialized console logs per call.                                                            | A local test with `workerd` 1.20261001.1 confirmed HTTP and RPC tails. Widefleet's Cron/Queue calls are delivered over RPC and therefore do not appear in app tails.                                                                                                             |
+| Dynamic Worker tails           | Tails cover `fetch`, not RPC, with at most 256 KiB of serialized console logs per call.                                                            | A local test with `workerd` 1.20261001.1 confirmed HTTP and RPC tails.                                                                                                                                                                                                           |
 | Controlled outbound traffic    | A `globalOutbound` Fetcher cannot proxy TCP `connect()` or outgoing WebSockets; these calls fail.                                                  | Cloudflare documents proxying `fetch()` and `connect()`. Widefleet brokers HTTP requests through its network gateway.                                                                                                                                                            |
 | KV storage                     | A namespace is a cell with one owner. No edge cache; `cacheTtl` has no effect and `cacheStatus` is `null`. Native processing still buffers values. | Cloudflare KV uses geographically distributed caches with different consistency and latency.                                                                                                                                                                                     |
 | R2                             | No `ssecKey` or `jurisdiction`; conditional writes from streams larger than 8 MiB are unsupported.                                                 | Widefleet forwards supported R2 operations through app-scoped bindings; see the [runtime reference](/reference/runtime#compatibility-and-current-limits).                                                                                                                        |
@@ -47,7 +47,7 @@ Widefleet integrates the native runtime as follows:
   use `fetch()` for HTTP bodies. Callbacks, returned RPC objects and custom-RPC
   streams are outside the common contract. Dynamic apps cannot declare Durable
   Object classes. Native celld tails do not capture service RPC logs.
-- App removal clears deletable files and active references. Native D1/KV/Queue cells and shared deployment
+- App removal clears deletable files and active references. Native D1 and KV data and shared deployment
   history may remain. See [app removal](/reference/runtime#app-removal).
 - Cloudflare installations support [CPU and subrequest budgets](/reference/configuration#dynamic-worker-execution-limits)
   for Dynamic Workers. Native runtime and transport limits also apply.

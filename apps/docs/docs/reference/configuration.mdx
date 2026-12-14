@@ -1,7 +1,7 @@
 ---
 title: Configuration
 description: App configuration fields, storage bindings and settings managed by the platform.
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
 App projects use `wrangler.jsonc`. Start with the generated starter and use the
@@ -39,28 +39,19 @@ platform URL to select the installation; see [CLI configuration](/reference/cli-
 
 ## Resources
 
-| Configuration                           | Resource                                                                                                                                |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `d1_databases`                          | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                 |
-| `r2_buckets`                            | File storage bindings with `binding` and `bucket_name`.                                                                                 |
-| `kv_namespaces`                         | Key-value bindings with `binding` and `id`.                                                                                             |
-| `queues.producers` / `queues.consumers` | Queue producers and Worker queue handlers.                                                                                              |
-| `workflows`                             | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
+| Configuration    | Resource                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `d1_databases`   | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                 |
+| `r2_buckets`     | File storage bindings with `binding` and `bucket_name`.                                                                                 |
+| `kv_namespaces`  | Key-value bindings with `binding` and `id`.                                                                                             |
+| `triggers.crons` | Cloudflare-hosted apps only. Each matching UTC time invokes the Worker’s `scheduled` handler.                                           |
+| `workflows`      | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
 
 Resources are scoped to each app or preview. Keep resource identifiers stable to
 preserve access to existing data. Native data remains after a declaration is removed.
-Export Queue and Workflow handlers from the Worker entry module.
+Export Workflow classes from the Worker entry module.
 
-### Queue deployment availability
-
-Cloudflare installation operators can set `queues: false` in the hosted installation
-profile to reject app deployments with Queue producers or consumers. The setting
-defaults to `true` and belongs to the installation profile, not the app's `wrangler.jsonc`.
-
-If deployment reports `Queues are disabled for this installation`, remove the Queue
-declarations and code that requires them, or ask your installation operator to enable
-Queues. Rollbacks to artifacts that use Queues are also rejected. Existing apps keep
-running, and the setting does not delete Queue data or pause existing consumers.
+For recurring work on both hosting options, use [Workflow schedules](/guides/workflows#run-a-workflow-on-a-schedule).
 
 ### Dynamic Worker execution limits
 
@@ -89,14 +80,14 @@ platform's existing limits.
 | ----------- | ----------------------------------------------------------------------------------------------------- |
 | `http`      | Each app HTTP invocation that executes Worker code.                                                   |
 | `service`   | Each HTTP or RPC invocation through a granted app connection.                                         |
-| `cron`      | Each app's scheduled invocation.                                                                      |
+| `cron`      | Each hosted app's scheduled invocation.                                                               |
 | `workflow`  | A Workflow runner invocation, shared across its steps rather than a lifetime budget for the workflow. |
 | `readiness` | App and Workflow readiness checks.                                                                    |
 
 CPU time measures active computation, excluding time spent waiting for network
 or storage. Cloudflare ends an invocation that exceeds its CPU or subrequest
-budget. Static asset serving and Queue consumers keep their existing limits;
-these profiles control Dynamic Worker execution rather than total service costs.
+budget. Static assets keep their existing limits. These profiles apply to Dynamic
+Worker execution.
 
 Changes apply to new invocations, including cached Workers. Running invocations
 keep their selected budget. These are installation settings; app `wrangler.jsonc`

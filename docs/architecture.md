@@ -8,7 +8,7 @@ flowchart LR
     CP --> PG[("Management database")]
     CP --> ART[("Deployment artifacts")]
     AGENT["Deployment agent"] -->|"Poll jobs and report results"| CP
-    AGENT -->|"Install and activate"| FLEET["celld fleet"]
+    AGENT -->|"Install and activate"| FLEET["workerd fleet"]
     AGENT -->|"Persist routes"| PROXY["Traefik"]
     USER["App users"] --> PROXY
     PROXY -->|"Authenticate"| SSO["App SSO"]
@@ -20,7 +20,7 @@ flowchart LR
 
 The control plane owns desired configuration and deployment jobs; serving apps use installed state. The agent polls over outgoing HTTPS, so management does not require inbound access to the company network. App requests and runtime restarts must work without the control plane, PostgreSQL or the agent. Proxy, app SSO, runtime and storage remain required.
 
-Resources belong directly to their organization. Each organization has one execution configuration, using either a private celld runtime or Cloudflare; it cannot combine both. Agent replacement must reuse that organization's storage, persistent node state and routes. Neither an agent registration nor an individual node owns these resources. See [execution configuration](../apps/control-plane/src/lib/server/organization-runtime.ts) and [runtime storage](../crates/platform-agent/src/execution.rs).
+Resources belong directly to their organization. Each organization has one execution configuration, using either a private workerd runtime or Cloudflare; it cannot combine both. Agent replacement must reuse that organization's storage, persistent node state and routes. Neither an agent registration nor an individual node owns these resources. See [execution configuration](../apps/control-plane/src/lib/server/organization-runtime.ts) and [runtime storage](../crates/platform-agent/src/execution.rs).
 
 Each agent-backed organization selects its own runtime release; the Node distribution installs its bundled release for the first app job. A Cloudflare installation has one runtime Worker for all organizations, so app operations record the installation organization's applied runtime and other organizations keep no runtime selection. The Cloudflare Worker therefore does not bundle a runtime release; a Hosted deployment installs it before apps deploy.
 
@@ -42,7 +42,7 @@ Embedded apps cannot use the provider's sign-in page, which refuses to render in
 
 ## Activation is serialized per organization
 
-Apps share celld configuration, so jobs are serialized per organization, not per app or agent. Leases fence stale acknowledgments and retries retain their ordering. Changing [job scheduling](../apps/control-plane/src/lib/server/jobs.ts) requires preserving this constraint even when two jobs target different apps.
+Apps share an organization runtime, so the agent serializes jobs per organization. Leases fence stale acknowledgments and retries retain their ordering. Changing [job scheduling](../apps/control-plane/src/lib/server/jobs.ts) requires preserving this constraint even when two jobs target different apps.
 
 An accepted job records intent, not successful activation. The agent prepares and checks candidate snapshots before switching serving state. Runtime changes can affect every published app, including one whose activation has not yet been acknowledged to management. Keep the previous usable state available until those checks pass.
 
@@ -52,7 +52,7 @@ Activation spans object storage, the running node and routing files; it is not a
 
 App snapshots are immutable so in-flight requests can finish against the version they started with. A code rollback does not restore database or file contents, or undo current network and app connection permissions. Keep those policies separate from the uploaded code when changing deployment selection.
 
-Previews have independent app resources within the same organization. Long-running Workflows can retain older code and its resource bindings after a newer app version is published; retaining those bindings must not revive old event subscriptions. See [snapshot preparation](../crates/platform-agent/src/execution.rs) and the [Workflow adapter tests](../apps/control-plane/tests/runtime/workflow-adapter.test.ts).
+Previews have independent app resources within the same organization. Long-running Workflows can retain older code and its resource bindings after a newer app version is published. See [snapshot preparation](../crates/platform-agent/src/execution.rs) and the [Workflow adapter tests](../apps/control-plane/tests/runtime/workflow-adapter.test.ts).
 
 Backend network enforcement lives in the trusted loader outside app code, while browser restrictions depend on response CSP. See [backend egress](../packages/app-runtime/src/egress.ts), [browser policy](../packages/app-runtime/src/csp.ts) and the public [network guide](https://widefleet.com/docs/guides/network).
 
@@ -60,7 +60,7 @@ Backend network enforcement lives in the trusted loader outside app code, while 
 
 Workflow schedules run on the alarm of the app's [Workflow catalog](../packages/app-runtime/src/workflow-catalog.ts), which reads them from the serving version. A publication does not reach the catalog by itself, so both publishers call the runtime's `schedule` action after every activation and repeat it until it succeeds: the control plane inside its retried activation step, the agent from its recovery journal. A publisher that skips this call leaves the previous schedule running.
 
-The JavaScript runtime and agent share the product version. Runtime activation can happen independently, but the package protocol and celld version must match the agent's supported contract. Contract changes require a matching agent release. Before upgrading celld, review the [native runtime pitfalls](runtime-implementation.md).
+The JavaScript runtime and agent share the product version. Runtime activation can happen independently, but the package protocol and engine version must match the agent's supported contract. Contract changes require a matching agent release.
 
 ## MCP search reads a derived index
 

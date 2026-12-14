@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -96,9 +96,7 @@ change.
 
 The shared runtime checks the groups before forwarding requests to app code or
 static assets. User-supplied identity headers are removed, and SSO cookies
-and tokens do not reach the app. Internal Cron, Queue and app service invocations
-continue to use their existing capability boundaries; they are not browser SSO
-requests. Resource-level permissions inside an app remain the app's responsibility.
+and tokens do not reach the app. Hosted Cron handlers and app service calls use their own authorization rules. Resource-level permissions inside an app remain the app's responsibility.
 
 ## When membership changes take effect
 

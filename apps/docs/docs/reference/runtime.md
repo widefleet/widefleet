@@ -1,10 +1,10 @@
 ---
 title: Application runtime
 description: "How Widefleet runs each app as a separate worker: runtime versions, activation and recovery, D1, R2 and KV support, and the app APIs available today."
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
-The installation's celld runtime runs apps and previews as separate Dynamic Workers. The installer manages one node. Apps and agents belong directly to an organization with one execution configuration. Registering, disabling or replacing an agent does not change that ownership. A replacement agent reuses the same Docker host, persistent node state, routing directory and runtime storage.
+The installation's workerd runtime runs apps and previews as separate Dynamic Workers. The installer manages one node. Apps and agents belong directly to an organization with one execution configuration. Registering, disabling or replacing an agent does not change that ownership. A replacement agent reuses the same Docker host, persistent node state, routing directory and runtime storage.
 
 ## Versions and updates
 
@@ -23,36 +23,34 @@ The control plane keeps package bytes in Object Storage and only checksums/versi
 
 If an update returns `409: Runtime versions are immutable`, the installation already stores different bytes under that version. This can happen when a source checkout builds a modified runtime without changing its version, including changes to bundled license notices. Use a matching published platform build or a newly versioned runtime release; do not overwrite stored packages or edit their checksums. `runtime rollback` selects the installation's existing package, not the download from GitHub.
 
-Widefleet 0.7.24 includes app runtime 0.7.24 and celld 0.6.3-widefleet.2. Use matching control-plane, agent and CLI releases. The platform checks runtime compatibility before activation.
+The runtime image bundles workerd 1.20261210.1. Use matching control-plane, agent and CLI releases. The platform checks runtime compatibility before activation.
 
 Runtime 0.2.1 forwards incoming HTTP request cancellation explicitly to the loaded app. If the client disconnects before response headers, the app's `request.signal` is aborted. App code must pass that signal to any downstream requests it wants to cancel, for example `env.SERVICE.fetch(url, { signal: request.signal })`. A timeout after a fetch has returned still needs explicit cancellation of the response body.
 
 ## Activation and recovery
 
-App code is selected through immutable snapshots. The loader binds only the app's declared D1, R2, KV, Queue, asset and plain-text resources. Equal resource names in different apps resolve to different native resources. Previews belong to the same organization with their own app identity and data. Resources are created only when declared.
+App code is selected through immutable snapshots. The loader binds only the app's declared D1, R2, KV, asset and plain-text resources. Equal resource names in different apps resolve to different native resources. Previews belong to the same organization with their own app identity and data. Resources are created only when declared.
 
-An app-code update can select a new snapshot without a native reload. Changes to native resources, event subscriptions or runtime code also publish and reload celld configuration. The installer validates the candidate before publishing its host reference. Runtime updates evaluate every published app snapshot before acceptance. Requests already using an older snapshot can finish on it. Native reloads retain the old generation during transition; long-lived connections remain subject to celld's generation drain behavior.
+The workerd loader can activate new app code and D1, KV and R2 bindings without restarting the shared runtime. The agent checks each candidate before switching the app to its new snapshot. Updating the runtime itself can interrupt requests on the node.
 
 Activation uses a persistent journal. Rejected runtime updates restore the last serving native deployment so a subsequent cold restart uses that version. If an executor is interrupted mid-activation, the next executor recovers the journal before doing new work. For an interrupted update, allow that recovery to complete before deliberately restarting the node. Successfully published apps and ordinary node restarts require neither management nor a running executor; the edge proxy, runtime storage and the configured identity provider remain operational dependencies.
 
-Cron schedule and queue attachment changes use two native phases: validate new resources with the published apps’ previous schedules and subscriptions, then select the app and final schedules/subscriptions. Removed consumers are detached before removing their code. Newly attached, unpaused queues are resumed through celld's supported queue command so existing backlog is delivered. Intentionally paused queues remain paused.
+For recurring work on self-hosted installations, use [Workflow schedules](/guides/workflows#run-a-workflow-on-a-schedule).
 
 ## Compatibility and current limits
 
-The [celld/Cloudflare comparison](/reference/runtime-compatibility) separates native differences from Widefleet implementation choices.
+See [runtime compatibility](/reference/runtime-compatibility) for the differences from older celld releases.
 
-| Facility         | Behavior                                                                                                                                                                                                                                       |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1               | Prepared statements, batch transactions, raw rows and sessions are forwarded. `dump()` is unsupported by celld 0.6.1.                                                                                                                          |
-| R2               | Bodies, metadata, conditions, ranges and multipart uploads are supported. Customer-provided encryption keys are unsupported.                                                                                                                   |
-| KV               | Text, JSON, bytes, metadata, bulk reads and listing are supported. Streams use the native HTTP service-binding transport because celld 0.6.1 cannot clone streams through custom RPC; celld still buffers values internally.                   |
-| Queues           | Declared consumers call the app's `queue` handler, including `waitUntil`, acknowledgment and retry decisions.                                                                                                                                  |
-| Telemetry        | App HTTP tails provide console logs and exceptions. celld's Dynamic Worker tails do not cover RPC, Cron or Queue executions; native distributed traces are not exported through this app channel. See [telemetry](/self-hosting/runtime-logs). |
-| Dynamic capacity | celld has a native limit of 256 loaded dynamic instances per process, with at most 255 from one loader generation. The limit counts loaded instances; unreferenced instances are eligible for collection.                                      |
-| Scaling          | One managed node initially; no automatic node provisioning or load balancing. A node failure affects all apps on it.                                                                                                                           |
+| Facility  | Behavior                                                                                                                                                        |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1        | Prepared statements, batch transactions, raw rows and sessions are forwarded. `dump()` is unavailable.                                                          |
+| R2        | Bodies, metadata, conditions, ranges and multipart uploads are supported. Customer-provided encryption keys are unsupported.                                    |
+| KV        | Text, JSON, bytes, metadata, bulk reads and listing are supported.                                                                                              |
+| Telemetry | App HTTP tails provide console logs and exceptions. This channel excludes RPC calls and native distributed traces. See [telemetry](/self-hosting/runtime-logs). |
+| Scaling   | One managed node initially; no automatic node provisioning or load balancing. A node failure affects all apps on it.                                            |
 
 [App Workflows](/guides/workflows) require a compatible agent and runtime with Workflow support. Native Durable Object namespaces inside dynamic apps are not part of this app contract. [App services](/guides/app-services) use the same app runtime and resource declarations. The trusted loader enforces [backend network permissions and browser CSP](/guides/network).
 
 ## App removal
 
-Deletion queues cleanup for the app and all its previews. Each cleanup removes the route, app references, deployment artifacts, snapshots and safely removable R2 objects; unrelated apps and the shared fleet remain running. Native D1/KV/Queue cells may remain without app references because celld 0.6.1 exposes no supported per-app physical purge. Do not delete files owned by a running native cell. Provider snapshots/version history and telemetry retention have their own lifecycle.
+Deletion queues cleanup for the app and all its previews. Each cleanup removes the route, app references, deployment artifacts, snapshots and safely removable R2 objects; unrelated apps and the shared fleet remain running. D1 and KV data can remain in shared storage. Do not delete files from a running runtime. Provider snapshots/version history and telemetry retention have their own lifecycle.
