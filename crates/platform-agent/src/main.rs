@@ -253,7 +253,7 @@ async fn execute(
     )
     .await?;
     let activation = async {
-        if prepared.changed {
+        if let Some(change) = &prepared.runtime_change {
             event(
                 api,
                 configuration,
@@ -261,10 +261,10 @@ async fn execute(
                 "Publishing the shared fleet's native configuration",
             )
             .await?;
-            execution::publish(configuration, job, temporary.path()).await?;
+            execution::publish(configuration, job, change, &packages).await?;
         }
         let address = docker::ensure(docker, configuration).await?;
-        if prepared.changed {
+        if prepared.runtime_change.is_some() {
             docker::reload(docker, &configuration.runtime_container).await?;
         }
         docker::check_runtime(

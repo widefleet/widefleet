@@ -2,6 +2,7 @@ using Workerd = import "/workerd/workerd.capnp";
 const flow :Workerd.ServiceDesignator = (
  name = "workflows", entrypoint = "WorkflowBinding", props = (json = "{\"workflow\":\"widefleet-apps\"}"));
 const config :Workerd.Config = (
+ extensions = [(modules = [(name = "widefleet:storage", internal = true, esModule = embed "storage.js")])],
  services = [
  # The trusted parent contacts configured identity providers and approved
  # private origins. Each app has its own globalOutbound through Gateway.
@@ -16,6 +17,11 @@ const config :Workerd.Config = (
   compatibilityDate = "2026-10-01",
   bindings = [
    (name = "WIDEFLEET_LOADER", workerLoader = ()),
+   (name = "WIDEFLEET_STORAGE", wrapped = (moduleName = "widefleet:storage", innerBindings = [
+     (name = "db", service = "d1"),
+     (name = "kv", service = "kv"),
+     (name = "objects", r2Bucket = "r2"),
+   ])),
    @bindings@
    (name = "WIDEFLEET_APP_QUESTIONS", durableObjectNamespace = "AppQuestions"),
    (name = "WIDEFLEET_MCP_RUNNERS", durableObjectNamespace = "McpRunner"),
@@ -43,7 +49,7 @@ const config :Workerd.Config = (
   durableObjectStorage = (localDisk = "do-storage"),
  )),
  (name = "d1", worker = (
-  modules = [(name = "d1.js", bundled = "/workerd/d1.js")],
+  modules = [(name = "route-d1.js", esModule = embed "route-d1.js"), (name = "d1.js", bundled = "/workerd/d1.js")],
   compatibilityDate = "2026-10-01",
   bindings = [(name = "DATABASE", durableObjectNamespace = "D1Database")],
   durableObjectNamespaces = [(className = "D1Database", uniqueKey = "D1Database", enableSql = true)],
@@ -54,11 +60,11 @@ const config :Workerd.Config = (
   bindings = [(name = "RAW", service = "r2-blobs")],
  )),
  (name = "r2", worker = (
-  modules = [(name = "r2.js", bundled = "/workerd/r2.js")], compatibilityDate = "2026-10-01",
+  modules = [(name = "route-r2.js", esModule = embed "route-r2.js"), (name = "r2.js", bundled = "/workerd/r2.js")], compatibilityDate = "2026-10-01",
   bindings = [(name = "BLOBS", service = "paths")],
  )),
  (name = "kv", worker = (
-  modules = [(name = "kv.js", bundled = "/workerd/kv.js")], compatibilityDate = "2026-10-01",
+  modules = [(name = "route-kv.js", esModule = embed "route-kv.js"), (name = "kv.js", bundled = "/workerd/kv.js")], compatibilityDate = "2026-10-01",
   bindings = [(name = "SHARD", durableObjectNamespace = "KVNamespace"), (name = "BLOBS", service = "kv-blobs")],
   durableObjectNamespaces = [(className = "KVNamespace", uniqueKey = "KVNamespace", enableSql = true)],
   durableObjectStorage = (localDisk = "do-storage"),
@@ -79,7 +85,7 @@ const config :Workerd.Config = (
  (name = "operator", worker = (
   modules = [(name = "operator.js", esModule = embed "operator.js")],
   compatibilityDate = "2026-10-01",
-  bindings = [@operator@],
+  bindings = [(name = "DATABASE", service = "d1"), @operator@],
  )),
  (name = "r2-blobs", bucket = (path = "r2")),
  (name = "kv-blobs", bucket = (path = "kv")),

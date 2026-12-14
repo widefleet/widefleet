@@ -105,9 +105,10 @@ pub fn render(config: &Value) -> Result<String> {
         let name = json!(string(item, "binding")?);
         let id = string(item, "database_id")?;
         let options = props(json!({"database":id}))?;
-        let service = format!(r#"(name = "d1", props = (json = {options}))"#);
+        let service = format!(
+            r#"(name = "d1", entrypoint = "SelectedDatabase", props = (json = {options}))"#
+        );
         bindings.push(format!(r#"(name = {name}, wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = {service})])),"#));
-        operator.push(format!("(name = {}, service = {service}),", json!(id)));
     }
     let mut consumers = json!({});
     for entry in entries(&config["queues"]["consumers"]) {
@@ -149,8 +150,16 @@ pub fn render(config: &Value) -> Result<String> {
 }
 
 pub async fn write_config(dir: &Path, config: &Value) -> Result<()> {
-    tokio::fs::write(dir.join("paths.js"), include_str!("workerd/paths.js")).await?;
-    tokio::fs::write(dir.join("operator.js"), include_str!("workerd/operator.js")).await?;
+    for (name, source) in [
+        ("paths.js", include_str!("workerd/paths.js")),
+        ("operator.js", include_str!("workerd/operator.js")),
+        ("storage.js", include_str!("workerd/storage.js")),
+        ("route-d1.js", include_str!("workerd/route-d1.js")),
+        ("route-kv.js", include_str!("workerd/route-kv.js")),
+        ("route-r2.js", include_str!("workerd/route-r2.js")),
+    ] {
+        tokio::fs::write(dir.join(name), source).await?;
+    }
     tokio::fs::write(dir.join("runtime.capnp"), render(config)?).await?;
     Ok(())
 }
@@ -225,7 +234,7 @@ mod tests {
         });
         let result = render(&config)?;
         assert!(result.contains(&config["vars"]["TEST"].to_string()));
-        assert!(result.contains(r#"name = "db123", service = (name = "d1""#));
+        assert!(result.contains(r#"name = "DATABASE", service = "d1""#));
         assert!(result.contains(r#"name = "APP_DB", wrapped"#));
         assert!(result.contains(r#"\"maxBatchSize\":3"#));
         assert!(result.contains(r#"\"deadLetterQueue\":\"failed\""#));
