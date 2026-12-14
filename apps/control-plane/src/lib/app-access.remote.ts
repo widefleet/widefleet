@@ -91,17 +91,29 @@ const pageDirectory = async (inputs: readonly { organizationId: string }[]) => {
   };
 };
 
-// Each allowed group's row names it; the rows of a page ask together, in one directory lookup.
+// Each allowed group's row names it; the rows of a page ask together.
 export const getAccessGroup = query.batch(
   organizationSelection.extend({ id: directoryGroup.shape.id }),
   async (inputs) => {
     const { directory, organization } = await pageDirectory(inputs);
 
+    const ids = [...new Set(inputs.map(({ id }) => id))];
+
     const found = answer(
       await Result.gen(async function* () {
-        return directory.groups.lookup(yield* organization, {
-          ids: [...new Set(inputs.map(({ id }) => id))],
-        });
+        const scope = yield* organization;
+        const groups: z.infer<typeof directoryGroup>[] = [];
+
+        // The directory looks up at most 100 groups at a time; a rule can list more.
+        for (let start = 0; start < ids.length; start += 100) {
+          const page = yield* Result.await(
+            directory.groups.lookup(scope, { ids: ids.slice(start, start + 100) }),
+          );
+
+          groups.push(...page.groups);
+        }
+
+        return Result.ok({ groups });
       }),
     );
 
@@ -113,7 +125,7 @@ export const getAccessGroup = query.batch(
   },
 );
 
-// Each allowed person's row names them; the rows of a page ask together, in one lookup.
+// Each allowed person's row names them; the rows of a page ask together.
 export const getAccessPerson = query.batch(
   organizationSelection.extend({ id: directoryPerson.shape.id }),
   async (inputs) => {
