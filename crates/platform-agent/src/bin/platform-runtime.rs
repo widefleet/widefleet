@@ -1,5 +1,5 @@
 use clap::Parser;
-use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjectPath};
+use object_store::{ObjectStore, ObjectStoreExt, PutMode, path::Path as ObjectPath};
 use platform_agent::{runtime, storage::StorageOptions, workerd};
 use platform_core::{Error, Result, model::RuntimeRelease};
 use serde::Deserialize;
@@ -37,8 +37,11 @@ struct Options {
     state: PathBuf,
     #[arg(long, default_value = "0.0.0.0:8080")]
     listen: std::net::SocketAddr,
-    #[arg(long, default_value = "127.0.0.1:8081")]
+    #[arg(long, env = "PLATFORM_CLUSTER_ADDR", default_value = "127.0.0.1:8081")]
     cluster_addr: std::net::SocketAddr,
+    /// Private address peers use when the bind address is not directly reachable.
+    #[arg(long, env = "PLATFORM_CLUSTER_ADVERTISE")]
+    cluster_advertise: Option<std::net::SocketAddr>,
     #[arg(long, env = "APP_DOMAIN")]
     app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
@@ -60,6 +63,24 @@ async fn read(store: &dyn ObjectStore, path: String) -> Result<Option<Vec<u8>>> 
         Err(object_store::Error::NotFound { .. }) => Ok(None),
         Err(error) => Err(storage_error(error)),
     }
+}
+
+// Another node may finish bootstrap (or even activate an update) after our first read.
+async fn initialize(store: &dyn ObjectStore, key: String, value: Vec<u8>) -> Result<Vec<u8>> {
+    match store
+        .put_opts(
+            &ObjectPath::from(key.as_str()),
+            value.into(),
+            PutMode::Create.into(),
+        )
+        .await
+    {
+        Ok(_) | Err(object_store::Error::AlreadyExists { .. }) => {}
+        Err(error) => return Err(storage_error(error)),
+    }
+    read(store, key)
+        .await?
+        .ok_or_else(|| Error::invalid("Runtime storage disappeared during bootstrap".into()))
 }
 
 fn storage_error(error: object_store::Error) -> Error {
@@ -99,23 +120,22 @@ async fn main() -> Result<()> {
         return Err(Error::invalid("Existing celld storage. Stop the old runtime and run platform-runtime migrate before starting workerd".into()));
     }
     let key = format!("{prefix}/control-token");
-    match read(store.as_ref(), key.clone()).await? {
-        Some(value) if value != installation.control_token.as_bytes() => {
-            return Err(Error::invalid(
-                "Runtime control token does not match installed storage".into(),
-            ));
-        }
-        Some(_) => {}
+    let token = match read(store.as_ref(), key.clone()).await? {
+        Some(value) => value,
         None if migrating => return Err(Error::invalid("Missing celld control token".into())),
         None => {
-            store
-                .put(
-                    &ObjectPath::from(key),
-                    installation.control_token.clone().into(),
-                )
-                .await
-                .map_err(storage_error)?;
+            initialize(
+                store.as_ref(),
+                key,
+                installation.control_token.as_bytes().to_vec(),
+            )
+            .await?
         }
+    };
+    if token != installation.control_token.as_bytes() {
+        return Err(Error::invalid(
+            "Runtime control token does not match installed storage".into(),
+        ));
     }
 
     let deployment: workerd::Deployment = if let Some(bytes) = installed {
@@ -159,14 +179,9 @@ async fn main() -> Result<()> {
         let deployment =
             workerd::Deployment::stage(store.as_ref(), &prefix, config, loader.as_bytes().to_vec())
                 .await?;
-        store
-            .put(
-                &ObjectPath::from(current),
-                serde_json::to_vec(&deployment)?.into(),
-            )
-            .await
-            .map_err(storage_error)?;
-        deployment
+        let selected =
+            initialize(store.as_ref(), current, serde_json::to_vec(&deployment)?).await?;
+        serde_json::from_slice(&selected)?
     };
     tokio::fs::create_dir_all(options.state.join("disk")).await?;
     deployment
@@ -185,15 +200,36 @@ async fn main() -> Result<()> {
         }))?,
     )
     .await?;
-    let error = workerd::server(
+    let mut server = workerd::server(
         &options.workerd,
         &options.state,
         &storage,
         &installation.organization_id,
         &installation.control_token,
-    )?
-    .arg(format!("--cluster-addr={}", options.cluster_addr))
-    .arg(format!("--socket-addr=http={}", options.listen))
-    .exec();
+    )?;
+    if let Some(address) = options.cluster_advertise {
+        server.arg(format!("--cluster-advertise={address}"));
+    }
+    let error = server
+        .arg(format!("--cluster-addr={}", options.cluster_addr))
+        .arg(format!("--socket-addr=http={}", options.listen))
+        .exec();
     Err(error.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_late_bootstrap_uses_the_winning_nodes_value() -> Result<()> {
+        let store = object_store::memory::InMemory::new();
+        for key in ["control-token", workerd::CURRENT] {
+            let first = initialize(&store, key.into(), b"first".to_vec()).await?;
+            let late = initialize(&store, key.into(), b"other".to_vec()).await?;
+            assert_eq!(first, b"first");
+            assert_eq!(late, first);
+        }
+        Ok(())
+    }
 }

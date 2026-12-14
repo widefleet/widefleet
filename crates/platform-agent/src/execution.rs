@@ -294,18 +294,8 @@ pub async fn prepare(
         ));
     }
     let store = configuration.storage.resolve()?.object_store()?;
-    let token_key = format!("{}/control-token", prefix(job));
+    let token = control_token(&store, job).await?;
     migrate_app_services(&store, package_key(job, "").trim_end_matches('/')).await?;
-    let token = match read(&store, &token_key).await? {
-        Some(bytes) => {
-            String::from_utf8(bytes).map_err(|error| Error::invalid(error.to_string()))?
-        }
-        None => {
-            let token = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
-            put(&store, &token_key, token.as_bytes().to_vec()).await?;
-            token
-        }
-    };
     let mut current = Vec::new();
     let hosts = ObjectPath::from(package_key(job, "hosts/"));
     let objects = store
@@ -811,12 +801,14 @@ async fn runtime_control(
     if !supported(&installed.runtime) {
         return Ok(None);
     }
-    let token = read(&store, &format!("{}/control-token", prefix(job)))
+    control_token(&store, job).await.map(Some)
+}
+
+async fn control_token(store: &Arc<dyn ObjectStore>, job: &Job) -> Result<String> {
+    let token = read(store, &format!("{}/control-token", prefix(job)))
         .await?
         .ok_or_else(|| Error::invalid("Runtime control token is missing".into()))?;
-    Ok(Some(
-        String::from_utf8(token).map_err(|error| Error::invalid(error.to_string()))?,
-    ))
+    String::from_utf8(token).map_err(|error| Error::invalid(error.to_string()))
 }
 
 #[cfg(test)]

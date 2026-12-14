@@ -395,9 +395,10 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "--name",
       peer ?? primary,
       "--user=0",
-      // Separate disks and processes, one loopback network for cluster RPC.
       "--network",
-      peer ? `container:${primary}` : primary,
+      primary,
+      "--entrypoint",
+      "sh",
       ...(peer ? [] : ["--publish", `127.0.0.1:${proxyPort - 1}:8080`]),
       "--volume",
       `${state}/${peer ?? organizationId}:/state`,
@@ -416,7 +417,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "--env",
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       runtimeImage,
-      ...(peer ? ["--listen=127.0.0.1:8083", "--cluster-addr=127.0.0.1:8082"] : []),
+      "-ec",
+      'exec platform-runtime --cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"',
     ]);
 
     if (peer) {
@@ -430,7 +432,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "--silent",
             "-H",
             `Authorization: Bearer ${runtimeControlToken}`,
-            "http://127.0.0.1:8083/.well-known/widefleet/runtime",
+            "http://127.0.0.1:8080/.well-known/widefleet/runtime",
           ]);
         },
         { timeout: 45_000 },
@@ -626,10 +628,15 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     return contract.deployment.parse(await response.json());
   };
 
-  const appRequest = (appId: string, method = "GET", path = "/", port = 8080) =>
+  const appRequest = (
+    appId: string,
+    method = "GET",
+    path = "/",
+    node = `platform-execution-${organizationId}`,
+  ) =>
     execute("docker", [
       "exec",
-      `platform-execution-${organizationId}`,
+      node,
       "curl",
       "--silent",
       "--show-error",
@@ -647,7 +654,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ...(path === "/.well-known/widefleet/ready"
         ? ["-H", `Authorization: Bearer ${runtimeControlToken}`]
         : []),
-      `http://127.0.0.1:${port}${path}`,
+      `http://127.0.0.1:8080${path}`,
     ]);
 
   const appState = async (appId: string, method = "GET") =>
@@ -891,7 +898,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     await agent();
   }, 120000);
 
-  it("adds isolated app storage on two running nodes without reloading either runtime", async () => {
+  it("adds isolated storage without reloading either node and recovers after losing one node", async () => {
     const primary = `platform-execution-${organizationId}`;
     const peer = `${primary}-peer`;
 
@@ -935,6 +942,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
           const upload = await env.FILES.createMultipartUpload("a//b");
           await upload.complete([await upload.uploadPart(1,env.TAG)]);
         }
+        if (request.method === "PUT") {
+          const value = env.TAG + "-updated";
+          await env.DB.prepare("UPDATE sample SET value = ?").bind(value).run();
+          await env.KV.put(key, value, {metadata:{owner:value}});
+          await env.FILES.put("a//b", value);
+        }
         const item = await env.KV.getWithMetadata(key);
         const file = await env.FILES.get("a//b");
         return Response.json([
@@ -945,7 +958,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ]);
       }}`;
 
-      const apps = [first, await createApp("storage-b")];
+      const second = await createApp("storage-b");
+      const apps = [first, second];
 
       for (const app of apps) {
         await publish(app.id, "storage", source, [
@@ -960,35 +974,50 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         );
       }
 
-      for (const [index, app] of apps.entries()) {
-        await appRequest(app.id, "POST", "/", index === 0 ? 8080 : 8083);
-      }
+      await appRequest(first.id, "POST", "/", primary);
+      await appRequest(second.id, "POST", "/", peer);
 
-      for (const { id, slug } of apps) {
-        for (const port of [8080, 8083]) {
-          const result = await appRequest(id, "GET", "/", port);
-          expect(JSON.parse(result.stdout)).toEqual([
-            slug,
-            slug,
-            slug,
-            slug,
-            "a//b",
-            slug,
-            ["a//b"],
-            false,
-          ]);
-        }
+      const verify = async (id: string, value: string, node: string) => {
+        const result = await appRequest(id, "GET", "/", node);
+        expect(JSON.parse(result.stdout)).toEqual([
+          value,
+          value,
+          value,
+          value,
+          "a//b",
+          value,
+          ["a//b"],
+          false,
+        ]);
+      };
+
+      for (const app of apps) {
+        await verify(app.id, app.slug, primary);
+        await verify(app.id, app.slug, peer);
       }
 
       const oversized = await appRequest(first.id, "GET", "/oversize");
       expect(JSON.parse(oversized.stdout)).toEqual({ rejected: true, stored: null });
 
+      expect(await started()).toEqual(before);
+      // The peer first wrote this app's data. Lose that process without a graceful handoff.
+      await execute("docker", ["kill", peer]);
+      await vi.waitFor(() => verify(second.id, second.slug, primary), {
+        timeout: 65_000,
+        interval: 500,
+      });
+      await appRequest(second.id, "PUT");
+      await execute("docker", ["start", peer]);
+      await vi.waitFor(() => verify(second.id, second.slug + "-updated", peer), {
+        timeout: 45_000,
+        interval: 500,
+      });
+      await verify(first.id, first.slug, peer);
+
       for (const { id } of apps) {
         await request(`/apps/${id}`, "DELETE");
         await agent();
       }
-
-      expect(await started()).toEqual(before);
     } finally {
       await execute("docker", ["rm", "-f", peer]).catch(() => undefined);
     }
