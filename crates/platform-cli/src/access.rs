@@ -67,8 +67,6 @@ struct PolicyChange {
 
 #[derive(Serialize)]
 struct PersonChange {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    issuer: Option<String>,
     subject: String,
 }
 
@@ -218,21 +216,11 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             "Only the app owner or an administrator can change access rules".into(),
         ));
     }
-    // A person the rule names already keeps their issuer; the platform names a new one under
-    // the issuer the organization's apps sign in with now.
+    // The platform names each person under the issuer the organization's apps sign in with now.
     let people = change
         .people
         .into_iter()
-        .map(|subject| {
-            let issuer = current
-                .status
-                .policy
-                .people
-                .iter()
-                .find(|person| person.subject == subject)
-                .map(|person| person.issuer.clone());
-            PersonChange { issuer, subject }
-        })
+        .map(|subject| PersonChange { subject })
         .collect();
     let policy = PolicyChange {
         revision: current.status.policy.revision,

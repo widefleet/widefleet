@@ -229,22 +229,19 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
     expect(JSON.parse(requests[1]?.body ?? "")).toEqual({ groups: [], people: [], revision: 2 });
   });
 
-  it("names people by ID and keeps the issuer of a person the rule already names", async () => {
+  it("names people by ID under the organization's current sign-in", async () => {
     const result = await cli("set", "--person", "original-person", "--person", "new-person");
 
     expect(JSON.parse(result.stdout)).toMatchObject({
       groups: [],
       people: [
-        { issuer: "https://accounts.example.test", subject: "original-person" },
+        { issuer, subject: "original-person" },
         { issuer, subject: "new-person" },
       ],
     });
     expect(JSON.parse(requests[2]?.body ?? "")).toEqual({
       groups: [],
-      people: [
-        { issuer: "https://accounts.example.test", subject: "original-person" },
-        { subject: "new-person" },
-      ],
+      people: [{ subject: "original-person" }, { subject: "new-person" }],
       revision: 2,
     });
   });

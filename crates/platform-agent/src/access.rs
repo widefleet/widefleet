@@ -35,7 +35,16 @@ pub fn publication(job: &Job) -> Result<Value> {
     {
         return Err(Error::invalid("Invalid app access people".into()));
     }
-    Ok(json!({ "organizationId": job.organization_id, "appId": job.app_id()?, "access": access }))
+    let mut published = serde_json::to_value(access)?;
+    // A runtime that reads only groups accepts a rule that names no people.
+    if access.people.is_empty()
+        && let Some(rule) = published.as_object_mut()
+    {
+        rule.remove("people");
+    }
+    Ok(
+        json!({ "organizationId": job.organization_id, "appId": job.app_id()?, "access": published }),
+    )
 }
 
 pub fn origin(configuration: &Configuration) -> Result<Url> {
@@ -252,10 +261,21 @@ mod tests {
     }
 
     #[test]
-    fn reads_rules_published_before_people_as_naming_none() -> Result<()> {
-        let snapshot: platform_core::model::AppAccessSnapshot =
-            serde_json::from_value(json!({ "revision": 2, "groups": ["engineering"] }))?;
-        assert!(snapshot.people.is_empty());
+    fn reads_and_publishes_rules_without_people_as_before() -> Result<()> {
+        let rule = json!({ "revision": 2, "groups": ["engineering"] });
+        let job: Job = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4(), "organizationId": uuid::Uuid::new_v4(), "appId": uuid::Uuid::new_v4(),
+            "kind": "configure", "hostname": "notes.apps.example.test", "attempt": 1,
+            "leaseToken": uuid::Uuid::new_v4(), "leaseUntil": "2099-01-01T00:00:00Z",
+            "access": rule
+        }))?;
+        assert!(
+            job.access
+                .as_ref()
+                .is_some_and(|access| access.people.is_empty())
+        );
+        // A runtime that reads only groups accepts the rule.
+        assert_eq!(publication(&job)?["access"], rule);
         Ok(())
     }
 
