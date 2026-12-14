@@ -58,7 +58,6 @@ export interface CloudflareBindings extends CloudflareAuthRateLimitBindings {
   APP_RUNTIME_NAME?: string;
   /** The jurisdiction where the installation creates app resources. */
   CLOUDFLARE_JURISDICTION?: string;
-  WIDEFLEET_QUEUES?: string;
   PLATFORM_USAGE_REPORTING?: string;
   PLATFORM_CRASH_REPORTING?: string;
 }

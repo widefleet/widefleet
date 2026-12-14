@@ -53,7 +53,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
         { type: "d1", name: "DB", database_name: "fixture" },
         { type: "kv_namespace", name: "KV", id: "fixture" },
         { type: "r2_bucket", name: "FILES", bucket_name: "fixture" },
-        { type: "queue", name: "JOBS", queue: "fixture" },
         {
           type: "workflow",
           name: "WORKFLOW",
@@ -61,8 +60,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           class_name: "ExampleWorkflow",
         },
       ],
-      crons: ["* * * * *"],
-      queue_consumers: [{ queue: "fixture" }],
     },
     modules: [
       { name: "app.js", type: "esm", sha256: sourceHash, size: Buffer.byteLength(appSource) },
@@ -71,7 +68,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       "/asset.txt": { hash: assetHash, size: Buffer.byteLength(asset) },
       "/page.html": { hash: pageHash, size: Buffer.byteLength(page) },
     },
-    nativeBindings: { DB: "DB", KV: "KV", FILES: "FILES", JOBS: "JOBS" },
+    nativeBindings: { DB: "DB", KV: "KV", FILES: "FILES" },
     capabilities: {
       SERVICE: {
         organizationId: crypto.randomUUID(),
@@ -95,7 +92,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       DB: "PREVIEW_DB",
       KV: "PREVIEW_KV",
       FILES: "PREVIEW_FILES",
-      JOBS: "PREVIEW_JOBS",
     },
   });
 
@@ -203,13 +199,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           WIDEFLEET_SECRETS_KEYS: keySet(
             keyVersion("test", Buffer.alloc(32, 0x01).toString("base64url")),
           ),
-          WIDEFLEET_CONFIGURATION: JSON.stringify({
-            crons: { "* * * * *": [hostname, previewHostname] },
-            queues: {
-              fixture: { hostname, queue: "fixture" },
-              preview: { hostname: previewHostname, queue: "fixture" },
-            },
-          }),
         },
         worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
         r2_buckets: [
@@ -226,16 +215,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           { binding: "KV", id: "fixture" },
           { binding: "PREVIEW_KV", id: "preview" },
         ],
-        queues: {
-          producers: [
-            { binding: "JOBS", queue: "fixture" },
-            { binding: "PREVIEW_JOBS", queue: "preview" },
-          ],
-          consumers: [
-            { queue: "fixture", max_batch_timeout: 0 },
-            { queue: "preview", max_batch_timeout: 0 },
-          ],
-        },
         durable_objects: {
           bindings: [
             { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "CloudflareWorkflowCatalog" },
@@ -369,7 +348,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     ]);
   });
 
-  it("applies per-invocation profiles to cached HTTP, readiness, cron and workflow code", async () => {
+  it("applies per-invocation profiles to cached HTTP, readiness and workflow code", async () => {
     await json("/fixture/executions");
     expect((await fetchApp("/asset.txt")).status).toBe(200);
     expect(await json("/fixture/executions")).toEqual([]);
@@ -397,17 +376,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       { key: app.version, entrypoint: "Events", limits: executionProfiles.readiness },
       { key: null, entrypoint: "WorkflowRunner", limits: executionProfiles.readiness },
     ]);
-
-    await json("/fixture/scheduled", {
-      method: "POST",
-      body: JSON.stringify({ time: 1, reset: true, mode: "disabled" }),
-    });
-    expect(await json("/fixture/executions")).toEqual(
-      expect.arrayContaining([
-        { key: app.version, entrypoint: "Events", limits: executionProfiles.cron },
-        { key: preview.version, entrypoint: "Events", limits: executionProfiles.cron },
-      ]),
-    );
 
     const path = `/workflow?id=${crypto.randomUUID()}&mode=sleep`;
     await json(path, { method: "POST" });
@@ -768,30 +736,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect(connections).toBe(1);
   });
 
-  it("delivers native queue messages to the matching app and preview", async () => {
-    await json("/queue", { method: "POST", body: "production-message" });
-    await json("/queue", { method: "POST", body: "preview-message" }, previewHostname);
-    await expect.poll(() => json("/queue"), { timeout: 10_000 }).toBe("production-message");
-    await expect
-      .poll(() => json("/queue", undefined, previewHostname), { timeout: 10_000 })
-      .toBe("preview-message");
-  }, 25_000);
-
-  it("dispatches a scheduled event with app bindings and waitUntil", async () => {
-    const response = await fetchApp(`/__scheduled?${new URLSearchParams({ cron: "* * * * *" })}`);
-    expect(response.status).toBe(200);
-    expect(await json("/cron")).toBe("* * * * *");
-    expect(await json("/cron", undefined, previewHostname)).toBe("* * * * *");
-  });
-
-  const scheduled = async (time: number, options: { mode?: string; reset?: boolean } = {}) =>
-    z.object({ error: z.string().nullable(), runs: z.array(z.array(z.number()).nullable()) }).parse(
-      await json("/fixture/scheduled", {
-        method: "POST",
-        body: JSON.stringify({ time, ...options }),
-      }),
-    );
-
   const publishRoute = async (value: string | null, host = hostname) => {
     expect(
       (
@@ -812,115 +756,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       }),
       previewHostname,
     );
-
-  it("skips all cron apps of a blocked org and resumes only at the next scheduled time", async () => {
-    await availability(null);
-    expect(await scheduled(100, { reset: true })).toEqual({ error: null, runs: [[100], [100]] });
-    await availability(JSON.stringify({ blocked: true }));
-
-    try {
-      // Re-publishing an app must not bypass its organization's suspension.
-      await publish(preview);
-      expect(await scheduled(200)).toEqual({ error: null, runs: [[100], [100]] });
-      expect(await scheduled(300)).toEqual({ error: null, runs: [[100], [100]] });
-      await availability(JSON.stringify({ blocked: false }));
-      expect(await scheduled(400)).toEqual({
-        error: null,
-        runs: [
-          [100, 400],
-          [100, 400],
-        ],
-      });
-    } finally {
-      await availability(null);
-    }
-  });
-
-  it("continues cron delivery to other orgs when one org is blocked", async () => {
-    await separatePreviewOrganization();
-    await availability(JSON.stringify({ blocked: true }));
-
-    try {
-      expect(await scheduled(100, { reset: true })).toEqual({ error: null, runs: [null, [100]] });
-      await availability(JSON.stringify({ blocked: false }));
-      await availability(JSON.stringify({ blocked: true }), "other-organization");
-      expect(await scheduled(200)).toEqual({ error: null, runs: [[200], [100]] });
-    } finally {
-      await availability(null);
-      await availability(null, "other-organization");
-      await publish(preview);
-    }
-  });
-
-  it("does not read cron admission data when the existing org gate is disabled", async () => {
-    await availability(JSON.stringify({ blocked: true }));
-
-    try {
-      // The fixture throws on any AUTH_CONFIG read in this mode.
-      expect(await scheduled(100, { reset: true, mode: "disabled" })).toEqual({
-        error: null,
-        runs: [[100], [100]],
-      });
-    } finally {
-      await availability(null);
-    }
-  });
-
-  it("fails affected cron deliveries on invalid or unreadable status and still runs other orgs", async () => {
-    await separatePreviewOrganization();
-
-    try {
-      for (const value of ["broken-json", JSON.stringify({ blocked: "false" })]) {
-        await availability(value);
-        expect(await scheduled(100, { reset: true })).toEqual({
-          error: "App cron delivery failed",
-          runs: [null, [100]],
-        });
-      }
-
-      await availability(null);
-      expect(await scheduled(200, { reset: true, mode: "status-error" })).toEqual({
-        error: "App cron delivery failed",
-        runs: [null, [200]],
-      });
-      expect(await scheduled(300)).toEqual({ error: null, runs: [[300], [200, 300]] });
-    } finally {
-      await availability(null);
-      await publish(preview);
-    }
-  });
-
-  it("requires a readable org route matching the cron app before checking suspension", async () => {
-    await separatePreviewOrganization();
-
-    try {
-      for (const value of [
-        null,
-        "broken-json",
-        JSON.stringify({
-          organizationId: "widefleet",
-          appId: preview.appId,
-          access: { revision: 1, groups: [] },
-        }),
-      ]) {
-        await publishRoute(value);
-        expect(await scheduled(100, { reset: true })).toEqual({
-          error: "App cron delivery failed",
-          runs: [null, [100]],
-        });
-      }
-
-      await publish(app);
-      expect(await scheduled(200, { reset: true, mode: "route-error" })).toEqual({
-        error: "App cron delivery failed",
-        runs: [null, [200]],
-      });
-      expect(await scheduled(300)).toEqual({ error: null, runs: [[300], [200, 300]] });
-    } finally {
-      await publish(app);
-      await publish(preview);
-    }
-  });
 
   it("resumes an app workflow with its own resources and app connection", async () => {
     const id = crypto.randomUUID();
@@ -2054,8 +1889,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       bindings: app.metadata.bindings.map((binding) =>
         binding.type === "workflow" ? { ...binding, schedules: ["* * * * *"] } : binding,
       ),
-      crons: [],
-      queue_consumers: [],
     },
   });
 

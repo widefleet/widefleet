@@ -11,7 +11,6 @@ export type NativeBindings = {
   d1: D1Database;
   r2_bucket: R2Bucket;
   kv_namespace: KVNamespace;
-  queue: Queue<Json | ArrayBuffer>;
 };
 
 type StorageFactory = <K extends keyof NativeBindings>(kind: K, id: string) => NativeBindings[K];
@@ -35,7 +34,6 @@ export type ParentEnvironment = {
   WIDEFLEET_PACKAGES: R2Bucket;
   WIDEFLEET_CONTROL_TOKEN: string;
   WIDEFLEET_SECRETS_KEYS: string;
-  WIDEFLEET_CONFIGURATION: string;
   WIDEFLEET_EXECUTION_LIMITS?: string;
   WIDEFLEET_WORKLOAD_ISSUER?: string;
   WIDEFLEET_MCP_ORIGIN?: string;
@@ -61,13 +59,3 @@ export type ParentEnvironment = {
 };
 
 export type BindingProperties = { name: string };
-
-export type ScheduledInput = { cron: string; scheduledTime: number };
-
-export type QueueInput = {
-  queue: string;
-  metadata: MessageBatch<Json>["metadata"];
-  messages: { id: string; body: Json | ArrayBuffer; timestamp: Date; attempts: number }[];
-};
-
-export type Settlement = { id: string; action: "ack" | "retry"; options?: QueueRetryOptions };

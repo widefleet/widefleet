@@ -105,7 +105,6 @@ describe("Hosted resource provisioning", () => {
     const executionLimits = {
       http: { cpuMs: 100, subRequests: 50 },
       service: { cpuMs: 250, subRequests: 50 },
-      cron: { cpuMs: 1000, subRequests: 200 },
       workflow: { cpuMs: 5000, subRequests: 500 },
       readiness: { cpuMs: 100, subRequests: 10 },
     };
@@ -158,17 +157,6 @@ describe("Hosted resource provisioning", () => {
       expect(() =>
         hostedInstallation.parse({ ...installation, mcpHostnames: { [hostname]: "acme" } }),
       ).toThrow();
-  });
-
-  it("configures Queue deployment admission without removing existing runtime bindings", async () => {
-    expect(installation.queues).toBe(true);
-
-    for (const queues of [true, false]) {
-      const configs = await hostedConfigurations({ ...installation, queues }, ids);
-      expect(configs.controlPlane.vars.WIDEFLEET_QUEUES).toBe(String(queues));
-      expect(configs.runtime.unsafe.metadata.keep_bindings).toContain("queue");
-      expect(configs.runtime).not.toHaveProperty("queues");
-    }
   });
 
   it("shares the configuration namespace and gives app sign-in its picture namespace", async () => {
@@ -610,7 +598,6 @@ describe("Hosted resource provisioning", () => {
     });
 
     expect(configs.runtime.vars).toEqual({
-      WIDEFLEET_CONFIGURATION: JSON.stringify({ source: "r2" }),
       WIDEFLEET_LOGS: "cloudflare",
       WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
       WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
@@ -648,14 +635,7 @@ describe("Hosted resource provisioning", () => {
         "RuntimeManagement",
       );
       expect(configs.runtime.unsafe.metadata.keep_bindings).toEqual(
-        expect.arrayContaining([
-          "secret_text",
-          "d1",
-          "r2_bucket",
-          "kv_namespace",
-          "queue",
-          "service",
-        ]),
+        expect.arrayContaining(["secret_text", "d1", "r2_bucket", "kv_namespace", "service"]),
       );
       expect(configs.runtime).not.toHaveProperty("triggers");
       expect(configs.runtime).not.toHaveProperty("queues");

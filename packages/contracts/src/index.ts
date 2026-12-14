@@ -1,5 +1,3 @@
-export { appEventConfiguration } from "./app-events.ts";
-
 export { workerHostname } from "./hostnames.ts";
 
 export * from "./source.ts";
@@ -385,24 +383,7 @@ export const workerBinding = z.discriminatedUnion("type", [
     name: bindingName,
     id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   }),
-  z.strictObject({
-    type: z.literal("queue"),
-    name: bindingName,
-    queue: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  }),
 ]);
-
-export const queueConsumer = z.strictObject({
-  queue: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  max_batch_size: z.number().int().min(1).max(100).optional(),
-  max_batch_timeout: z.number().int().min(0).max(60).optional(),
-  max_retries: z.number().int().min(0).max(100).optional(),
-  retry_delay: z.number().int().min(0).max(86400).optional(),
-  dead_letter_queue: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1,128}$/)
-    .optional(),
-});
 
 export const moduleName = z
   .string()
@@ -475,8 +456,9 @@ export const workerMetadata = workerConfiguration
         "Service entrypoints must be unique and cannot use platform names",
       )
       .optional(),
-    crons: z.array(z.string().min(1)).default([]),
-    queue_consumers: z.array(queueConsumer).default([]),
+    // Older CLIs and stored snapshots include these even for apps without events.
+    crons: z.tuple([]).optional(),
+    queue_consumers: z.tuple([]).optional(),
     required_secrets: requiredSecrets.optional(),
     assets: z.strictObject({ upload_session: identifier, binding: bindingName.default("ASSETS") }),
   })
@@ -709,7 +691,7 @@ export const capabilityState = capabilitySnapshot.extend({
 
 export const appResource = z.strictObject({
   binding: bindingName,
-  type: z.enum(["d1", "r2_bucket", "kv_namespace", "queue", "workflow", "assets"]),
+  type: z.enum(["d1", "r2_bucket", "kv_namespace", "workflow", "assets"]),
   target: z.string(),
   databaseId: z.string().optional(),
 });

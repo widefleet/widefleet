@@ -259,8 +259,6 @@ export const createConnectionService = (
               return [{ binding: binding.name, type: binding.type, target: binding.bucket_name }];
             case "kv_namespace":
               return [{ binding: binding.name, type: binding.type, target: binding.id }];
-            case "queue":
-              return [{ binding: binding.name, type: binding.type, target: binding.queue }];
             case "workflow":
               return [{ binding: binding.name, type: binding.type, target: binding.workflow_name }];
           }

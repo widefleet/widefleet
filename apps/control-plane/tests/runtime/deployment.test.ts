@@ -682,24 +682,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     return z.json().parse(await response.json());
   };
 
-  const currentDeployment = async () => {
-    const object = await s3.send(
-      new GetObjectCommand({
-        Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/workerd/current.json`,
-      }),
-    );
-
-    return z
-      .object({
-        config: z.object({
-          queues: z.object({ consumers: z.array(z.object({ queue: z.string() })) }),
-          triggers: z.object({ crons: z.array(z.string()) }),
-        }),
-      })
-      .parse(JSON.parse((await object.Body?.transformToString()) ?? "{}"));
-  };
-
   const bundledRuntime = async () =>
     contract.runtimeRelease.parse(
       JSON.parse(
@@ -1301,7 +1283,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     await agent();
   }, 180_000);
 
-  it("deploys KV, queues and cron and recovers interrupted event activation", async () => {
+  it("keeps staged KV bindings private through an interrupted deployment", async () => {
     const publicationMessage = "Publishing the shared fleet's native configuration";
     appDirectory = join(state, "capabilities app");
     await mkdir(join(appDirectory, "public"), { recursive: true });
@@ -1316,27 +1298,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         d1_databases: [{ binding: "DB", database_name: "fixture" }],
         r2_buckets: [{ binding: "FILES", bucket_name: "fixture" }],
         kv_namespaces: [{ binding: "KV", id: "fixture" }],
-        triggers: { crons: ["* * * * *"] },
-        queues: {
-          producers: [{ binding: "JOBS", queue: "fixture" }],
-          consumers: [
-            {
-              queue: "fixture",
-              max_batch_size: 1,
-              max_batch_timeout: 1,
-              max_retries: 1,
-              retry_delay: 1,
-              dead_letter_queue: "dead",
-            },
-            { queue: "dead", max_batch_size: 1, max_batch_timeout: 1 },
-          ],
-        },
       }),
     );
     const app = await createApp("capabilities");
     await cli("deploy", app.id, "--no-wait");
     const initial = await agent();
-    expect(initial.stdout + initial.stderr).toContain(publicationMessage);
+    expect(initial.stdout + initial.stderr).not.toContain(publicationMessage);
 
     const read = async (path: string) =>
       z.json().parse(JSON.parse((await appRequest(app.id, "GET", path)).stdout));
@@ -1354,45 +1321,11 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ["delete", { value: null, metadata: null }],
       ],
     });
-    await read("/?operation=enqueue");
-
-    try {
-      await expect
-        .poll(() => read("/?operation=queue-result"), { timeout: 20000 })
-        .toMatchObject({ implicit: true, retried: true, dead: true, background: true });
-    } catch (cause) {
-      const logs = await execute("docker", [
-        "logs",
-        "--tail",
-        "150",
-        `platform-execution-${organizationId}`,
-      ]);
-
-      throw new Error(`Queue delivery logs:\n${logs.stdout}\n${logs.stderr}`, {
-        cause,
-      });
-    }
 
     const config = z
       .record(z.string(), z.json())
       .parse(JSON.parse(await readFile(join(appDirectory, "wrangler.jsonc"), "utf8")));
 
-    config["triggers"] = { crons: [] };
-    config["queues"] = { producers: [{ binding: "JOBS", queue: "fixture" }], consumers: [] };
-    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
-    await cli("deploy", app.id, "--no-wait");
-    await agent();
-
-    for (const queue of ["fixture", "dead"]) {
-      const identity = `r${createHash("sha256").update(`${app.id}/queue/${queue}`).digest("hex").slice(0, 40)}`;
-
-      expect((await currentDeployment()).config.queues.consumers).not.toContainEqual({
-        queue: identity,
-      });
-    }
-
-    // Hold readiness after the native reload, before selecting the app snapshot.
-    // This exposes both consumer activation ordering and interrupted recovery.
     const currentPackages = await installed();
 
     const wrapper = `
@@ -1403,8 +1336,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
           await env.WIDEFLEET_PACKAGES.put('_fixture/waiting', request.headers.get('x-widefleet-candidate'));
           while (await env.WIDEFLEET_PACKAGES.get('_fixture/hold')) await new Promise(resolve => setTimeout(resolve, 25));
         }
-        if (new URL(request.url).pathname === '/fixture/crons')
-          return Response.json(JSON.parse(env.WIDEFLEET_CONFIGURATION).crons);
         if (new URL(request.url).pathname === '/fixture/pending-resource') {
           const store = env.WIDEFLEET_PACKAGES;
           const waiting = await store.get('_fixture/waiting');
@@ -1461,83 +1392,10 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         { timeout: 15000 },
       );
 
-    config["triggers"] = { crons: ["* * * * *"] };
-    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
-    await cli("deploy", app.id, "--no-wait");
-    await agent();
-    expect(await read("/fixture/crons")).toEqual({ "* * * * *": [app.hostname] });
-
-    config["triggers"] = { crons: [] };
-    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
-    await hold();
-    await cli("deploy", app.id, "--no-wait");
-    const cronActivation = agent();
-    void cronActivation.catch(() => undefined);
-
-    try {
-      await waiting();
-      // Removing only a cron must not change the active scheduler's host map
-      // before the candidate has passed evaluation.
-      expect(await read("/fixture/crons")).toEqual({ "* * * * *": [app.hostname] });
-    } finally {
-      await release();
-      await cronActivation;
-    }
-
-    expect(await read("/fixture/crons")).toEqual({});
-
-    await appRequest(app.id, "POST", "/?operation=queue-probe");
-    await writeFile(
-      join(appDirectory, "worker.ts"),
-      (await readFile(join(appDirectory, "worker.ts"), "utf8")).replace(
-        '"probe-old"',
-        '"probe-new"',
-      ),
-    );
-    config["queues"] = {
-      producers: [{ binding: "JOBS", queue: "fixture" }],
-      consumers: [{ queue: "fixture", max_batch_size: 1, max_batch_timeout: 1 }],
-    };
-    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
-    await hold();
-    await cli("deploy", app.id, "--no-wait");
-    const activation = agent();
-    void activation.catch(() => undefined);
-
-    try {
-      await waiting();
-      const identity = `r${createHash("sha256").update(`${app.id}/queue/fixture`).digest("hex").slice(0, 40)}`;
-
-      expect((await currentDeployment()).config.queues.consumers).not.toContainEqual({
-        queue: identity,
-      });
-      expect(await read("/?operation=queue-probe")).toBeNull();
-    } finally {
-      await release();
-      await activation;
-    }
-
-    try {
-      await expect
-        .poll(() => read("/?operation=queue-probe"), { timeout: 20000 })
-        .toBe("probe-new");
-    } catch (cause) {
-      const logs = await execute("docker", [
-        "logs",
-        "--tail",
-        "100",
-        `platform-execution-${organizationId}`,
-      ]);
-
-      throw new Error(`Queue logs:\n${logs.stdout}\n${logs.stderr}`, { cause });
-    }
-
-    const consumerConfiguration = config["queues"];
     config["kv_namespaces"] = [
       { binding: "KV", id: "fixture" },
       { binding: "TEMP", id: "only-candidate" },
     ];
-    config["queues"] = { producers: [{ binding: "JOBS", queue: "fixture" }], consumers: [] };
     await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
     await hold();
     await cli("deploy", app.id, "--no-wait");
@@ -1570,7 +1428,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
           body: JSON.stringify({
             leaseToken: job.leaseToken,
             outcome: "failed",
-            message: "Synthetic interruption after native reload",
+            message: "Synthetic interruption during candidate validation",
           }),
         },
       );
@@ -1581,7 +1439,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       await interrupted.catch(() => undefined);
     }
 
-    config["queues"] = consumerConfiguration;
     config["kv_namespaces"] = [{ binding: "KV", id: "fixture" }];
     await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
     await cli("deploy", app.id, "--no-wait");
@@ -1591,26 +1448,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     await manageRuntime("/runtime", currentPackages.runtime);
     await agent();
 
-    // Reattach a consumer so deletion also proves removal of a live subscription.
-    config["triggers"] = { crons: ["* * * * *"] };
-    config["queues"] = {
-      producers: [{ binding: "JOBS", queue: "fixture" }],
-      consumers: [{ queue: "fixture" }],
-    };
-    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
-    await cli("deploy", app.id, "--no-wait");
-    await agent();
     await cli("delete", app.id, "--yes");
     await agent();
 
-    const identity = `r${createHash("sha256").update(`${app.id}/queue/fixture`).digest("hex").slice(0, 40)}`;
-
-    expect((await currentDeployment()).config.queues.consumers).not.toContainEqual({
-      queue: identity,
-    });
-
-    const active = await currentDeployment();
-    expect(active.config.triggers.crons).toEqual([]);
     await expect(appRequest(app.id)).rejects.toThrow("404");
   }, 180000);
 

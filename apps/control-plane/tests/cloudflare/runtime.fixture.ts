@@ -130,11 +130,6 @@ export default {
         return Response.json({ connected: true });
       } catch (error) { return Response.json({ error: String(error) }); }
     }
-    if (url.pathname === '/queue') {
-      if (request.method === 'POST') await env.JOBS.send({ value: await request.text() });
-      return Response.json(await env.KV.get('queue'));
-    }
-    if (url.pathname === '/cron') return Response.json(await env.KV.get('cron'));
     if (url.pathname === '/workflow') {
       const id = url.searchParams.get('id');
       if (request.method === 'POST') return Response.json({ id: (await env.WORKFLOW.create({ id, params: { value: Number(url.searchParams.get('value') ?? 20), mode: url.searchParams.get('mode'), wait: url.searchParams.get('wait') === 'true' } })).id });
@@ -156,19 +151,6 @@ export default {
       return Response.json((await env.DB.prepare('SELECT label, attempt FROM workflow_attempts WHERE id = ? ORDER BY rowid').bind(url.searchParams.get('id')).all()).results);
     }
     return env.ASSETS.fetch(request);
-  },
-  async scheduled(controller, env, ctx) {
-    const runs = await env.KV.get('cron-runs', 'json') ?? [];
-    ctx.waitUntil(Promise.all([
-      env.KV.put('cron', controller.cron),
-      env.KV.put('cron-runs', JSON.stringify([...runs, controller.scheduledTime])),
-    ]));
-  },
-  async queue(batch, env, ctx) {
-    for (const message of batch.messages) {
-      ctx.waitUntil(env.KV.put('queue', message.body.value));
-      message.ack();
-    }
   },
 };
 `;
@@ -387,29 +369,6 @@ export default {
       if (value === null) await env.AUTH_CONFIG.delete('apps/' + hostname);
       else await env.AUTH_CONFIG.put('apps/' + hostname, value);
       return new Response(null, { status: 204 });
-    }
-    if (url.pathname === '/fixture/scheduled') {
-      const { time, mode, reset } = await request.json();
-      if (reset) await Promise.all([env.KV.delete('cron-runs'), env.PREVIEW_KV.delete('cron-runs')]);
-      let error = null;
-      try {
-        await runtime.scheduled({cron:'* * * * *',scheduledTime:time}, {
-          ...env,
-          WIDEFLEET_HTTP_AVAILABILITY: mode === 'disabled' ? '' : env.WIDEFLEET_HTTP_AVAILABILITY,
-          AUTH_CONFIG: {
-            get(key, ...args) {
-              if (mode === 'disabled'
-                || (mode === 'status-error' && key === 'organizations/widefleet/http-availability')
-                || (mode === 'route-error' && key === 'apps/app.example.test'))
-                throw new Error('Synthetic cron KV failure');
-              return env.AUTH_CONFIG.get(key, ...args);
-            },
-          },
-        }, ctx);
-      } catch (cause) { error = cause.message; }
-      return Response.json({error, runs: await Promise.all([
-        env.KV.get('cron-runs', 'json'), env.PREVIEW_KV.get('cron-runs', 'json'),
-      ])});
     }
     if (url.pathname === '/fixture/pause-workflow') {
       const id = url.searchParams.get('id');

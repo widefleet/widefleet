@@ -231,25 +231,7 @@ pub async fn reload(docker: &Docker, container: &str) -> Result<()> {
         .restart_container(container, None)
         .await
         .map_err(docker_error)?;
-    activate(docker, container).await?;
-    execute_json(
-        docker,
-        container,
-        vec![
-            "curl".into(),
-            "--silent".into(),
-            "--fail-with-body".into(),
-            "--max-time".into(),
-            "60".into(),
-            "--unix-socket".into(),
-            platform_agent::workerd::OPERATOR.into(),
-            "-X".into(),
-            "POST".into(),
-            "http://operator/activate".into(),
-        ],
-    )
-    .await?;
-    Ok(())
+    activate(docker, container).await
 }
 
 pub async fn check_runtime(

@@ -8,18 +8,6 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
 
-    if (path === "/activate" && request.method === "POST") {
-      for (const [name, service] of Object.entries(env)) {
-        if (!name.startsWith("queue/")) continue;
-        const result = await service.fetch("http://queue/metrics");
-
-        if (!result.ok) return result;
-        await result.body?.cancel();
-      }
-
-      return Response.json({ ok: true });
-    }
-
     if (request.method !== "POST" || !/^\/r[0-9a-f]{40}$/.test(path))
       return new Response(null, { status: 404 });
 

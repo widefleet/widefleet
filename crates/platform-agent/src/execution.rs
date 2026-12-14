@@ -85,7 +85,9 @@ fn resource(owner: &str, kind: &str, name: &str) -> String {
 
 fn resource_id(owner: &str, binding: &Binding) -> Option<String> {
     let (kind, logical) = match binding {
-        Binding::PlainText { .. } | Binding::Workflow { .. } => return None,
+        Binding::PlainText { .. } | Binding::Workflow { .. } | Binding::LegacyQueue { .. } => {
+            return None;
+        }
         Binding::D1 {
             database_name,
             database_id,
@@ -93,7 +95,6 @@ fn resource_id(owner: &str, binding: &Binding) -> Option<String> {
         } => ("d1", database_id.as_ref().unwrap_or(database_name)),
         Binding::R2Bucket { bucket_name, .. } => ("r2", bucket_name),
         Binding::KvNamespace { id, .. } => ("kv", id),
-        Binding::Queue { queue, .. } => ("queue", queue),
     };
     Some(resource(owner, kind, logical))
 }
@@ -135,10 +136,6 @@ async fn publish_modules(
         }
     }
     Ok(())
-}
-
-fn native_crons(crons: &BTreeMap<String, BTreeSet<String>>) -> Vec<&str> {
-    crons.keys().map(String::as_str).collect()
 }
 
 async fn read(store: &Arc<dyn ObjectStore>, key: &str) -> Result<Option<Vec<u8>>> {
@@ -235,13 +232,8 @@ async fn remove_key(store: &Arc<dyn ObjectStore>, key: &str) -> Result<()> {
     }
 }
 
-pub struct RuntimeChange {
-    config: Value,
-    validation: Option<Value>,
-}
-
 pub struct Prepared {
-    pub runtime_change: Option<RuntimeChange>,
+    pub runtime_change: Option<Value>,
     pub token: String,
     pub app: Option<PublishedApp>,
     pub probes: Vec<PublishedApp>,
@@ -400,7 +392,7 @@ pub async fn prepare(
         current.push(app.clone());
     }
     // Workflow code is pinned to immutable versions. Retain their resource
-    // bindings until the owning app is deleted, without reviving subscriptions.
+    // bindings until the owning app is deleted, without changing the serving version.
     let mut retained = Vec::new();
     for app_id in current
         .iter()
@@ -458,14 +450,6 @@ pub async fn prepare(
         ));
     }
     let mut legacy = BTreeMap::<&str, BTreeMap<String, Value>>::new();
-    let mut producers = BTreeMap::new();
-    let mut consumers = BTreeMap::new();
-    let mut previous_consumers = BTreeMap::new();
-    let mut previous_queues = BTreeMap::new();
-    let mut crons: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut previous_crons: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut queues = BTreeMap::new();
-    let active_versions: BTreeSet<_> = current.iter().map(|app| app.version).collect();
     for app in current.iter_mut().chain(retained.iter_mut()) {
         let owner = app.artifact.app_id.to_string();
         for binding in &app.artifact.metadata.worker.bindings {
@@ -475,9 +459,7 @@ pub async fn prepare(
             let native = format!("B_{id}");
             app.native_bindings
                 .insert(binding.name().into(), native.clone());
-            if matches!(binding, Binding::Queue { .. }) {
-                producers.insert(native.clone(), json!({"binding":native, "queue":id}));
-            } else if packages.runtime.celld.is_some() {
+            if packages.runtime.celld.is_some() {
                 // Stored celld-era loaders still look up each binding directly on env.
                 let (field, key) = match binding {
                     Binding::D1 { .. } => ("d1_databases", "database_id"),
@@ -489,49 +471,6 @@ pub async fn prepare(
                     .entry(field)
                     .or_default()
                     .insert(native.clone(), json!({"binding":native, (key):id}));
-            }
-        }
-        if !active_versions.contains(&app.version) {
-            continue;
-        }
-        // Keep old native bindings available during candidate evaluation, but
-        // build final event subscriptions from the candidate's declaration.
-        // The validation deployment below retains the old subscriptions.
-        let superseded = candidate.as_ref().is_some_and(|next| {
-            app.artifact.app_id == next.artifact.app_id && app.version != next.version
-        });
-        let is_candidate = candidate
-            .as_ref()
-            .is_some_and(|next| next.version == app.version);
-        for cron in &app.artifact.metadata.crons {
-            if !is_candidate {
-                previous_crons
-                    .entry(cron.clone())
-                    .or_default()
-                    .insert(app.hostname.clone());
-            }
-            if !superseded {
-                crons
-                    .entry(cron.clone())
-                    .or_default()
-                    .insert(app.hostname.clone());
-            }
-        }
-        for consumer in &app.artifact.metadata.queue_consumers {
-            let id = resource(&owner, "queue", &consumer.queue);
-            let mut declaration = serde_json::to_value(consumer)?;
-            declaration["queue"] = json!(id);
-            if let Some(dead) = &consumer.dead_letter_queue {
-                declaration["dead_letter_queue"] = json!(resource(&owner, "queue", dead));
-            }
-            let target = json!({ "hostname": app.hostname, "queue": consumer.queue });
-            if !is_candidate {
-                previous_consumers.insert(id.clone(), declaration.clone());
-                previous_queues.insert(id.clone(), target.clone());
-            }
-            if !superseded {
-                consumers.insert(id.clone(), declaration);
-                queues.insert(id, target);
             }
         }
         if candidate
@@ -551,9 +490,6 @@ pub async fn prepare(
         configuration.app_domain.as_deref(),
         configuration.app_https_port,
     )?;
-    config["vars"]["WIDEFLEET_CONFIGURATION"] = json!(serde_json::to_string(
-        &json!({ "crons": crons, "queues": queues })
-    )?);
     for (field, bindings) in legacy {
         config
             .as_object_mut()
@@ -564,20 +500,6 @@ pub async fn prepare(
             .ok_or_else(|| Error::invalid("Invalid runtime bindings".into()))?
             .extend(bindings.into_values());
     }
-    config["triggers"] = json!({ "crons": native_crons(&crons) });
-    config["queues"] = json!({ "producers": producers.values().collect::<Vec<_>>(), "consumers": consumers.values().collect::<Vec<_>>() });
-    let validation = if consumers != previous_consumers || crons != previous_crons {
-        // Keep the serving apps' subscriptions until validation succeeds.
-        let mut validation = config.clone();
-        validation["queues"]["consumers"] = json!(previous_consumers.values().collect::<Vec<_>>());
-        validation["triggers"]["crons"] = json!(native_crons(&previous_crons));
-        validation["vars"]["WIDEFLEET_CONFIGURATION"] = json!(serde_json::to_string(
-            &json!({ "crons": previous_crons, "queues": previous_queues })
-        )?);
-        Some(validation)
-    } else {
-        None
-    };
     // Bootstrap and migration also publish this pointer. Compare the inputs
     // workerd actually loads, even on the first job after either operation.
     let installed = read(&store, &format!("{}/{}", prefix(job), workerd::CURRENT))
@@ -586,7 +508,7 @@ pub async fn prepare(
     let installed: workerd::Deployment = serde_json::from_slice(&installed)?;
     let runtime_change = (installed.config != config
         || installed.loader != sha256(loader.as_bytes()))
-    .then_some(RuntimeChange { config, validation });
+    .then_some(config);
     if let Some(app) = &candidate {
         if let Some(documentation) = &packages.service_documentation {
             publish_service_documentation(
@@ -642,7 +564,7 @@ pub async fn prepare(
 pub async fn publish(
     configuration: &Configuration,
     job: &Job,
-    change: &RuntimeChange,
+    config: &Value,
     packages: &RuntimePackages,
 ) -> Result<()> {
     let storage = configuration.storage.resolve()?;
@@ -652,7 +574,7 @@ pub async fn publish(
     let deployment = workerd::Deployment::stage(
         store.as_ref(),
         &root,
-        change.validation.as_ref().unwrap_or(&change.config).clone(),
+        config.clone(),
         platform_agent::runtime::loader(&packages.runtime)?
             .as_bytes()
             .to_vec(),
@@ -662,14 +584,10 @@ pub async fn publish(
         .await?
         .ok_or_else(|| Error::invalid("Runtime has not been initialized".into()))?;
     let previous: workerd::Deployment = serde_json::from_slice(&previous)?;
-    let next = change.validation.as_ref().map(|_| workerd::Deployment {
-        config: change.config.clone(),
-        loader: deployment.loader.clone(),
-    });
     put(
         &store,
         &format!("{root}/pending.json"),
-        serde_json::to_vec(&json!({"previous":previous,"next":next,"validated":false}))?,
+        serde_json::to_vec(&json!({"previous":previous,"validated":false}))?,
     )
     .await?;
     put(&store, &key, serde_json::to_vec(&deployment)?).await
@@ -678,7 +596,6 @@ pub async fn publish(
 #[derive(serde::Deserialize)]
 struct Pending {
     previous: Option<workerd::Deployment>,
-    next: Option<workerd::Deployment>,
     validated: bool,
     app: Option<PublishedApp>,
     packages: Option<RuntimePackages>,
@@ -698,7 +615,7 @@ pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<
         return Ok(None);
     };
     let pending: Pending = serde_json::from_slice(&bytes)?;
-    let reload = !pending.validated || pending.next.is_some();
+    let reload = !pending.validated;
     let schedule = pending
         .app
         .as_ref()
@@ -734,9 +651,6 @@ pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<
                 serde_json::to_vec(&app)?,
             )
             .await?;
-        }
-        if let Some(next) = pending.next {
-            put(&store, &primary, serde_json::to_vec(&next)?).await?;
         }
         if let Some(packages) = pending.packages {
             put(
@@ -807,11 +721,14 @@ pub async fn migration_database(
 
 pub async fn commit(configuration: &Configuration, job: &Job, prepared: &Prepared) -> Result<()> {
     let store = configuration.storage.resolve()?.object_store()?;
-    let next = match read(&store, &format!("{}/pending.json", prefix(job))).await? {
-        Some(bytes) => serde_json::from_slice::<Pending>(&bytes)?.next,
-        None => None,
-    };
-    put(&store, &format!("{}/pending.json", prefix(job)), serde_json::to_vec(&json!({ "next": next, "validated": true, "app": prepared.app, "packages": prepared.packages }))?).await
+    put(
+        &store,
+        &format!("{}/pending.json", prefix(job)),
+        serde_json::to_vec(
+            &json!({ "validated": true, "app": prepared.app, "packages": prepared.packages }),
+        )?,
+    )
+    .await
 }
 
 pub async fn detach(configuration: &Configuration, job: &Job) -> Result<Option<RuntimePackages>> {

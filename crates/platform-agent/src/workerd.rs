@@ -73,7 +73,6 @@ fn props(value: Value) -> Result<String> {
 
 pub fn render(config: &Value) -> Result<String> {
     let mut bindings = Vec::new();
-    let mut operator = Vec::new();
     let vars = config["vars"]
         .as_object()
         .ok_or_else(|| invalid("Missing runtime variables"))?;
@@ -86,14 +85,8 @@ pub fn render(config: &Value) -> Result<String> {
     for (key, field, kind, service, property) in [
         ("r2_buckets", "bucket_name", "r2Bucket", "r2", "bucket"),
         ("kv_namespaces", "id", "kvNamespace", "kv", "namespace"),
-        ("queues", "queue", "queue", "queues", "queue"),
     ] {
-        let items = if key == "queues" {
-            &config[key]["producers"]
-        } else {
-            &config[key]
-        };
-        for item in entries(items) {
+        for item in entries(&config[key]) {
             let name = json!(string(item, "binding")?);
             let options = props(json!({(property):string(item,field)?}))?;
             bindings.push(format!(
@@ -110,39 +103,11 @@ pub fn render(config: &Value) -> Result<String> {
         );
         bindings.push(format!(r#"(name = {name}, wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = {service})])),"#));
     }
-    let mut consumers = json!({});
-    for entry in entries(&config["queues"]["consumers"]) {
-        let mut consumer = json!({"consumer":"widefleet"});
-        for (src, dst) in [
-            ("max_batch_size", "maxBatchSize"),
-            ("max_batch_timeout", "maxBatchTimeout"),
-            ("max_retries", "maxRetries"),
-            ("retry_delay", "retryDelay"),
-            ("dead_letter_queue", "deadLetterQueue"),
-        ] {
-            if let Some(value) = entry.get(src) {
-                consumer[dst] = value.clone()
-            }
-        }
-        let queue = string(entry, "queue")?;
-        consumers[queue] = consumer;
-        // A single node uses the bundled queue service's stable producer shard.
-        // Reopening that shard after a change re-arms any detached backlog.
-        let options = props(json!({"queue":queue}))?;
-        operator.push(format!(
-            r#"(name = {}, service = (name = "queues", props = (json = {options}))),"#,
-            json!(format!("queue/{queue}"))
-        ));
-    }
-    let crons = entries(&config["triggers"]["crons"]).collect::<Vec<_>>();
     // Substitute only the template's slots. Text inside a binding is never a template.
     let mut output = String::new();
     for piece in include_str!("workerd/runtime.capnp").split('@') {
         match piece {
             "bindings" => output.push_str(&bindings.join("\n")),
-            "operator" => output.push_str(&operator.join("\n")),
-            "consumers" => output.push_str(&props(consumers.clone())?),
-            "crons" => output.push_str(&props(json!({"widefleet":crons}))?),
             text => output.push_str(text),
         }
     }
@@ -227,18 +192,13 @@ mod tests {
     #[test]
     fn variables_are_data_even_when_they_contain_template_slots() -> Result<()> {
         let config = json!({
-            "vars":{"TEST":"@operator@ \"a\"\n@storage@"},
-            "d1_databases":[{"binding":"APP_DB","database_id":"db123"}],
-            "queues":{"consumers":[{"queue":"jobs","max_batch_size":3,"dead_letter_queue":"failed"}]},
-            "triggers":{"crons":["* * * * *"]}
+            "vars":{"TEST":"@bindings@ \"a\"\n@storage@"},
+            "d1_databases":[{"binding":"APP_DB","database_id":"db123"}]
         });
         let result = render(&config)?;
         assert!(result.contains(&config["vars"]["TEST"].to_string()));
         assert!(result.contains(r#"name = "DATABASE", service = "d1""#));
         assert!(result.contains(r#"name = "APP_DB", wrapped"#));
-        assert!(result.contains(r#"\"maxBatchSize\":3"#));
-        assert!(result.contains(r#"\"deadLetterQueue\":\"failed\""#));
-        assert!(result.contains(r#"\"widefleet\":[\"* * * * *\"]"#));
         Ok(())
     }
 }

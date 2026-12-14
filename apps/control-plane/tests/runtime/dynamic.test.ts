@@ -25,7 +25,7 @@ const execute = promisify(execFile);
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
-// Real isolates, native storage, TLS servers and event delivery. The test-only
+// Real isolates, native storage, and TLS servers. The test-only
 // parent transport below supplies trust for the local TLS certificate.
 describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
   "Dynamic application capabilities on pinned celld",
@@ -247,7 +247,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         { type: "d1", name: "DB", database_name: "fixture" },
         { type: "r2_bucket", name: "FILES", bucket_name: "fixture" },
         { type: "kv_namespace", name: "KV", id: "fixture" },
-        { type: "queue", name: "JOBS", queue: "fixture" },
       ];
 
       const metadata = {
@@ -321,14 +320,12 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           ...metadata,
           debug: { build_id: "fixture-current-build", source_maps: {} },
           assets: { ...metadata.assets, upload_session: crypto.randomUUID() },
-          crons: ["* * * * *"],
-          queue_consumers: [{ queue: "fixture" }, { queue: "dead" }],
         },
         modules: [{ name: "app.js", type: "esm", sha256: hash, size: Buffer.byteLength(source) }],
         manifest: Object.fromEntries(
           assetFiles.map((asset) => [asset.path, { hash: asset.hash, size: asset.text.length }]),
         ),
-        nativeBindings: { DB: "DB", FILES: "FILES", KV: "KV", JOBS: "JOBS" },
+        nativeBindings: { DB: "DB", FILES: "FILES", KV: "KV" },
         capabilities: {
           UPSTREAM: {
             organizationId: crypto.randomUUID(),
@@ -464,13 +461,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
             PRIVATE_ROOT_SECRET: "must-not-be-visible",
             WIDEFLEET_CONTROL_TOKEN: authToken,
             WIDEFLEET_MANAGEMENT_HTTP: "true",
-            WIDEFLEET_CONFIGURATION: JSON.stringify({
-              crons: { "* * * * *": ["fixture.apps.example.test"] },
-              queues: {
-                fixture: { hostname: "fixture.apps.example.test", queue: "fixture" },
-                dead: { hostname: "fixture.apps.example.test", queue: "dead" },
-              },
-            }),
           },
           worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
           services: [],
@@ -483,21 +473,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
             { binding: "KV", id: "fixture" },
             { binding: "AUTH_CONFIG", id: "auth-config" },
           ],
-          triggers: { crons: ["* * * * *"] },
-          queues: {
-            producers: [{ binding: "JOBS", queue: "fixture" }],
-            consumers: [
-              {
-                queue: "fixture",
-                max_batch_size: 1,
-                max_batch_timeout: 1,
-                max_retries: 1,
-                retry_delay: 1,
-                dead_letter_queue: "dead",
-              },
-              { queue: "dead", max_batch_size: 1, max_batch_timeout: 1 },
-            ],
-          },
         }),
       );
       await start();
@@ -882,7 +857,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
 
       await reads();
       // The app answers this itself, without its assets binding.
-      await (await fetch(`${origin}/fixture/rules/?operation=cron-result`)).body?.cancel();
+      await (await fetch(`${origin}/fixture/rules/?operation=self`)).body?.cancel();
       expect((await reads()).filter(rules)).toHaveLength(0);
 
       const asset = await fetch(`${origin}/fixture/rules/asset.txt`);
@@ -899,7 +874,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         z.array(z.string()).parse(await (await fetch(`${origin}/fixture/package-reads`)).json());
 
       const answer = async () => {
-        const response = await fetch(`${origin}/fixture/loader/?operation=cron-result`);
+        const response = await fetch(`${origin}/fixture/loader/?operation=self`);
 
         expect(response.status).toBe(200);
         await response.body?.cancel();
@@ -1133,25 +1108,10 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       }
     });
 
-    it("delivers native cron and queue events, preserves waitUntil and retry decisions", async ({
-      onTestFailed,
-    }) => {
-      onTestFailed(() => console.error("Native queue runtime logs:\n", runtimeLogs));
-      await call("enqueue");
-      await expect
-        .poll(() => call("queue-result"), { timeout: 20000 })
-        .toMatchObject({
-          implicit: true,
-          retried: true,
-          dead: true,
-          settled: true,
-          background: true,
-        });
-      await expect.poll(() => call("cron-result"), { timeout: 70000 }).toBe(true);
+    it("keeps app data after restart", async () => {
       await stop();
       await start();
-      expect(await call("queue-result")).toMatchObject({ background: true, settled: true });
       expect(await call("database-read")).toEqual(42);
-    }, 95000);
+    }, 30000);
   },
 );
