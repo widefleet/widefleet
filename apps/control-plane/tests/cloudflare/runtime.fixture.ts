@@ -130,10 +130,6 @@ export default {
         return Response.json({ connected: true });
       } catch (error) { return Response.json({ error: String(error) }); }
     }
-    if (url.pathname === '/queue') {
-      if (request.method === 'POST') await env.JOBS.send({ value: await request.text() });
-      return Response.json(await env.KV.get('queue'));
-    }
     if (url.pathname === '/cron') return Response.json(await env.KV.get('cron'));
     if (url.pathname === '/workflow') {
       const id = url.searchParams.get('id');
@@ -163,12 +159,6 @@ export default {
       env.KV.put('cron', controller.cron),
       env.KV.put('cron-runs', JSON.stringify([...runs, controller.scheduledTime])),
     ]));
-  },
-  async queue(batch, env, ctx) {
-    for (const message of batch.messages) {
-      ctx.waitUntil(env.KV.put('queue', message.body.value));
-      message.ack();
-    }
   },
 };
 `;

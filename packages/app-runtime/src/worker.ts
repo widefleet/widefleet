@@ -150,11 +150,9 @@ const appSource = async (
   const worker = await workerSource(definition(app), environment);
   const modules = new Map(Object.entries(worker.modules));
 
-  // celld 0.6.2 registers the first builtin import surface it encounters.
-  // Import the full namespace before linking app and platform sibling modules.
   modules.set(
     "__widefleet_bootstrap.js",
-    `import * as WIDEFLEET_WORKERS from 'cloudflare:workers'; import {callerEntrypoint as WIDEFLEET_CALLER, namedEntrypoint as WIDEFLEET_NAMED} from './__widefleet_bindings.js'; import WIDEFLEET_APP from './__widefleet_app.js'; import * as WIDEFLEET_EXPORTS from ${JSON.stringify(`./${app.metadata.main_module}`)}; export default WIDEFLEET_CALLER(WIDEFLEET_APP); export {Events} from './__widefleet_events.js';
+    `import {callerEntrypoint as WIDEFLEET_CALLER, namedEntrypoint as WIDEFLEET_NAMED} from './__widefleet_bindings.js'; import WIDEFLEET_APP from './__widefleet_app.js'; import * as WIDEFLEET_EXPORTS from ${JSON.stringify(`./${app.metadata.main_module}`)}; export default WIDEFLEET_CALLER(WIDEFLEET_APP); export {Events} from './__widefleet_events.js';
 ${(app.metadata.entrypoints ?? [])
   .filter((name) => name !== "default")
   .map(
@@ -183,7 +181,7 @@ ${(app.metadata.entrypoints ?? [])
     modules.set("__widefleet_workflow_runner.js", workflowSource);
     modules.set(
       "__widefleet_bootstrap.js",
-      "import * as workers from 'cloudflare:workers'; import './__widefleet_bindings.js'; export {WorkflowRunner} from './__widefleet_workflow_runner.js';",
+      "import './__widefleet_bindings.js'; export {WorkflowRunner} from './__widefleet_workflow_runner.js';",
     );
   }
 

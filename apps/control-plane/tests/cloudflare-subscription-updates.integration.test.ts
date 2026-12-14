@@ -9,7 +9,7 @@ import {
   updateCloudflareSubscription,
 } from "../src/lib/server/cloudflare-subscription-updates.ts";
 
-describe("Cloudflare schedule and consumer mutation fences", () => {
+describe("Cloudflare schedule updates", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
   beforeAll(async () => {
     environment = await createTestEnvironment();

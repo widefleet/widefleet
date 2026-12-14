@@ -49,10 +49,8 @@ await Promise.all([
   ),
 ]);
 
-// Self-hosted installations run dist/ as a celld project. celld accepts only
-// the keys it implements, so it gets the Worker's name and compatibility.
-const worker = z
-  .object({ name: z.string(), compatibility_date: z.string() })
+const { compatibility_date } = z
+  .object({ compatibility_date: z.iso.date() })
   .parse(
     parseJsonc(
       await readFile(fileURLToPath(new URL("wrangler.jsonc", import.meta.url).href), "utf8"),
@@ -61,6 +59,19 @@ const worker = z
   );
 
 await writeFile(
-  path("wrangler.json"),
-  `${JSON.stringify({ ...worker, main: "builder.js", no_bundle: true }, null, 2)}\n`,
+  path("builder.capnp"),
+  `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [(name = "builder", worker = (
+    compatibilityDate = "${compatibility_date}",
+    modules = [
+      (name = "builder.js", esModule = embed "builder.js"),
+      (name = "esbuild.wasm", wasm = embed "esbuild.wasm"),
+      (name = "service-docs.wasm", wasm = embed "service-docs.wasm"),
+      (name = "app-icons.wasm", wasm = embed "app-icons.wasm"),
+    ],
+  ))],
+  sockets = [(name = "http", address = "0.0.0.0:8080", http = (), service = "builder")],
+);
+`,
 );

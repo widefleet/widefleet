@@ -160,17 +160,6 @@ describe("Hosted resource provisioning", () => {
       ).toThrow();
   });
 
-  it("configures Queue deployment admission without removing existing runtime bindings", async () => {
-    expect(installation.queues).toBe(true);
-
-    for (const queues of [true, false]) {
-      const configs = await hostedConfigurations({ ...installation, queues }, ids);
-      expect(configs.controlPlane.vars.WIDEFLEET_QUEUES).toBe(String(queues));
-      expect(configs.runtime.unsafe.metadata.keep_bindings).toContain("queue");
-      expect(configs.runtime).not.toHaveProperty("queues");
-    }
-  });
-
   it("shares the configuration namespace and gives app sign-in its picture namespace", async () => {
     const configs = await hostedConfigurations(installation, ids);
     expect(configs.controlPlane.kv_namespaces).toEqual([{ binding: "AUTH_CONFIG", id: ids.auth }]);
@@ -648,14 +637,7 @@ describe("Hosted resource provisioning", () => {
         "RuntimeManagement",
       );
       expect(configs.runtime.unsafe.metadata.keep_bindings).toEqual(
-        expect.arrayContaining([
-          "secret_text",
-          "d1",
-          "r2_bucket",
-          "kv_namespace",
-          "queue",
-          "service",
-        ]),
+        expect.arrayContaining(["secret_text", "d1", "r2_bucket", "kv_namespace", "service"]),
       );
       expect(configs.runtime).not.toHaveProperty("triggers");
       expect(configs.runtime).not.toHaveProperty("queues");

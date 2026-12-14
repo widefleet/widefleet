@@ -261,7 +261,7 @@ export const installedAuth = async () => {
       await s3.send(
         new PutObjectCommand({
           Bucket: name,
-          Key: `organizations/${organizationId}/r2/widefleet-packages/${key}`,
+          Key: `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/${key}`,
           Body: body,
         }),
       );
@@ -297,19 +297,42 @@ export const installedAuth = async () => {
     });
   };
 
+  // Traefik preserves Host. Node fetch replaces an explicit Host with the
+  // loopback destination, so send the same request as the proxy via node:http.
+  const proxyRequest = `
+    import { request } from "node:http";
+    const proxy = (host, path, headers={}, body) => new Promise((resolve,reject) => {
+      const req=request({
+        host:"127.0.0.1", port:8080, path, method:body ? "POST":"GET",
+        headers:{host,"x-forwarded-host":host,"x-forwarded-proto":"https",...headers},
+      },(response)=>{
+        let text="";
+        response.setEncoding("utf8");
+        response.on("data",chunk=>{text+=chunk});
+        response.on("error",reject);
+        response.on("end",()=>resolve({
+          status:response.statusCode,body:text,location:response.headers.location??null,
+          cookies:response.headers["set-cookie"]??[],
+        }));
+      });
+      req.on("error",reject);
+      req.end(body);
+    });
+  `;
+
   const login = async () =>
     z.object({ status: z.number(), cookie: z.string(), location: z.string().nullable() }).parse(
       JSON.parse(
         await node(`
-    const base="http://127.0.0.1:8080";
-    const headers={"x-forwarded-host":"auth.apps.example.test","x-forwarded-proto":"https"};
-    const started=await fetch(base+"/oauth2/widefleet/start?rd=https://notes.apps.example.test/",{redirect:"manual",headers});
+    ${proxyRequest}
+    const host="auth.apps.example.test";
+    const started=await proxy(host,"/oauth2/widefleet/start?rd=https://notes.apps.example.test/");
     if(started.status!==302){console.log(JSON.stringify({status:started.status,cookie:"",location:null}));}else{
-      const authorized=await fetch(started.headers.get("location"),{redirect:"manual"});
+      const authorized=await fetch(started.location,{redirect:"manual"});
       const callback=new URL(authorized.headers.get("location"));
-      const state=started.headers.getSetCookie().map(value=>value.split(";")[0]).join("; ");
-      const result=await fetch(base+callback.pathname+callback.search,{redirect:"manual",headers:{...headers,cookie:state}});
-      console.log(JSON.stringify({status:result.status,cookie:result.headers.getSetCookie().filter(value=>!value.includes("Max-Age=0")).map(value=>value.split(";")[0]).join("; "),location:result.headers.get("location")}));
+      const state=started.cookies.map(value=>value.split(";")[0]).join("; ");
+      const result=await proxy(host,callback.pathname+callback.search,{cookie:state});
+      console.log(JSON.stringify({status:result.status,cookie:result.cookies.filter(value=>!value.includes("Max-Age=0")).map(value=>value.split(";")[0]).join("; "),location:result.location}));
     }
   `),
       ),
@@ -320,8 +343,9 @@ export const installedAuth = async () => {
       JSON.parse(
         await node(
           `
-    const response=await fetch("http://127.0.0.1:8080"+process.argv[2],{redirect:"manual",method:"POST",body:"app-request",headers:{"x-forwarded-host":"notes.apps.example.test","x-forwarded-proto":"https",cookie:process.argv[1],authorization:"Bearer must-not-reach-app","x-auth-request-user":"forged"}});
-    console.log(JSON.stringify({status:response.status,body:await response.text(),cookies:response.headers.getSetCookie()}));
+    ${proxyRequest}
+    const result=await proxy("notes.apps.example.test",process.argv[2],{cookie:process.argv[1],authorization:"Bearer must-not-reach-app","x-auth-request-user":"forged"},"app-request");
+    console.log(JSON.stringify(result));
   `,
           cookie,
           path,

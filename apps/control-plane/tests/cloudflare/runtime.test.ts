@@ -53,7 +53,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
         { type: "d1", name: "DB", database_name: "fixture" },
         { type: "kv_namespace", name: "KV", id: "fixture" },
         { type: "r2_bucket", name: "FILES", bucket_name: "fixture" },
-        { type: "queue", name: "JOBS", queue: "fixture" },
         {
           type: "workflow",
           name: "WORKFLOW",
@@ -62,7 +61,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
         },
       ],
       crons: ["* * * * *"],
-      queue_consumers: [{ queue: "fixture" }],
     },
     modules: [
       { name: "app.js", type: "esm", sha256: sourceHash, size: Buffer.byteLength(appSource) },
@@ -71,7 +69,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       "/asset.txt": { hash: assetHash, size: Buffer.byteLength(asset) },
       "/page.html": { hash: pageHash, size: Buffer.byteLength(page) },
     },
-    nativeBindings: { DB: "DB", KV: "KV", FILES: "FILES", JOBS: "JOBS" },
+    nativeBindings: { DB: "DB", KV: "KV", FILES: "FILES" },
     capabilities: {
       SERVICE: {
         organizationId: crypto.randomUUID(),
@@ -95,7 +93,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       DB: "PREVIEW_DB",
       KV: "PREVIEW_KV",
       FILES: "PREVIEW_FILES",
-      JOBS: "PREVIEW_JOBS",
     },
   });
 
@@ -205,10 +202,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           ),
           WIDEFLEET_CONFIGURATION: JSON.stringify({
             crons: { "* * * * *": [hostname, previewHostname] },
-            queues: {
-              fixture: { hostname, queue: "fixture" },
-              preview: { hostname: previewHostname, queue: "fixture" },
-            },
           }),
         },
         worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
@@ -226,16 +219,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           { binding: "KV", id: "fixture" },
           { binding: "PREVIEW_KV", id: "preview" },
         ],
-        queues: {
-          producers: [
-            { binding: "JOBS", queue: "fixture" },
-            { binding: "PREVIEW_JOBS", queue: "preview" },
-          ],
-          consumers: [
-            { queue: "fixture", max_batch_timeout: 0 },
-            { queue: "preview", max_batch_timeout: 0 },
-          ],
-        },
         durable_objects: {
           bindings: [
             { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "CloudflareWorkflowCatalog" },
@@ -767,15 +750,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect(denied.error).toContain("proxy request failed");
     expect(connections).toBe(1);
   });
-
-  it("delivers native queue messages to the matching app and preview", async () => {
-    await json("/queue", { method: "POST", body: "production-message" });
-    await json("/queue", { method: "POST", body: "preview-message" }, previewHostname);
-    await expect.poll(() => json("/queue"), { timeout: 10_000 }).toBe("production-message");
-    await expect
-      .poll(() => json("/queue", undefined, previewHostname), { timeout: 10_000 })
-      .toBe("preview-message");
-  }, 25_000);
 
   it("dispatches a scheduled event with app bindings and waitUntil", async () => {
     const response = await fetchApp(`/__scheduled?${new URLSearchParams({ cron: "* * * * *" })}`);
@@ -2055,7 +2029,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
         binding.type === "workflow" ? { ...binding, schedules: ["* * * * *"] } : binding,
       ),
       crons: [],
-      queue_consumers: [],
     },
   });
 

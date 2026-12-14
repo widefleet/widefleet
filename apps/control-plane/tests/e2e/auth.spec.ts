@@ -132,7 +132,6 @@ const builder = createServer((request, response) => {
             web: true,
             entrypoints: [],
             crons: [],
-            queue_consumers: [],
             required_secrets: wrangler.secrets?.required,
           },
           warnings: [],

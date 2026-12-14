@@ -16,7 +16,6 @@ export const hostedInstallation = z
     platformUrl: runtimeConfigurationSchema.shape.PLATFORM_URL,
     appDomain: z.hostname(),
     appZone: z.hostname(),
-    queues: z.boolean().default(true),
     executionLimits: executionLimits.optional(),
     emailFrom: z.email().optional(),
     hyperdriveId: z.string().regex(/^[a-f0-9]{32}$/),
@@ -267,12 +266,10 @@ export const hostedConfigurations = async (
             "d1",
             "r2_bucket",
             "kv_namespace",
-            "queue",
             "service",
           ],
         },
       },
-      // Omit cron and queue-consumer declarations: app deployment owns them.
       ...runtimeOverrides,
       vars: {
         ...runtime.vars,
@@ -318,7 +315,6 @@ export const hostedConfigurations = async (
         CLOUDFLARE_ACCOUNT_ID: ids.account,
         PLATFORM_URL: installation.platformUrl,
         APP_DOMAIN: installation.appDomain,
-        WIDEFLEET_QUEUES: String(installation.queues),
         ...(installation.jurisdiction && { CLOUDFLARE_JURISDICTION: installation.jurisdiction }),
         LOGIN_CODE_DELIVERY: loginCodeDelivery,
         ...emailVariables,

@@ -518,7 +518,6 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       web: true,
       entrypoints: ["default"],
       crons: ["0 * * * *"],
-      queue_consumers: [],
     });
     expect(result.metadata.debug?.build_id).toMatch(/^[0-9a-f]{64}$/);
     // As the CLI names maps: by digest, so the build ID covers the map.

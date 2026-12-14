@@ -145,9 +145,7 @@ export const createCloudflareRemover = (
             .limit(100);
 
           for (const record of records)
-            for (const resource of removalResources(appId, [
-              contract.workerMetadata.parse(record.metadata),
-            ]))
+            for (const resource of removalResources(appId, [record.metadata]))
               resources.set(resource.name, resource);
 
           if (records.length < 100) return [...resources.values()];
