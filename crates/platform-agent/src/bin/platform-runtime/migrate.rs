@@ -124,9 +124,15 @@ impl Source<'_> {
             let chain = EpochChain::build(clients).await?;
             let path = folder.with_extension("sqlite");
             restore(&chain, &path, TXID(0)).await?;
-            let db = open(&path)?;
-            if db.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))? != "ok" {
-                return Err(format!("Corrupt celld database {scope}").into());
+            // FTS5 integrity_check needs a write transaction on this temporary copy.
+            let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            if scope.starts_with("__D1Database:") {
+                sql::check_schema(&db)?;
+            }
+            let integrity =
+                db.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))?;
+            if integrity != "ok" {
+                return Err(format!("Corrupt celld database {scope}: {integrity}").into());
             }
             let actor: String = db.query_row(
                 "SELECT actor_name FROM _cf_METADATA WHERE scope=?",
@@ -134,7 +140,6 @@ impl Source<'_> {
                 |row| row.get(0),
             )?;
             let (kind, id) = if scope.starts_with("__D1Database:") {
-                sql::check_schema(&db)?;
                 ("d1", actor)
             } else {
                 (
@@ -162,18 +167,24 @@ impl Source<'_> {
         db: &Connection,
         scope: &str,
         binding: &str,
-    ) -> Result<()> {
+    ) -> Result<u64> {
+        let mut publish_after = 0;
         let mut query =
             db.prepare("SELECT name,value,blob_id,size,metadata,expires_at FROM __kv")?;
         let mut rows = query.query([])?;
         while let Some(row) = rows.next()? {
-            let expiration = row.get::<_, Option<u64>>(5)?.map(|ms| ms / 1000);
+            let expiration = row.get::<_, Option<u64>>(5)?;
+            // workerd rejects writes with less than 60 seconds remaining. Let
+            // these keys expire while other data copies and before publishing.
+            if let Some(expires) = expiration
+                && expires / 1000 <= now()? / 1000 + 60
+            {
+                publish_after = publish_after.max(expires);
+                continue;
+            }
             let mut options = json!({});
             if let Some(expires) = expiration {
-                if expires <= now()? / 1000 {
-                    continue;
-                }
-                options["expiration"] = json!(expires);
+                options["expiration"] = json!(expires / 1000);
             }
             if let Some(metadata) = row.get::<_, Option<String>>(4)? {
                 options["metadata"] = serde_json::from_str(&metadata)?;
@@ -203,13 +214,23 @@ impl Source<'_> {
             if value.len() != row.get::<_, usize>(3)? {
                 return Err("Invalid KV value length".into());
             }
-            send(
+            let result = send(
                 client.post("http://import/put").body(value),
                 json!({"binding":binding,"key":row.get::<_,String>(0)?,"options":options}),
             )
-            .await?;
+            .await;
+            // A large blob can cross the cutoff while being transferred.
+            if let Err(error) = result {
+                if let Some(expires) = expiration
+                    && expires / 1000 <= now()? / 1000 + 60
+                {
+                    publish_after = publish_after.max(expires);
+                } else {
+                    return Err(error);
+                }
+            }
         }
-        Ok(())
+        Ok(publish_after)
     }
 
     async fn r2(
@@ -227,8 +248,15 @@ impl Source<'_> {
         if let Some(meta) = result
             .attributes
             .get(&Attribute::Metadata("celld-r2".into()))
+            // celld uses underscores for Azure Blob metadata names.
+            .or_else(|| {
+                result
+                    .attributes
+                    .get(&Attribute::Metadata("celld_r2".into()))
+            })
         {
-            let data: Value = serde_json::from_str(meta.as_ref())?;
+            let data: Value = serde_json::from_str(meta.as_ref())
+                .map_err(|e| format!("Invalid celld R2 metadata in {path}: {e}"))?;
             if let Some(http) = data.get("http") {
                 options["httpMetadata"] = http.clone()
             }
@@ -402,10 +430,11 @@ async fn import(
         &installation.control_token,
     )?;
     // Reserve this destination before a second process can open the same D1 databases.
+    let reservation = ObjectPath::from(format!("{}/workerd/import.json", source.root));
     source
         .store
         .put_opts(
-            &ObjectPath::from(format!("{}/workerd/import.json", source.root)),
+            &reservation,
             serde_json::to_vec(&pointer)?.into(),
             PutOptions {
                 mode: PutMode::Create,
@@ -413,57 +442,94 @@ async fn import(
             },
         )
         .await?;
-    let mut child = Command::from(command)
-        .arg("--cluster-addr=127.0.0.1:0")
-        .kill_on_drop(true)
-        .spawn()?;
-    let client = reqwest::Client::builder()
-        .unix_socket(dir.join("operator.sock"))
-        .no_proxy()
-        .build()?;
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while client.get("http://import/").send().await.is_err() {
-            if child.try_wait()?.is_some() {
-                return Err("workerd import process exited".into());
+    let mut process = None;
+    let staged: Result<_> = async {
+        let child = process.insert(
+            Command::from(command)
+                .arg("--cluster-addr=127.0.0.1:0")
+                .kill_on_drop(true)
+                .spawn()?,
+        );
+        let client = reqwest::Client::builder()
+            .unix_socket(dir.join("operator.sock"))
+            .no_proxy()
+            .build()?;
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while client.get("http://import/").send().await.is_err() {
+                if child.try_wait()?.is_some() {
+                    return Err("workerd import process exited".into());
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })
+        .await??;
+        let mut publish_after = 0;
+        for (cell, name) in cells.iter().zip(inputs) {
+            let db = open(&cell.path)?;
+            if cell.kind == "d1" {
+                sql::import(&db, async |batch| {
+                    send(
+                        client.post("http://import/sql").json(batch),
+                        json!({"binding":name}),
+                    )
+                    .await
+                })
+                .await?;
+            } else {
+                publish_after =
+                    publish_after.max(source.kv(&client, &db, &cell.scope, &name).await?);
+            }
         }
-        Ok::<(), Box<dyn std::error::Error>>(())
-    })
-    .await??;
-    for (cell, name) in cells.iter().zip(inputs) {
-        let db = open(&cell.path)?;
-        if cell.kind == "d1" {
-            send(
-                client.post("http://import/sql").json(&sql::dump(&db)?),
-                json!({"binding":name}),
-            )
-            .await?;
-        } else {
-            source.kv(&client, &db, &cell.scope, &name).await?;
+        for (path, name, key) in buckets {
+            source.r2(&client, path, &name, key).await?
         }
+        drop(client);
+        let pid = rustix::process::Pid::from_raw(child.id().ok_or("Importer stopped")?.try_into()?)
+            .ok_or("Invalid importer PID")?;
+        rustix::process::kill_process(pid, rustix::process::Signal::TERM)?;
+        if !child.wait().await?.success() {
+            return Err("Failed to flush workerd migration".into());
+        }
+        tokio::time::sleep(Duration::from_millis(publish_after.saturating_sub(now()?))).await;
+        source.stopped().await?;
+        if source.json("deploy/current.json").await? != pointer {
+            return Err("celld deployment changed during migration".into());
+        }
+        Ok(workerd::Deployment::stage(
+            source.store,
+            &source.root,
+            config,
+            loader.as_bytes().to_vec(),
+        )
+        .await?)
     }
-    for (path, name, key) in buckets {
-        source.r2(&client, path, &name, key).await?
-    }
-    drop(client);
-    let pid = rustix::process::Pid::from_raw(child.id().ok_or("Importer stopped")?.try_into()?)
-        .ok_or("Invalid importer PID")?;
-    rustix::process::kill_process(pid, rustix::process::Signal::TERM)?;
-    if !child.wait().await?.success() {
-        return Err("Failed to flush workerd migration".into());
-    }
-    source.stopped().await?;
-    if source.json("deploy/current.json").await? != pointer {
-        return Err("celld deployment changed during migration".into());
-    }
-    let staged = workerd::Deployment::stage(
-        source.store,
-        &source.root,
-        config,
-        loader.as_bytes().to_vec(),
-    )
-    .await?;
+    .await;
+
+    // We exclusively reserved an empty destination. Stop its only writer and
+    // release the reservation last. Never clean up after attempting publication:
+    // a failed response could mean current.json was committed.
+    let staged = match staged {
+        Ok(deployment) => deployment,
+        Err(error) => {
+            if let Some(mut child) = process
+                && child.try_wait()?.is_none()
+            {
+                child.kill().await?;
+            }
+            let keys = source.list("workerd").await?;
+            if !keys.iter().any(|key| key == workerd::CURRENT) {
+                for key in keys {
+                    let path = ObjectPath::parse(format!("{}/{key}", source.root))?;
+                    if path != reservation {
+                        source.store.delete(&path).await?;
+                    }
+                }
+                source.store.delete(&reservation).await?;
+            }
+            return Err(error);
+        }
+    };
     source
         .store
         .put_opts(

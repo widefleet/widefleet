@@ -43,17 +43,26 @@ const source = `export default {async fetch(req,env){
     await env.DB.prepare("DELETE FROM entries WHERE id=81").run()
     await env.DB.prepare('CREATE TABLE d1_migrations (name TEXT UNIQUE)').run()
     await env.DB.prepare("INSERT INTO d1_migrations(name) VALUES('0001_entries.sql')").run()
+    await env.DB.prepare("CREATE TABLE _litestream_orders(body TEXT, attachment BLOB)").run()
+    await env.DB.prepare("INSERT INTO _litestream_orders VALUES(?, zeroblob(600000))").bind('x'.repeat(50000)).run()
+    await env.DB.prepare("CREATE VIRTUAL TABLE docs USING fts5(body)").run()
+    await env.DB.prepare("INSERT INTO docs(rowid,body) VALUES(7,'find this document')").run()
+    await env.KV.put('short','temporary',{expirationTtl:60})
     await env.KV.put('large',new Uint8Array(1100000).fill(141),{metadata:{tag:'large'},expirationTtl:3600})
     await env.FILES.put('Grüße//100%/猫.txt',new Uint8Array([0,255,42]),{customMetadata:{Tag:'Grüße'}})
-    await env.FILES.put('a/b','one')
+    await env.FILES.put('a/b','one',{customMetadata:{label:'first'}})
     await env.FILES.put('a//b','two')
     await env.FILES.put('a/!/b','three')
   }
+  if(path==='/short')return Response.json(await env.KV.get('short'))
   if(path==='/append')await env.DB.prepare("INSERT INTO entries(value) VALUES('workerd')").run()
   const file=await env.FILES.get('Grüße//100%/猫.txt')
   const large=await env.KV.getWithMetadata('large','arrayBuffer')
   return Response.json({
     rows:(await env.DB.prepare('SELECT * FROM entries ORDER BY id').all()).results,
+    order:await env.DB.prepare("SELECT length(body) AS chars,length(attachment) AS bytes FROM _litestream_orders").first(),
+    matches:(await env.DB.prepare("SELECT rowid FROM docs WHERE docs MATCH 'document'").all()).results,
+    label:(await env.FILES.head('a/b')).customMetadata.label,
     migrations:(await env.DB.prepare('SELECT name FROM d1_migrations').all()).results,
     secret:await env.WIDEFLEET_SECRETS.get('TEST_VALUE'),
     keys:(await env.FILES.list({prefix:'a/'})).objects.map(o=>o.key),
@@ -151,7 +160,14 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       PLATFORM_RUNTIME_RELEASE: join(root, "packages/app-runtime/dist/release.json"),
     };
 
-    const args = ["--state", join(directory, "state"), "--listen", address];
+    const args = [
+      "--state",
+      join(directory, "state"),
+      "--listen",
+      address,
+      "--cluster-addr",
+      "127.0.0.1:0",
+    ];
 
     const legacy = [
       "--bucket",
@@ -296,9 +312,13 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       expect(JSON.parse(before)).toMatchObject({
         secret: "synthetic",
         size: 1100000,
+        order: { chars: 50000, bytes: 600000 },
+        matches: [{ rowid: 7 }],
+        label: "first",
         keys: ["a/!/b", "a//b", "a/b"],
         bytes: [0, 255, 42],
       });
+      expect(await call("/short")).toBe('"temporary"');
       await expect(execute(runtime, [...args, "migrate"], { env })).rejects.toThrow("Stop celld");
       await stop();
       await rm(old, { recursive: true });
@@ -321,16 +341,32 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       }
 
       await put(host, JSON.stringify(app));
+
+      // celld uses an underscore on Azure Blob Storage. Invalid metadata
+      // forces the R2 copy to fail after D1 and KV have already been written.
+      const writeEnvelope = (envelope: string) =>
+        s3.send(
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: prefix + "r2/" + files + "/a/b",
+            Body: "one",
+            Metadata: { celld_r2: envelope },
+          }),
+        );
+
+      await writeEnvelope("invalid");
+      const originalBeforeFailure = await original();
+      await expect(execute(runtime, [...args, "migrate"], { env })).rejects.toThrow(
+        "Invalid celld R2 metadata",
+      );
+      expect(await original()).toEqual(originalBeforeFailure);
+      expect((await list()).some((item) => item.Key?.startsWith(prefix + "workerd/"))).toBe(false);
+      await writeEnvelope(JSON.stringify({ custom: { label: "first" } }));
       const snapshot = await original();
       await expect(execute(runtime, args, { env, timeout: 5000 })).rejects.toThrow(
         "Existing celld storage",
       );
-      await vi.waitFor(
-        async () => {
-          await execute(runtime, [...args, "migrate"], { env });
-        },
-        { timeout: 45000, interval: 1000 },
-      );
+      await execute(runtime, [...args, "migrate"], { env });
       await expect(execute(runtime, [...args, "migrate"], { env })).rejects.toThrow(
         "already exists",
       );
@@ -354,6 +390,7 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
 
       child = spawn(runtime, args, { env, stdio: "inherit" });
       await ready();
+      expect(await call("/short")).toBe("null");
       expect(await call("/")).toBe(before);
       const after = await call("/append");
       expect(JSON.parse(after)).toMatchObject({

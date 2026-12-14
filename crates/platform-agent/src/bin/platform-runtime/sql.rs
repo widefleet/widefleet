@@ -1,11 +1,29 @@
 use super::Result;
 use rusqlite::{Connection, OptionalExtension, types::ValueRef};
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub(super) struct Statement {
+    sql: String,
+    params: Vec<String>,
+}
+
+impl Statement {
+    fn plain(sql: String) -> Self {
+        Self {
+            sql,
+            params: vec![],
+        }
+    }
+}
 
 fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-fn literal(value: ValueRef<'_>) -> String {
+// Keep 64-bit integers out of JavaScript numbers. Bind variable-length values
+// separately so a large row cannot exceed workerd's 100 kB SQL text limit.
+fn value_sql(value: ValueRef<'_>, params: &mut Vec<String>) -> String {
     match value {
         ValueRef::Null => "NULL".into(),
         ValueRef::Integer(i) => i.to_string(),
@@ -17,18 +35,38 @@ fn literal(value: ValueRef<'_>) -> String {
         .into(),
         ValueRef::Real(f) => format!("{f:e}"),
         ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
-            // Hex keeps embedded NULs and invalid UTF-8 out of the SQL/JSON transport.
-            let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-            if matches!(value, ValueRef::Text(_)) {
-                format!("CAST(X'{hex}' AS TEXT)")
-            } else {
-                format!("X'{hex}'")
+            let text = matches!(value, ValueRef::Text(_));
+            if text
+                && !bytes.contains(&0)
+                && let Ok(s) = std::str::from_utf8(bytes)
+            {
+                params.push(s.to_owned());
+                return "?".into();
             }
+            // Bind binary data as a string, avoiding a JSON array per byte.
+            use std::fmt::Write;
+            let mut hex = String::with_capacity(bytes.len() * 2);
+            for b in bytes {
+                let _ = write!(hex, "{b:02x}");
+            }
+            params.push(hex);
+            if text {
+                "CAST(unhex(?) AS TEXT)"
+            } else {
+                "unhex(?)"
+            }
+            .into()
         }
     }
 }
 
-fn rows(db: &Connection, name: &str, statements: &mut Vec<String>) -> Result<()> {
+async fn rows(
+    db: &Connection,
+    name: &str,
+    statements: &mut Vec<Statement>,
+    atomic: bool,
+    send: &mut impl AsyncFnMut(&[Statement]) -> Result<()>,
+) -> Result<()> {
     let table = identifier(name);
     let mut fields = db
         .prepare("SELECT name FROM pragma_table_xinfo(?) WHERE hidden=0 ORDER BY cid")?
@@ -53,14 +91,27 @@ fn rows(db: &Connection, name: &str, statements: &mut Vec<String>) -> Result<()>
         .join(",");
     let mut query = db.prepare(&format!("SELECT {columns} FROM {table}"))?;
     let mut rows = query.query([])?;
+    let mut size = statements
+        .iter()
+        .flat_map(|s| &s.params)
+        .map(String::len)
+        .sum::<usize>();
     while let Some(row) = rows.next()? {
+        let mut params = vec![];
         let values = (0..fields.len())
-            .map(|i| row.get_ref(i).map(literal))
+            .map(|i| row.get_ref(i).map(|v| value_sql(v, &mut params)))
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        statements.push(format!(
+        let sql = format!(
             "INSERT INTO {table} ({columns}) VALUES ({})",
             values.join(",")
-        ));
+        );
+        size += sql.len() + params.iter().map(String::len).sum::<usize>();
+        statements.push(Statement { sql, params });
+        if !atomic && (statements.len() >= 500 || size >= 1024 * 1024) {
+            send(statements).await?;
+            statements.clear();
+            size = 0;
+        }
     }
     Ok(())
 }
@@ -68,7 +119,11 @@ fn rows(db: &Connection, name: &str, statements: &mut Vec<String>) -> Result<()>
 pub(super) fn check_schema(db: &Connection) -> Result<()> {
     let table = db
         .query_row(
-            "SELECT name FROM pragma_table_list WHERE schema='main' AND type='virtual' LIMIT 1",
+            // Only standalone full-text indexes keep their own source rows. An
+            // external-content or contentless index cannot be copied this way.
+            "SELECT v.name FROM pragma_table_list v WHERE v.schema='main' AND v.type='virtual'
+             AND NOT EXISTS (SELECT 1 FROM pragma_table_list s WHERE s.schema='main'
+                 AND s.type='shadow' AND s.name=v.name||'_content') LIMIT 1",
             [],
             |row| row.get::<_, String>(0),
         )
@@ -79,14 +134,34 @@ pub(super) fn check_schema(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn dump(db: &Connection) -> Result<Vec<String>> {
+pub(super) async fn import(
+    db: &Connection,
+    mut send: impl AsyncFnMut(&[Statement]) -> Result<()>,
+) -> Result<()> {
+    // Deferred foreign keys (including cycles) must share one D1 transaction.
+    let atomic: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema t, pragma_foreign_key_list(t.name)
+         WHERE t.type='table')",
+        [],
+        |row| row.get(0),
+    )?;
+    let mut statements = vec![];
+    if atomic {
+        statements.push(Statement::plain("PRAGMA defer_foreign_keys=ON".into()));
+    }
     // All tables precede their rows. Recreate triggers afterwards so importing
     // an existing row never replays application side effects.
-    let mut statements = vec!["PRAGMA defer_foreign_keys=ON".into()];
     let mut tables = vec![];
     let mut rest = vec![];
     let mut sequence = false;
-    let mut schema=db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND tbl_name NOT GLOB '_cf_*' AND tbl_name NOT GLOB '_litestream_*' ORDER BY rowid")?;
+    let mut autoincrement = false;
+    let mut schema = db.prepare(
+        "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL
+         AND tbl_name NOT IN ('_cf_KV','_cf_METADATA','_cf_ALARM','_cf_WAKE','_cf_FACETS',
+                              '_litestream_seq','_litestream_lock')
+         AND tbl_name NOT IN (SELECT name FROM pragma_table_list WHERE schema='main' AND type='shadow')
+         ORDER BY rowid",
+    )?;
     let mut entries = schema.query([])?;
     while let Some(row) = entries.next()? {
         let kind: String = row.get(0)?;
@@ -97,35 +172,47 @@ pub(super) fn dump(db: &Connection) -> Result<Vec<String>> {
             continue;
         }
         if kind == "table" {
-            statements.push(sql);
+            autoincrement |= sql.to_ascii_uppercase().contains("AUTOINCREMENT");
+            statements.push(Statement::plain(sql));
             tables.push(name);
         } else {
-            rest.push(sql)
+            rest.push(Statement::plain(sql))
         }
     }
     for table in &tables {
-        rows(db, table, &mut statements)?
+        rows(db, table, &mut statements, atomic, &mut send).await?
     }
-    if sequence
-        && statements
-            .iter()
-            .any(|q| q.to_ascii_uppercase().contains("AUTOINCREMENT"))
-    {
-        statements.push("DELETE FROM sqlite_sequence".into());
-        rows(db, "sqlite_sequence", &mut statements)?;
+    if sequence && autoincrement {
+        statements.push(Statement::plain("DELETE FROM sqlite_sequence".into()));
+        rows(db, "sqlite_sequence", &mut statements, atomic, &mut send).await?;
     }
     statements.extend(rest);
-    Ok(statements)
+    if !statements.is_empty() {
+        send(&statements).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn apply(dest: &mut Connection, batch: &[Statement]) -> Result<()> {
+        let tx = dest.transaction()?;
+        for statement in batch {
+            tx.execute(
+                &statement.sql,
+                rusqlite::params_from_iter(&statement.params),
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     #[test]
-    fn rejects_virtual_tables_before_import() -> Result<()> {
+    fn rejects_contentless_indexes_before_import() -> Result<()> {
         let db = Connection::open_in_memory()?;
-        db.execute_batch("CREATE VIRTUAL TABLE search USING fts5(body)")?;
+        db.execute_batch("CREATE VIRTUAL TABLE search USING fts5(body, content='')")?;
         assert_eq!(
             check_schema(&db)
                 .err()
@@ -136,8 +223,50 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn restores_user_schema_data_and_counters_without_replaying_triggers() -> Result<()> {
+    #[tokio::test]
+    async fn batches_independent_rows_but_keeps_deferred_foreign_keys_together() -> Result<()> {
+        let source = Connection::open_in_memory()?;
+        source.execute_batch(
+            "
+            CREATE TABLE items(id INTEGER PRIMARY KEY);
+            WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<600)
+            INSERT INTO items SELECT i FROM n;
+        ",
+        )?;
+        let mut batches = 0;
+        import(&source, async |batch| {
+            assert!(batch.len() <= 500);
+            batches += 1;
+            Ok(())
+        })
+        .await?;
+        assert_eq!(batches, 2);
+
+        source.execute_batch(
+            "
+            CREATE TABLE child(parent_id INTEGER REFERENCES parent(id));
+            CREATE TABLE parent(id INTEGER PRIMARY KEY);
+            INSERT INTO parent VALUES (1);
+            INSERT INTO child VALUES (1);
+        ",
+        )?;
+        let mut dest = Connection::open_in_memory()?;
+        dest.execute_batch("PRAGMA foreign_keys=ON")?;
+        import(&source, async |batch| {
+            assert!(batch.len() > 600);
+            apply(&mut dest, batch)
+        })
+        .await?;
+        assert_eq!(
+            dest.query_row("SELECT parent_id FROM child", [], |row| row
+                .get::<_, i64>(0))?,
+            1
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn restores_user_schema_data_and_counters_without_replaying_triggers() -> Result<()> {
         let source = Connection::open_in_memory()?;
         source.execute_batch(r#"
             CREATE TABLE _cf_KV(k TEXT, v BLOB);
@@ -153,11 +282,7 @@ mod tests {
             INSERT INTO numbers VALUES (9223372036854775807,0.125);
         "#)?;
         let mut dest = Connection::open_in_memory()?;
-        let tx = dest.transaction()?;
-        for statement in dump(&source)? {
-            tx.execute_batch(&statement)?;
-        }
-        tx.commit()?;
+        import(&source, async |batch| apply(&mut dest, batch)).await?;
         let data: String =
             dest.query_row(r#"SELECT hex(data)||hex(label) FROM "a""b""#, [], |row| {
                 row.get(0)
