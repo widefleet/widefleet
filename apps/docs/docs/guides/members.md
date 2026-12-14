@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
 description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -114,6 +114,13 @@ create organizations for addresses on that domain.
 widefleet settings add-join-domain example.com
 widefleet settings restrict-organization-creation true
 ```
+
+## Add your organization logo
+
+Owners and Admins choose **Upload** under **Logo** in **Settings** → **General**.
+The logo appears in the organization menu and on the organization list after
+sign-in, so members recognize their organization at a glance. Choose **Change**
+to replace it or **Remove** to show the organization's first letter again.
 
 ## Activate company SSO
 
