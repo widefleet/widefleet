@@ -184,8 +184,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
             { type: "kv_namespace", name: "KV", id: "workflow-test" },
           ],
           assets: { binding: "ASSETS", upload_session: crypto.randomUUID() },
-          crons: [],
-          queue_consumers: [],
         },
         modules: [
           { name: "app.js", type: "esm", sha256: hash, size: Buffer.byteLength(applicationSource) },
@@ -287,7 +285,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
             PLATFORM_SECRET: "synthetic-host-only",
             WIDEFLEET_CONTROL_TOKEN: authToken,
             WIDEFLEET_MANAGEMENT_HTTP: "true",
-            WIDEFLEET_CONFIGURATION: '{"crons":{},"queues":{}}',
           },
           worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
           r2_buckets: [

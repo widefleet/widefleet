@@ -112,7 +112,9 @@ pub enum Binding {
         name: String,
         id: String,
     },
-    Queue {
+    // Retained Workflow versions and deletion history can predate queue removal.
+    #[serde(rename = "queue")]
+    LegacyQueue {
         name: String,
         queue: String,
     },
@@ -129,26 +131,10 @@ impl Binding {
             | Self::Workflow { name, .. }
             | Self::D1 { name, .. }
             | Self::KvNamespace { name, .. }
-            | Self::Queue { name, .. }
+            | Self::LegacyQueue { name, .. }
             | Self::R2Bucket { name, .. } => name,
         }
     }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueueConsumer {
-    pub queue: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_batch_size: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_batch_timeout: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_retries: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub retry_delay: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dead_letter_queue: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -181,10 +167,6 @@ pub struct WorkerMetadata {
     pub network: Option<NetworkDeclaration>,
     #[serde(flatten)]
     pub worker: WorkerConfiguration,
-    #[serde(default)]
-    pub crons: Vec<String>,
-    #[serde(default)]
-    pub queue_consumers: Vec<QueueConsumer>,
     /// Wrangler's `secrets.required`: app secrets each deployment of this
     /// version requires.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

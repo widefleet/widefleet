@@ -75,9 +75,8 @@ const prepareWorkerBindings = (
 
     const name = input.nativeBindings[binding.name];
 
-    if (!name || (!environment[name] && !dynamicStorage(environment, name, binding.type)))
+    if (!name || (!environment[name] && !dynamicStorage(environment, name)))
       throw new Error("Worker resource is not installed");
-    const options = { props: { name } };
 
     switch (binding.type) {
       case "d1":
@@ -103,9 +102,6 @@ const prepareWorkerBindings = (
             props: { name, binding: binding.name, identity: input.identity },
           }),
         );
-        break;
-      case "queue":
-        bindings.set(`WIDEFLEET_QUEUE_${binding.name}`, context.exports.Producer(options));
         break;
     }
   }

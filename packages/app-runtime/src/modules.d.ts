@@ -1,8 +1,3 @@
-declare module "widefleet:app" {
-  const app: ExportedHandler<Cloudflare.Env, import("./types.ts").Json | ArrayBuffer>;
-  export default app;
-}
-
 declare namespace Cloudflare {
   interface GlobalProps {
     mainModule: typeof import("./loader.ts");

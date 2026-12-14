@@ -550,7 +550,6 @@ export default { async fetch(request, env, ctx) {
             WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
             WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
             WIDEFLEET_MCP_HOSTNAMES: JSON.stringify({ "widefleet-mcp.example.org": "widefleet" }),
-            WIDEFLEET_CONFIGURATION: '{"crons":{},"queues":{}}',
             POSTHOG_PROJECT_TOKEN: "phc_synthetic_fixture",
             POSTHOG_SCOPE: "fixture",
           },

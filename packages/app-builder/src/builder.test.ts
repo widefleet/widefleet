@@ -378,7 +378,6 @@ const project = {
   "compatibility_flags": ["nodejs_compat"],
   "vars": { "GREETING": "hi", "PATTERN": "[,}]" },
   "d1_databases": [{ "binding": "DB", "database_name": "accounts" }],
-  "triggers": { "crons": ["0 * * * *"] },
 }
 `,
   "package.json": JSON.stringify({ name: "fixture", private: true, dependencies, devDependencies }),
@@ -517,8 +516,6 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       ],
       web: true,
       entrypoints: ["default"],
-      crons: ["0 * * * *"],
-      queue_consumers: [],
     });
     expect(result.metadata.debug?.build_id).toMatch(/^[0-9a-f]{64}$/);
     // As the CLI names maps: by digest, so the build ID covers the map.
@@ -864,19 +861,25 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     expect(entry.status).toBe(422);
     expect(await failure(entry)).toBe("The Worker entry src/app.ts is missing");
 
-    const unknown = await post("/bundle", {
-      files: {
-        ...project,
-        "wrangler.jsonc": JSON.stringify({
-          main: "src/app.ts",
-          compatibility_date: "2026-10-01",
-          network: { backend: ["https://api.example.test"] },
-        }),
-      },
-    });
+    for (const [key, value] of Object.entries({
+      network: { backend: ["https://api.example.test"] },
+      triggers: { crons: ["* * * * *"] },
+      queues: { producers: [{ binding: "JOBS", queue: "jobs" }] },
+    })) {
+      const unknown = await post("/bundle", {
+        files: {
+          ...project,
+          "wrangler.jsonc": JSON.stringify({
+            main: "src/app.ts",
+            compatibility_date: "2026-10-01",
+            [key]: value,
+          }),
+        },
+      });
 
-    expect(unknown.status).toBe(422);
-    expect(await failure(unknown)).toContain("network");
+      expect(unknown.status).toBe(422);
+      expect(await failure(unknown)).toContain(key);
+    }
   });
 
   it("adds the network origins widefleet.jsonc declares, as widefleet deploy does", async () => {

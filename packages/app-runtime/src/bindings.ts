@@ -20,19 +20,16 @@ import type {
   DatabaseRequest,
   KeyValue,
   KeyValueOperation,
-  Producer,
   StatementInput,
 } from "./storage.ts";
 import { objectListing, objectMetadata, type ObjectOperation } from "./object-protocol.ts";
 
-const binding = <T extends Database | KeyValue | Producer | WorkflowBinding>(name: string) => {
+const binding = <T extends Database | KeyValue | WorkflowBinding>(name: string) => {
   // SAFETY: These service bindings are created by the trusted loader, from the same manifest.
   return (env as Record<string, T>)[name];
 };
 
-const requireBinding = <T extends Database | KeyValue | Producer | WorkflowBinding>(
-  name: string,
-) => {
+const requireBinding = <T extends Database | KeyValue | WorkflowBinding>(name: string) => {
   const service = binding<T>(name);
 
   if (!service) throw new Error("Binding is not initialized");
@@ -540,20 +537,6 @@ for (const descriptor of config.metadata.bindings) {
       break;
     case "kv_namespace":
       facade = new KeyValueFacade(`WIDEFLEET_KV_${descriptor.name}`);
-      break;
-    case "queue":
-      facade = {
-        send: (body: Parameters<Producer["send"]>[0], options?: QueueSendOptions) =>
-          requireBinding<Producer>(`WIDEFLEET_QUEUE_${descriptor.name}`).send(body, options),
-        sendBatch: (
-          messages: Parameters<Producer["sendBatch"]>[0],
-          options?: QueueSendBatchOptions,
-        ) =>
-          requireBinding<Producer>(`WIDEFLEET_QUEUE_${descriptor.name}`).sendBatch(
-            [...messages],
-            options,
-          ),
-      };
       break;
     case "plain_text":
       continue;

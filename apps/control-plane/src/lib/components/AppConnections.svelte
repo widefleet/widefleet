@@ -48,7 +48,6 @@
     d1: "Database",
     r2_bucket: "Object storage",
     kv_namespace: "Key-value storage",
-    queue: "Queue",
     workflow: "Workflow",
     assets: "Static assets",
   } satisfies Record<z.infer<typeof appResource>["type"], string>;

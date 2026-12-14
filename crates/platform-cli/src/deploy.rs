@@ -4,8 +4,8 @@ use platform_core::{
     Error, FailureReason, Result, asset_hash,
     http::{Api, json},
     model::{
-        App, Asset, AssetManifest, Binding, DebugMetadata, Deployment, ModuleType, QueueConsumer,
-        UploadSession, WorkerAssets, WorkerMetadata,
+        App, Asset, AssetManifest, Binding, DebugMetadata, Deployment, ModuleType, UploadSession,
+        WorkerAssets, WorkerMetadata,
     },
 };
 use reqwest::Method;
@@ -29,10 +29,6 @@ struct Configuration {
     #[serde(flatten)]
     worker: crate::worker::Configuration,
     assets: Option<Assets>,
-    #[serde(default)]
-    triggers: Triggers,
-    #[serde(default)]
-    queues: Queues,
     #[serde(default)]
     workflows: Vec<Workflow>,
     #[serde(rename = "no_bundle")]
@@ -83,29 +79,6 @@ fn workflow_binding(workflow: Workflow) -> Binding {
             Some(Schedules::Many(schedules)) => schedules,
         },
     }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Triggers {
-    #[serde(default)]
-    crons: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Producer {
-    binding: String,
-    queue: String,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Queues {
-    #[serde(default)]
-    producers: Vec<Producer>,
-    #[serde(default)]
-    consumers: Vec<QueueConsumer>,
 }
 
 struct AssetFiles {
@@ -613,24 +586,12 @@ async fn publish(
         },
     );
     let bindings = &mut worker_metadata.bindings;
-    bindings.extend(
-        configuration
-            .queues
-            .producers
-            .into_iter()
-            .map(|producer| Binding::Queue {
-                name: producer.binding,
-                queue: producer.queue,
-            }),
-    );
     bindings.extend(configuration.workflows.into_iter().map(workflow_binding));
     let metadata = WorkerMetadata {
         web: Some(web),
         entrypoints,
         source: saved,
         network: declaration(project)?.network,
-        crons: configuration.triggers.crons,
-        queue_consumers: configuration.queues.consumers,
         required_secrets: configuration.secrets.required,
         worker: worker_metadata,
         assets: WorkerAssets {
@@ -699,13 +660,6 @@ fn check_required_secrets(configuration: &Configuration) -> Result<()> {
         .keys()
         .map(String::as_str)
         .chain(worker.binding_names())
-        .chain(
-            configuration
-                .queues
-                .producers
-                .iter()
-                .map(|producer| producer.binding.as_str()),
-        )
         .chain(
             configuration
                 .workflows
@@ -1074,6 +1028,17 @@ mod tests {
         std::fs::write(root.join("widefleet.jsonc"), r#"{"networks":{}}"#)?;
         assert!(declaration(root).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn retired_app_events_are_not_silently_ignored() {
+        for (key, declaration) in [
+            ("triggers", value!({"crons": ["* * * * *"]})),
+            ("queues", value!({"consumers": [{"queue": "jobs"}]})),
+        ] {
+            let config = value!({"main": "worker.ts", "compatibility_date": "2026-10-01", (key): declaration});
+            assert!(serde_json::from_value::<Configuration>(config).is_err());
+        }
     }
 
     #[test]

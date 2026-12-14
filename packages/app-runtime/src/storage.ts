@@ -233,15 +233,3 @@ export class KeyValue extends WorkerEntrypoint<
     );
   }
 }
-
-export class Producer extends WorkerEntrypoint<ParentEnvironment, BindingProperties> {
-  send(body: Json | ArrayBuffer, options?: QueueSendOptions) {
-    return nativeBinding(this.env, this.ctx.props.name, "queue").send(body, options);
-  }
-  sendBatch(
-    messages: Iterable<MessageSendRequest<Json | ArrayBuffer>>,
-    options?: QueueSendBatchOptions,
-  ) {
-    return nativeBinding(this.env, this.ctx.props.name, "queue").sendBatch(messages, options);
-  }
-}

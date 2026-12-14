@@ -4,7 +4,6 @@ import { executionLimits, executionOptions } from "./execution-limits.ts";
 const profiles = {
   http: { cpuMs: 100, subRequests: 50 },
   service: { cpuMs: 250, subRequests: 50 },
-  cron: { cpuMs: 1000, subRequests: 200 },
   workflow: { cpuMs: 5000, subRequests: 500 },
   readiness: { cpuMs: 100, subRequests: 10 },
 };
@@ -18,7 +17,6 @@ describe("Dynamic Worker execution policy", () => {
     const configuration = JSON.stringify(profiles);
     expect(executionOptions(configuration, "readiness")).toEqual({ limits: profiles.readiness });
     expect(executionOptions(configuration, "http")).toEqual({ limits: profiles.http });
-    expect(executionOptions(configuration, "cron")).toEqual({ limits: profiles.cron });
     expect(executionOptions(configuration, "workflow")).toEqual({ limits: profiles.workflow });
     expect(executionOptions(configuration, "service")).toEqual({ limits: profiles.service });
 
@@ -35,7 +33,7 @@ describe("Dynamic Worker execution policy", () => {
       "null",
       "{}",
       JSON.stringify({ http: profiles.http }),
-      JSON.stringify({ ...profiles, queue: profiles.cron }),
+      JSON.stringify({ ...profiles, unknown: profiles.http }),
       JSON.stringify({ ...profiles, http: { cpuMs: 0, subRequests: 1 } }),
       JSON.stringify({ ...profiles, http: { cpuMs: -1, subRequests: 1 } }),
       JSON.stringify({ ...profiles, http: { cpuMs: 1.5, subRequests: 1 } }),

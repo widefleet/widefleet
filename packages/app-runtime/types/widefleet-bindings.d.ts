@@ -150,7 +150,7 @@ declare global {
 
   /**
    * `this.ctx.props` of the app's WorkerEntrypoint classes and handlers. `caller` is null
-   * without a person, such as in scheduled and queue events. `callerApp` is the app whose
+   * without a person, such as in scheduled Workflows. `callerApp` is the app whose
    * binding made the call, and null for page requests, MCP calls and background events.
    * `input` is set when Widefleet calls a method again with the answers to the questions it
    * returned, together with its `requestState`.

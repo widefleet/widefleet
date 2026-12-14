@@ -102,9 +102,7 @@ pub fn configuration(
         ));
     }
     let mut config = json!({
-        "vars": { "WIDEFLEET_CONTROL_TOKEN": token, "WIDEFLEET_SECRETS_KEYS": secrets_keys, "WIDEFLEET_MANAGEMENT_HTTP": "true", "WIDEFLEET_CONFIGURATION": "{\"crons\":{},\"queues\":{}}" },
-        "triggers": { "crons": [] },
-        "queues": { "producers": [], "consumers": [] },
+        "vars": { "WIDEFLEET_CONTROL_TOKEN": token, "WIDEFLEET_SECRETS_KEYS": secrets_keys, "WIDEFLEET_MANAGEMENT_HTTP": "true" },
         "r2_buckets": [{ "binding": "WIDEFLEET_PACKAGES", "bucket_name": "widefleet-packages" }],
         "kv_namespaces": [
             { "binding": "AUTH_CONFIG", "id": "widefleet-auth" },

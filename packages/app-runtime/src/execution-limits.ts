@@ -8,7 +8,6 @@ const resources = z.strictObject({
 export const executionLimits = z.strictObject({
   http: resources,
   service: resources,
-  cron: resources,
   workflow: resources,
   readiness: resources,
 });
@@ -20,6 +19,6 @@ export const executionOptions = (
   if (configuration === undefined) return undefined;
 
   // Select on every invocation: loader caches must not retain an older policy,
-  // and HTTP, cron and readiness can share the same cached Worker.
+  // and HTTP and readiness can share the same cached Worker.
   return { limits: executionLimits.parse(JSON.parse(configuration))[profile] };
 };
