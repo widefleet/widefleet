@@ -37,6 +37,8 @@ docker run --rm --platform linux/amd64 --user "$user" \
     RUSTUP_TOOLCHAIN=$(rustup default | cut -d " " -f 1)
     export RUSTUP_TOOLCHAIN
     cd /source
+    # A restored main build can be newer than the checkout. Reuse only dependencies.
+    cargo clean --locked --release --workspace
     cargo build --locked --release "$@"
   ' bash "${cargo_packages[@]}"
 for executable in "${executables[@]}"; do
