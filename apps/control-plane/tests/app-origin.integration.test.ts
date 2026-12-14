@@ -38,7 +38,7 @@ it.each([443, 25453])("includes the configured HTTPS port %s in native app jobs"
       port,
     );
 
-    expect((await service.claim(agentId, true)).unwrap()).toMatchObject({
+    expect((await service.claim(agentId, 2)).unwrap()).toMatchObject({
       appId: entry.appId,
       hostname: entry.hostname,
       origin: `https://${entry.hostname}${port === 443 ? "" : `:${port}`}`,

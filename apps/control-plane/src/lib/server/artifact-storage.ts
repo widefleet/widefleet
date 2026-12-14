@@ -27,6 +27,11 @@ export const createArtifactStorage = (store: ObjectStorage) => ({
       try: () => store.exists(key),
       catch: (cause) => new StorageUnavailable({ message: "Artifact lookup failed", cause }),
     }),
+  remove: (keys: string[]) =>
+    Result.tryPromise({
+      try: () => store.remove(keys),
+      catch: (cause) => new StorageUnavailable({ message: "Artifact cleanup failed", cause }),
+    }),
   assetInventory: (appId: string) =>
     Result.tryPromise({
       try: async () => {

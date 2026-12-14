@@ -50,7 +50,7 @@ export const permittedAppSkills = async (
   if (
     !route ||
     route.organizationId !== claims.mcp.organizationId ||
-    !hasAppAccess(route.access.groups, claims.mcp.identity.groups)
+    !hasAppAccess(route.access, claims.mcp.identity)
   )
     return null;
 
@@ -134,8 +134,7 @@ export const mcpSkills = (
       hostnames: Object.entries(index.services)
         .filter(
           ([, service]) =>
-            service.skills.length &&
-            hasAppAccess(service.access.groups, claims.mcp.identity.groups),
+            service.skills.length && hasAppAccess(service.access, claims.mcp.identity),
         )
         .map(([hostname]) => hostname)
         .toSorted((left, right) => left.localeCompare(right, "en")),

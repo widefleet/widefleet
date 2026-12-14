@@ -240,11 +240,12 @@ describe("Google Workspace directory", () => {
 
     // A pasted address is read as the group's own address.
     expect(
-      (await directory.groups.named(organizationId, "Finance@example.test")).unwrap()?.id,
+      (await directory.groups.lookup(organizationId, { ids: ["Finance@example.test"] })).unwrap()
+        .groups[0]?.id,
     ).toBe("finance@example.test");
-    expect((await directory.groups.named(organizationId, "missing@example.test")).unwrap()).toBe(
-      null,
-    );
+    expect(
+      (await directory.groups.lookup(organizationId, { ids: ["missing@example.test"] })).unwrap(),
+    ).toEqual({ groups: [] });
   });
 
   it("lists the direct people of the customer's group, active accounts of the customer only", async () => {

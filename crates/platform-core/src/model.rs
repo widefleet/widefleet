@@ -262,6 +262,15 @@ impl Job {
 pub struct AppAccessSnapshot {
     pub revision: u64,
     pub groups: Vec<String>,
+    /// People the rule admits by their sign-in identity, besides members of its groups.
+    #[serde(default)]
+    pub people: Vec<AppAccessPerson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct AppAccessPerson {
+    pub issuer: String,
+    pub subject: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

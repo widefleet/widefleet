@@ -930,6 +930,22 @@ export default { async fetch(request, env, ctx) {
       expect(browserRefused.isError).toBe(true);
       expect(browserRefused.content[0]?.text).toContain("You do not have access to this app.");
 
+      // A person the rule names may use the app without membership in its groups.
+      await request("/mcp-setup", {
+        hostname: `${targetId}.apps.example.test`,
+        appId: targetId,
+        access: { ...access, people: [{ issuer: identityIssuer, subject: "bob" }] },
+      });
+
+      const admitted = await rpc(
+        "browser_login",
+        { url: `https://${targetId}.apps.example.test/` },
+        await issue("bob"),
+      );
+
+      expect(admitted.isError, admitted.content[0]?.text).toBeFalsy();
+      await setup();
+
       const foreign = await rpc("browser_login", { url: "https://unknown.apps.example.test/" });
       expect(foreign.isError).toBe(true);
 

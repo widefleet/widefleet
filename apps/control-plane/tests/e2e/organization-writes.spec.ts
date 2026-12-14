@@ -414,13 +414,13 @@ test(`preserves multiline secrets and offers failed disconnection retries`, asyn
   }
 });
 
-test(`chooses app access groups by name and shows who is in them`, async ({ browser }) => {
+test(`chooses the people and groups who may use an app by name`, async ({ browser }) => {
   const { person, alpha, context } = await organizationSession(browser);
 
   try {
     const people = new Map<string, string>();
 
-    for (const name of ["Anna Schmidt", "Ben Krause", "Clara Vogt", "Dana Meyer"]) {
+    for (const name of ["Anna Schmidt", "Ben Krause", "Clara Vogt", "Dana Meyer", "Fiona Weber"]) {
       const user = environment.users.createUser({
         name,
         email: `${name.split(" ")[0]?.toLowerCase()}-${crypto.randomUUID()}@example.test`,
@@ -506,20 +506,46 @@ test(`chooses app access groups by name and shows who is in them`, async ({ brow
           .where(eq(apps.id, id))
       )[0]?.groups;
 
+    const allowedPeople = async () =>
+      (
+        await environment.database.db
+          .select({ people: apps.accessPeople })
+          .from(apps)
+          .where(eq(apps.id, id))
+      )[0]?.people;
+
     const page = await context.newPage();
     await page.goto(`/${alpha}/apps/${id}/access`);
     await page.waitForLoadState("networkidle");
     await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
 
-    await page.getByRole("combobox", { name: "Add a group" }).fill("Field");
+    const picker = page.getByRole("combobox", { name: "Add a person or group" });
+    await picker.fill("Field");
     const option = page.getByRole("option", { name: /^Field service/ });
     await expect(option).toContainText("Anna Schmidt, Ben Krause and more");
     await expect(page.getByRole("option", { name: /^Field dispatch/ })).toContainText("Dana Meyer");
     await option.click();
 
-    const rows = page.getByRole("list", { name: "Allowed groups" });
+    const rows = page.getByRole("list", { name: "Allowed people and groups" });
     await expect(rows.getByText("Field service", { exact: true })).toBeVisible();
     await expect.poll(allowed).toEqual([service]);
+
+    // People are found in the same search as groups and allowed besides them.
+    await picker.fill("Fi");
+    const fiona = page.getByRole("option", { name: /Fiona Weber/ });
+    await expect(fiona).toBeVisible();
+    await expect(page.getByRole("option", { name: /^Field dispatch/ })).toBeVisible();
+    await fiona.click();
+    await expect(rows.getByText("Fiona Weber", { exact: true })).toBeVisible();
+    await expect.poll(allowedPeople).toEqual([
+      {
+        issuer: `${environment.configuration.PLATFORM_URL}/api/auth`,
+        subject: people.get("Fiona Weber"),
+      },
+    ]);
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(rows.getByText("Fiona Weber", { exact: true })).toBeVisible();
 
     // The members are listed in full on request.
     await rows.getByRole("button", { name: /^Anna Schmidt, Ben Krause and more/ }).click();
@@ -528,7 +554,7 @@ test(`chooses app access groups by name and shows who is in them`, async ({ brow
     ).toHaveText([/Anna Schmidt/, /Ben Krause/, /Clara Vogt/]);
 
     // A large team's members are read a page at a time.
-    await page.getByRole("combobox", { name: "Add a group" }).fill("Night");
+    await picker.fill("Night");
     await page.getByRole("option", { name: /^Night shift/ }).click();
     await expect.poll(allowed).toEqual([service, night].sort());
     await rows.getByRole("button", { name: /^Anna Schmidt, Ben Krause and more/ }).click();
@@ -544,10 +570,11 @@ test(`chooses app access groups by name and shows who is in them`, async ({ brow
     await expect(workers.nth(25)).toContainText("Worker 26");
     await expect(workers.nth(29)).toContainText("Worker 30");
 
-    for (const name of ["Field service", "Night shift"])
+    for (const name of ["Fiona Weber", "Field service", "Night shift"])
       await page.getByRole("button", { name: `Remove ${name}` }).click();
     await expect(page.getByText("All signed-in users", { exact: true })).toBeVisible();
     await expect.poll(allowed).toEqual([]);
+    await expect.poll(allowedPeople).toEqual([]);
   } finally {
     await context.close();
   }
@@ -855,6 +882,108 @@ test("keeps an open tab on its organization after another tab switches", async (
     } finally {
       await anonymous.close();
     }
+  } finally {
+    await context.close();
+  }
+});
+
+test("shows an uploaded organization logo in the organization menu", async ({ browser }) => {
+  const { alpha, context } = await organizationSession(browser);
+
+  try {
+    const page = await context.newPage();
+    await page.goto(`/${alpha}/settings/general`);
+    await page.waitForLoadState("networkidle");
+    const trigger = page.getByRole("link", { name: "Choose organization: Alpha" });
+    await expect(trigger.locator("img")).toHaveCount(0);
+
+    // A wide SVG becomes a square raster image before it leaves the browser.
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "logo.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#c8102e"/></svg>',
+      ),
+    });
+    await expect(trigger.locator("img")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Change logo" })).toBeVisible();
+
+    const storedLogo = async () => {
+      const [record] = await environment.database.db
+        .select({ logo: organization.logo })
+        .from(organization)
+        .where(eq(organization.id, alpha));
+
+      return record?.logo ?? null;
+    };
+
+    // The new logo shows before the server confirms it.
+    await expect
+      .poll(storedLogo)
+      .toMatch(new RegExp(`^/organizations/${alpha}/logo\\?v=[0-9a-f]{16}$`));
+    const stored = { logo: await storedLogo() };
+    const logo = await context.request.get(stored?.logo ?? "");
+    expect(logo.headers()["content-type"]).toBe("image/png");
+
+    const unchanged = await context.request.get(stored?.logo ?? "", {
+      headers: { "if-none-match": logo.headers()["etag"] ?? "" },
+    });
+
+    expect(unchanged.status()).toBe(304);
+
+    // The logo shows after a reload and in the menu entry of every organization it belongs to.
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(trigger.locator("img")).toHaveAttribute("src", stored?.logo ?? "");
+    await trigger.click();
+    await expect(page.getByRole("menuitem", { name: /Alpha/ }).locator("img")).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /Beta/ }).locator("img")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // The organization chooser shows it too.
+    await page.goto("/organizations");
+    await expect(
+      page.getByRole("link", { name: /Alpha/ }).locator(`img[src="${stored?.logo ?? ""}"]`),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: /Beta/ }).locator("img")).toHaveCount(0);
+    await page.goBack();
+    await page.waitForLoadState("networkidle");
+
+    // Only members read it.
+    const outsider = environment.users.createUser({
+      name: "Outsider",
+      email: `outsider-${crypto.randomUUID()}@example.test`,
+    });
+
+    await environment.users.saveUser(outsider);
+    const outsiderLogin = await environment.users.login({ userId: outsider.id });
+
+    const denied = await fetch(`${environment.configuration.PLATFORM_URL}${stored?.logo ?? ""}`, {
+      headers: {
+        cookie: outsiderLogin.cookies.map(({ name, value }) => `${name}=${value}`).join("; "),
+      },
+    });
+
+    expect(denied.status).toBe(404);
+
+    await page.getByRole("button", { name: "Remove logo" }).click();
+    await expect(trigger.locator("img")).toHaveCount(0);
+    await expect(trigger.getByText("A", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Upload logo" })).toBeVisible();
+    await expect.poll(storedLogo).toBeNull();
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(trigger.locator("img")).toHaveCount(0);
+    expect((await context.request.get(stored?.logo ?? "")).status()).toBe(404);
+
+    const remaining = await storage.send(
+      new ListObjectsV2Command({
+        Bucket: environment.environment.S3_BUCKET,
+        Prefix: `organizations/${alpha}/logo/`,
+      }),
+    );
+
+    expect(remaining.KeyCount).toBe(0);
   } finally {
     await context.close();
   }

@@ -31,7 +31,8 @@ export interface AppUserActivity {
 }
 
 interface Apps {
-  resolve: (hostname: string) => Promise<z.infer<typeof appAccessSnapshot> | null>;
+  // Routes published by earlier releases name no people; the proxy reads them as rules.
+  resolve: (hostname: string) => Promise<z.input<typeof appAccessSnapshot> | null>;
   pictures: PictureStorage;
   fetch: (request: Request, caller: z.infer<typeof appCaller>) => Promise<Response>;
   observe?: (activity: AppUserActivity) => void;
@@ -124,6 +125,17 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
     configuration.organizationId,
     issuer(configuration.provider),
   );
+
+  // An app's access rule names people by their identity under this organization's sign-in.
+  const admits = (
+    access: z.infer<typeof appAccessSnapshot>,
+    identity: Pick<z.infer<typeof proxyIdentity>, "id" | "groups">,
+  ) =>
+    hasAppAccess(access, {
+      issuer: issuer(configuration.provider),
+      subject: identity.id,
+      groups: identity.groups,
+    });
 
   const observe = (activity: Omit<AppUserActivity, "issuer">) => {
     try {
@@ -322,7 +334,7 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
         if (!login || !session)
           return response(400, "This sign-in link is invalid, expired or already used.");
 
-        if (!hasAppAccess(access.groups, login.identity.groups))
+        if (!admits(access, login.identity))
           return response(403, "You do not have access to this app.");
         const headers = new Headers();
 
@@ -411,7 +423,7 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
         );
       }
 
-      if (!hasAppAccess(access.groups, user.data.groups))
+      if (!admits(access, user.data))
         return finish(response(403, "You do not have access to this app."));
 
       // Everyone who may use an app sees the pictures of the organization's people.

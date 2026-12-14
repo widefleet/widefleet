@@ -93,7 +93,8 @@ export const createJobService = (
 
       return Result.ok(agent);
     }),
-  claim: (agentId: string, accessRules = false) =>
+  // The app access rule version the agent publishes: 1 for groups, 2 for groups and people.
+  claim: (agentId: string, accessRules = 0) =>
     transact(database, async (transaction) => {
       const [agent] = await transaction
         .select()
@@ -155,11 +156,26 @@ export const createJobService = (
             .for("update")
         : [];
 
-      if (app && app.accessRevision > 0 && !accessRules && candidate.job.kind !== "delete")
+      if (app && app.accessRevision > 0 && accessRules < 1 && candidate.job.kind !== "delete")
         return Result.err(
           new InvalidOperation({
             code: "CONFLICT",
             message: "Upgrade the agent to support app access rules before claiming this job",
+          }),
+        );
+
+      // An agent that reads only groups would publish a rule naming people as open to everyone.
+      if (
+        app &&
+        contract.appAccessPeople.parse(app.accessPeople).length &&
+        accessRules < 2 &&
+        candidate.job.kind !== "delete"
+      )
+        return Result.err(
+          new InvalidOperation({
+            code: "CONFLICT",
+            message:
+              "Upgrade the agent to support people in app access rules before claiming this job",
           }),
         );
 
@@ -180,9 +196,10 @@ export const createJobService = (
       }
 
       const access = app
-        ? contract.appAccessSnapshot.parse({
+        ? contract.publishedAppAccess({
             revision: app.accessRevision,
-            groups: app.accessGroups,
+            groups: contract.appAccessGroups.parse(app.accessGroups),
+            people: contract.appAccessPeople.parse(app.accessPeople),
           })
         : null;
 

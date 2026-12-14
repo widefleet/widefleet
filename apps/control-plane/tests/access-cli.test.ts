@@ -32,6 +32,8 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
   let directory: string;
   let origin: string;
   let groups: string[] = [];
+  const issuer = "https://login.example.test/tenant/v2.0";
+  let people: { issuer: string; subject: string }[] = [];
   let written = false;
   let polls = 0;
   let rejection = 0;
@@ -85,6 +87,11 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
 
         written = true;
         groups = change.data.groups;
+        // The platform names a new person under the organization's app sign-in.
+        people = (change.data.people ?? people).map((person) => ({
+          issuer: person.issuer ?? issuer,
+          subject: person.subject,
+        }));
       } else if (written) polls += 1;
 
       const revision = written ? (superseded && polls > 0 ? 4 : 3) : 2;
@@ -102,6 +109,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
         JSON.stringify(
           contract.appAccessState.parse({
             groups,
+            people,
             revision,
             appliedRevision: state === "active" ? revision : null,
             state,
@@ -116,6 +124,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
                       appId: previewId,
                       hostname: "review.inventory.apps.localhost",
                       groups,
+                      people,
                       revision,
                       appliedRevision: previewState === "active" ? revision : 2,
                       state: previewState,
@@ -138,6 +147,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
   beforeEach(() => {
     requests.length = 0;
     groups = ["original-group"];
+    people = [{ issuer: "https://accounts.example.test", subject: "original-person" }];
     written = false;
     polls = 0;
     rejection = 0;
@@ -204,6 +214,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
     ]);
     expect(JSON.parse(requests[2]?.body ?? "")).toEqual({
       groups: ["finance", "audit"],
+      people: [],
       revision: 2,
     });
     expect(
@@ -213,14 +224,32 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("App access CLI", () => {
 
   it("explicitly removes restrictions without waiting or writing to previews", async () => {
     const result = await cli("set", "--all-authenticated", "--app", app.id, "--no-wait");
-    expect(JSON.parse(result.stdout)).toMatchObject({ groups: [], state: "pending" });
+    expect(JSON.parse(result.stdout)).toMatchObject({ groups: [], people: [], state: "pending" });
     expect(requests.map(({ method }) => method)).toEqual(["GET", "PATCH"]);
-    expect(JSON.parse(requests[1]?.body ?? "")).toEqual({ groups: [], revision: 2 });
+    expect(JSON.parse(requests[1]?.body ?? "")).toEqual({ groups: [], people: [], revision: 2 });
+  });
+
+  it("names people by ID under the organization's current sign-in", async () => {
+    const result = await cli("set", "--person", "original-person", "--person", "new-person");
+
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      groups: [],
+      people: [
+        { issuer, subject: "original-person" },
+        { issuer, subject: "new-person" },
+      ],
+    });
+    expect(JSON.parse(requests[2]?.body ?? "")).toEqual({
+      groups: [],
+      people: [{ subject: "original-person" }, { subject: "new-person" }],
+      revision: 2,
+    });
   });
 
   it.each([
     ["set"],
     ["set", "--group", "finance", "--all-authenticated"],
+    ["set", "--person", "someone", "--all-authenticated"],
     ["set", "--previews", "--group", "finance"],
   ])("rejects ambiguous or separate preview settings: %s", async (...args) => {
     await expect(cli(...args)).rejects.toMatchObject({ code: 2 });
