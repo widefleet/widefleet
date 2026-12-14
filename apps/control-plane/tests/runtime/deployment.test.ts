@@ -2718,7 +2718,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       );
 
       const appUrl = `${environment.configuration.PLATFORM_URL}/widefleet/apps/${app.id}`;
-      const response = await page.goto(appUrl);
+      const response = await page.goto(appUrl, { waitUntil: "networkidle" });
       expect(response?.status()).toBe(200);
       expect(page.url()).toBe(appUrl);
       await page.getByRole("link", { name: "Workflows", exact: true }).click();
@@ -2776,7 +2776,10 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       JSON.stringify({ ...config, workflows: [], d1_databases: [] }),
     );
     await cli("deploy", app.id, "--no-wait");
-    await agent();
+    const removal = await agent();
+    expect(removal.stdout + removal.stderr).not.toContain(
+      "Publishing the shared fleet's native configuration",
+    );
     expect((await appRequest(app.id)).stdout).toBe("new code");
     await writeFile(join(appDirectory, "event.json"), "{}");
     await operation(
