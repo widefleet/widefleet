@@ -982,6 +982,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
       const oversized = await appRequest(first.id, "GET", "/oversize");
       expect(JSON.parse(oversized.stdout)).toEqual({ rejected: true, stored: null });
+
+      for (const { id } of apps) {
+        await request(`/apps/${id}`, "DELETE");
+        await agent();
+      }
+
       expect(await started()).toEqual(before);
     } finally {
       await execute("docker", ["rm", "-f", peer]).catch(() => undefined);
