@@ -290,36 +290,6 @@ async fn send(request: reqwest::RequestBuilder, header: Value) -> Result<()> {
     Ok(())
 }
 
-fn deployment(mut config: Value, manifest: &Value) -> Result<Value> {
-    let mut producers = vec![];
-    // App snapshots already carry the physical storage IDs. Only the private
-    // importer needs static bindings to restore the actual data.
-    for item in manifest["raw_metadata"]["bindings"]
-        .as_array()
-        .ok_or("Missing celld bindings")?
-    {
-        let name = item["name"].as_str().ok_or("Missing binding name")?;
-        match item["type"].as_str() {
-            Some("queue") => producers.push(json!({"binding":name,"queue":item["queue"]})),
-            Some("plain_text") if name == "WIDEFLEET_CONFIGURATION" => {
-                config["vars"][name] = item["text"].clone()
-            }
-            _ => {}
-        }
-    }
-    // celld omits empty lists. Preserve the agent's empty arrays so the first
-    // app deployment doesn't look like a runtime configuration change.
-    if let Some(crons) = manifest.get("crons") {
-        config["triggers"]["crons"] = crons.clone();
-    }
-    config["queues"]["producers"] = json!(producers);
-    if let Some(consumers) = manifest.get("queue_consumers") {
-        config["queues"]["consumers"] = consumers.clone();
-    }
-    workerd::render(&config)?;
-    Ok(config)
-}
-
 // Generate separate bindings for every stored resource, including those
 // currently detached from an app. No app, cron or consumer runs during import.
 fn binding(config: &mut Value, kind: &str, id: &str) -> Result<String> {
@@ -378,7 +348,23 @@ async fn import(
     if manifest["version"] != version || manifest["script_name"] != "widefleet" {
         return Err("The celld manifest does not match the active deployment".into());
     }
-    let config = deployment(config, &manifest)?;
+    // Check serving apps, not the native manifest. celld can retain old producers
+    // and registers a placeholder cron even when no app has a schedule.
+    for key in source.list("r2/widefleet-packages/hosts").await? {
+        let app = source.json(&key).await?;
+        let metadata = &app["metadata"];
+        if ["crons", "queue_consumers"].iter().any(|field| {
+            metadata[*field]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        }) || metadata["bindings"]
+            .as_array()
+            .is_some_and(|bindings| bindings.iter().any(|binding| binding["type"] == "queue"))
+        {
+            return Err(format!("Remove app cron triggers and queues from {key} and redeploy on celld before migrating. Use Workflow schedules for recurring work.").into());
+        }
+    }
+    workerd::render(&config)?;
     fs::create_dir_all(&options.state).await?;
     let temp = tempfile::tempdir_in(&options.state)?;
     let dir = temp.path();

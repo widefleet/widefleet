@@ -112,6 +112,8 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       organizationId: "widefleet",
       network: { revision: 1, policy: { backend: [], browser: [] } },
       metadata: {
+        crons: [],
+        queue_consumers: [],
         main_module: "app.js",
         compatibility_date: "2026-10-01",
         compatibility_flags: [],
@@ -230,6 +232,7 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
             WIDEFLEET_MANAGEMENT_HTTP: "true",
             WIDEFLEET_CONFIGURATION: '{"crons":{},"queues":{}}',
           },
+          triggers: { crons: ["0 0 31 2 *"] },
           worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
           d1_databases: [{ binding: app.nativeBindings.DB, database_id: db, database_name: db }],
           r2_buckets: [
@@ -299,6 +302,25 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       await expect(execute(runtime, [...args, "migrate"], { env })).rejects.toThrow("Stop celld");
       await stop();
       await rm(old, { recursive: true });
+      const host = packages + "hosts/" + hostname + ".json";
+
+      for (const events of [
+        { crons: ["0 8 * * *"] },
+        { bindings: [{ type: "queue", name: "JOBS", queue: "jobs" }] },
+        { queue_consumers: [{ queue: "jobs" }] },
+      ]) {
+        await put(host, JSON.stringify({ ...app, metadata: { ...app.metadata, ...events } }));
+        await vi.waitFor(
+          async () => {
+            await expect(execute(runtime, [...args, "migrate"], { env })).rejects.toThrow(
+              "redeploy on celld before migrating",
+            );
+          },
+          { timeout: 45000, interval: 1000 },
+        );
+      }
+
+      await put(host, JSON.stringify(app));
       const snapshot = await original();
       await expect(execute(runtime, args, { env, timeout: 5000 })).rejects.toThrow(
         "Existing celld storage",
@@ -320,8 +342,6 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       const installed = z.string().parse(await pointer.Body?.transformToString());
       expect(JSON.parse(installed)).toMatchObject({
         config: {
-          queues: { producers: [], consumers: [] },
-          triggers: { crons: [] },
           r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: "widefleet-packages" }],
           kv_namespaces: [
             { binding: "AUTH_CONFIG", id: "widefleet-auth" },
