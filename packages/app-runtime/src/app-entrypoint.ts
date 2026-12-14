@@ -1,19 +1,17 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { withAppCaller } from "./app-context.ts";
+import { appContext, type AppInvocation } from "./app-context.ts";
 import { withBindings } from "./platform-bindings.ts";
 import { z } from "zod";
 import type { AppValue } from "./app-rpc.ts";
 
-type Properties = { callerProof?: string };
-
 type Environment = Record<string, AppValue>;
 
 type Entrypoint = {
-  new (ctx: ExecutionContext, env: Environment): WorkerEntrypoint<Environment, Properties>;
-  readonly prototype: WorkerEntrypoint<Environment, Properties>;
+  new (ctx: ExecutionContext, env: Environment): WorkerEntrypoint<Environment, AppInvocation>;
+  readonly prototype: WorkerEntrypoint<Environment, AppInvocation>;
 };
 
-type Handler = ExportedHandler<Environment, AppValue, unknown, Properties>;
+type Handler = ExportedHandler<Environment, AppValue, unknown, AppInvocation>;
 
 type Method = (...args: AppValue[]) => AppValue | Promise<AppValue>;
 
@@ -42,10 +40,10 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
       if (name !== "fetch" && method.length > 3) continue;
       Object.defineProperty(scoped, name, {
         ...descriptor,
-        value(arg: AppValue, env: Environment, ctx: ExecutionContext<Properties>) {
-          return withAppCaller(ctx.props.callerProof, () =>
-            method.call(application, arg, withBindings(env), ctx),
-          );
+        value(arg: AppValue, env: Environment, ctx: ExecutionContext<AppInvocation>) {
+          const run = appContext(ctx.props);
+
+          return run(() => method.call(application, arg, withBindings(env), ctx));
         },
       });
     }
@@ -57,12 +55,13 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
   // Preserve their native classification instead of trying to subclass them.
   if (!(constructor.data.prototype instanceof WorkerEntrypoint)) return application;
 
-  const contexts = new WeakMap<object, ExecutionContext<Properties>>();
+  const contexts = new WeakMap<object, ReturnType<typeof appContext>>();
 
   class ScopedEntrypoint extends constructor.data {
-    constructor(ctx: ExecutionContext<Properties>, env: Environment) {
+    constructor(ctx: ExecutionContext<AppInvocation>, env: Environment) {
+      const run = appContext(ctx.props);
       super(ctx, withBindings(env));
-      contexts.set(this, ctx);
+      contexts.set(this, run);
     }
   }
 
@@ -87,10 +86,11 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
       const method = parsed.data;
       Object.defineProperty(ScopedEntrypoint.prototype, name, {
         ...descriptor,
-        value(this: WorkerEntrypoint<Environment, Properties>, ...args: AppValue[]) {
-          return withAppCaller(contexts.get(this)?.props.callerProof, () =>
-            method.apply(this, args),
-          );
+        value(this: WorkerEntrypoint<Environment, AppInvocation>, ...args: AppValue[]) {
+          const run = contexts.get(this);
+
+          // A constructor can call its own methods before super() returns.
+          return run ? run(() => method.apply(this, args)) : method.apply(this, args);
         },
       });
     }

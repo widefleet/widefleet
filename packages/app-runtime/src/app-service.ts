@@ -1,10 +1,9 @@
 import { requireOrganizationAvailability } from "./availability.ts";
-import { executionOptions } from "./execution-limits.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { userConnectionEntrypoint, type publishedCapability } from "@platform/contracts";
 import { z } from "zod";
 import { readApp } from "./catalog.ts";
-import { appWorker } from "./worker.ts";
+import { appEntrypoint } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
 import { callerAppProps, callerProps, readAppCaller, signAppCaller } from "./app-caller.ts";
@@ -90,8 +89,6 @@ export class AppService extends WorkerEntrypoint<
     if (entrypoint === userConnectionEntrypoint || !app.metadata.entrypoints?.includes(entrypoint))
       throw new Error("App service entrypoint is not available");
 
-    const worker = appWorker(app, this.env, this.ctx, depth + 1);
-
     const props = {
       caller: assertion ? callerProps(assertion.caller) : null,
       // The app whose binding made this call; the loader sets it, so calling code cannot choose it.
@@ -109,8 +106,10 @@ export class AppService extends WorkerEntrypoint<
         : undefined,
     };
 
-    const target = worker.getEntrypoint(entrypoint === "default" ? undefined : entrypoint, {
-      ...executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "service"),
+    const target = appEntrypoint(app, this.env, this.ctx, {
+      name: entrypoint,
+      profile: "service",
+      depth: depth + 1,
       props: input ? { ...props, input } : props,
     });
 

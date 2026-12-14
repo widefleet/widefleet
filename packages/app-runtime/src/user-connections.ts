@@ -11,9 +11,8 @@ import { z } from "zod";
 import { requireOrganizationAvailability } from "./availability.ts";
 import { appTarget } from "./service-target.ts";
 import { callerProps, signAppCaller } from "./app-caller.ts";
-import { appWorker } from "./worker.ts";
+import { appEntrypoint } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
-import { executionOptions } from "./execution-limits.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
 
 /**
@@ -35,10 +34,9 @@ export const userConnection = (
       caller,
     );
 
-    const worker = appWorker(app, environment, context);
-
-    const stub = worker.getEntrypoint(userConnectionEntrypoint, {
-      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
+    const stub = appEntrypoint(app, environment, context, {
+      name: userConnectionEntrypoint,
+      profile: "service",
       props: { caller: callerProps(caller), callerApp: null, callerProof: proof },
     });
 

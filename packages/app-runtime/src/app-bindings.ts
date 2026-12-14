@@ -1,8 +1,7 @@
 import { env } from "cloudflare:workers";
 import { config } from "./config.ts";
 import { appProxy } from "./app-rpc.ts";
-import type { AppService } from "./app-service.ts";
-import { currentAppCaller } from "./app-context.ts";
+import { currentAppCaller, currentAppService } from "./app-context.ts";
 import type { AppOAuth } from "./app-oauth.ts";
 import type { OAuthRequest } from "./oauth-protocol.ts";
 import { platformBindings } from "./platform-bindings.ts";
@@ -25,20 +24,11 @@ platformBindings.define(
   "WIDEFLEET_OAUTH_SERVICE",
 );
 
-const service = (name: string) => {
-  // SAFETY: Only the trusted loader supplies these scoped bindings.
-  const binding = (env as Record<string, AppService>)[`WIDEFLEET_SERVICE_${name}`];
-
-  if (!binding) throw new Error("App binding is not initialized");
-
-  return binding;
-};
-
 for (const name of config.capabilities ?? [])
   platformBindings.define(
     name,
     appProxy(
-      (method, args) => service(name).invoke(method, args, currentAppCaller()),
+      (method, args) => currentAppService(name).invoke(method, args, currentAppCaller()),
       (request) => {
         const headers = new Headers(request.headers);
         const proof = currentAppCaller();
@@ -46,7 +36,7 @@ for (const name of config.capabilities ?? [])
 
         if (proof) headers.set("x-widefleet-app-caller", proof);
 
-        return service(name).fetch(new Request(request, { headers }));
+        return currentAppService(name).fetch(new Request(request, { headers }));
       },
     ),
   );

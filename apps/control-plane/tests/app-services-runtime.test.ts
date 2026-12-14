@@ -90,7 +90,7 @@ const identitySource = (
 async function handle(request, env, ctx) {
   const path=new URL(request.url).pathname;
   if(path==='/proof') return new Response(ctx.props.callerProof);
-  if(path==='/forge') return Response.json(await env.WIDEFLEET_SERVICE_RELAY.invoke('who',[],request.headers.get('test-proof') ?? 'forged'));
+  if ('services' in ctx.props) throw new Error('Internal service bindings exposed to app');
   if(path==='/app') return Response.json({app:ctx.props.callerApp});
   if(path==='/fake-caller') { ctx.props.caller={issuer:'https://forged.invalid',subject:'bob',name:'Forged'}; ctx.props.callerApp={id:'forged',origin:'https://forged.invalid'}; }
   if(path==='/fetch') return env.RELAY.fetch(new Request('https://relay.invalid/',{headers:{'x-auth-request-user':'forged','x-widefleet-app-caller':'forged',origin:'https://target.apps.example.test','sec-fetch-site':'same-origin'}}));
@@ -514,8 +514,14 @@ export default { async fetch(request, env, ctx) {
       if(request.headers.get('upgrade')) headers.set('origin',url.searchParams.get('origin') ?? forwarded.origin);
       return await runtime.fetch(new Request(forwarded,{headers,method:request.method}),env,ctx);
     }
-    if(url.pathname==='/anonymous') return Response.json(await ctx.exports.AppService({props:{sourceAppId:'${identitySourceId}',sourceOrigin:'https://${identitySourceId}.apps.example.test',organizationId:'widefleet',app:'${relayId}',hostname:'${relayId}.apps.example.test',entrypoint:'Relay'}}).invoke('who',[]));
-    const service=ctx.exports.AppService({props:{organizationId:'widefleet',app:${JSON.stringify(sourceId)},hostname:'${sourceId}.apps.example.test',entrypoint:'default'}});
+    if(url.pathname==='/anonymous' || url.pathname==='/replay') {
+      const [source, app, entrypoint] = url.pathname==='/anonymous'
+        ? ['${identitySourceId}', '${relayId}', 'Relay']
+        : ['${relayId}', '${identityTargetId}', 'Identity'];
+      const binding = ctx.exports.AppService({props:{depth:0,sourceAppId:source,sourceOrigin:'https://'+source+'.apps.example.test',organizationId:'widefleet',app,hostname:app+'.apps.example.test',entrypoint}});
+      return Response.json(await binding.invoke('who',[],request.headers.get('test-proof') ?? undefined));
+    }
+    const service=ctx.exports.AppService({props:{depth:0,organizationId:'widefleet',app:${JSON.stringify(sourceId)},hostname:'${sourceId}.apps.example.test',entrypoint:'default'}});
     if(url.pathname === '/fetch') return await service.fetch(new Request('https://service.invalid/'));
     return Response.json(await service.invoke(url.pathname.slice(1),[]));
   } catch (cause) { return new Response(String(cause), {status:409}); }
@@ -2992,7 +2998,9 @@ export default { async fetch(request, env, ctx) {
         });
         // A page request comes from a person's browser, not from an app's binding.
         expect(await (await request("/identity/app")).json()).toEqual({ app: null });
-        expect((await request("/identity/forge")).status).toBe(409);
+        expect((await request("/anonymous", undefined, { "test-proof": "forged" })).status).toBe(
+          409,
+        );
         expect(await (await request("/anonymous")).json()).toEqual({
           relay: null,
           relayApp: source,
@@ -3001,12 +3009,10 @@ export default { async fetch(request, env, ctx) {
 
         // A service cannot replay the source app's proof through its own binding.
         const sourceProof = await (await request("/identity/proof")).text();
-        const replay = `import {WorkerEntrypoint} from 'cloudflare:workers'; export class Relay extends WorkerEntrypoint {who(){return this.env.WIDEFLEET_SERVICE_FINAL.invoke('who',[],${JSON.stringify(sourceProof)});}}`;
-        await publish(relayId, replay, "v1", {
-          metadata: metadata(["Relay"]),
-          capabilities: { FINAL: grant(identityTargetId, "Identity") },
-        });
-        expect((await request("/identity/who")).status).toBe(409);
+        const rejected = await request("/replay", undefined, { "test-proof": sourceProof });
+
+        expect(rejected.status).toBe(409);
+        expect(await rejected.text()).toContain("belongs to another app");
       },
       15_000,
     );
@@ -3051,45 +3057,83 @@ export default { async fetch(request, env, ctx) {
         marker: "private-field",
       });
     });
-    it("lets connected apps call each other and stops the calls after eight hops", async () => {
-      const metadata = { ...snapshot(relayId, identityRelay).metadata, entrypoints: ["Relay"] };
+    it("limits nested HTTP and RPC calls to eight hops while reusing each app version", async () => {
+      const metadata = {
+        ...snapshot(relayId, identityRelay).metadata,
+        entrypoints: ["DepthRelay"],
+      };
 
-      const hop = `import {WorkerEntrypoint} from 'cloudflare:workers';
-export class Relay extends WorkerEntrypoint {
-  async hop(count) { try { return await this.env.NEXT.hop(count + 1); } catch (error) { return {count, error: error.message}; } }
+      const hop = `import {WorkerEntrypoint, env} from 'cloudflare:workers';
+export class DepthRelay extends WorkerEntrypoint {
+  async hop(count) {
+    if (count > 8) throw new Error("Exceeded the call limit");
+    try {
+      const response = await env.NEXT.fetch("https://next.invalid/" + (count + 1));
+      return await response.json();
+    } catch (error) { return {count, error: error.message}; }
+  }
+  async fetch(request) {
+    const count = Number(new URL(request.url).pathname.slice(1));
+    try { return Response.json(await this.env.NEXT.hop(count + 1)); }
+    catch (error) { return Response.json({count, error: error.message}); }
+  }
 }`;
 
-      const next = (app: string) => ({
-        NEXT: {
-          organizationId: "widefleet",
-          app,
-          hostname: `${app}.apps.example.test`,
-          entrypoint: "Relay",
-        },
+      const grant = (app: string) => ({
+        organizationId: "widefleet",
+        app,
+        hostname: `${app}.apps.example.test`,
+        entrypoint: "DepthRelay",
       });
 
-      await publish(relayId, hop, "v1", { metadata, capabilities: next(identityTargetId) });
-      await publish(identityTargetId, hop, "v1", { metadata, capabilities: next(relayId) });
+      const relay = await publish(relayId, hop, "v1", {
+        metadata,
+        capabilities: { NEXT: grant(identityTargetId) },
+      });
+
+      const target = await publish(identityTargetId, hop, "v1", {
+        metadata,
+        capabilities: { NEXT: grant(relayId) },
+      });
+
+      // Each Worker is active at different depths in the two concurrent chains.
       await publish(
         identitySourceId,
-        `export default {async fetch(request, env) { return Response.json(await env.NEXT.hop(1)); }};`,
+        `export default {async fetch(request, env) {
+          return Response.json(await Promise.all([
+            env.A.hop(1),
+            env.B.fetch("https://next.invalid/1").then(response => response.json()),
+          ]));
+        }};`,
         "v1",
         {
           metadata: { ...metadata, web: true, entrypoints: ["default"] },
-          capabilities: next(relayId),
+          capabilities: { A: grant(relayId), B: grant(identityTargetId) },
         },
       );
 
       const response = await request("/identity/hop");
       expect(response.status, await response.clone().text()).toBe(200);
 
-      const result = z
-        .object({ count: z.number(), error: z.string() })
-        .parse(await response.json());
+      const stopped = {
+        count: 8,
+        error: "App calls through connected apps are nested more than 8 deep",
+      };
 
-      expect(result.count).toBe(8);
-      expect(result.error).toContain("nested more than 8 deep");
+      expect(await response.json()).toEqual([stopped, stopped]);
+
+      const executions = z
+        .array(z.object({ key: z.string(), entrypoint: z.string().nullable() }))
+        .parse(await (await request("/executions")).json());
+
+      const keys = executions
+        .filter((entry) => entry.entrypoint === "DepthRelay")
+        .map((entry) => entry.key);
+
+      expect(keys).toHaveLength(16);
+      expect(new Set(keys)).toEqual(new Set([relay.version, target.version]));
     });
+
     it("names a missing entrypoint when the app starts and keeps other exported values", async () => {
       const metadata = snapshot(relayId, identityRelay).metadata;
       // A plain exported value next to the API keeps working, as before.
