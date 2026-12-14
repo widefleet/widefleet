@@ -8,8 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Unstable_DevWorker } from "wrangler";
 import { cloudflareLog } from "@platform/app-runtime/logs";
-import { publishedApp, publishedHost, runtimeRelease } from "@platform/contracts";
-import type { HostRequest } from "@platform/app-runtime/hosts";
+import { publishedApp, runtimeRelease } from "@platform/contracts";
 import release from "@platform/app-runtime/release" with { type: "json" };
 import { z } from "zod";
 import { hashAsset } from "../../src/lib/server/asset-hash.ts";
@@ -54,7 +53,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
         { type: "d1", name: "DB", database_name: "fixture" },
         { type: "kv_namespace", name: "KV", id: "fixture" },
         { type: "r2_bucket", name: "FILES", bucket_name: "fixture" },
-        { type: "queue", name: "JOBS", queue: "fixture" },
         {
           type: "workflow",
           name: "WORKFLOW",
@@ -63,7 +61,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
         },
       ],
       crons: ["* * * * *"],
-      queue_consumers: [{ queue: "fixture" }],
     },
     modules: [
       { name: "app.js", type: "esm", sha256: sourceHash, size: Buffer.byteLength(appSource) },
@@ -72,7 +69,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       "/asset.txt": { hash: assetHash, size: Buffer.byteLength(asset) },
       "/page.html": { hash: pageHash, size: Buffer.byteLength(page) },
     },
-    nativeBindings: { DB: "DB", KV: "KV", FILES: "FILES", JOBS: "JOBS" },
+    nativeBindings: { DB: "DB", KV: "KV", FILES: "FILES" },
     capabilities: {
       SERVICE: {
         organizationId: crypto.randomUUID(),
@@ -96,7 +93,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       DB: "PREVIEW_DB",
       KV: "PREVIEW_KV",
       FILES: "PREVIEW_FILES",
-      JOBS: "PREVIEW_JOBS",
     },
   });
 
@@ -128,6 +124,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     return z.json().parse(JSON.parse(body));
   };
 
+  // HTTP requests reuse a hostname's publication for up to one second.
+  const servedReadsExpired = () => new Promise((resolve) => setTimeout(resolve, 1_000));
+
   const publish = async (record: z.infer<typeof publishedApp>, source = appSource) => {
     const response = await fetchApp("/fixture/publish", {
       method: "POST",
@@ -142,6 +141,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     });
 
     expect(response.status).toBe(204);
+    await servedReadsExpired();
   };
 
   const start = async (logs = "cloudflare") => {
@@ -202,10 +202,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           ),
           WIDEFLEET_CONFIGURATION: JSON.stringify({
             crons: { "* * * * *": [hostname, previewHostname] },
-            queues: {
-              fixture: { hostname, queue: "fixture" },
-              preview: { hostname: previewHostname, queue: "fixture" },
-            },
           }),
         },
         worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
@@ -223,26 +219,12 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
           { binding: "KV", id: "fixture" },
           { binding: "PREVIEW_KV", id: "preview" },
         ],
-        queues: {
-          producers: [
-            { binding: "JOBS", queue: "fixture" },
-            { binding: "PREVIEW_JOBS", queue: "preview" },
-          ],
-          consumers: [
-            { queue: "fixture", max_batch_timeout: 0 },
-            { queue: "preview", max_batch_timeout: 0 },
-          ],
-        },
         durable_objects: {
           bindings: [
             { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "CloudflareWorkflowCatalog" },
-            { name: "WIDEFLEET_HOSTS", class_name: "HostAuthority" },
           ],
         },
-        migrations: [
-          { tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] },
-          { tag: "v2", new_sqlite_classes: ["HostAuthority"] },
-        ],
+        migrations: [{ tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] }],
         services: [
           {
             binding: "RUNTIME_MANAGEMENT",
@@ -631,7 +613,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     await availability(null);
   });
 
-  it("starts the KV lookup alongside the host lookup", async () => {
+  it("starts the KV lookup alongside the R2 host read", async () => {
+    await servedReadsExpired();
     expect(
       (
         await fetchApp("/asset.txt", {
@@ -641,17 +624,23 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     ).toBe(200);
   });
 
-  it("serves a warm request without reading the publication or its version from storage", async () => {
-    expect((await fetchApp("/asset.txt")).status).toBe(200);
+  it("reuses a completed HTTP read for public paths, but rechecks readiness", async () => {
+    const host = `cache-${crypto.randomUUID()}.example.test`;
+    const initial = publishedApp.parse({ ...app, hostname: host, version: crypto.randomUUID() });
+    await publish(initial);
+    expect((await fetchApp("/asset.txt", undefined, host)).status).toBe(200);
+    const headers = { "x-fixture-storage-mode": "host-error" };
 
-    const warm = await fetchApp("/asset.txt", {
-      headers: { "x-fixture-storage-mode": "cached-version" },
-    });
-
-    expect(warm.status, await warm.text()).toBe(200);
+    expect((await fetchApp("/manifest.webmanifest", { headers }, host)).status).toBe(200);
+    expect((await fetchApp(`/fixture/delete-object?key=hosts/${host}.json`)).status).toBe(204);
+    expect((await fetchApp("/.well-known/widefleet/ready", undefined, host)).status).toBe(404);
+    await servedReadsExpired();
+    expect((await fetchApp("/asset.txt", undefined, host)).status).toBe(404);
   });
 
   it("reports an unreadable publication as unavailable, not unpublished", async () => {
+    await servedReadsExpired();
+
     for (const path of ["/asset.txt", "/manifest.webmanifest"]) {
       const response = await fetchApp(path, {
         headers: { "x-fixture-storage-mode": "host-error" },
@@ -661,242 +650,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
 
-    // A version that is not cached yet cannot be read either.
-    const next = publishedApp.parse({ ...preview, version: crypto.randomUUID() });
-    await publish(next);
-
-    try {
-      const response = await fetchApp(
-        "/asset.txt",
-        { headers: { "x-fixture-storage-mode": "cached-version" } },
-        previewHostname,
-      );
-
-      expect(response.status).toBe(503);
-    } finally {
-      await publish(preview);
-    }
-  });
-
-  const hostAuthority = async (body: HostRequest) => {
-    const response = await fetchApp("/.well-known/widefleet/hosts", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-
-    expect(response.status).toBe(200);
-
-    return z
-      .object({
-        committed: z.boolean().optional(),
-        record: z
-          .object({
-            state: z.string(),
-            appId: z.string(),
-            version: z.string().optional(),
-            deploymentSequence: z.number(),
-            generation: z.number(),
-          })
-          .nullable(),
-      })
-      .parse(await response.json());
-  };
-
-  it("keeps newer code when an older deployment of the same app retries", async () => {
-    const host = `retry-${crypto.randomUUID()}.example.test`;
-    const appId = crypto.randomUUID();
-
-    const newer = {
-      state: "serving",
-      appId,
-      version: crypto.randomUUID(),
-      deploymentSequence: 7,
-    } as const;
-
-    expect(
-      await hostAuthority({ action: "commit", hostname: host, expected: 0, publication: newer }),
-    ).toEqual({ committed: true, record: { ...newer, generation: 1 } });
-
-    // The retry read the current generation, but its sequence is older.
-    expect(
-      await hostAuthority({
-        action: "commit",
-        hostname: host,
-        expected: 1,
-        publication: { ...newer, version: crypto.randomUUID(), deploymentSequence: 6 },
-      }),
-    ).toEqual({ committed: false, record: { ...newer, generation: 1 } });
-
-    // The exact publication after a lost acknowledgement needs no second commit.
-    expect(
-      await hostAuthority({ action: "commit", hostname: host, expected: 0, publication: newer }),
-    ).toEqual({ committed: true, record: { ...newer, generation: 1 } });
-    expect(await hostAuthority({ action: "read", hostname: host })).toEqual({
-      record: { ...newer, generation: 1 },
-    });
-  });
-
-  const legacyHost = async (
-    host: string,
-    record: z.input<typeof publishedHost>,
-    sequence: number,
-  ) =>
-    expect(
-      (
-        await fetchApp("/fixture/legacy-hosts", {
-          method: "PUT",
-          body: JSON.stringify({ hostname: host, record, sequence }),
-        })
-      ).status,
-    ).toBe(204);
-
-  const legacyWrite = async (host: string, record: z.input<typeof publishedHost>) =>
-    z.object({ written: z.boolean() }).parse(
-      await json("/fixture/legacy-hosts", {
-        method: "POST",
-        body: JSON.stringify({ hostname: host, record }),
-      }),
-    ).written;
-
-  const legacyObject = async (host: string) =>
-    z
-      .object({ etag: z.string(), body: z.json() })
-      .nullable()
-      .parse(await json(`/fixture/legacy-hosts?hostname=${host}`));
-
-  it("serves an earlier host record on its first lookup, with its sequence and removals", async () => {
-    const servingHost = `imported-${crypto.randomUUID()}.example.test`;
-    const removedHost = `imported-${crypto.randomUUID()}.example.test`;
-    const removedApp = crypto.randomUUID();
-
-    const imported = publishedApp.parse({
-      ...app,
-      version: crypto.randomUUID(),
-      hostname: servingHost,
-    });
-
-    await legacyHost(servingHost, imported, 9);
-    await legacyHost(removedHost, { deleted: true, appId: removedApp }, 4);
-    expect(
-      (
-        await fetchApp("/fixture/auth-route", {
-          method: "POST",
-          body: JSON.stringify({
-            hostname: servingHost,
-            value: JSON.stringify({
-              organizationId: "widefleet",
-              appId: app.appId,
-              access: { revision: 1, groups: [] },
-            }),
-          }),
-        })
-      ).status,
-    ).toBe(204);
-
-    const served = await fetchApp("/asset.txt", undefined, servingHost);
-
-    expect(served.status, await served.text()).toBe(200);
-    expect(await hostAuthority({ action: "read", hostname: servingHost })).toEqual({
-      record: {
-        state: "serving",
-        appId: app.appId,
-        version: imported.version,
-        deploymentSequence: 9,
-        generation: 1,
-      },
-    });
-    expect(await hostAuthority({ action: "read", hostname: removedHost })).toEqual({
-      record: { state: "removed", appId: removedApp, deploymentSequence: 4, generation: 1 },
-    });
-
-    // The import only reads the earlier record.
-    expect((await legacyObject(servingHost))?.body).toEqual(imported);
-  });
-
-  it("keeps an imported newer deployment when an older one retries after the switch", async () => {
-    const host = `imported-${crypto.randomUUID()}.example.test`;
-    const appId = crypto.randomUUID();
-
-    const newer = publishedApp.parse({
-      ...app,
-      appId,
-      version: crypto.randomUUID(),
-      hostname: host,
-    });
-
-    await legacyHost(host, newer, 9);
-
-    const older = {
-      state: "serving",
-      appId,
-      version: crypto.randomUUID(),
-      deploymentSequence: 5,
-    } as const;
-
-    const { record } = await hostAuthority({ action: "read", hostname: host });
-
-    expect(record).toMatchObject({ version: newer.version, deploymentSequence: 9 });
-    expect(
-      await hostAuthority({
-        action: "commit",
-        hostname: host,
-        expected: record?.generation ?? 0,
-        publication: older,
-      }),
-    ).toMatchObject({ committed: false, record: { version: newer.version } });
-  });
-
-  it("stores nothing for a lookup of an unknown hostname and finds a later first publication", async () => {
-    const host = `unknown-${crypto.randomUUID()}.example.test`;
-
-    for (let request = 0; request < 2; request++)
-      expect(await hostAuthority({ action: "read", hostname: host })).toEqual({ record: null });
-    expect(await legacyObject(host)).toBeNull();
-    expect(await json(`/fixture/legacy-hosts?hostname=${host}&stored`)).toEqual([]);
-
-    // An earlier control plane still running during a deployment.
-    const record = publishedApp.parse({ ...app, version: crypto.randomUUID(), hostname: host });
-
-    expect(await legacyWrite(host, record)).toBe(true);
-    expect((await hostAuthority({ action: "read", hostname: host })).record).toMatchObject({
-      state: "serving",
-      version: record.version,
-    });
-  });
-
-  it("keeps a removal so a delayed first publication cannot revive the app", async () => {
-    for (const published of [true, false]) {
-      const host = `removed-${crypto.randomUUID()}.example.test`;
-      const appId = crypto.randomUUID();
-      const version = crypto.randomUUID();
-      const first = { state: "serving", appId, version, deploymentSequence: 3 } as const;
-
-      if (published)
-        expect(
-          (
-            await hostAuthority({
-              action: "commit",
-              hostname: host,
-              expected: 0,
-              publication: first,
-            })
-          ).committed,
-        ).toBe(true);
-
-      const removal = { state: "removed", appId, deploymentSequence: published ? 3 : 0 } as const;
-
-      expect(
-        await hostAuthority({
-          action: "commit",
-          hostname: host,
-          expected: published ? 1 : 0,
-          publication: removal,
-        }),
-      ).toEqual({ committed: true, record: { ...removal, generation: published ? 2 : 1 } });
-      expect(
-        await hostAuthority({ action: "commit", hostname: host, expected: 0, publication: first }),
-      ).toEqual({ committed: false, record: { ...removal, generation: published ? 2 : 1 } });
-    }
+    expect((await fetchApp("/asset.txt")).status).toBe(200);
   });
 
   it("returns 503 for unreadable or invalid status, while a missing entry allows requests", async () => {
@@ -996,15 +750,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
     expect(denied.error).toContain("proxy request failed");
     expect(connections).toBe(1);
   });
-
-  it("delivers native queue messages to the matching app and preview", async () => {
-    await json("/queue", { method: "POST", body: "production-message" });
-    await json("/queue", { method: "POST", body: "preview-message" }, previewHostname);
-    await expect.poll(() => json("/queue"), { timeout: 10_000 }).toBe("production-message");
-    await expect
-      .poll(() => json("/queue", undefined, previewHostname), { timeout: 10_000 })
-      .toBe("preview-message");
-  }, 25_000);
 
   it("dispatches a scheduled event with app bindings and waitUntil", async () => {
     const response = await fetchApp(`/__scheduled?${new URLSearchParams({ cron: "* * * * *" })}`);
@@ -2284,7 +2029,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")("App runtime in work
         binding.type === "workflow" ? { ...binding, schedules: ["* * * * *"] } : binding,
       ),
       crons: [],
-      queue_consumers: [],
     },
   });
 

@@ -20,6 +20,7 @@ import { createRuntime } from "../src/lib/server/runtime-services.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { createApi } from "../src/lib/server/api.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
+import type { ObservationEvent } from "../src/lib/server/observation.ts";
 
 describe("Organization discovery and selection", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
@@ -31,6 +32,7 @@ describe("Organization discovery and selection", () => {
   const beta = crypto.randomUUID();
   const hidden = crypto.randomUUID();
   const admitted = new Set<string>();
+  const observed: ObservationEvent[] = [];
 
   const request = (path: string, options: RequestInit = {}) =>
     new Request(`${environment.configuration.PLATFORM_URL}/api/v1${path}`, { headers, ...options });
@@ -103,6 +105,12 @@ describe("Organization discovery and selection", () => {
       encryption: environment.encryption,
       // Returning an unrelated admitted ID must not turn it into a membership.
       organizationAccess: { filterOrganizations: async () => [...admitted] },
+      observation: {
+        capture: (event) => {
+          observed.push(event);
+        },
+        close: async () => {},
+      },
     })();
     api = createApi(runtime);
   });
@@ -290,6 +298,33 @@ describe("Organization discovery and selection", () => {
       .delete(member)
       .where(and(eq(member.userId, userId), eq(member.organizationId, beta)));
     expect(await page("beta")).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
+
+  it("records each organization a caller names but cannot use", async () => {
+    const denied = () => observed.filter((event) => event.event === "organization_access_denied");
+    observed.length = 0;
+
+    headers.set("x-widefleet-organization", hidden);
+    expect((await api(request("/apps"))).status).toBe(403);
+    headers.set("x-widefleet-organization", alpha);
+    expect((await api(request("/apps"))).status).toBe(200);
+    headers.delete("x-widefleet-organization");
+    expect((await api(request("/apps"))).status).toBe(403);
+    await runtime.identity.member(
+      { userId, identityOrganizationId: null, recovery: false },
+      { organizationSlug: "hidden" },
+    );
+
+    expect(denied()).toEqual([
+      expect.objectContaining({
+        userId,
+        properties: { requested_organization: hidden, selection: "id" },
+      }),
+      expect.objectContaining({
+        userId,
+        properties: { requested_organization: "hidden", selection: "slug" },
+      }),
+    ]);
   });
 
   it("rejects foreign organizations and cross-origin writes", async () => {

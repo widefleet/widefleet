@@ -6,6 +6,7 @@ import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
 import type { CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
 import { eq, sql } from "drizzle-orm";
+import { organizationLogo } from "../organization-logo.ts";
 import { member, user, organization, ssoProvider } from "./auth-schema.ts";
 import {
   installationOrganizationId,
@@ -18,6 +19,7 @@ import type { Database } from "./database.ts";
 import type { OrganizationAccess } from "./application-context.ts";
 import { organizationRuntimes, organizationSettings } from "./schema.ts";
 import { DatabaseUnavailable } from "./errors.ts";
+import { observe, type Observation } from "./observation.ts";
 
 // Page requests read the sign-in from their session instead of a token.
 export const sessionSignIn = (
@@ -34,6 +36,9 @@ export class AuthenticationFailed extends TaggedError("AuthenticationFailed")<{
   message: string;
   organizationSlug?: string;
 }> {}
+
+// Only Widefleet's own copy is shown, never another address stored in the column.
+const logo = (value: string | null) => organizationLogo.nullable().catch(null).parse(value);
 
 /** A sign-in; that of a build names the app it is confined to. */
 const verifiedSignIn = (signIn: SignIn, buildAppId?: string): SignIn & { buildAppId?: string } =>
@@ -52,6 +57,7 @@ export const createIdentityService = (
   encryption?: SecretEncryption,
   /** Resolves company SSO; without it, Copilot connector tokens cannot authenticate. */
   companySettings?: Pick<CliLoginSettings, "resolve">,
+  observation?: Observation,
 ) => {
   const memberships = (signIn: SignIn) =>
     Result.tryPromise({
@@ -67,6 +73,7 @@ export const createIdentityService = (
             organizationId: organization.id,
             organizationName: organization.name,
             organizationSlug: organization.slug,
+            organizationLogo: organization.logo,
             ssoRequired: sql<boolean>`coalesce(${companySsoAvailableSql(configuration)} AND ${organizationSettings.ssoRequired}, false)`,
           })
           .from(user)
@@ -130,11 +137,27 @@ export const createIdentityService = (
 
       const record = matching[0];
 
-      if (!record || matching.length !== 1)
+      if (!record || matching.length !== 1) {
+        const named =
+          "organizationSlug" in selection ? selection.organizationSlug : (requested ?? undefined);
+
+        // Only an organization the caller named is recorded, so a denied default stays silent.
+        if (named !== undefined)
+          observe(observation, {
+            event: "organization_access_denied",
+            id: crypto.randomUUID(),
+            userId: signIn.userId,
+            properties: {
+              requested_organization: named.slice(0, 100),
+              selection: "organizationSlug" in selection ? "slug" : "id",
+            },
+          });
+
         return yield* new AuthenticationFailed({
           code: "FORBIDDEN",
           message: "This organization is unavailable or you are no longer a member",
         });
+      }
 
       if (record.ssoRequired && signIn.identityOrganizationId !== record.organizationId)
         return yield* new AuthenticationFailed({
@@ -162,6 +185,7 @@ export const createIdentityService = (
           id: record.organizationId,
           name: record.organizationName,
           slug: record.organizationSlug,
+          logo: logo(record.organizationLogo),
         },
       });
     });
@@ -379,6 +403,7 @@ export const createIdentityService = (
           id: record.organizationId,
           name: record.organizationName,
           slug: record.organizationSlug,
+          logo: logo(record.organizationLogo),
           role: record.role,
           ssoRequired:
             record.ssoRequired === true && signIn.identityOrganizationId !== record.organizationId,

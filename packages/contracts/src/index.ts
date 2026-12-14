@@ -385,24 +385,7 @@ export const workerBinding = z.discriminatedUnion("type", [
     name: bindingName,
     id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   }),
-  z.strictObject({
-    type: z.literal("queue"),
-    name: bindingName,
-    queue: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  }),
 ]);
-
-export const queueConsumer = z.strictObject({
-  queue: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  max_batch_size: z.number().int().min(1).max(100).optional(),
-  max_batch_timeout: z.number().int().min(0).max(60).optional(),
-  max_retries: z.number().int().min(0).max(100).optional(),
-  retry_delay: z.number().int().min(0).max(86400).optional(),
-  dead_letter_queue: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1,128}$/)
-    .optional(),
-});
 
 export const moduleName = z
   .string()
@@ -476,7 +459,8 @@ export const workerMetadata = workerConfiguration
       )
       .optional(),
     crons: z.array(z.string().min(1)).default([]),
-    queue_consumers: z.array(queueConsumer).default([]),
+    // Older clients and stored snapshots include this field even when no queue is configured.
+    queue_consumers: z.tuple([]).default([]),
     required_secrets: requiredSecrets.optional(),
     assets: z.strictObject({ upload_session: identifier, binding: bindingName.default("ASSETS") }),
   })
@@ -542,33 +526,40 @@ export const artifact = z.strictObject({
 
 // The release is independent of the agent executable. Protocol changes, rather
 // than JavaScript changes, determine whether an installer update is necessary.
-export const runtimeRelease = z.strictObject({
-  protocol: z.literal(3),
-  auth: z.literal(1),
-  // Build metadata names one of several builds of a product version, for example
-  // each hosted deployment. Published releases carry the plain product version.
-  version: z
-    .string()
-    .max(64)
-    .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/),
-  celld: z.enum(["0.6.2", "0.6.3-widefleet.1", "0.6.3-widefleet.2"]),
-  workflows: z.literal(1).optional(),
-  cloudflare: z.literal(1).optional(),
-  // The runtime accepts service-index refreshes from publishers.
-  search: z.literal(1).optional(),
-  // The runtime starts Workflow schedules once a publisher reports an activation.
-  schedules: z.literal(1).optional(),
-  main: z.literal("loader.js"),
-  modules: z
-    .array(
-      z.strictObject({
-        name: moduleName,
-        source: z.string(),
-        sha256: checksum,
-      }),
-    )
-    .min(1),
-});
+export const runtimeRelease = z
+  .strictObject({
+    protocol: z.literal(3),
+    auth: z.literal(1),
+    // Build metadata names one of several builds of a product version, for example
+    // each hosted deployment. Published releases carry the plain product version.
+    version: z
+      .string()
+      .max(64)
+      .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/),
+    // Previously published loaders retain their original release metadata.
+    celld: z.enum(["0.6.2", "0.6.3-widefleet.1", "0.6.3-widefleet.2"]).optional(),
+    workerd: z.literal("2026-12-10").optional(),
+    workflows: z.literal(1).optional(),
+    cloudflare: z.literal([1, 2]).optional(),
+    // The runtime accepts service-index refreshes from publishers.
+    search: z.literal(1).optional(),
+    // The runtime starts Workflow schedules once a publisher reports an activation.
+    schedules: z.literal(1).optional(),
+    main: z.literal("loader.js"),
+    modules: z
+      .array(
+        z.strictObject({
+          name: moduleName,
+          source: z.string(),
+          sha256: checksum,
+        }),
+      )
+      .min(1),
+  })
+  .refine(
+    (release) => Boolean(release.celld) !== Boolean(release.workerd),
+    "Expected one runtime engine",
+  );
 
 export { appCaller, appUserDistinctId } from "./app-caller.ts";
 
@@ -702,7 +693,7 @@ export const capabilityState = capabilitySnapshot.extend({
 
 export const appResource = z.strictObject({
   binding: bindingName,
-  type: z.enum(["d1", "r2_bucket", "kv_namespace", "queue", "workflow", "assets"]),
+  type: z.enum(["d1", "r2_bucket", "kv_namespace", "workflow", "assets"]),
   target: z.string(),
   databaseId: z.string().optional(),
 });

@@ -142,7 +142,7 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
       expect(Object.keys(builder.networks)).toEqual(["builder"]);
       expect(builder.ports).toEqual([]);
       expect(builder.volumes).toEqual([]);
-      expect(Object.keys(builder.environment)).toEqual(["CELLD_ASSET_CACHE_DIR"]);
+      expect(Object.keys(builder.environment ?? {})).toEqual([]);
       expect(
         Object.entries(services)
           .filter(([, service]) => Object.hasOwn(service.networks, "builder"))

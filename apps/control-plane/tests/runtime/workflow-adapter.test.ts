@@ -1,34 +1,29 @@
+import { prepareRuntime, startWorkerd } from "./workerd.fixture.ts";
 import { runtimeIdentity } from "../runtime-identity.ts";
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { appQuestionsPath, pageQuestion } from "@platform/contracts";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { applicationSource } from "./workflow-adapter.fixture.ts";
 
-const root = fileURLToPath(new URL("../../../../", import.meta.url));
-
 const observation = z.object({ id: z.string(), label: z.string() });
 
 describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
-  "Standard Workflow API through a platform adapter on unchanged celld",
+  "Standard Workflow API through a platform adapter on pinned workerd",
   () => {
     let directory: string;
     let appId: string;
-    let processHandle: ReturnType<typeof spawn>;
+    let runtime: Awaited<ReturnType<typeof startWorkerd>> | undefined;
     let observer: ReturnType<typeof createServer>;
     const delayedOrigin = "https://async.fixture";
     let observeOrigin: string;
     let origin: string;
-    let runtimeLogs = "";
     let deniedRequests = 0;
     const records: z.infer<typeof observation>[] = [];
 
@@ -41,44 +36,11 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       return z.object({ port: z.number() }).parse(server.address()).port;
     };
 
-    const stop = async (crash = false) => {
-      if (processHandle && processHandle.exitCode === null && processHandle.signalCode === null) {
-        const exited = once(processHandle, "exit");
-        processHandle.kill(crash ? "SIGKILL" : "SIGTERM");
-        const timeout = setTimeout(() => processHandle.kill("SIGKILL"), 15000);
-        await exited;
-        clearTimeout(timeout);
-      }
-    };
+    const stop = async (crash = false) => runtime?.stop(crash);
 
     const start = async () => {
-      const reservation = createServer();
-      const port = await listen(reservation);
-      await new Promise<void>((resolve, reject) =>
-        reservation.close((error) => (error ? reject(error) : resolve())),
-      );
-      origin = `http://127.0.0.1:${port}`;
-      processHandle = spawn(
-        join(root, ".tools/celld"),
-        ["dev", directory, "--port", String(port), "--no-watch", "--logs"],
-        {
-          env: { ...process.env, CELLD_SHUTDOWN_TOTAL_MS: "2000" },
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-      processHandle.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
-        runtimeLogs += chunk;
-      });
-      processHandle.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-        runtimeLogs += chunk;
-      });
-      await vi.waitFor(
-        async () => {
-          if (processHandle.exitCode !== null) throw new Error(runtimeLogs);
-          expect((await fetch(`${origin}/.well-known/celld/health`)).ok).toBe(true);
-        },
-        { timeout: 20000 },
-      );
+      runtime = await startWorkerd(directory, "runtime.capnp");
+      origin = runtime.origin;
     };
 
     // Every operation goes through a Dynamic Worker's ordinary env.WORKFLOW
@@ -184,14 +146,16 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
             { type: "kv_namespace", name: "KV", id: "workflow-test" },
           ],
           assets: { binding: "ASSETS", upload_session: crypto.randomUUID() },
-          crons: [],
-          queue_consumers: [],
         },
         modules: [
           { name: "app.js", type: "esm", sha256: hash, size: Buffer.byteLength(applicationSource) },
         ],
         manifest: {},
-        nativeBindings: { DB: "DB", FILES: "FILES", KV: "KV" },
+        nativeBindings: {
+          DB: "B_r" + "1".repeat(40),
+          FILES: "B_r" + "2".repeat(40),
+          KV: "B_r" + "3".repeat(40),
+        },
         capabilities: {
           OBSERVE: {
             organizationId: crypto.randomUUID(),
@@ -204,10 +168,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         network: { revision: 1, policy: { backend: [delayedOrigin], browser: [] } },
       };
 
-      await writeFile(
-        join(directory, "runtime.js"),
-        await readFile(join(root, "packages/app-runtime/dist/loader.js")),
-      );
       await writeFile(
         join(directory, "index.js"),
         `
@@ -262,63 +222,15 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
             await env.WIDEFLEET_PACKAGES.put('hosts/fixture.apps.example.test.json', JSON.stringify(next));
             return Response.json({ version: next.version });
           }
-          return runtime.fetch(request, env, ctx);
+          try { return await runtime.fetch(request, env, ctx); } catch(error) { return new Response(String(error),{status:500}); }
         } };
       `,
       );
-      await build({
-        entryPoints: [join(directory, "index.js")],
-        outfile: join(directory, "bundle.js"),
-        bundle: true,
-        format: "esm",
-        platform: "neutral",
-        external: ["cloudflare:*", "node:*"],
-        logLevel: "silent",
+      await prepareRuntime(directory, {
+        PLATFORM_SECRET: "synthetic-host-only",
+        WIDEFLEET_CONTROL_TOKEN: authToken,
+        WIDEFLEET_MANAGEMENT_HTTP: "true",
       });
-      await writeFile(
-        join(directory, "wrangler.json"),
-        JSON.stringify({
-          name: "adapter-probe",
-          main: "bundle.js",
-          no_bundle: true,
-          compatibility_date: "2026-10-01",
-          compatibility_flags: ["nodejs_compat"],
-          vars: {
-            PLATFORM_SECRET: "synthetic-host-only",
-            WIDEFLEET_CONTROL_TOKEN: authToken,
-            WIDEFLEET_MANAGEMENT_HTTP: "true",
-            WIDEFLEET_CONFIGURATION: '{"crons":{},"queues":{}}',
-          },
-          worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
-          r2_buckets: [
-            { binding: "WIDEFLEET_PACKAGES", bucket_name: "widefleet-packages" },
-            { binding: "FILES", bucket_name: "workflow-test" },
-          ],
-          d1_databases: [
-            { binding: "DB", database_name: "workflow-test", database_id: "workflow-test" },
-          ],
-          kv_namespaces: [
-            { binding: "KV", id: "workflow-test" },
-            { binding: "AUTH_CONFIG", id: "auth-config" },
-          ],
-          durable_objects: {
-            bindings: [
-              { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "WidefleetWorkflowCatalog" },
-              { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
-            ],
-          },
-          services: [
-            {
-              binding: "WIDEFLEET_WORKFLOW_SESSIONS",
-              service: "adapter-probe",
-              entrypoint: "WorkflowSessions",
-            },
-          ],
-          workflows: [
-            { binding: "WIDEFLEET_WORKFLOWS", name: "widefleet-apps", class_name: "AppWorkflow" },
-          ],
-        }),
-      );
       await start();
       expect((await fetch(`${origin}/fixture/init`)).ok).toBe(true);
     }, 30000);
@@ -590,7 +502,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
     it("finishes an independent branch before the parallel event arrives, including replay", async () => {
       const id = await create("mixed");
       await status(id, "waiting");
-      expect(labels(id)).toEqual(["first", "second"]);
+      await vi.waitFor(() => expect(labels(id)).toEqual(["first", "second"]));
       await stop(true);
       await start();
       await call("continue", id);
@@ -817,7 +729,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         .object({ error: z.object({ message: z.string() }) })
         .parse(await status(id, "errored"));
 
-      expect(result.error.message).toContain("needs a future timestamp");
+      expect(result.error.message).toContain("sleep until a time in the past");
       expect(labels(id)).toEqual(["first", "finish"]);
     });
 
@@ -929,7 +841,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
 
       await expect(
         call("restart", id, { options: JSON.stringify({ from: { name: "same-name", count: 4 } }) }),
-      ).rejects.toThrow('Workflow history has no do step "same-name" occurrence 4');
+      ).rejects.toThrow("not found in execution history");
       await expect(call("restart", id, { options: "null" })).rejects.toThrow();
     });
 
@@ -974,7 +886,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         .object({ error: z.object({ name: z.string(), message: z.string() }) })
         .parse(await status(id, "errored"));
 
-      expect(result.error.message).toContain("timed out after 20 ms");
+      expect(result.error.message).toContain("timed out after 20ms");
     });
     it("uses scoped native storage from Workflow callbacks across a crash", async () => {
       const id = await create("resources");

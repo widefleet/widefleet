@@ -8,7 +8,8 @@ export interface ObservationEvent {
     | "organization_created"
     | "app_created"
     | "deployment_completed"
-    | "authentication_decision";
+    | "authentication_decision"
+    | "organization_access_denied";
   id: string;
   userId?: string;
   anonymousId?: string;

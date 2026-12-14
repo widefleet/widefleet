@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { parseConfigFileTextToJson } from "typescript";
 import { z } from "zod";
 import { executionLimits } from "@platform/app-runtime/execution-limits";
-import { hostLocation } from "@platform/app-runtime/hosts";
 import { jurisdiction } from "@platform/contracts/jurisdiction";
 import { mcpHostnames } from "@platform/contracts";
 import { runtimeConfigurationSchema } from "../src/lib/server/config.ts";
@@ -17,7 +16,6 @@ export const hostedInstallation = z
     platformUrl: runtimeConfigurationSchema.shape.PLATFORM_URL,
     appDomain: z.hostname(),
     appZone: z.hostname(),
-    queues: z.boolean().default(true),
     executionLimits: executionLimits.optional(),
     emailFrom: z.email().optional(),
     hyperdriveId: z.string().regex(/^[a-f0-9]{32}$/),
@@ -27,14 +25,12 @@ export const hostedInstallation = z
       .string()
       .regex(/^(aws|gcp|azure):[a-z0-9-]+$/)
       .optional(),
-    // The R2 location hint for app artifacts, which the runtime reads when it loads a version.
+    // The R2 location hint for app artifacts, which the runtime reads on every app request.
     // Without it, Cloudflare places the bucket near whoever creates it, such as a CI runner.
     // A jurisdiction places the bucket instead.
     storageLocation: z.enum(["wnam", "enam", "weur", "eeur", "apac", "oc"]).optional(),
-    // Where each hostname's publication record is placed, which the runtime reads on every
-    // app request. Place it near most app users; the runtime uses `weur` without it, unless the
-    // installation has a jurisdiction.
-    hostLocation: hostLocation.optional(),
+    // Older installation files can still specify the obsolete Durable Object location.
+    hostLocation: z.string().optional(),
     // Where the installation's resources store and process data. Cloudflare sets a resource's
     // jurisdiction when it creates the resource, so choose it before the first deployment.
     jurisdiction: jurisdiction.optional(),
@@ -232,9 +228,6 @@ export const hostedConfigurations = async (
   if (installation.executionLimits)
     executionVariables["WIDEFLEET_EXECUTION_LIMITS"] = JSON.stringify(installation.executionLimits);
 
-  if (installation.hostLocation)
-    executionVariables["WIDEFLEET_HOST_LOCATION"] = installation.hostLocation;
-
   if (installation.jurisdiction)
     executionVariables["WIDEFLEET_JURISDICTION"] = installation.jurisdiction;
 
@@ -273,12 +266,10 @@ export const hostedConfigurations = async (
             "d1",
             "r2_bucket",
             "kv_namespace",
-            "queue",
             "service",
           ],
         },
       },
-      // Omit cron and queue-consumer declarations: app deployment owns them.
       ...runtimeOverrides,
       vars: {
         ...runtime.vars,
@@ -324,7 +315,6 @@ export const hostedConfigurations = async (
         CLOUDFLARE_ACCOUNT_ID: ids.account,
         PLATFORM_URL: installation.platformUrl,
         APP_DOMAIN: installation.appDomain,
-        WIDEFLEET_QUEUES: String(installation.queues),
         ...(installation.jurisdiction && { CLOUDFLARE_JURISDICTION: installation.jurisdiction }),
         LOGIN_CODE_DELIVERY: loginCodeDelivery,
         ...emailVariables,

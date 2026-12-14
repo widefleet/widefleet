@@ -1,5 +1,9 @@
 import { createUserConnections, type UserConnectionRequest } from "./user-connections.ts";
-import { createAppIdentityLinks, createAppUserIdentity } from "./app-user-identity.ts";
+import {
+  createAppIdentityLinks,
+  createAppSignInIssuer,
+  createAppUserIdentity,
+} from "./app-user-identity.ts";
 import { createAppSource } from "./app-source.ts";
 import type { SourceBackend } from "./source-backend.ts";
 import type { AuthenticationExtension } from "./runtime-extension.ts";
@@ -187,6 +191,7 @@ export const createRuntime = ({
       authentication?.allowUser,
       encryption,
       settings,
+      observation,
     ),
     mcpManagement: createMcpManagement(database.db, configuration, settings, auth),
     directoryConnection: createDirectoryConnection(
@@ -236,7 +241,11 @@ export const createRuntime = ({
       bundledRuntime,
     ),
     network,
-    appAccess: createAppAccessService(database.db, execution),
+    appAccess: createAppAccessService(
+      database.db,
+      createAppSignInIssuer(configuration, settings),
+      execution,
+    ),
     workflows: createWorkflowService(database.db, execution),
     migrations: createMigrationService(database.db, storage, execution),
     connections: createConnectionService(database.db, storage, execution),

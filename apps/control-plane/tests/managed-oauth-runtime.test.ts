@@ -145,7 +145,6 @@ export default class Consumer extends WorkerEntrypoint {
               value: keySet(keyVersion("test", Buffer.alloc(32, 0xab).toString("base64url"))),
             },
             WIDEFLEET_HTTP_AVAILABILITY: { type: "json", value: "kv" },
-            WIDEFLEET_CONFIGURATION: { type: "json", value: '{"crons":{},"queues":{}}' },
             WIDEFLEET_OAUTH: {
               type: "json",
               value: JSON.stringify({

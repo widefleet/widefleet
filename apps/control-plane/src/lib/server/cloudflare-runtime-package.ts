@@ -8,12 +8,12 @@ export const validateCloudflareRuntime = (release: z.infer<typeof contract.runti
   contract.runtimeRelease.parse(release);
   verifyModules(release);
 
-  // Protocol 1 uses the installed loader, catalog and Workflow bindings. Releases
-  // requiring different infrastructure need an explicit installation upgrade.
-  if (release.cloudflare !== 1 || release.workflows !== 1)
+  // Protocol 2 follows R2 publications. A code-only rollback must never
+  // reactivate the archived Durable Object records after the transfer.
+  if (release.cloudflare !== 2 || release.workflows !== 1)
     throw new InvalidOperation({
       code: "BAD_REQUEST",
-      message: "This release does not support Cloudflare runtime protocol 1",
+      message: "This release does not support Cloudflare runtime protocol 2",
     });
 };
 

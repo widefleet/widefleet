@@ -58,7 +58,7 @@ it("reads an app's secrets in its deployment job with the context they were save
   });
 
   const service = createJobService(database, storage, environment.encryption);
-  const claim = (await service.claim(agentId, true)).unwrap();
+  const claim = (await service.claim(agentId, 2)).unwrap();
 
   if (!claim) throw new Error("The fixture job was not claimed");
 

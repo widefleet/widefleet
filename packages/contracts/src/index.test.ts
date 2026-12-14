@@ -50,6 +50,21 @@ describe("worker variables", () => {
       assets: { upload_session: "93d8fffd-d0ed-48cf-8fb7-570219c62a70" },
     }).success;
 
+  it("reads legacy metadata and hosted cron triggers but rejects queues", () => {
+    const app = { ...metadata, assets: { upload_session: crypto.randomUUID() } };
+
+    expect(workerMetadata.safeParse({ ...app, crons: [], queue_consumers: [] }).success).toBe(true);
+
+    expect(workerMetadata.safeParse({ ...app, crons: ["* * * * *"] }).success).toBe(true);
+
+    for (const declaration of [
+      { queue_consumers: [{ queue: "jobs" }] },
+      { bindings: [{ type: "queue", name: "JOBS", queue: "jobs" }] },
+    ]) {
+      expect(workerMetadata.safeParse({ ...app, ...declaration }).success).toBe(false);
+    }
+  });
+
   it.each([
     { value: "", accepted: true },
     { value: "é".repeat(16384), accepted: true },

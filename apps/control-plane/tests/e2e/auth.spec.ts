@@ -132,7 +132,6 @@ const builder = createServer((request, response) => {
             web: true,
             entrypoints: [],
             crons: [],
-            queue_consumers: [],
             required_secrets: wrangler.secrets?.required,
           },
           warnings: [],
@@ -3119,8 +3118,8 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
       })),
     );
 
-    const picker = page.getByRole("combobox", { name: "Add a group" });
-    const rows = page.getByRole("list", { name: "Allowed groups" });
+    const picker = page.getByRole("combobox", { name: "Add a person or group" });
+    const rows = page.getByRole("list", { name: "Allowed people and groups" });
 
     await page.goto(`/widefleet/apps/${parent.id}/access`, { waitUntil: "networkidle" });
     await picker.fill("Fin");
@@ -3153,7 +3152,7 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
     await shown("QA", "Ops");
 
     // A change the server does not take is undone and reported.
-    await page.route("**/*changeAccessGroup*", (route) => route.abort(), { times: 1 });
+    await page.route("**/*changeAccess*", (route) => route.abort(), { times: 1 });
     await picker.fill("Fin");
 
     // After a failure the page reads the list again.
@@ -3485,7 +3484,8 @@ test.describe("workspace experience", () => {
     context,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto("/widefleet/settings/agents");
+    // Hydration can close the native details before the enhanced form handles submission.
+    await page.goto("/widefleet/settings/agents", { waitUntil: "networkidle" });
 
     const previousAgents = await page
       .getByRole("list", { name: "Deployment agents" })

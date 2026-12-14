@@ -28,6 +28,7 @@ import { createAgentService } from "../src/lib/server/agents.ts";
 import { createApi } from "../src/lib/server/api.ts";
 import { apiResource } from "../src/lib/server/auth-options.ts";
 import { createAppAccessService } from "../src/lib/server/app-access.ts";
+import { createAppSignInIssuer } from "../src/lib/server/app-user-identity.ts";
 import { createNetworkService } from "../src/lib/server/network.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
 import { organization, user } from "../src/lib/server/auth-schema.ts";
@@ -166,7 +167,10 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       ),
       apps: createAppService(environment.database.db, configuration),
       network: createNetworkService(environment.database.db),
-      appAccess: createAppAccessService(environment.database.db),
+      appAccess: createAppAccessService(
+        environment.database.db,
+        createAppSignInIssuer(configuration, environment.settings),
+      ),
       workflows: createWorkflowService(environment.database.db),
       migrations: createMigrationService(environment.database.db, storage),
       connections: createConnectionService(environment.database.db, storage),
@@ -2682,6 +2686,114 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       state: "active",
       groups: [],
       appliedRevision: 4,
+    });
+  });
+
+  it("names people under the organization's app sign-in and fences agents that publish only groups", async () => {
+    // Earlier tests also exercise the queue without running a real agent.
+    await environment.database.db.update(jobs).set({ state: "succeeded" });
+    const app = await createApp("people-access");
+    const path = `/apps/${app.id}/access`;
+    // Apps of an organization without company sign-in sign people in through Widefleet.
+    const issuer = `${environment.configuration.PLATFORM_URL}/api/auth`;
+    const session = await start(app.id);
+    await publish(app.id, session.id);
+
+    const claim = (accessRules?: 1 | 2) =>
+      json("/agent/jobs/claim", "POST", accessRules ? { accessRules } : {}, agentHeaders);
+
+    const first = contract.job.parse(await (await claim(2)).json());
+    expect(
+      (
+        await json(
+          `/agent/jobs/${first.id}/complete`,
+          "POST",
+          {
+            leaseToken: first.leaseToken,
+            outcome: "succeeded",
+            message: "Deployed",
+            accessRevision: 0,
+          },
+          agentHeaders,
+        )
+      ).status,
+    ).toBe(200);
+
+    const named = await json(path, "PATCH", {
+      groups: [],
+      people: [{ subject: "person-1" }],
+      revision: 0,
+    });
+
+    expect(named.status).toBe(200);
+    expect(await named.json()).toMatchObject({
+      groups: [],
+      people: [{ issuer, subject: "person-1" }],
+      revision: 1,
+    });
+
+    // A client that sets only groups keeps the people the rule names.
+    expect(
+      await (await json(path, "PATCH", { groups: ["finance"], revision: 1 })).json(),
+    ).toMatchObject({
+      groups: ["finance"],
+      people: [{ issuer, subject: "person-1" }],
+      revision: 2,
+    });
+    // Saving the same people again, in another order, keeps the revision.
+    const other = { issuer: "https://login.example.test/tenant/v2.0", subject: "person-2" };
+    expect(
+      await (
+        await json(path, "PATCH", {
+          groups: ["finance"],
+          people: [other, { issuer, subject: "person-1" }],
+          revision: 2,
+        })
+      ).json(),
+    ).toMatchObject({ revision: 3 });
+    expect(
+      await (
+        await json(path, "PATCH", {
+          groups: ["finance"],
+          people: [{ subject: "person-1" }, other],
+          revision: 3,
+        })
+      ).json(),
+    ).toMatchObject({ revision: 3 });
+    expect(
+      (
+        await json(path, "PATCH", {
+          groups: [],
+          people: [{ subject: "person-1" }, { issuer, subject: "person-1" }],
+          revision: 3,
+        })
+      ).status,
+    ).toBe(400);
+
+    const preview = contract.app.parse(
+      await (
+        await json("/apps", "POST", {
+          slug: "people-access-review",
+          displayName: "Review",
+          parentId: app.id,
+          previewName: "review",
+        })
+      ).json(),
+    );
+
+    expect(await (await json(`/apps/${preview.id}/access`, "GET")).json()).toMatchObject({
+      people: [{ issuer, subject: "person-1" }, other],
+      inheritedFrom: app.id,
+    });
+
+    // An agent that publishes only groups would let everyone in.
+    expect((await claim(1)).status).toBe(409);
+    expect((await claim()).status).toBe(409);
+    const configure = contract.job.parse(await (await claim(2)).json());
+    expect(configure.access).toEqual({
+      revision: 3,
+      groups: ["finance"],
+      people: [{ issuer, subject: "person-1" }, other],
     });
   });
 

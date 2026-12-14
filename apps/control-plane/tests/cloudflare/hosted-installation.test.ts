@@ -21,7 +21,11 @@ import {
   runtimeReleases,
 } from "../../src/lib/server/schema.ts";
 import { CloudflareBindingUpdatePending } from "../../src/lib/server/cloudflare-binding-updates.ts";
-import { deployHostedRuntime, waitForRuntime } from "../../tools/hosted-runtime.ts";
+import {
+  deployHostedRuntime,
+  requireHostTransfer,
+  waitForRuntime,
+} from "../../tools/hosted-runtime.ts";
 import { hostedConfigurations, hostedInstallation } from "../../tools/hosted-configuration.ts";
 import { checkHostedJurisdiction, provisionHostedResources } from "../../tools/hosted-resources.ts";
 
@@ -154,17 +158,6 @@ describe("Hosted resource provisioning", () => {
       expect(() =>
         hostedInstallation.parse({ ...installation, mcpHostnames: { [hostname]: "acme" } }),
       ).toThrow();
-  });
-
-  it("configures Queue deployment admission without removing existing runtime bindings", async () => {
-    expect(installation.queues).toBe(true);
-
-    for (const queues of [true, false]) {
-      const configs = await hostedConfigurations({ ...installation, queues }, ids);
-      expect(configs.controlPlane.vars.WIDEFLEET_QUEUES).toBe(String(queues));
-      expect(configs.runtime.unsafe.metadata.keep_bindings).toContain("queue");
-      expect(configs.runtime).not.toHaveProperty("queues");
-    }
   });
 
   it("shares the configuration namespace and gives app sign-in its picture namespace", async () => {
@@ -644,14 +637,7 @@ describe("Hosted resource provisioning", () => {
         "RuntimeManagement",
       );
       expect(configs.runtime.unsafe.metadata.keep_bindings).toEqual(
-        expect.arrayContaining([
-          "secret_text",
-          "d1",
-          "r2_bucket",
-          "kv_namespace",
-          "queue",
-          "service",
-        ]),
+        expect.arrayContaining(["secret_text", "d1", "r2_bucket", "kv_namespace", "service"]),
       );
       expect(configs.runtime).not.toHaveProperty("triggers");
       expect(configs.runtime).not.toHaveProperty("queues");
@@ -767,7 +753,7 @@ describe("Hosted infrastructure deployment coordination", () => {
     protocol: 3,
     auth: 1,
     workflows: 1,
-    cloudflare: 1,
+    cloudflare: 2,
     celld: "0.6.3-widefleet.2",
     version: "99.0.0",
     main: "loader.js",
@@ -812,6 +798,47 @@ describe("Hosted infrastructure deployment coordination", () => {
   });
   afterAll(async () => {
     await environment.close();
+  });
+
+  it("only bootstraps the host transfer marker on an empty installation", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hosts-"));
+    const file = join(directory, "hosts-r2.json");
+    const database = environment.database.db;
+
+    const check = (wrangler: (args: string[]) => Promise<void>) =>
+      requireHostTransfer(database, wrangler, "artifacts", "eu", file, release.version);
+
+    try {
+      await check(async (args) => {
+        expect(args).toEqual([
+          "r2",
+          "object",
+          "put",
+          "artifacts/migrations/hosts-r2.json",
+          "--file",
+          file,
+          "--jurisdiction",
+          "eu",
+          "--remote",
+        ]);
+        expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ runtime: release.version });
+      });
+      await rm(file);
+      await database.update(organizationRuntimes).set({ appliedRuntime: { version: "98.0.0" } });
+      await expect(
+        check(async (args) => {
+          expect(args[2]).toBe("get");
+          throw new Error("Missing transfer marker");
+        }),
+      ).rejects.toThrow("Missing transfer marker");
+      await expect(check(async () => writeFile(file, "{}"))).rejects.toThrow();
+      await check(async (args) => {
+        expect(args[2]).toBe("get");
+        await writeFile(file, JSON.stringify({ runtime: "98.0.0" }));
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("blocks unconfirmed binding changes and accepts an observed confirmation", async () => {

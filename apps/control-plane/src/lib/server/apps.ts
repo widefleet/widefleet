@@ -303,6 +303,16 @@ export const enqueueDeployment = async (
   if (!artifact)
     throw new InvalidOperation({ code: "NOT_FOUND", message: "App artifact not found" });
   const metadata = contract.workerMetadata.parse(artifact.metadata);
+
+  if (!hosted && metadata.crons.length)
+    return Result.err(
+      new InvalidOperation({
+        code: "BAD_REQUEST",
+        message:
+          "Self-hosted apps use Workflow schedules. Replace triggers.crons with workflows[].schedules.",
+      }),
+    );
+
   await checkServiceConsumers(transaction, record, metadata.entrypoints ?? []);
 
   // As `wrangler deploy`, every deployment and rollback of a version needs the
@@ -416,6 +426,7 @@ const provisionApp = async (
 
     let hostname = hostnameFor(input.slug);
     let accessGroups: string[] = [];
+    let accessPeople: z.infer<typeof contract.appAccessPeople> = [];
     let accessRevision = 0;
 
     const previewName =
@@ -457,6 +468,7 @@ const provisionApp = async (
           }),
         );
       accessGroups = contract.appAccessGroups.parse(parent.value.accessGroups);
+      accessPeople = contract.appAccessPeople.parse(parent.value.accessPeople);
       accessRevision = parent.value.accessRevision;
 
       if (input.previewBranch === "main")
@@ -495,6 +507,7 @@ const provisionApp = async (
         parentId: input.parentId,
         sourceBranch: input.previewBranch ?? null,
         accessGroups,
+        accessPeople,
         accessRevision,
         organizationId: execution.organizationId,
         ownerId: principal.id,

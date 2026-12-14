@@ -6,7 +6,6 @@ mod execution;
 #[cfg(test)]
 mod execution_tests;
 mod migrations;
-mod native;
 mod reporting;
 use platform_agent::storage;
 mod telemetry;
@@ -112,11 +111,7 @@ where
 async fn recover(docker: &Docker, configuration: &Configuration, job: &Job) -> Result<()> {
     if let Some(recovery) = execution::recover(configuration, job).await? {
         if recovery.reload {
-            let address = docker::ensure(docker, configuration).await?;
-            docker::reload(docker, &configuration.runtime_container, &address).await?;
-        }
-        for queue in recovery.wake {
-            docker::wake_queue(docker, configuration, job, &queue).await?;
+            docker::reload(docker, &configuration.runtime_container).await?;
         }
         // The runtime reads the schedules of the version now serving. Until this
         // succeeds, the journal keeps the activation for the next recovery.
@@ -147,7 +142,6 @@ async fn execute(
     job: &Job,
     cancelled: &AtomicBool,
 ) -> Result<Option<Value>> {
-    native::verify_publisher(configuration).await?;
     docker::verify_native(docker, configuration).await?;
     docker::verify_storage(docker, configuration, job).await?;
     recover(docker, configuration, job).await?;
@@ -257,7 +251,7 @@ async fn execute(
     )
     .await?;
     let activation = async {
-        if prepared.changed {
+        if let Some(change) = &prepared.runtime_change {
             event(
                 api,
                 configuration,
@@ -265,11 +259,11 @@ async fn execute(
                 "Publishing the shared fleet's native configuration",
             )
             .await?;
-            execution::publish(configuration, job, temporary.path()).await?;
+            execution::publish(configuration, job, change, &packages).await?;
         }
         let address = docker::ensure(docker, configuration).await?;
-        if prepared.changed {
-            docker::reload(docker, &configuration.runtime_container, &address).await?;
+        if prepared.runtime_change.is_some() {
+            docker::reload(docker, &configuration.runtime_container).await?;
         }
         docker::check_runtime(
             docker,
@@ -421,7 +415,7 @@ async fn run(
         let claimed = async {
             json::<Option<Job>>(
                 api.authenticated(Method::POST, "/agent/jobs/claim", &configuration.token)
-                    .json(&value!({ "accessRules": 1 }))
+                    .json(&value!({ "accessRules": 2 }))
                     .send()
                     .await?,
             )

@@ -8,9 +8,7 @@ import type { ParentEnvironment } from "./types.ts";
 // so a refresh that reaches another location shortly after a rotation can
 // read an older record and reject the client's current token. On Cloudflare,
 // grant records therefore live in one Durable Object per grant owner, which
-// always reads its latest write. celld reads KV from the namespace's owning
-// node and never returns stale values, so self-hosted runtimes keep grants in
-// KV and have no binding.
+// always reads its latest write. Self-hosted runtimes store grants in KV.
 
 const grantPrefix = "grant:";
 
@@ -287,10 +285,7 @@ const grantObject = (environment: ParentEnvironment) => {
   return objects && ((owner: string) => objects.get(objects.idFromName(owner)));
 };
 
-/**
- * Marks grants, for example as disconnected. Hosted runtimes keep marks in the owner's object,
- * which every location reads current; celld's KV is never stale.
- */
+/** Marks grants, for example as disconnected. */
 export const mcpGrantMarks = (environment: ParentEnvironment) => {
   const object = grantObject(environment);
 

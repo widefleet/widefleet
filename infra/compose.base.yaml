@@ -68,7 +68,7 @@ services:
     security_opt: [no-new-privileges:true]
     tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m"]
     healthcheck:
-      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8081/state]
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8081/ready]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -78,25 +78,12 @@ services:
   builder:
     image: ${PLATFORM_RUNTIME_IMAGE:?Load the release images environment file}
     restart: unless-stopped
-    entrypoint:
-      [
-        /usr/local/bin/celld,
-        dev,
-        /opt/widefleet-builder,
-        --host,
-        0.0.0.0,
-        --port,
-        "8080",
-        --no-watch,
-      ]
-    environment:
-      CELLD_ASSET_CACHE_DIR: /opt/widefleet-builder/.celld/assets
+    entrypoint: [/usr/local/bin/workerd, serve, /opt/widefleet-builder/builder.capnp]
     networks: [builder]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     tmpfs:
-      - /opt/widefleet-builder/.celld:rw,nosuid,nodev,noexec,size=64m,uid=1000,gid=1000
       - /tmp:rw,nosuid,nodev,noexec,size=64m
     healthcheck:
       test: [CMD, curl, --silent, --output, /dev/null, http://127.0.0.1:8080/]
@@ -135,7 +122,6 @@ services:
       PLATFORM_ROUTING_DIRECTORY: /config/routes
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
       APP_HTTPS_PORT: ${APP_HTTPS_PORT:-443}
-      CELLD_BINARY: /usr/local/bin/celld
       PLATFORM_RUNTIME_CONTAINER: app-platform-runtime
     volumes:
       - ${DOCKER_SOCKET_FILE:?Set the Docker socket path}:/var/run/docker.sock

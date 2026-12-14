@@ -43,6 +43,7 @@ import {
   deployments,
   jobs,
   organizationRuntimes,
+  runtimeReleases,
 } from "../../src/lib/server/schema.ts";
 import { keySet, keyVersion } from "../keyring.fixture.ts";
 
@@ -97,11 +98,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
     let databaseCreates = 0;
     const namespaces = new Map<string, string>();
 
-    const queues = new Map<
-      string,
-      { queue_id: string; queue_name: string; consumers: z.infer<ReturnType<typeof z.json>>[] }
-    >();
-
     const migrations = new Map<string, DatabaseSync>();
     let schedules: { cron: string }[] = [];
     let scheduleMode = "normal";
@@ -114,7 +110,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       id: z.string().optional(),
       bucket_name: z.string().optional(),
       namespace_id: z.string().optional(),
-      queue_name: z.string().optional(),
       service: z.string().optional(),
       entrypoint: z.string().optional(),
     });
@@ -360,40 +355,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           }
 
           ok({ schedules });
-        } else if (url.pathname.endsWith("/queues")) {
-          if (request.method === "GET") ok([...queues.values()]);
-          else {
-            const { queue_name } = z.object({ queue_name: z.string() }).parse(JSON.parse(body));
-            expect(queues.has(queue_name)).toBe(false);
-            const queue = { queue_name, queue_id: crypto.randomUUID(), consumers: [] };
-            queues.set(queue_name, queue);
-            ok(queue);
-          }
-        } else if (url.pathname.includes("/queues/")) {
-          const parts = url.pathname.split("/");
-          const id = parts[parts.indexOf("queues") + 1];
-          const queue = [...queues.values()].find((entry) => entry.queue_id === id);
-
-          if (!queue) throw new Error("Unknown queue");
-
-          if (request.method === "GET") ok(queue);
-          else if (request.method === "DELETE") {
-            if (parts.includes("consumers")) queue.consumers = [];
-            else {
-              expect(queue.consumers).toHaveLength(0);
-              queues.delete(queue.queue_name);
-              deletedResources.push(queue.queue_name);
-            }
-
-            ok(null);
-          } else {
-            const consumer = z.record(z.string(), z.json()).parse(JSON.parse(body));
-            const { script_name: script, ...options } = consumer;
-            queue.consumers = [
-              { ...options, script: z.string().parse(script), consumer_id: "fixture-consumer" },
-            ];
-            ok(queue.consumers[0] ?? null);
-          }
         } else if (url.pathname.endsWith("/r2/buckets")) {
           const { name } = z.object({ name: z.string() }).parse(JSON.parse(body));
 
@@ -771,11 +732,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           const url = new URL(request.url);
           if (url.pathname === '/.well-known/widefleet/runtime')
             return nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version', {headers:{authorization:'Bearer local-provisioning-token'}});
-          if (url.pathname === '/.well-known/widefleet/hosts') {
-            const input = await request.clone().json();
-            if (input.action === 'commit' && input.hostname === await this.env.AUTH_CONFIG.get('fixture:host-commit-fault'))
-              return new Response('Synthetic host commit timeout', {status:504});
-          }
           const response = await super.fetch(request);
           if (url.pathname === '/.well-known/widefleet/ready' && response.ok) {
             const version = await nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version?readiness', {headers:{authorization:'Bearer local-provisioning-token'}});
@@ -866,7 +822,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
             get: (id) => env.DEPLOYMENTS.get(id),
           };
           const result = await withCloudflareDatabase(env, async ({ db }) => {
-            const executor = createCloudflareExecution({ ...env, DEPLOYMENTS: deploymentBinding, WIDEFLEET_QUEUES: url.searchParams.get('mode') === 'queues-disabled' ? 'false' : 'true' }, db, createArtifactStorage(createR2Storage(env.ARTIFACTS)));
+            const executor = createCloudflareExecution({ ...env, DEPLOYMENTS: deploymentBinding }, db, createArtifactStorage(createR2Storage(env.ARTIFACTS)));
             if (command.kind === 'capabilities') return executor.connections.bind(command.actor, command.appId, command.name, command.grant);
             if (command.kind === 'access') return executor.access(command.actor, command.appId, command.input);
             if (command.kind === 'network') return executor.network(command.actor, command.appId, command.input);
@@ -918,17 +874,10 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           }
           return Response.json((await env.ARTIFACTS.list({prefix:url.searchParams.get('prefix') ?? ''})).objects.map(object=>object.key));
         }
-        if (url.hostname === 'fixture' && url.pathname === '/host-fault') {
-          if (request.method === 'DELETE') { await env.AUTH_CONFIG.delete('fixture:host-commit-fault'); return new Response(null,{status:204}); }
-          const input = await request.json();
-          await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(input.hostname, 0, {state:'removed',appId:input.removedApp,deploymentSequence:0});
-          await env.AUTH_CONFIG.put('fixture:host-commit-fault', input.hostname);
-          return new Response(null,{status:204});
-        }
         if (url.hostname === 'fixture' && url.pathname === '/stale-publication') {
           const input = await request.json();
-          const result = await env.WIDEFLEET_HOSTS.getByName(input.hostname).commit(input.hostname, 0, {state:'serving',appId:input.app.appId,version:input.app.version,deploymentSequence:0});
-          return Response.json({written:result.committed});
+          const written = await env.ARTIFACTS.put('hosts/'+input.hostname+'.json',JSON.stringify(input.app),{onlyIf:{etagDoesNotMatch:'*'}});
+          return Response.json({written:written!==null});
         }
         if (url.hostname === 'fixture' && url.pathname === '/stale-stage') {
           const input = await request.json();
@@ -938,14 +887,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           } catch {return new Response(null,{status:409});}
         }
         if (url.hostname === 'fixture' && url.pathname === '/stale-provision') {
-          try {await createCloudflareDeployment({...env, WIDEFLEET_QUEUES: url.searchParams.get('mode') === 'queues-disabled' ? 'false' : 'true'}).provision(await request.json());return new Response(null,{status:204});}
-          catch (error) {return Response.json({error:error.message},{status:409});}
-        }
-        if (url.hostname === 'fixture' && url.pathname === '/stale-activate') {
-          const command = await request.json();
-          const deployment = createCloudflareDeployment({...env, WIDEFLEET_QUEUES: 'false'});
-          const registered = await deployment.register(command);
-          try {await deployment.activate(command, registered.targets[0], registered.sequence, {});return new Response(null,{status:204});}
+          try {await createCloudflareDeployment(env).provision(await request.json());return new Response(null,{status:204});}
           catch (error) {return Response.json({error:error.message},{status:409});}
         }
         if (url.hostname === 'fixture' && url.pathname === '/raw-operation') {
@@ -984,10 +926,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           return Response.json(result.unwrap());
         }
         if (url.hostname === 'fixture' && url.pathname === '/host') {
-          const record = await env.WIDEFLEET_HOSTS.getByName(url.searchParams.get('hostname')).lookup(url.searchParams.get('hostname'));
+          const obj = await env.ARTIFACTS.get('hosts/' + url.searchParams.get('hostname') + '.json');
           const route = await env.AUTH_CONFIG.get('apps/' + url.searchParams.get('hostname'), 'json');
-          const body = record?.state === 'removed' ? {deleted:true,appId:record.appId} : record ? await (await env.ARTIFACTS.get('versions/'+record.appId+'/'+record.version+'.json')).json() : null;
-          return Response.json(record ? { body, access: route ? JSON.stringify(route.access) : null } : null);
+          return Response.json(obj ? { body: await obj.json(), access: route ? JSON.stringify(route.access) : null } : null);
         }
         if (url.hostname === 'fixture' && url.pathname === '/service-index') {
           const key = 'service-index/' + url.searchParams.get('organization') + '.json';
@@ -1056,13 +997,9 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           durable_objects: {
             bindings: [
               { name: "WIDEFLEET_WORKFLOW_CATALOG", class_name: "CloudflareWorkflowCatalog" },
-              { name: "WIDEFLEET_HOSTS", class_name: "HostAuthority" },
             ],
           },
-          migrations: [
-            { tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] },
-            { tag: "v2", new_sqlite_classes: ["HostAuthority"] },
-          ],
+          migrations: [{ tag: "v1", new_sqlite_classes: ["CloudflareWorkflowCatalog"] }],
           kv_namespaces: [
             { binding: "AUTH_CONFIG", id: "auth-config" },
             ...[first, preview].map((entry) => ({
@@ -1073,17 +1010,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
                 .slice(0, 32),
             })),
           ],
-          queues: {
-            producers: [first, preview].map((entry) => ({
-              binding: `B_${resourceName(entry.appId, "queue", "jobs")}`,
-              queue: resourceName(entry.appId, "queue", "jobs"),
-            })),
-            consumers: [first, preview].map((entry) => ({
-              queue: resourceName(entry.appId, "queue", "jobs"),
-              max_batch_size: 1,
-              max_batch_timeout: 0,
-            })),
-          },
           services: [
             {
               binding: "APP_RUNTIME",
@@ -1742,7 +1668,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
     it("automatically confirms an applied binding update after a lost acknowledgement", async () => {
       const before = bindingRequests;
       bindingMode = "lost-response";
-      await dispatch(lostResponse);
+      await dispatch(lostResponse, "fast-retries");
       await completed(lostResponse.command.id);
       expect(bindingRequests).toBe(before + 1);
       expect((await authenticatedFetch(`https://${lostResponse.hostname}/resources`)).status).toBe(
@@ -1882,7 +1808,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       assets: { upload_session: crypto.randomUUID() },
       bindings: [
         { type: "kv_namespace", name: "KV", id: "cache" },
-        { type: "queue", name: "JOBS", queue: "jobs" },
         {
           type: "workflow",
           name: "WORKFLOW",
@@ -1903,111 +1828,13 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       return z.json().parse(await response.json());
     };
 
-    it("rejects Queue producers, consumers and rollbacks before admission or provisioning when disabled", async () => {
-      const before = { queues: queues.size, patches, databaseCreates, schedules: scheduleWrites };
-
-      for (const producer of [true, false]) {
-        const entry = await seedDeployment(environment.database.db, {
-          bindings: producer ? [{ type: "queue", name: "JOBS", queue: "jobs" }] : [],
-          consumers: producer
-            ? []
-            : [contract.queueConsumer.parse({ queue: "jobs", dead_letter_queue: "failed" })],
-        });
-
-        for (const rollback of [false, true]) {
-          const response = await submit(
-            { ...entry, command: { ...entry.command, rollback } },
-            "queues-disabled",
-          );
-
-          expect(response.status).toBe(400);
-          expect(await response.json()).toEqual({
-            error: "Queues are disabled for this installation",
-          });
-        }
-
-        expect(
-          await environment.database.db
-            .select()
-            .from(deployments)
-            .where(eq(deployments.appId, entry.appId)),
-        ).toHaveLength(0);
-        expect(
-          await environment.database.db
-            .select()
-            .from(cloudflareOperations)
-            .where(eq(cloudflareOperations.appId, entry.appId)),
-        ).toHaveLength(0);
-        expect(
-          await (
-            await worker.fetch(`http://fixture/storage?prefix=apps/${entry.appId}/commands/`)
-          ).json(),
-        ).toEqual([]);
-
-        const provision = await worker.fetch(
-          "http://fixture/stale-provision?mode=queues-disabled",
-          {
-            method: "POST",
-            body: JSON.stringify(entry.command),
-          },
-        );
-
-        expect(provision.status).toBe(409);
-        expect(await provision.json()).toEqual({
-          error: "Queues are disabled for this installation",
-        });
-
-        const activation = await worker.fetch("http://fixture/stale-activate", {
-          method: "POST",
-          body: JSON.stringify(entry.command),
-        });
-
-        expect(activation.status).toBe(409);
-        expect(await activation.json()).toEqual({
-          error: "Queues are disabled for this installation",
-        });
-        expect(
-          await (
-            await worker.fetch(`http://fixture/storage?prefix=versions/${entry.appId}/`)
-          ).json(),
-        ).toEqual([]);
-      }
-
-      expect({ queues: queues.size, patches, databaseCreates, schedules: scheduleWrites }).toEqual(
-        before,
-      );
-    });
-
-    it("deploys apps without Queues while Queue deployments are disabled", async () => {
-      const entry = await seedDeployment(environment.database.db, {
-        bindings: [],
-        source: "export default { fetch() { return new Response('without queues'); } }",
-      });
-
-      await seed(entry);
-      await dispatch(entry, "queues-disabled");
-      await completed(entry.command.id);
-      expect(await (await authenticatedFetch(`https://${entry.hostname}/`)).text()).toBe(
-        "without queues",
-      );
-    }, 30_000);
-
-    it("provisions KV, Queues, Cron and app Workflows together and isolates production from previews", async () => {
+    it("provisions KV, Cron and app Workflows together and isolates production from previews", async () => {
       for (const entry of [first, preview]) {
         const next = await seedDeployment(environment.database.db, {
           appId: entry.appId,
           source: capabilitiesSource,
           bindings: capabilityBindings,
           crons: ["*/5 * * * *"],
-          consumers: [
-            {
-              queue: "jobs",
-              max_batch_size: 1,
-              max_batch_timeout: 1,
-              max_retries: 2,
-              dead_letter_queue: "failed",
-            },
-          ],
         });
 
         await seed(next);
@@ -2016,32 +1843,17 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       }
 
       expect(namespaces.size).toBe(2);
-      expect(queues.size).toBe(4);
       expect(schedules).toEqual([{ cron: "*/5 * * * *" }]);
 
       for (const entry of [first, preview]) {
-        const queue = queues.get(resourceName(entry.appId, "queue", "jobs"));
-        expect(queue?.consumers).toMatchObject([
-          {
-            script: "fixture-runtime",
-            settings: { batch_size: 1, max_wait_time_ms: 1000, max_retries: 2 },
-            dead_letter_queue: resourceName(entry.appId, "queue", "failed"),
-          },
-        ]);
         expect(settings.get(`B_${resourceName(entry.appId, "kv", "cache")}`)).toMatchObject({
           type: "kv_namespace",
-        });
-        expect(settings.get(`B_${resourceName(entry.appId, "queue", "jobs")}`)).toMatchObject({
-          type: "queue",
         });
       }
 
       await appJson(first, "/kv", { method: "PUT", body: "production" });
       expect(await appJson(first, "/kv")).toBe("production");
       expect(await appJson(preview, "/kv")).toBeNull();
-      await appJson(first, "/queue", { method: "POST", body: "message" });
-      await expect.poll(() => appJson(first, "/queue"), { timeout: 15_000 }).toBe("jobs:message");
-      expect(await appJson(preview, "/queue")).toBeNull();
       expect(
         (await worker.fetch("http://fixture/cron?cron=" + encodeURIComponent("*/5 * * * *")))
           .status,
@@ -2132,15 +1944,12 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         source: capabilitiesSource,
         bindings: capabilityBindings,
         crons: ["10 * * * *"],
-        consumers: [],
       });
 
       await seed(next);
       await dispatch(next);
       await completed(next.command.id);
       expect(schedules).toEqual([{ cron: "*/5 * * * *" }, { cron: "10 * * * *" }]);
-      expect(queues.get(resourceName(first.appId, "queue", "jobs"))?.consumers).toEqual([]);
-      expect(queues.get(resourceName(preview.appId, "queue", "jobs"))?.consumers).toHaveLength(1);
       await worker.fetch("http://fixture/cron?cron=" + encodeURIComponent("10 * * * *"));
       expect(await appJson(first, "/cron")).toBe("10 * * * *");
       await worker.fetch("http://fixture/cron?cron=" + encodeURIComponent("*/5 * * * *"));
@@ -2151,16 +1960,12 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         source: capabilitiesSource,
         bindings: capabilityBindings,
         crons: ["*/5 * * * *"],
-        consumers: [{ queue: "jobs" }],
       });
 
       await seed(rollback);
       await dispatch(rollback);
       await completed(rollback.command.id);
       expect(schedules).toEqual([{ cron: "*/5 * * * *" }]);
-      expect(queues.get(resourceName(first.appId, "queue", "jobs"))?.consumers).toMatchObject([
-        { settings: { batch_size: 10, max_wait_time_ms: 5000 } },
-      ]);
     }, 60_000);
     it("recovers an unacknowledged schedule update without sending it twice", async () => {
       const before = scheduleWrites;
@@ -2170,7 +1975,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         source: capabilitiesSource,
         bindings: capabilityBindings,
         crons: ["10 * * * *"],
-        consumers: [{ queue: "jobs" }],
       });
 
       scheduleMode = "lost-response";
@@ -2536,7 +2340,12 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
 
       expect(active).toMatchObject({ appliedSecretRevision: 2, webEnabled: false });
       await bindApp(source.appId, "API", null);
-      expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toBeNull();
+      // HTTP requests reuse a hostname's publication for up to one second.
+      await expect
+        .poll(async () => (await authenticatedFetch(`https://${source.hostname}/`)).json(), {
+          timeout: 3_000,
+        })
+        .toBeNull();
     }, 60_000);
 
     it("lets a member connect their app and retries with a new activation after Cloudflare is unavailable", async () => {
@@ -2940,11 +2749,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           method: "PUT",
           body: JSON.stringify({ ciphertext: "synthetic-sealed-key" }),
         });
-        // A record from before the host authority.
-        await worker.fetch(`http://fixture/storage?key=hosts/${entry.hostname}.json`, {
-          method: "PUT",
-          body: JSON.stringify({ deleted: true, appId: entry.appId }),
-        });
       }
 
       expect((await remove(root.appId)).status).toBe(200);
@@ -2979,11 +2783,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
             await worker.fetch(`http://fixture/storage?prefix=app-keys/${entry.appId}/`)
           ).json(),
         ).toEqual([]);
-        expect(
-          await (
-            await worker.fetch(`http://fixture/storage?prefix=hosts/${entry.hostname}.json`)
-          ).json(),
-        ).toEqual([]);
         expect((await authenticatedFetch(`https://${entry.hostname}/`)).status).toBe(404);
       }
     }, 60000);
@@ -3001,8 +2800,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         ["d1", "data"],
         ["r2", "files"],
         ["kv", "cache"],
-        ["queue", "jobs"],
-        ["queue", "failed"],
       ] as const;
 
       const bucket = resourceName(preview.appId, "r2", "files");
@@ -3037,12 +2834,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       for (const [kind, key] of oldResources) {
         const name = resourceName(preview.appId, kind, key);
         expect(settings.has(`B_${name}`)).toBe(false);
-        expect(
-          createdDatabases.has(name) ||
-            buckets.has(name) ||
-            namespaces.has(name) ||
-            queues.has(name),
-        ).toBe(false);
+        expect(createdDatabases.has(name) || buckets.has(name) || namespaces.has(name)).toBe(false);
       }
 
       for (const name of sharedBindings) expect(settings.has(name)).toBe(true);
@@ -3154,44 +2946,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(buckets.has(resourceName(delayed.appId, "r2", "files"))).toBe(false);
     }, 60000);
 
-    it("marks a first publication on a hostname that holds another app's removal", async () => {
-      const replacement = await seedDeployment(environment.database.db, { bindings: [] });
-
-      expect(
-        (
-          await worker.fetch("http://fixture/host-fault", {
-            method: "POST",
-            body: JSON.stringify({
-              hostname: replacement.hostname,
-              removedApp: crypto.randomUUID(),
-            }),
-          })
-        ).status,
-      ).toBe(204);
-
-      try {
-        await seed(replacement);
-        await dispatch(replacement, "fast-retries");
-        await expect
-          .poll(() => nativeStatus(replacement.command.id), { timeout: 30_000, interval: 100 })
-          .toBe("errored");
-      } finally {
-        await worker.fetch("http://fixture/host-fault", { method: "DELETE" });
-      }
-
-      // A commit that may still land must keep capability confirmation from
-      // recording a revocation as applied.
-      const [record] = await environment.database.db
-        .select()
-        .from(cloudflareOperations)
-        .where(eq(cloudflareOperations.id, replacement.command.id));
-
-      expect(record?.targets).toMatchObject([
-        { appId: replacement.appId, publicationStarted: true },
-      ]);
-      expect((await host(replacement.hostname))?.body).toMatchObject({ deleted: true });
-    }, 60000);
-
     it("removes an undeployed replacement whose hostname still contains the previous app's deletion fence", async () => {
       const replacement = await seedDeployment(environment.database.db, { bindings: [] });
       await environment.database.db
@@ -3205,6 +2959,24 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         appId: replacement.appId,
       });
     }, 60000);
+
+    it("marks the first publication even when another app left a deletion record", async () => {
+      const replacement = await seedDeployment(environment.database.db, { bindings: [] });
+      await seed(replacement);
+      const key = `hosts/${replacement.hostname}.json`;
+
+      const response = await worker.fetch(`http://fixture/storage?key=${key}`, {
+        method: "PUT",
+        body: JSON.stringify({ deleted: true, appId: crypto.randomUUID() }),
+      });
+
+      expect(response.status).toBe(204);
+      await dispatch(replacement);
+      await completed(replacement.command.id);
+      expect((await operation(replacement.command.id))?.targets).toMatchObject([
+        { appId: replacement.appId, publicationStarted: true },
+      ]);
+    }, 60_000);
 
     it("allows a new app to claim a deleted hostname without reviving the old identity", async () => {
       const replacement = await seedDeployment(environment.database.db, {
@@ -3272,7 +3044,6 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       const before = JSON.stringify({
         bindings: [...settings],
         schedules,
-        queues: [...queues],
         bindingTag,
       });
 
@@ -3286,18 +3057,14 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(
         (await environment.database.db.select().from(organizationRuntimes))[0]?.appliedRuntime,
       ).toMatchObject({ version: next.version });
-      expect(
-        JSON.stringify({ bindings: [...settings], schedules, queues: [...queues], bindingTag }),
-      ).toBe(before);
+      expect(JSON.stringify({ bindings: [...settings], schedules, bindingTag })).toBe(before);
       expect(await environment.database.db.select().from(jobs)).toHaveLength(0);
 
       await selectRuntime({ version: release.version });
       await expect
         .poll(runtimeStatus, { timeout: 15000 })
         .toMatchObject({ activeVersion: release.version, state: "succeeded" });
-      expect(
-        JSON.stringify({ bindings: [...settings], schedules, queues: [...queues], bindingTag }),
-      ).toBe(before);
+      expect(JSON.stringify({ bindings: [...settings], schedules, bindingTag })).toBe(before);
       expect((await runtimeStatus()).versions).toContain(next.version);
     }, 20000);
 
@@ -3396,12 +3163,35 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       expect(await unauthorized.json()).toEqual({ error: "Administrator permission is required" });
       expect(unauthorized.status).toBe(400);
 
+      const legacy = { ...runtimeRelease("97.0.0"), cloudflare: 1 };
+      const body = JSON.stringify(legacy);
+      const checksum = createHash("sha256").update(body).digest("hex");
+      await environment.database.db
+        .insert(runtimeReleases)
+        .values({ version: legacy.version, checksum });
+
+      const stored = await worker.fetch(
+        `http://fixture/storage?key=packages/sha256/${checksum}.json`,
+        {
+          method: "PUT",
+          body,
+        },
+      );
+
+      expect(stored.status).toBe(204);
+
       for (const [path, input, error] of [
         ["/runtime?nonadmin", runtimeRelease("99.4.0"), "Administrator permission is required"],
         [
           "/runtime",
+          { version: legacy.version },
+          "This release does not support Cloudflare runtime protocol 2",
+        ],
+        ["/runtime", legacy, "This release does not support Cloudflare runtime protocol 2"],
+        [
+          "/runtime",
           { ...runtimeRelease("99.4.0"), cloudflare: undefined },
-          "This release does not support Cloudflare runtime protocol 1",
+          "This release does not support Cloudflare runtime protocol 2",
         ],
         ["/runtime", { version: "98.0.0" }, "This runtime version has not been installed"],
       ] as const) {

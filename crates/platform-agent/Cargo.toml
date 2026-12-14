@@ -8,10 +8,14 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+celld-ltx = { git = "https://github.com/widefleet/celld", rev = "bca68abdea6b4078c7be55816d93e3b3ba7f6287", default-features = false }
+rusqlite = { version = "=0.31.0", features = ["bundled"] }
+percent-encoding = "2"
+rustix = { workspace = true, features = ["process"] }
 platform-core.workspace = true
 tokio.workspace = true
 clap.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

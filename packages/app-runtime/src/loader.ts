@@ -19,6 +19,9 @@ export { WorkloadIdentity } from "./workload-identity.ts";
 
 export { AppDirectory } from "./app-directory.ts";
 
+// Keep the namespace intact until the R2 cutover has been verified.
+export class HostAuthority extends DurableObject<ParentEnvironment> {}
+
 export { AppOAuth } from "./app-oauth.ts";
 
 import { callerProps, signAppCaller } from "./app-caller.ts";
@@ -35,7 +38,7 @@ export { AppService } from "./app-service.ts";
 import { createAuthHandler, manageAuthConfiguration } from "@platform/auth-proxy";
 import { authControlPath, authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import { manageMcpConnections, mcpConnectionsPath } from "./mcp-connections.ts";
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { appEventConfiguration } from "@platform/contracts";
 import { publishedApp } from "@platform/contracts";
 import { z } from "zod";
@@ -48,18 +51,15 @@ import { serveAsset } from "./assets.ts";
 import { preparePage, publicPaths, servePublic } from "./web-app.ts";
 import { connectPage, questionsDialogPath, questionsScriptPath } from "./app-questions.ts";
 import { questionsDialog, questionsScript } from "#app-questions";
-import { readApp } from "./catalog.ts";
-import { manageHosts, servingApp } from "./hosts.ts";
-import { HostUnavailable } from "./host-lookup.ts";
-import { hostManagementPath } from "./host-protocol.ts";
+import { readApp, readServingApp } from "./catalog.ts";
 import { refreshServiceIndex } from "./service-index.ts";
 import type { WorkflowRunner } from "./workflow-runner.ts";
 import type { Events } from "./events.ts";
-import type { ParentEnvironment, PublishedApp, Json } from "./types.ts";
+import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import { readOrganizationAvailability } from "./availability.ts";
 import { executionOptions } from "./execution-limits.ts";
 
-export { Database, KeyValue, Producer } from "./storage.ts";
+export { Database, KeyValue } from "./storage.ts";
 
 export { Objects } from "./objects.ts";
 
@@ -84,8 +84,6 @@ export { McpQuestions, McpRun, McpRunner } from "./mcp-runs.ts";
 
 export { BrowserLogins } from "./browser-logins.ts";
 
-export { HostAuthority } from "./host-authority.ts";
-
 export { Telemetry } from "./telemetry.ts";
 
 export { CloudflareTelemetry } from "./telemetry-cloudflare.ts";
@@ -103,25 +101,9 @@ const eventConfiguration = async (environment: ParentEnvironment) => {
   return {
     events: object
       ? z.object({ configuration: appEventConfiguration }).parse(await object.json()).configuration
-      : { crons: {}, queues: {} },
+      : { crons: {} },
     concurrency: 4,
   };
-};
-
-const run = async <T>(
-  app: PublishedApp,
-  environment: ParentEnvironment,
-  context: ExecutionContext,
-  operation: (worker: WorkerStub) => Promise<T>,
-) => {
-  const worker = appWorker(app, environment, context);
-
-  try {
-    return await operation(worker);
-  } catch (cause) {
-    worker.dispose?.();
-    throw cause;
-  }
 };
 
 const managementRequest = (request: Request, environment: ParentEnvironment) => {
@@ -148,6 +130,12 @@ const organizationBlocked = async (environment: ParentEnvironment, app: Publishe
   return availability.blocked;
 };
 
+const unavailable = () =>
+  new Response("App availability could not be read", {
+    status: 503,
+    headers: { "cache-control": "no-store" },
+  });
+
 const dispatchApp = async (
   request: Request,
   environment: ParentEnvironment,
@@ -169,7 +157,6 @@ const dispatchApp = async (
 
   let selected;
 
-  // Readiness checks a candidate by its version before any hostname serves it.
   if (candidate) {
     const [appId, version] = z
       .tuple([publishedApp.shape.appId, publishedApp.shape.version])
@@ -178,15 +165,20 @@ const dispatchApp = async (
     selected = readApp(environment, `versions/${appId}/${version}.json`, identity);
   } else {
     if (!/^[a-z0-9.-]+$/.test(url.hostname)) return new Response(null, { status: 400 });
-    selected = servingApp(environment, url.hostname, identity);
+    // Management can also probe the current publication without a candidate.
+    selected = authenticated
+      ? readServingApp(environment, url.hostname, identity)
+      : readApp(environment, `hosts/${url.hostname}.json`);
   }
 
   const [app, availability] = await Promise.all([
-    selected,
+    selected.catch(unavailable),
     authenticated
       ? readOrganizationAvailability(environment, authenticated.organizationId)
       : { blocked: false },
   ]);
+
+  if (app instanceof Response) return app;
 
   if (!app) return new Response("App is not published", { status: 404 });
 
@@ -199,14 +191,12 @@ const dispatchApp = async (
 
   if (url.pathname === "/.well-known/widefleet/ready") {
     try {
-      await run(app, environment, context, (worker) =>
-        worker
-          .getEntrypoint<Events>(
-            "Events",
-            executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-          )
-          .ready(),
-      );
+      await appWorker(app, environment, context)
+        .getEntrypoint<Events>(
+          "Events",
+          executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
+        )
+        .ready();
 
       for (const binding of app.metadata.bindings) {
         if (binding.type !== "workflow") continue;
@@ -215,16 +205,12 @@ const dispatchApp = async (
           await workerCode(app, environment, context, binding.workflow_name),
         );
 
-        try {
-          await worker
-            .getEntrypoint<WorkflowRunner>(
-              "WorkflowRunner",
-              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-            )
-            .ready();
-        } finally {
-          worker.dispose?.();
-        }
+        await worker
+          .getEntrypoint<WorkflowRunner>(
+            "WorkflowRunner",
+            executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
+          )
+          .ready();
       }
     } catch (cause) {
       // The deployment shows this as its failure, so whoever deploys sees why the app did not
@@ -315,20 +301,16 @@ const dispatchApp = async (
       )
     : undefined;
 
-  // celld forwards incoming request cancellation only when the signal is
-  // explicitly supplied to the subrequest.
-  const response = await run(app, environment, context, (worker) =>
-    worker
-      .getEntrypoint(undefined, {
-        ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
-        props: {
-          caller: authenticated ? callerProps(authenticated.caller) : null,
-          callerApp: null,
-          callerProof: proof,
-        },
-      })
-      .fetch(request, { signal: request.signal }),
-  );
+  const response = await appWorker(app, environment, context)
+    .getEntrypoint(undefined, {
+      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
+      props: {
+        caller: authenticated ? callerProps(authenticated.caller) : null,
+        callerApp: null,
+        callerProof: proof,
+      },
+    })
+    .fetch(request);
 
   return browserPolicy(
     preparePage(app, response),
@@ -343,7 +325,9 @@ const publicRequest = async (request: Request, environment: ParentEnvironment) =
   const url = new URL(request.url);
 
   if (!/^[a-z0-9.-]+$/.test(url.hostname)) return new Response(null, { status: 400 });
-  const app = await servingApp(environment, url.hostname);
+  const app = await readServingApp(environment, url.hostname).catch(unavailable);
+
+  if (app instanceof Response) return app;
 
   if (!app || app.metadata.web === false) return new Response(null, { status: 404 });
 
@@ -357,20 +341,6 @@ const publicRequest = async (request: Request, environment: ParentEnvironment) =
     await servePublic(request, environment, app, url.pathname),
     app.network.policy.browser,
   );
-};
-
-// An app whose publication cannot be read is unavailable, not unpublished.
-const available = async (response: Promise<Response>) => {
-  try {
-    return await response;
-  } catch (error) {
-    if (!(error instanceof HostUnavailable)) throw error;
-
-    return new Response("App availability could not be read", {
-      status: 503,
-      headers: { "cache-control": "no-store" },
-    });
-  }
 };
 
 const isManagementRequest = (request: Request) =>
@@ -399,8 +369,6 @@ const manageRuntime = async (
 
   if (url.pathname === "/.well-known/widefleet/rekey")
     return rekeyRuntimeStorage(request, environment);
-
-  if (url.pathname === hostManagementPath) return manageHosts(request, environment);
 
   if (url.pathname === "/.well-known/widefleet/workflows") {
     if (request.method !== "POST") return new Response(null, { status: 403 });
@@ -509,20 +477,18 @@ export default {
     }
 
     if (request.method === "GET" && publicPaths.has(new URL(request.url).pathname))
-      return available(publicRequest(request, environment));
+      return publicRequest(request, environment);
 
     return createAuthHandler(
       environment,
       (authenticated, appId, organizationId, caller, frameAncestors, allowBrowserWorkers) =>
-        available(
-          dispatchApp(authenticated, environment, context, {
-            appId,
-            organizationId,
-            caller,
-            frameAncestors,
-            allowBrowserWorkers,
-          }),
-        ),
+        dispatchApp(authenticated, environment, context, {
+          appId,
+          organizationId,
+          caller,
+          frameAncestors,
+          allowBrowserWorkers,
+        }),
       appUserAnalytics(environment),
       { redeem: (id) => redeemBrowserLogin(environment, id) },
     ).fetch(request);
@@ -542,20 +508,18 @@ export default {
     for (let offset = 0; offset < hosts.length; offset += concurrency) {
       const results = await Promise.allSettled(
         hosts.slice(offset, offset + concurrency).map(async (host) => {
-          const app = await servingApp(environment, host);
+          const app = await readApp(environment, `hosts/${host}.json`);
 
           if (!app || !app.metadata.crons.includes(controller.cron)) return;
 
           if (await organizationBlocked(environment, app)) return;
 
-          const result = await run(app, environment, context, (worker) =>
-            worker
-              .getEntrypoint<Events>(
-                "Events",
-                executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
-              )
-              .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime }),
-          );
+          const result = await appWorker(app, environment, context)
+            .getEntrypoint<Events>(
+              "Events",
+              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
+            )
+            .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime });
 
           if (result.error && !result.noRetry) throw new Error(result.error);
         }),
@@ -565,43 +529,5 @@ export default {
     }
 
     if (failed) throw new Error("App cron delivery failed");
-  },
-
-  async queue(
-    batch: MessageBatch<Json | ArrayBuffer>,
-    environment: ParentEnvironment,
-    context: ExecutionContext,
-  ) {
-    const target = (await eventConfiguration(environment)).events.queues[batch.queue];
-
-    if (!target) throw new Error("Queue has no application consumer");
-    const app = await servingApp(environment, target.hostname);
-
-    if (!app || !app.metadata.queue_consumers.some((consumer) => consumer.queue === target.queue))
-      throw new Error("Queue consumer is not published");
-
-    const result = await run(app, environment, context, (worker) =>
-      worker.getEntrypoint<Events>("Events").runQueue({
-        queue: target.queue,
-        metadata: batch.metadata,
-        messages: batch.messages.map((message) => ({
-          id: message.id,
-          body: message.body,
-          timestamp: message.timestamp,
-          attempts: message.attempts,
-        })),
-      }),
-    );
-
-    const messages = new Map(batch.messages.map((message) => [message.id, message]));
-
-    for (const decision of result.decisions) {
-      const message = messages.get(decision.id);
-
-      if (decision.action === "ack") message?.ack();
-      else message?.retry(decision.options);
-    }
-
-    if (result.error) throw new Error(result.error);
   },
 };
