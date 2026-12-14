@@ -34,6 +34,7 @@ export type ParentEnvironment = {
   WIDEFLEET_PACKAGES: R2Bucket;
   WIDEFLEET_CONTROL_TOKEN: string;
   WIDEFLEET_SECRETS_KEYS: string;
+  WIDEFLEET_CONFIGURATION: string;
   WIDEFLEET_EXECUTION_LIMITS?: string;
   WIDEFLEET_WORKLOAD_ISSUER?: string;
   WIDEFLEET_MCP_ORIGIN?: string;
@@ -59,3 +60,5 @@ export type ParentEnvironment = {
 };
 
 export type BindingProperties = { name: string };
+
+export type ScheduledInput = { cron: string; scheduledTime: number };

@@ -1288,19 +1288,23 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     appDirectory = join(state, "capabilities app");
     await mkdir(join(appDirectory, "public"), { recursive: true });
     await cp(join(root, "packages/app-runtime/fixtures/app.ts"), join(appDirectory, "worker.ts"));
-    await writeFile(
-      join(appDirectory, "wrangler.jsonc"),
-      JSON.stringify({
-        main: "worker.ts",
-        compatibility_date: "2026-10-01",
-        compatibility_flags: ["nodejs_compat"],
-        assets: { directory: "public", binding: "ASSETS" },
-        d1_databases: [{ binding: "DB", database_name: "fixture" }],
-        r2_buckets: [{ binding: "FILES", bucket_name: "fixture" }],
-        kv_namespaces: [{ binding: "KV", id: "fixture" }],
-      }),
-    );
+
+    const config = {
+      main: "worker.ts",
+      compatibility_date: "2026-10-01",
+      compatibility_flags: ["nodejs_compat"],
+      assets: { directory: "public", binding: "ASSETS" },
+      d1_databases: [{ binding: "DB", database_name: "fixture" }],
+      r2_buckets: [{ binding: "FILES", bucket_name: "fixture" }],
+      kv_namespaces: [{ binding: "KV", id: "fixture" }],
+    };
+
     const app = await createApp("capabilities");
+    const file = join(appDirectory, "wrangler.jsonc");
+
+    await writeFile(file, JSON.stringify({ ...config, triggers: { crons: ["0 6 * * *"] } }));
+    await expect(cli("deploy", app.id, "--no-wait")).rejects.toThrow("Workflow schedules");
+    await writeFile(file, JSON.stringify(config));
     await cli("deploy", app.id, "--no-wait");
     const initial = await agent();
     expect(initial.stdout + initial.stderr).not.toContain(publicationMessage);
@@ -1321,10 +1325,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ["delete", { value: null, metadata: null }],
       ],
     });
-
-    const config = z
-      .record(z.string(), z.json())
-      .parse(JSON.parse(await readFile(join(appDirectory, "wrangler.jsonc"), "utf8")));
 
     const currentPackages = await installed();
 
@@ -1392,11 +1392,11 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         { timeout: 15000 },
       );
 
-    config["kv_namespaces"] = [
+    config.kv_namespaces = [
       { binding: "KV", id: "fixture" },
       { binding: "TEMP", id: "only-candidate" },
     ];
-    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
+    await writeFile(file, JSON.stringify(config));
     await hold();
     await cli("deploy", app.id, "--no-wait");
     const interrupted = agent();
@@ -1439,8 +1439,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       await interrupted.catch(() => undefined);
     }
 
-    config["kv_namespaces"] = [{ binding: "KV", id: "fixture" }];
-    await writeFile(join(appDirectory, "wrangler.jsonc"), JSON.stringify(config));
+    config.kv_namespaces = [{ binding: "KV", id: "fixture" }];
+    await writeFile(file, JSON.stringify(config));
     await cli("deploy", app.id, "--no-wait");
     const recovered = await agent();
     expect(recovered.stdout + recovered.stderr).not.toContain(publicationMessage);

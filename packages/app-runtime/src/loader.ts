@@ -39,6 +39,7 @@ import { createAuthHandler, manageAuthConfiguration } from "@platform/auth-proxy
 import { authControlPath, authRoute, authRouteKey } from "@platform/auth-proxy/publication";
 import { manageMcpConnections, mcpConnectionsPath } from "./mcp-connections.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { appEventConfiguration } from "@platform/contracts";
 import { publishedApp } from "@platform/contracts";
 import { z } from "zod";
 import { workflowJson } from "./workflow-json.ts";
@@ -89,6 +90,22 @@ export { CloudflareTelemetry } from "./telemetry-cloudflare.ts";
 
 export { RuntimeObserver } from "./runtime-observer.ts";
 
+const eventConfiguration = async (environment: ParentEnvironment) => {
+  const configuration = z
+    .union([appEventConfiguration, z.object({ source: z.literal("r2") })])
+    .parse(JSON.parse(environment.WIDEFLEET_CONFIGURATION));
+
+  if (!("source" in configuration)) return { events: configuration, concurrency: null };
+  const object = await environment.WIDEFLEET_PACKAGES.get("events/configuration.json");
+
+  return {
+    events: object
+      ? z.object({ configuration: appEventConfiguration }).parse(await object.json()).configuration
+      : { crons: {} },
+    concurrency: 4,
+  };
+};
+
 const run = async <T>(
   app: PublishedApp,
   environment: ParentEnvironment,
@@ -121,7 +138,7 @@ const organizationBlocked = async (environment: ParentEnvironment, app: Publishe
 
   if (route.appId !== app.appId) throw new Error("App authorization is being updated");
 
-  // Public admission uses the same organization suspension as HTTP admission.
+  // Cron and public admission use the same organization suspension as HTTP admission.
   const availability = await readOrganizationAvailability(environment, route.organizationId);
 
   if (availability === null) throw new Error("App availability could not be read");
@@ -501,5 +518,44 @@ export default {
       appUserAnalytics(environment),
       { redeem: (id) => redeemBrowserLogin(environment, id) },
     ).fetch(request);
+  },
+  async scheduled(
+    controller: ScheduledController,
+    environment: ParentEnvironment,
+    context: ExecutionContext,
+  ) {
+    const configuration = await eventConfiguration(environment);
+    const hosts = configuration.events.crons[controller.cron] ?? [];
+    const concurrency = configuration.concurrency ?? Math.max(hosts.length, 1);
+
+    let failed = false;
+
+    // Workers allow four distinct in-flight Dynamic Workers per request.
+    for (let offset = 0; offset < hosts.length; offset += concurrency) {
+      const results = await Promise.allSettled(
+        hosts.slice(offset, offset + concurrency).map(async (host) => {
+          const app = await readApp(environment, `hosts/${host}.json`);
+
+          if (!app || !app.metadata.crons.includes(controller.cron)) return;
+
+          if (await organizationBlocked(environment, app)) return;
+
+          const result = await run(app, environment, context, (worker) =>
+            worker
+              .getEntrypoint<Events>(
+                "Events",
+                executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
+              )
+              .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime }),
+          );
+
+          if (result.error && !result.noRetry) throw new Error(result.error);
+        }),
+      );
+
+      failed ||= results.some((result) => result.status === "rejected");
+    }
+
+    if (failed) throw new Error("App cron delivery failed");
   },
 };

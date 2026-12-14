@@ -30,6 +30,8 @@ struct Configuration {
     worker: crate::worker::Configuration,
     assets: Option<Assets>,
     #[serde(default)]
+    triggers: Triggers,
+    #[serde(default)]
     workflows: Vec<Workflow>,
     #[serde(rename = "no_bundle")]
     _no_bundle: Option<bool>,
@@ -79,6 +81,13 @@ fn workflow_binding(workflow: Workflow) -> Binding {
             Some(Schedules::Many(schedules)) => schedules,
         },
     }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Triggers {
+    #[serde(default)]
+    crons: Vec<String>,
 }
 
 struct AssetFiles {
@@ -592,6 +601,7 @@ async fn publish(
         entrypoints,
         source: saved,
         network: declaration(project)?.network,
+        crons: configuration.triggers.crons,
         required_secrets: configuration.secrets.required,
         worker: worker_metadata,
         assets: WorkerAssets {
@@ -1031,14 +1041,13 @@ mod tests {
     }
 
     #[test]
-    fn retired_app_events_are_not_silently_ignored() {
-        for (key, declaration) in [
-            ("triggers", value!({"crons": ["* * * * *"]})),
-            ("queues", value!({"consumers": [{"queue": "jobs"}]})),
-        ] {
-            let config = value!({"main": "worker.ts", "compatibility_date": "2026-10-01", (key): declaration});
-            assert!(serde_json::from_value::<Configuration>(config).is_err());
-        }
+    fn rejects_queue_declarations_instead_of_ignoring_them() {
+        let config = value!({
+            "main": "worker.ts",
+            "compatibility_date": "2026-10-01",
+            "queues": {"consumers": [{"queue": "jobs"}]},
+        });
+        assert!(serde_json::from_value::<Configuration>(config).is_err());
     }
 
     #[test]

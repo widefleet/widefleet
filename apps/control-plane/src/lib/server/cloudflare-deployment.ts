@@ -4,6 +4,8 @@ import { storedAppSecrets } from "./app-secrets.ts";
 import { checkServiceConsumers } from "./app-services.ts";
 import { resolveCloudflareCapabilities } from "./cloudflare-capabilities.ts";
 import { checkCapabilityNames } from "./capability-changes.ts";
+import { CloudflareSubscriptionPending } from "./cloudflare-subscription-updates.ts";
+import { createCloudflareEvents } from "./cloudflare-events.ts";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { CloudflareWorkersModule } from "@cloudflare/workers-types";
 import * as contract from "@platform/contracts";
@@ -394,6 +396,37 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
 
             if (!installed) throw new Error("The active runtime release is not installed");
 
+            const hasEvents =
+              command.kind === "deploy" &&
+              (published.metadata.crons.length ||
+                serving?.metadata.crons.length ||
+                (await createCloudflareEvents(
+                  bindings.ARTIFACTS,
+                  db,
+                  provisioner,
+                  configuration.APP_RUNTIME_NAME,
+                ).registered(app.id)));
+
+            // Subscription reservations must commit before their API write, independently
+            // of the app transaction. Cloudflare database scopes use a single connection.
+            if (hasEvents)
+              await withCloudflareDatabase(bindings, ({ db: subscriptions }) =>
+                createCloudflareEvents(
+                  bindings.ARTIFACTS,
+                  subscriptions,
+                  provisioner,
+                  configuration.APP_RUNTIME_NAME,
+                ).stage(command.id, published, sequence),
+              );
+
+            if (hasEvents)
+              await createCloudflareEvents(
+                bindings.ARTIFACTS,
+                db,
+                provisioner,
+                configuration.APP_RUNTIME_NAME,
+              ).beginActivation(command.id, app.id);
+
             await publishAuthRoute(bindings, app.hostname, {
               organizationId: app.organizationId,
               appId: app.id,
@@ -457,6 +490,16 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
 
               if (!scheduled.ok) throw new Error("Could not schedule the app's Workflows");
             }
+
+            if (hasEvents)
+              await withCloudflareDatabase(bindings, ({ db: subscriptions }) =>
+                createCloudflareEvents(
+                  bindings.ARTIFACTS,
+                  subscriptions,
+                  provisioner,
+                  configuration.APP_RUNTIME_NAME,
+                ).publish(published, sequence),
+              );
 
             await transaction
               .update(apps)
@@ -583,13 +626,23 @@ export const retryable = async <T>(operation: () => Promise<T>) => {
   try {
     return await operation();
   } catch (error) {
+    if (
+      error instanceof DatabaseUnavailable &&
+      error.cause instanceof CloudflareSubscriptionPending
+    )
+      throw new Error(error.cause.message);
+
     // The readiness check runs inside the activation's transaction, which wraps its errors.
     if (error instanceof DatabaseUnavailable && error.cause instanceof AppStartFailed)
       throw new Error(error.cause.message);
 
     if (error instanceof InvalidOperation) throw new NonRetryableError(error.message);
 
-    if (error instanceof CloudflareApiError || error instanceof CloudflareBindingUpdatePending)
+    if (
+      error instanceof CloudflareApiError ||
+      error instanceof CloudflareBindingUpdatePending ||
+      error instanceof CloudflareSubscriptionPending
+    )
       throw new Error(error.message);
     throw new Error("Cloudflare deployment step failed");
   }
@@ -648,7 +701,9 @@ export const executeCloudflareDeployment = async (
     const message =
       error instanceof InvalidOperation ||
       error instanceof CloudflareApiError ||
-      (error instanceof Error && error.message.startsWith("The app did not start: "))
+      (error instanceof Error &&
+        (error.message.startsWith("Cloudflare subscription update ") ||
+          error.message.startsWith("The app did not start: ")))
         ? error.message
         : "Cloudflare could not complete the deployment";
 
