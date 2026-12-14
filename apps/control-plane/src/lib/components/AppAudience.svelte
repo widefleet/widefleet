@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { browser } from "$app/env";
 
-  // Changes to one app's groups reach the server in click order, also when the page is left and
+  // Changes to one app's groups and people reach the server in click order, also when the page is left and
   // opened again before earlier changes finish.
   const saves = new Map<string, Promise<void>>();
 
@@ -26,10 +26,12 @@
   import Users from "@lucide/svelte/icons/users";
   import X from "@lucide/svelte/icons/x";
   import {
-    changeAccessGroup,
+    changeAccess,
     getAccessGroup,
+    getAccessPerson,
     getAppAccess,
     searchAccessGroups,
+    searchAccessPeople,
   } from "#lib/app-access.remote";
   import { failureMessage } from "#lib/sso-setup.svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
@@ -37,6 +39,7 @@
   import Feedback from "./Feedback.svelte";
   import GroupMemberList from "./GroupMemberList.svelte";
   import GroupMembersSummary from "./GroupMembersSummary.svelte";
+  import UserAvatar from "./UserAvatar.svelte";
 
   const workspace = getWorkspaceContext();
 
@@ -100,37 +103,75 @@
     })),
   );
 
-  const unavailable = $derived(
-    lookups.find(({ lookup }) => lookup.current?.error)?.lookup.current?.error,
+  // The directory names each allowed person signed in under the current sign-in; a person it
+  // does not know, or one named under an earlier sign-in, keeps their ID.
+  const people = $derived(
+    data.people.map((person) => ({
+      person,
+      key: JSON.stringify([person.issuer, person.subject]),
+      lookup:
+        person.issuer === data.signInIssuer
+          ? getAccessPerson({ organizationId: workspace.organizationId, id: person.subject })
+          : null,
+    })),
   );
 
-  // Names found by the search, so an added group is named before its lookup answers.
+  const unavailable = $derived(
+    [...lookups, ...people].find(({ lookup }) => lookup?.current?.error)?.lookup?.current?.error,
+  );
+
+  // Names found by the search, so an added group or person is named before its lookup answers.
   const found = new SvelteMap<string, string>();
 
   let expanded = $state<string | null>(null);
 
-  // `label` names the group in a failure message, as the page shows it.
-  const change = (action: "add" | "remove", group: string, label: string) => {
+  type Entry =
+    | { kind: "group"; id: string }
+    | { kind: "person"; person: { issuer?: string; subject: string } };
+
+  // `label` names the group or person in a failure message, as the page shows them.
+  const change = (action: "add" | "remove", entry: Entry, label: string) => {
     // A queued change still belongs to the workspace and app it was made in.
     const target = { organizationId: workspace.organizationId, appId };
     const key = `${target.organizationId} ${target.appId}`;
-    // Removing the last group the page shows opens the app to everyone on purpose.
-    const last = action === "remove" && data.groups.every((id) => id === group);
+    // Removing the last group or person the page shows opens the app to everyone on purpose.
+    const last = action === "remove" && data.groups.length + data.people.length <= 1;
 
     const override = getAppAccess(target).withOverride((current) => {
-      const others = current.groups.filter((id) => id !== group);
+      const groups =
+        entry.kind === "group"
+          ? [
+              ...current.groups.filter((id) => id !== entry.id),
+              ...(action === "add" ? [entry.id] : []),
+            ]
+          : current.groups;
+
+      const people =
+        entry.kind === "person"
+          ? [
+              ...current.people.filter(
+                (person) =>
+                  person.subject !== entry.person.subject ||
+                  person.issuer !== (entry.person.issuer ?? current.signInIssuer),
+              ),
+              ...(action === "add"
+                ? [{ issuer: current.signInIssuer ?? "", subject: entry.person.subject }]
+                : []),
+            ]
+          : current.people;
 
       return {
         ...current,
-        groups: action === "add" ? [...others, group] : others,
-        // A changed list is not enforced until the runtime confirms it.
+        groups,
+        people,
+        // A changed rule is not enforced until the runtime confirms it.
         state: current.state === "active" ? "pending" : current.state,
       };
     });
 
     const queued = (saves.get(key) ?? Promise.resolve()).then(async () => {
       try {
-        await changeAccessGroup({ ...target, action, group, last }).updates(override);
+        await changeAccess({ ...target, action, entry, last }).updates(override);
       } catch (cause) {
         toast.error(action === "add" ? `Could not allow ${label}.` : `Could not remove ${label}.`, {
           description: failureMessage(cause, "Try again."),
@@ -163,18 +204,32 @@
 
   let root = $state<HTMLElement | null>(null);
 
-  const invalid = $derived(
-    query ? appAccessGroup.safeParse(query).error?.issues[0]?.message : undefined,
-  );
+  // A value that cannot name a group can still find people by name or email address.
+  const groupQuery = $derived(query && appAccessGroup.safeParse(query).success);
 
   const search = $derived(
-    query && !invalid && data.canManage
+    query && groupQuery && data.canManage
       ? searchAccessGroups({ organizationId: workspace.organizationId, appId, query })
       : null,
   );
 
+  const peopleSearch = $derived(
+    query && data.canManage
+      ? searchAccessPeople({ organizationId: workspace.organizationId, appId, query })
+      : null,
+  );
+
   // Results belong to the text as typed; while typing pauses, the previous ones are not offered.
-  const results = $derived(term.trim() === query ? search?.current : undefined);
+  const current = $derived(term.trim() === query);
+
+  const results = $derived(current ? search?.current : undefined);
+
+  const peopleResults = $derived(current ? peopleSearch?.current : undefined);
+
+  const foundPeople = $derived(peopleResults?.value?.people ?? []);
+
+  const named = (subject: string) =>
+    data.people.some((person) => person.subject === subject && person.issuer === data.signInIssuer);
 
   // A pasted ID the directory knows leads the results with its name and members.
   const options = $derived.by(() => {
@@ -194,10 +249,22 @@
     return pasted.id;
   });
 
-  const add = (group: string, name?: string) => {
-    if (name) found.set(group, name);
+  // Where no directory lists people, a typed value is added as the ID sign-in reports for them.
+  const typedPerson = $derived(
+    peopleResults?.error && current && !named(query) && !/[\s,]/.test(query) ? query : null,
+  );
 
-    if (!data.groups.includes(group)) change("add", group, name ?? group);
+  const searched = $derived(
+    (!groupQuery || results !== undefined) && (!query || peopleResults !== undefined),
+  );
+
+  const add = (entry: Entry, name?: string) => {
+    const id = entry.kind === "group" ? entry.id : entry.person.subject;
+
+    if (name) found.set(id, name);
+
+    if (entry.kind === "group" ? !data.groups.includes(id) : !named(id))
+      change("add", entry, name ?? id);
     term = "";
     query = "";
   };
@@ -207,9 +274,9 @@
   <div>
     <h2 id="audience-heading" class="text-base font-semibold">App access</h2>
     <p class="text-muted-foreground mt-2 text-sm leading-6">
-      These rules protect the published app, including its files and API requests. Membership in any
-      allowed group grants access. Without groups, anyone signed in through company SSO can use the
-      app. All previews inherit these rules.
+      These rules protect the published app, including its files and API requests. Allowed people
+      and members of allowed groups can use it. Without either, everyone who signs in to your
+      organization can. All previews inherit these rules.
     </p>
   </div>
 
@@ -234,9 +301,9 @@
 
   <div class="bg-background rounded-lg border shadow-xs">
     <div class="flex items-center gap-2 border-b px-4 py-4 text-sm font-medium">
-      <Users class="text-muted-foreground size-4" />Allowed groups<Badge
+      <Users class="text-muted-foreground size-4" />Allowed people and groups<Badge
         variant="secondary"
-        class="ml-auto font-normal">{data.groups.length}</Badge
+        class="ml-auto font-normal">{data.people.length + data.groups.length}</Badge
       >
     </div>
 
@@ -255,8 +322,8 @@
           class="overflow-visible rounded-none! bg-transparent p-0"
         >
           <Command.Input
-            placeholder="Add a group …"
-            aria-label="Add a group"
+            placeholder="Add a person or group …"
+            aria-label="Add a person or group"
             bind:value={term}
             onkeydown={(event) => {
               if (event.key === "Escape") term = "";
@@ -267,40 +334,85 @@
               class="bg-popover text-popover-foreground absolute inset-x-3 top-full z-20 mt-1 max-h-96 rounded-lg border p-1 shadow-md"
               onpointerdown={(event) => event.preventDefault()}
             >
-              {#if invalid}
-                <p class="text-destructive px-2 py-2 text-xs">{invalid}</p>
-              {:else if results?.value}
-                {#each options as group (group.id)}
-                  {@const allowed = data.groups.includes(group.id)}
-                  <Command.Item
-                    value={group.id}
-                    disabled={allowed}
-                    onSelect={() => add(group.id, group.name)}
-                    class="items-start py-2"
-                  >
-                    <span class="min-w-0 flex-1 space-y-1">
-                      <span class="block truncate font-medium">{group.name}</span>
-                      <GroupMembersSummary group={group.id} />
-                    </span>
-                    <span class="text-muted-foreground shrink-0 text-xs"
-                      >{allowed ? "Allowed" : ""}</span
+              {#if foundPeople.length}
+                <Command.Group heading="People">
+                  {#each foundPeople as person (person.id)}
+                    {@const allowed = named(person.id)}
+                    <Command.Item
+                      value={`person:${person.id}`}
+                      disabled={allowed}
+                      onSelect={() =>
+                        add({ kind: "person", person: { subject: person.id } }, person.name)}
+                      class="py-2"
                     >
-                  </Command.Item>
-                {/each}
-                {#if !options.length}
-                  <p class="text-muted-foreground px-2 py-2 text-xs">No groups found.</p>
-                {/if}
-                {#if results.value.cursor}<p class="text-muted-foreground px-2 py-1.5 text-xs">
-                    More groups match. Refine your search.
-                  </p>{/if}
-              {:else if results?.error}
-                <p class="text-muted-foreground px-2 py-2 text-xs">{results.error}</p>
-              {:else}
+                      <UserAvatar name={person.name} image={null} class="size-7" />
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate font-medium">{person.name}</span>
+                        <span class="text-muted-foreground block truncate text-xs"
+                          >{person.email ?? person.jobTitle ?? ""}</span
+                        >
+                      </span>
+                      <span class="text-muted-foreground shrink-0 text-xs"
+                        >{allowed ? "Allowed" : ""}</span
+                      >
+                    </Command.Item>
+                  {/each}
+                </Command.Group>
+              {/if}
+              {#if options.length}
+                <Command.Group heading="Groups">
+                  {#each options as group (group.id)}
+                    {@const allowed = data.groups.includes(group.id)}
+                    <Command.Item
+                      value={`group:${group.id}`}
+                      disabled={allowed}
+                      onSelect={() => add({ kind: "group", id: group.id }, group.name)}
+                      class="py-2"
+                    >
+                      <span
+                        class="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-full"
+                        ><Users class="size-3.5" /></span
+                      >
+                      <span class="min-w-0 flex-1 space-y-1">
+                        <span class="block truncate font-medium">{group.name}</span>
+                        <GroupMembersSummary group={group.id} />
+                      </span>
+                      <span class="text-muted-foreground shrink-0 text-xs"
+                        >{allowed ? "Allowed" : ""}</span
+                      >
+                    </Command.Item>
+                  {/each}
+                </Command.Group>
+              {/if}
+              {#if !searched}
                 <p class="text-muted-foreground px-2 py-2 text-xs">Searching …</p>
+              {:else if !foundPeople.length && !options.length && !typed && !typedPerson}
+                <p class="text-muted-foreground px-2 py-2 text-xs">
+                  {peopleResults?.error ?? results?.error ?? "No people or groups found."}
+                </p>
+              {/if}
+              {#if peopleResults?.value?.cursor || results?.value?.cursor}<p
+                  class="text-muted-foreground px-2 py-1.5 text-xs"
+                >
+                  More match. Refine your search.
+                </p>{/if}
+              {#if typedPerson}
+                {@const value = typedPerson}
+                <Command.Item
+                  value={`person-id:${value}`}
+                  onSelect={() => add({ kind: "person", person: { subject: value } })}
+                >
+                  <span class="min-w-0 flex-1 truncate"
+                    >Add <code>{value}</code> as a person ID</span
+                  >
+                </Command.Item>
               {/if}
               {#if typed}
                 {@const value = typed}
-                <Command.Item value={`id:${value}`} onSelect={() => add(value)}>
+                <Command.Item
+                  value={`group-id:${value}`}
+                  onSelect={() => add({ kind: "group", id: value })}
+                >
                   <span class="min-w-0 flex-1 truncate">Add <code>{value}</code> as a group ID</span
                   >
                 </Command.Item>
@@ -311,14 +423,44 @@
       </div>
     {/if}
 
-    {#if data.groups.length}
-      <ul class="divide-y px-4" aria-label="Allowed groups">
+    {#if data.people.length || data.groups.length}
+      <ul class="divide-y px-4" aria-label="Allowed people and groups">
+        {#each people as { person, key, lookup } (key)}
+          {@const known = lookup?.current?.person}
+          {@const name = known?.name ?? found.get(person.subject)}
+          {@const missing = !lookup || (lookup.current && !lookup.current.error && !known)}
+          <li class="flex items-center gap-3 py-3">
+            <UserAvatar name={name ?? "?"} image={null} class="size-7" />
+            <div class="min-w-0 flex-1">
+              {#if name}<p class="truncate text-sm font-medium">{name}</p>
+              {:else}<p class="font-mono text-xs wrap-anywhere">{person.subject}</p>{/if}
+              {#if known?.email}<p class="text-muted-foreground truncate text-xs">
+                  {known.email}
+                </p>
+              {:else if missing}<p class="text-muted-foreground text-xs">
+                  Not found in the directory.
+                </p>{/if}
+            </div>
+            {#if data.canManage}<Button
+                size="icon-xs"
+                variant="ghost"
+                class="text-muted-foreground"
+                aria-label={`Remove ${name ?? person.subject}`}
+                onclick={() => change("remove", { kind: "person", person }, name ?? person.subject)}
+                ><X /></Button
+              >{/if}
+          </li>
+        {/each}
         {#each lookups as { id, lookup } (id)}
           {@const group = lookup.current?.group}
           {@const name = group?.name ?? found.get(id)}
           {@const missing = lookup.current && !lookup.current.error && !group}
           <li class="py-3">
-            <div class="flex items-start gap-3">
+            <div class="flex items-center gap-3">
+              <span
+                class="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-full"
+                ><Users class="size-3.5" /></span
+              >
               <div class="min-w-0 flex-1 space-y-1">
                 {#if name}<p class="truncate text-sm font-medium">{name}</p>
                 {:else}<p class="font-mono text-xs wrap-anywhere">{id}</p>{/if}
@@ -347,23 +489,23 @@
                   variant="ghost"
                   class="text-muted-foreground"
                   aria-label={`Remove ${name ?? id}`}
-                  onclick={() => change("remove", id, name ?? id)}><X /></Button
+                  onclick={() => change("remove", { kind: "group", id }, name ?? id)}><X /></Button
                 >{/if}
             </div>
-            {#if expanded === id}<div class="mt-3">
+            {#if expanded === id}<div class="mt-3 ml-10">
                 <GroupMemberList group={id} name={name ?? id} />
               </div>{/if}
           </li>
         {/each}
       </ul>
       {#if unavailable}<p class="text-muted-foreground border-t px-4 py-3 text-xs leading-5">
-          Group names and members are not shown. {unavailable}
+          Names and members are not shown. {unavailable}
         </p>{/if}
     {:else}
       <div class="px-4 py-6">
         <p class="text-sm">All signed-in users</p>
         <p class="text-muted-foreground mt-2 text-xs leading-5">
-          Anyone signed in through company SSO can use the app.
+          Everyone who signs in to your organization can use the app.
         </p>
       </div>
     {/if}

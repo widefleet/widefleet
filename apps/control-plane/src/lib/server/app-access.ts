@@ -169,6 +169,7 @@ export const createAppAccessService = (
   signInIssuer: (organizationId: string) => Promise<string | null>,
   execution?: HostedExecution,
 ) => ({
+  signInIssuer,
   read: (principal: Pick<Principal, "id" | "admin" | "application">, appId: string) =>
     readOnly(database, async (transaction) => {
       const access = await readableApp(transaction, principal, appId);
