@@ -307,8 +307,15 @@ fn deployment(mut config: Value, manifest: &Value) -> Result<Value> {
             _ => {}
         }
     }
-    config["triggers"] = json!({"crons":manifest["crons"]});
-    config["queues"] = json!({"producers":producers,"consumers":manifest["queue_consumers"]});
+    // celld omits empty lists. Preserve the agent's empty arrays so the first
+    // app deployment doesn't look like a runtime configuration change.
+    if let Some(crons) = manifest.get("crons") {
+        config["triggers"]["crons"] = crons.clone();
+    }
+    config["queues"]["producers"] = json!(producers);
+    if let Some(consumers) = manifest.get("queue_consumers") {
+        config["queues"]["consumers"] = consumers.clone();
+    }
     workerd::render(&config)?;
     Ok(config)
 }

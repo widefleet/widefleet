@@ -317,8 +317,18 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
         new GetObjectCommand({ Bucket: bucket, Key: prefix + "workerd/current.json" }),
       );
 
-      const installed = await pointer.Body?.transformToString();
-      expect(installed).toContain("WIDEFLEET_PACKAGES");
+      const installed = z.string().parse(await pointer.Body?.transformToString());
+      expect(JSON.parse(installed)).toMatchObject({
+        config: {
+          queues: { producers: [], consumers: [] },
+          triggers: { crons: [] },
+          r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: "widefleet-packages" }],
+          kv_namespaces: [
+            { binding: "AUTH_CONFIG", id: "widefleet-auth" },
+            { binding: "USER_PICTURES", id: "widefleet-user-pictures" },
+          ],
+        },
+      });
 
       for (const id of [db, kv, files]) expect(installed).not.toContain(id);
 
