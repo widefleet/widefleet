@@ -43,7 +43,7 @@ const managedAccess = async (organizationId: string, appId: string) => {
   return { runtime, organization: principal.application.organizationId };
 };
 
-// The search also reads the value as a pasted group ID, in the form sign-in reports it.
+// The search also finds a group by its pasted ID.
 export const searchAccessGroups = query(
   appTarget.extend({ query: appAccessGroup }),
   async ({ appId, query, organizationId }) => {
@@ -51,14 +51,14 @@ export const searchAccessGroups = query(
     // Each result loads a preview of its members, so the picker asks for a short list.
     const search = groupSearch.safeParse({ query, limit: 8 });
 
-    const [found, named] = await Promise.all([
+    const [found, pasted] = await Promise.all([
       search.success
         ? runtime.directory.groups.search(organization, search.data)
         : Result.ok({ groups: [], cursor: null }),
-      runtime.directory.groups.named(organization, query),
+      runtime.directory.groups.lookup(organization, { ids: [query] }),
     ]);
 
-    return { ...answer(found), pasted: named.isOk() ? named.value : null };
+    return { ...answer(found), pasted: pasted.isOk() ? (pasted.value.groups[0] ?? null) : null };
   },
 );
 

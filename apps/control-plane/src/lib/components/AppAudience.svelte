@@ -234,31 +234,13 @@
   // A pasted ID the directory knows leads the results with its name and members.
   const options = $derived.by(() => {
     const groups = results?.value?.groups ?? [];
-    const pasted = results?.pasted?.group;
+    const pasted = results?.pasted;
 
     return pasted && !groups.some(({ id }) => id === pasted.id) ? [pasted, ...groups] : groups;
   });
 
-  // Where no directory lists groups, a pasted value is added as the ID sign-in reports for it.
-  const typed = $derived.by(() => {
-    const pasted = results?.pasted;
-
-    if (!pasted || pasted.group || term.trim() !== query || data.groups.includes(pasted.id))
-      return null;
-
-    return pasted.id;
-  });
-
-  // Where no directory lists people, a typed value is added as the ID sign-in reports for them.
   const searched = $derived(
     (!groupQuery || results !== undefined) && (!query || peopleResults !== undefined),
-  );
-
-  // Offered once both searches answered, so Enter never picks it before a group ID could appear.
-  const typedPerson = $derived(
-    searched && peopleResults?.error && current && !named(query) && !/[\s,]/.test(query)
-      ? query
-      : null,
   );
 
   const add = (entry: Entry, name?: string) => {
@@ -389,7 +371,7 @@
               {/if}
               {#if !searched}
                 <p class="text-muted-foreground px-2 py-2 text-xs">Searching …</p>
-              {:else if !foundPeople.length && !options.length && !typed && !typedPerson}
+              {:else if !foundPeople.length && !options.length}
                 <p class="text-muted-foreground px-2 py-2 text-xs">
                   {peopleResults?.error ?? results?.error ?? "No people or groups found."}
                 </p>
@@ -399,27 +381,6 @@
                 >
                   More match. Refine your search.
                 </p>{/if}
-              {#if typed}
-                {@const value = typed}
-                <Command.Item
-                  value={`group-id:${value}`}
-                  onSelect={() => add({ kind: "group", id: value })}
-                >
-                  <span class="min-w-0 flex-1 truncate">Add <code>{value}</code> as a group ID</span
-                  >
-                </Command.Item>
-              {/if}
-              {#if typedPerson}
-                {@const value = typedPerson}
-                <Command.Item
-                  value={`person-id:${value}`}
-                  onSelect={() => add({ kind: "person", person: { subject: value } })}
-                >
-                  <span class="min-w-0 flex-1 truncate"
-                    >Add <code>{value}</code> as a person ID</span
-                  >
-                </Command.Item>
-              {/if}
             </Command.List>
           {/if}
         </Command.Root>
