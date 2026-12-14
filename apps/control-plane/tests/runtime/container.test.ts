@@ -370,7 +370,6 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         PLATFORM_ROUTING_DIRECTORY: "/state/routes",
         PLATFORM_RUNTIME_CONTAINER: runtimeName,
         PLATFORM_APP_RUNTIME_URL: `http://${runtimeName}:8080/`,
-        WORKERD_BINARY: "/usr/local/bin/workerd",
         FLEET_S3_ENDPOINT: "http://rustfs:9000",
         FLEET_RUNTIME_S3_ENDPOINT: "http://rustfs:9000",
         FLEET_S3_BUCKET: fleetBucket,

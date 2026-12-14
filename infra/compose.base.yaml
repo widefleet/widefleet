@@ -122,7 +122,6 @@ services:
       PLATFORM_ROUTING_DIRECTORY: /config/routes
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
       APP_HTTPS_PORT: ${APP_HTTPS_PORT:-443}
-      WORKERD_BINARY: /usr/local/bin/workerd
       PLATFORM_RUNTIME_CONTAINER: app-platform-runtime
     volumes:
       - ${DOCKER_SOCKET_FILE:?Set the Docker socket path}:/var/run/docker.sock

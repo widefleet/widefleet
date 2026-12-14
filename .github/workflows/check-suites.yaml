@@ -90,9 +90,7 @@ jobs:
         run: RUN_CLOUDFLARE_TESTS=1 pnpm exec vitest run apps/control-plane/tests/cloudflare
       - name: Install the pinned app runtime
         if: matrix.suite == 'integration' || matrix.suite == 'rust-runtime'
-        run: |
-          bash tools/install-celld.sh
-          bash tools/install-workerd.sh
+        run: bash tools/install-celld.sh
       - name: Test dynamic app isolation and native capabilities
         if: matrix.suite == 'integration'
         run: RUN_DYNAMIC_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/dynamic.test.ts apps/control-plane/tests/runtime/workflows.test.ts apps/control-plane/tests/runtime/workflow-adapter.test.ts
@@ -179,6 +177,7 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
           cargo build --workspace
+          bash tools/install-workerd.sh
           RUN_MIGRATION_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/migration.test.ts
           cargo clippy -p platform-service-docs-wasm -p platform-app-icons-wasm --target wasm32-wasip1 -- -D warnings
           cargo build --profile wasm -p platform-service-docs-wasm -p platform-app-icons-wasm --target wasm32-wasip1

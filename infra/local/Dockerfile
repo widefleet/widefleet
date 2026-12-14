@@ -5,7 +5,6 @@ COPY . .
 RUN pnpm install --frozen-lockfile && pnpm --filter @platform/control-plane build
 COPY --from=app-platform-agent:0.1.0 /usr/local/bin/widefleet /tmp/widefleet
 COPY --from=app-platform-agent:0.1.0 /usr/local/bin/platform-agent /usr/local/bin/platform-agent
-COPY --from=app-platform-runtime:0.1.0 /usr/local/bin/workerd /usr/local/bin/workerd
 COPY --from=app-platform-runtime:0.1.0 /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN archive="$(node tools/package-cli.ts --binary /tmp/widefleet --output /opt/widefleet)" \
     && ln -s "${archive%.tar.gz}/widefleet" /usr/local/bin/widefleet \

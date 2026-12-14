@@ -6,7 +6,6 @@ mod execution;
 #[cfg(test)]
 mod execution_tests;
 mod migrations;
-mod native;
 mod reporting;
 use platform_agent::storage;
 mod telemetry;
@@ -143,7 +142,6 @@ async fn execute(
     job: &Job,
     cancelled: &AtomicBool,
 ) -> Result<Option<Value>> {
-    native::verify_publisher(configuration).await?;
     docker::verify_native(docker, configuration).await?;
     docker::verify_storage(docker, configuration, job).await?;
     recover(docker, configuration, job).await?;

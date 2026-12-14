@@ -132,8 +132,6 @@ jobs:
         run: |
           pnpm --filter @platform/control-plane build
           pnpm exec playwright install --with-deps chromium
-          bash tools/install-celld.sh
-          bash tools/install-workerd.sh
           docker build --file infra/runtime/Dockerfile --tag app-platform-runtime:0.1.0 .
           docker compose -f infra/test/compose.yaml up -d --wait
       - name: Test the npm archive through a real local deployment
