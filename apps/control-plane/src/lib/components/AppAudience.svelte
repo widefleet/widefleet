@@ -250,12 +250,15 @@
   });
 
   // Where no directory lists people, a typed value is added as the ID sign-in reports for them.
-  const typedPerson = $derived(
-    peopleResults?.error && current && !named(query) && !/[\s,]/.test(query) ? query : null,
-  );
-
   const searched = $derived(
     (!groupQuery || results !== undefined) && (!query || peopleResults !== undefined),
+  );
+
+  // Offered once both searches answered, so Enter never picks it before a group ID could appear.
+  const typedPerson = $derived(
+    searched && peopleResults?.error && current && !named(query) && !/[\s,]/.test(query)
+      ? query
+      : null,
   );
 
   const add = (entry: Entry, name?: string) => {
