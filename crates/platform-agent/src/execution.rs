@@ -232,6 +232,43 @@ async fn remove_key(store: &Arc<dyn ObjectStore>, key: &str) -> Result<()> {
     }
 }
 
+// Only static loaders and releases missing a Workflow capability need to
+// inspect pinned versions. Current loaders resolve storage from each snapshot.
+async fn retained_workflows<'a>(
+    store: &Arc<dyn ObjectStore>,
+    job: &Job,
+    apps: impl Iterator<Item = &'a PublishedApp>,
+) -> Result<Vec<PublishedApp>> {
+    let mut retained = Vec::new();
+    for app_id in apps.map(|app| app.artifact.app_id).collect::<BTreeSet<_>>() {
+        let versions = ObjectPath::from(package_key(job, &format!("workflow-versions/{app_id}/")));
+        for object in store
+            .list(Some(&versions))
+            .try_collect::<Vec<_>>()
+            .await
+            .map_err(storage_error)?
+        {
+            if let Some(bytes) = read(store, object.location.as_ref()).await? {
+                let version: uuid::Uuid = serde_json::from_slice(&bytes)?;
+                let snapshot = read(
+                    store,
+                    &package_key(job, &format!("versions/{app_id}/{version}.json")),
+                )
+                .await?
+                .ok_or_else(|| Error::invalid("Retained Workflow version is missing".into()))?;
+                let app: PublishedApp = serde_json::from_slice(&snapshot)?;
+                if app.artifact.app_id != app_id || app.version != version {
+                    return Err(Error::invalid(
+                        "Retained Workflow version does not match its app".into(),
+                    ));
+                }
+                retained.push(app);
+            }
+        }
+    }
+    Ok(retained)
+}
+
 pub struct Prepared {
     pub runtime_change: Option<Value>,
     pub token: String,
@@ -310,6 +347,13 @@ pub async fn prepare(
         None => None,
     };
     if let Some(app) = &mut candidate {
+        let owner = app.artifact.app_id.to_string();
+        for binding in &app.artifact.metadata.worker.bindings {
+            if let Some(id) = resource_id(&owner, binding) {
+                app.native_bindings
+                    .insert(binding.name().into(), format!("B_{id}"));
+            }
+        }
         for consumer in &current {
             if consumer.capabilities.values().any(|binding| {
                 binding.grant.app == app.artifact.app_id
@@ -386,80 +430,33 @@ pub async fn prepare(
             .await?;
         }
     }
-    // Retain the previous app's native bindings while its candidate is checked.
-    // No user request is switched to the candidate until evaluation succeeds.
-    if let Some(app) = &candidate {
-        current.push(app.clone());
-    }
-    // Workflow code is pinned to immutable versions. Retain their resource
-    // bindings until the owning app is deleted, without changing the serving version.
-    let mut retained = Vec::new();
-    for app_id in current
-        .iter()
-        .map(|app| app.artifact.app_id)
-        .collect::<BTreeSet<_>>()
-    {
-        let versions = ObjectPath::from(package_key(job, &format!("workflow-versions/{app_id}/")));
-        for object in store
-            .list(Some(&versions))
-            .try_collect::<Vec<_>>()
-            .await
-            .map_err(storage_error)?
-        {
-            if let Some(bytes) = read(&store, object.location.as_ref()).await? {
-                let version: uuid::Uuid = serde_json::from_slice(&bytes)?;
-                let snapshot = read(
-                    &store,
-                    &package_key(job, &format!("versions/{app_id}/{version}.json")),
-                )
-                .await?
-                .ok_or_else(|| Error::invalid("Retained Workflow version is missing".into()))?;
-                let app: PublishedApp = serde_json::from_slice(&snapshot)?;
-                if app.artifact.app_id != app_id || app.version != version {
-                    return Err(Error::invalid(
-                        "Retained Workflow version does not match its app".into(),
-                    ));
-                }
-                retained.push(app);
-            }
-        }
-    }
-    if packages.runtime.workflows != Some(1)
-        && current.iter().chain(retained.iter()).any(|app| {
-            app.artifact
-                .metadata
-                .worker
-                .bindings
-                .iter()
-                .any(|binding| matches!(binding, Binding::Workflow { .. }))
-        })
-    {
-        return Err(Error::invalid(
-            "This organization requires an app runtime with Workflow protocol 1".into(),
-        ));
-    }
-    if packages.runtime.schedules != Some(1)
-        && current.iter().chain(retained.iter()).any(|app| {
-            app.artifact.metadata.worker.bindings.iter().any(
-                |binding| matches!(binding, Binding::Workflow { schedules, .. } if !schedules.is_empty()),
-            )
-        })
-    {
-        return Err(Error::invalid(
-            "Update the app runtime before deploying Workflow schedules".into(),
-        ));
-    }
+    let runtime = &packages.runtime;
     let mut legacy = BTreeMap::<&str, BTreeMap<String, Value>>::new();
-    for app in current.iter_mut().chain(retained.iter_mut()) {
-        let owner = app.artifact.app_id.to_string();
-        for binding in &app.artifact.metadata.worker.bindings {
-            let Some(id) = resource_id(&owner, binding) else {
-                continue;
-            };
-            let native = format!("B_{id}");
-            app.native_bindings
-                .insert(binding.name().into(), native.clone());
-            if packages.runtime.celld.is_some() {
+    if runtime.celld.is_some() || runtime.workflows != Some(1) || runtime.schedules != Some(1) {
+        let retained = retained_workflows(&store, job, current.iter().chain(&candidate)).await?;
+        for app in current.iter().chain(&candidate).chain(&retained) {
+            let owner = app.artifact.app_id.to_string();
+            for binding in &app.artifact.metadata.worker.bindings {
+                if let Binding::Workflow { schedules, .. } = binding {
+                    if runtime.workflows != Some(1) {
+                        return Err(Error::invalid(
+                            "This organization requires an app runtime with Workflow protocol 1"
+                                .into(),
+                        ));
+                    }
+                    if runtime.schedules != Some(1) && !schedules.is_empty() {
+                        return Err(Error::invalid(
+                            "Update the app runtime before deploying Workflow schedules".into(),
+                        ));
+                    }
+                }
+                if runtime.celld.is_none() {
+                    continue;
+                }
+                let Some(id) = resource_id(&owner, binding) else {
+                    continue;
+                };
+                let native = format!("B_{id}");
                 // Stored celld-era loaders still look up each binding directly on env.
                 let (field, key) = match binding {
                     Binding::D1 { .. } => ("d1_databases", "database_id"),
@@ -472,12 +469,6 @@ pub async fn prepare(
                     .or_default()
                     .insert(native.clone(), json!({"binding":native, (key):id}));
             }
-        }
-        if candidate
-            .as_ref()
-            .is_some_and(|next| next.version == app.version)
-        {
-            candidate = Some(app.clone());
         }
     }
     let loader = platform_agent::runtime::loader(&packages.runtime)?;

@@ -21,7 +21,15 @@ pub async fn verify_native(docker: &Docker, configuration: &Configuration) -> Re
         vec!["workerd".into(), "--version".into()],
     )
     .await?;
-    crate::native::verify(&output, "Installed runtime")
+    let actual = String::from_utf8_lossy(&output);
+    let version = platform_agent::workerd::VERSION;
+    if actual.lines().next() != Some(format!("workerd {version}").as_str()) {
+        return Err(Error::invalid(format!(
+            "Installed runtime requires workerd {version}, but reported {:?}. Recreate the runtime container with the matching image",
+            actual.trim()
+        )));
+    }
+    Ok(())
 }
 
 pub async fn verify_storage(
@@ -104,11 +112,16 @@ pub async fn execute_output(
     container: &str,
     command: Vec<String>,
 ) -> Result<Vec<u8>> {
-    execute_with_environment(docker, container, command, Vec::new(), None).await
+    execute_with_input(docker, container, command, None).await
 }
 
-pub async fn query(docker: &Docker, container: &str, database: &str, sql: &str) -> Result<Vec<u8>> {
-    let output = execute_with_environment(
+pub async fn query(
+    docker: &Docker,
+    container: &str,
+    database: &str,
+    sql: &str,
+) -> Result<Vec<Value>> {
+    let output = execute_with_input(
         docker,
         container,
         vec![
@@ -122,14 +135,16 @@ pub async fn query(docker: &Docker, container: &str, database: &str, sql: &str) 
             "@-".into(),
             format!("http://operator/{database}"),
         ],
-        Vec::new(),
         Some(serde_json::to_vec(&value!({"sql":sql}))?),
     )
     .await?;
-    let result: Value = serde_json::from_slice(&output)?;
-    let responses = result
-        .as_array()
-        .ok_or_else(|| Error::invalid(format!("D1 query failed: {}", result["error"])))?;
+    let mut result: Value = serde_json::from_slice(&output)?;
+    let Some(responses) = result.as_array_mut() else {
+        return Err(Error::invalid(format!(
+            "D1 query failed: {}",
+            result["error"]
+        )));
+    };
     let mut rows = Vec::new();
     if responses.is_empty() {
         return Err(Error::invalid("Missing D1 result".into()));
@@ -141,21 +156,17 @@ pub async fn query(docker: &Docker, container: &str, database: &str, sql: &str) 
                 response["error"]
             )));
         }
-        if let Some(results) = response["results"].as_array() {
-            for row in results {
-                serde_json::to_writer(&mut rows, row)?;
-                rows.push(b'\n');
-            }
+        if let Some(results) = response.get_mut("results").and_then(Value::as_array_mut) {
+            rows.append(results);
         }
     }
     Ok(rows)
 }
 
-async fn execute_with_environment(
+async fn execute_with_input(
     docker: &Docker,
     container: &str,
     command: Vec<String>,
-    environment: Vec<String>,
     stdin: Option<Vec<u8>>,
 ) -> Result<Vec<u8>> {
     let exec = docker
@@ -167,7 +178,6 @@ async fn execute_with_environment(
                 attach_stdout: Some(true),
                 attach_stderr: Some(true),
                 cmd: Some(command),
-                env: Some(environment),
                 ..Default::default()
             },
         )
@@ -364,7 +374,7 @@ pub async fn runtime_request(
     path: &str,
     request: &Value,
 ) -> Result<Value> {
-    let bytes = execute_with_environment(
+    let bytes = execute_with_input(
         docker,
         container,
         vec![
@@ -382,7 +392,6 @@ pub async fn runtime_request(
             "@-".into(),
             format!("http://127.0.0.1:8080/.well-known/widefleet/{path}"),
         ],
-        Vec::new(),
         Some(serde_json::to_vec(request)?),
     )
     .await?;

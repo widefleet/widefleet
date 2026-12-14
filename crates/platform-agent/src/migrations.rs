@@ -7,7 +7,7 @@ use platform_core::{
     model::Job,
     sha256,
 };
-use serde::Deserialize;
+use serde_json::Value;
 use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicBool, Ordering},
@@ -40,7 +40,7 @@ async fn execute(
     database: &str,
     sql: &str,
     cancelled: &AtomicBool,
-) -> Result<Vec<u8>> {
+) -> Result<Vec<Value>> {
     if cancelled.load(Ordering::Relaxed) {
         return Err(Error::invalid(
             "Migration interrupted before the next SQL command".into(),
@@ -109,12 +109,11 @@ pub async fn run(
             cancelled,
         )
         .await?;
-        #[derive(Deserialize)]
-        struct Row {
-            name: String,
-        }
-        for row in serde_json::Deserializer::from_slice(&rows).into_iter::<Row>() {
-            applied.insert(row?.name);
+        for row in rows {
+            let name = row["name"]
+                .as_str()
+                .ok_or_else(|| Error::invalid("Invalid D1 migration name".into()))?;
+            applied.insert(name.to_owned());
         }
     }
     if request.action == Action::Apply {
