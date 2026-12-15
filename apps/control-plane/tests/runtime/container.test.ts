@@ -45,10 +45,9 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
       PORT: "25434",
       PLATFORM_STATE_DIRECTORY: "/installation",
       PLATFORM_RUNTIME_DIRECTORY: "/installation/runtime",
-      PLATFORM_APP_RUNTIME_URL: `http://${runtimeName}:8080`,
+      PLATFORM_APP_RUNTIME_URL: "http://127.0.0.1:8080",
     };
 
-    await mkdir(join(state, "agent"));
     await mkdir(join(state, "runtime-state"));
 
     const arguments_ = [
@@ -61,7 +60,7 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
     ];
 
     const image = process.env["PLATFORM_CONTROL_PLANE_IMAGE"] ?? "app-platform-control-plane:0.1.0";
-    const agentImage = process.env["PLATFORM_AGENT_IMAGE"] ?? "app-platform-agent:0.1.0";
+
     const runtimeImage = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "app-platform-runtime:0.1.0";
     let runtimeRunning = false;
 
@@ -173,64 +172,11 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
       await execute("docker", [
         "run",
         "--detach",
-        "--name",
-        runtimeName,
-        "--user=0:0",
-        "--network",
-        "internal-app-platform-test_default",
-        "--publish=127.0.0.1::8080",
-        "--volume",
-        `${state}/runtime:/runtime-config:ro`,
-        "--volume",
-        `${state}/runtime-state:/state`,
-        "--volume",
-        `${state}/agent:/agent-state:ro`,
-        "--env=FLEET_S3_ENDPOINT=http://rustfs:9000",
-        "--env",
-        `FLEET_S3_BUCKET=${fleetBucket}`,
-        "--env",
-        `FLEET_S3_ACCESS_KEY_ID=${environment.environment.S3_ACCESS_KEY_ID}`,
-        "--env",
-        `FLEET_S3_SECRET_ACCESS_KEY=${environment.environment.S3_SECRET_ACCESS_KEY}`,
-        runtimeImage,
-      ]);
-      runtimeRunning = true;
-
-      const runtimeUrl = async () =>
-        `http://${(await execute("docker", ["port", runtimeName, "8080/tcp"])).stdout.trim()}`;
-
-      const runtimeRequest = async (path: string, init?: RequestInit) =>
-        fetch(`${await runtimeUrl()}${path}`, init);
-
-      const controlHeaders = { authorization: `Bearer ${installation.controlToken}` };
-      await vi.waitFor(
-        async () =>
-          expect(
-            (await runtimeRequest("/.well-known/widefleet/runtime", { headers: controlHeaders }))
-              .status,
-          ).toBe(200),
-        { timeout: 45_000 },
-      );
-      expect(
-        (
-          await runtimeRequest(
-            "/.well-known/widefleet/auth/organizations/widefleet/configuration",
-            {
-              method: "PUT",
-              headers: controlHeaders,
-              body: JSON.stringify(identity.configuration),
-            },
-          )
-        ).status,
-      ).toBe(204);
-
-      await execute("docker", [
-        "run",
-        "--detach",
         "--rm",
         "--name",
         name,
         "--publish=127.0.0.1:25434:25434",
+        "--publish=127.0.0.1::8080",
         ...arguments_,
         image,
       ]);
@@ -315,6 +261,64 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         .object({ agent: contract.agent, token: z.string() })
         .parse(await request("/agents", "POST", JSON.stringify({ name: "Image fixture" })));
 
+      await execute("docker", [
+        "run",
+        "--detach",
+        "--name",
+        runtimeName,
+        "--user=0:0",
+        "--network",
+        `container:${name}`,
+        "--env",
+        `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
+        "--env",
+        `PLATFORM_AGENT_TOKEN=${registration.token}`,
+        "--env=PLATFORM_ROUTING_DIRECTORY=/state/routes",
+        "--env=PLATFORM_USAGE_REPORTING=false",
+        "--env=PLATFORM_CRASH_REPORTING=false",
+        "--volume",
+        `${state}/runtime:/runtime-config:ro`,
+        "--volume",
+        `${state}/runtime-state:/state`,
+        "--env=FLEET_S3_ENDPOINT=http://rustfs:9000",
+        "--env",
+        `FLEET_S3_BUCKET=${fleetBucket}`,
+        "--env",
+        `FLEET_S3_ACCESS_KEY_ID=${environment.environment.S3_ACCESS_KEY_ID}`,
+        "--env",
+        `FLEET_S3_SECRET_ACCESS_KEY=${environment.environment.S3_SECRET_ACCESS_KEY}`,
+        runtimeImage,
+      ]);
+      runtimeRunning = true;
+
+      const runtimeUrl = async () =>
+        `http://${(await execute("docker", ["port", name, "8080/tcp"])).stdout.trim()}`;
+
+      const runtimeRequest = async (path: string, init?: RequestInit) =>
+        fetch(`${await runtimeUrl()}${path}`, init);
+
+      const controlHeaders = { authorization: `Bearer ${installation.controlToken}` };
+      await vi.waitFor(
+        async () =>
+          expect(
+            (await runtimeRequest("/.well-known/widefleet/runtime", { headers: controlHeaders }))
+              .status,
+          ).toBe(200),
+        { timeout: 45_000 },
+      );
+      expect(
+        (
+          await runtimeRequest(
+            "/.well-known/widefleet/auth/organizations/widefleet/configuration",
+            {
+              method: "PUT",
+              headers: controlHeaders,
+              body: JSON.stringify(identity.configuration),
+            },
+          )
+        ).status,
+      ).toBe(204);
+
       const app = contract.app.parse(
         await request(
           "/apps/by-name/image-fixture",
@@ -356,60 +360,18 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         await request(`/apps/${app.id}/worker`, "PUT", form),
       );
 
-      const socket = (
-        await execute("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])
-      ).stdout.trim();
+      await vi.waitFor(
+        async () => {
+          const history = z
+            .array(contract.deployment)
+            .parse(await request(`/apps/${app.id}/deployments`, "GET"));
 
-      expect(socket.startsWith("unix://")).toBe(true);
-
-      const agentSettings = {
-        PLATFORM_URL: environment.configuration.PLATFORM_URL,
-        PLATFORM_AGENT_TOKEN: registration.token,
-        DOCKER_HOST: "unix:///var/run/docker.sock",
-        PLATFORM_AGENT_STATE: "/state",
-        PLATFORM_ROUTING_DIRECTORY: "/state/routes",
-        PLATFORM_RUNTIME_CONTAINER: runtimeName,
-        PLATFORM_APP_RUNTIME_URL: `http://${runtimeName}:8080/`,
-        FLEET_S3_ENDPOINT: "http://rustfs:9000",
-        FLEET_RUNTIME_S3_ENDPOINT: "http://rustfs:9000",
-        FLEET_S3_BUCKET: fleetBucket,
-        FLEET_S3_ACCESS_KEY_ID: environment.environment.S3_ACCESS_KEY_ID,
-        FLEET_S3_SECRET_ACCESS_KEY: environment.environment.S3_SECRET_ACCESS_KEY,
-      };
-
-      const agent = () =>
-        execute(
-          "docker",
-          [
-            "run",
-            "--rm",
-            "--network",
-            `container:${name}`,
-            "--volume",
-            `${socket.slice("unix://".length)}:/var/run/docker.sock`,
-            "--volume",
-            `${state}/agent:/state`,
-            "--volume",
-            `${state}/runtime:/runtime-config:ro`,
-            ...Object.entries(agentSettings).flatMap(([key, value]) => [
-              "--env",
-              `${key}=${value}`,
-            ]),
-            agentImage,
-            "--once",
-          ],
-          { timeout: 90_000 },
-        );
-
-      await agent();
-
-      const history = z
-        .array(contract.deployment)
-        .parse(await request(`/apps/${app.id}/deployments`, "GET"));
-
-      expect(history).toEqual([
-        expect.objectContaining({ id: deployment.id, status: "succeeded" }),
-      ]);
+          expect(history).toEqual([
+            expect.objectContaining({ id: deployment.id, status: "succeeded" }),
+          ]);
+        },
+        { timeout: 90_000, interval: 500 },
+      );
 
       // Node fetch replaces Host with the loopback destination. Send the app
       // hostname on the wire, as the edge proxy does.
@@ -458,8 +420,9 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         { timeout: 45_000 },
       );
       await request(`/apps/${app.id}`, "DELETE");
-      await agent();
-      expect((await appResponse(true)).status).toBe(404);
+      await vi.waitFor(async () => expect((await appResponse(true)).status).toBe(404), {
+        timeout: 45_000,
+      });
     } finally {
       if (runtimeRunning) await execute("docker", ["rm", "--force", runtimeName]);
 

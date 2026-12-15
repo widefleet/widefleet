@@ -63,10 +63,7 @@ const run = async (executable: string, args: string[], token?: string) => {
   }
 };
 
-if (command === "agent") {
-  process.env["PLATFORM_AGENT_TOKEN"] = (await readState()).agentToken;
-  await run("platform-agent", []);
-} else {
+{
   const database = createDatabase(configuration);
 
   try {

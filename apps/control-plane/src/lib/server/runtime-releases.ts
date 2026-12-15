@@ -1,21 +1,15 @@
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
-import { desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { Database } from "./database.ts";
 import { InvalidOperation, StorageUnavailable } from "./errors.ts";
-import {
-  installationRuntime,
-  lockOrganizationRuntime,
-  requireAgentExecution,
-} from "./organization-runtime.ts";
 import { loadPackage, savePackage, verifyModules } from "./package-storage.ts";
 import type { Principal } from "./identity.ts";
 import type { HostedExecution } from "./deployment-execution.ts";
-import { organizationRuntimes, jobs, runtimeReleases } from "./schema.ts";
+import { runtimeReleases } from "./schema.ts";
 import type { ArtifactStorage } from "./storage.ts";
-import { transact, type Transaction } from "./transactions.ts";
+import type { Transaction } from "./transactions.ts";
 
 export const runtimeReference = z.strictObject({
   version: contract.runtimeVersion,
@@ -66,131 +60,55 @@ export const loadRuntime = async (
   return { runtime };
 };
 
-// The distribution supplies its bundled release; without one, an organization
-// needs an explicit runtime installation before its first app job.
-export type BundledRuntime = () => Promise<z.infer<typeof contract.runtimeRelease>>;
+export type RuntimeVersions = () => Promise<string[]>;
 
-export const ensureOrganizationRuntime = async (
-  transaction: Transaction,
-  storage: ArtifactStorage,
-  organizationId: string,
-  bundled: BundledRuntime | undefined,
-) => {
-  const execution = await lockOrganizationRuntime(transaction, organizationId);
-
-  if (execution.runtime) return runtimeReference.parse(execution.runtime);
-
-  if (!bundled)
-    throw new InvalidOperation({
-      code: "CONFLICT",
-      message: "Install a runtime with widefleet runtime update before deploying apps",
-    });
-
-  const release = await bundled();
-
-  const reference = await saveRuntime(transaction, storage, release);
-  await transaction
-    .update(organizationRuntimes)
-    .set({ runtime: reference })
-    .where(eq(organizationRuntimes.organizationId, execution.organizationId));
-
-  return reference;
-};
-
-const administrator = (principal: Principal) => {
-  if (!principal.admin)
-    throw new InvalidOperation({
-      code: "FORBIDDEN",
-      message: "Administrator permission is required",
-    });
-};
-
-const status = async (transaction: Transaction) => {
-  const target = await installationRuntime(transaction);
-  const execution = await lockOrganizationRuntime(transaction, target.organizationId);
-  const selected = execution.runtime ? runtimeReference.parse(execution.runtime) : null;
-
-  const [job] = execution.runtimeJobId
-    ? await transaction.select().from(jobs).where(eq(jobs.id, execution.runtimeJobId))
-    : [];
-
-  const active = execution.appliedRuntime ? runtimeReference.parse(execution.appliedRuntime) : null;
-  const result = z.object({ message: z.string() }).safeParse(job?.result);
-
-  return contract.runtimeStatus.parse({
-    desiredVersion: selected?.version ?? null,
-    jobId: execution.runtimeJobId,
-    activeVersion: active?.version ?? null,
-    state: job?.state ?? (active ? "succeeded" : "pending"),
-    message: result.success ? result.data.message : null,
-    versions: (
-      await transaction.select().from(runtimeReleases).orderBy(desc(runtimeReleases.createdAt))
-    ).map((release) => release.version),
-  });
-};
+const imageOnly = (principal: Principal) =>
+  Result.err(
+    new InvalidOperation(
+      principal.admin
+        ? {
+            code: "CONFLICT",
+            message:
+              "Self-hosted runtime versions are managed by the container image. Change the runtime image in Helm or Docker Compose.",
+          }
+        : { code: "FORBIDDEN", message: "Administrator permission is required" },
+    ),
+  );
 
 export const createRuntimeReleaseService = (
-  database: Database,
-  storage: ArtifactStorage,
   execution?: HostedExecution,
-) => {
-  const select = (
-    principal: Principal,
-    input: z.infer<typeof contract.runtimeRelease> | z.infer<typeof contract.runtimeUpdate>,
-  ) =>
-    transact(database, async (transaction) => {
-      administrator(principal);
-      const target = await installationRuntime(transaction);
-      await lockOrganizationRuntime(transaction, target.organizationId);
-      await requireAgentExecution(transaction, target.organizationId, "Runtime updates");
-      let reference;
+  versions?: RuntimeVersions,
+) => ({
+  read: async (principal: Principal) => {
+    if (execution) return execution.runtime.read(principal);
 
-      if ("modules" in input) {
-        reference = await saveRuntime(transaction, storage, input);
-      } else {
-        const [saved] = await transaction
-          .select()
-          .from(runtimeReleases)
-          .where(eq(runtimeReleases.version, input.version));
+    if (!principal.admin)
+      return Result.err(
+        new InvalidOperation({
+          code: "FORBIDDEN",
+          message: "Administrator permission is required",
+        }),
+      );
+    const active = (await versions?.()) ?? [];
+    const version = active.length === 1 ? active[0] : null;
 
-        if (!saved)
-          throw new InvalidOperation({
-            code: "NOT_FOUND",
-            message: "This runtime version has not been installed",
-          });
-        reference = runtimeReference.parse({ version: saved.version, checksum: saved.checksum });
-        // A rollback must also have its artifact available and intact.
-        await loadRuntime(storage, reference);
-      }
-
-      const id = crypto.randomUUID();
-      await transaction.insert(jobs).values({
-        id,
-        organizationId: target.organizationId,
-        kind: "runtime",
-        runtime: reference,
-        rollback: !("modules" in input),
-      });
-      await transaction
-        .update(organizationRuntimes)
-        .set({ runtime: reference, runtimeJobId: id })
-        .where(eq(organizationRuntimes.organizationId, target.organizationId));
-
-      return Result.ok(await status(transaction));
-    });
-
-  return {
-    read: (principal: Principal) =>
-      execution
-        ? execution.runtime.read(principal)
-        : transact(database, async (transaction) => {
-            administrator(principal);
-
-            return Result.ok(await status(transaction));
-          }),
-    install: (principal: Principal, release: z.infer<typeof contract.runtimeRelease>) =>
-      execution ? execution.runtime.select(principal, release) : select(principal, release),
-    rollback: (principal: Principal, input: z.infer<typeof contract.runtimeUpdate>) =>
-      execution ? execution.runtime.select(principal, input) : select(principal, input),
-  };
-};
+    return Result.ok(
+      contract.runtimeStatus.parse({
+        desiredVersion: null,
+        jobId: null,
+        activeVersion: version,
+        state: version ? "succeeded" : active.length ? "running" : "pending",
+        message: version
+          ? "Managed by the runtime container image."
+          : active.length
+            ? "Connected replicas are running different runtime images."
+            : "No runtime connected.",
+        versions: active,
+      }),
+    );
+  },
+  install: async (principal: Principal, release: z.infer<typeof contract.runtimeRelease>) =>
+    execution ? execution.runtime.select(principal, release) : imageOnly(principal),
+  rollback: async (principal: Principal, input: z.infer<typeof contract.runtimeUpdate>) =>
+    execution ? execution.runtime.select(principal, input) : imageOnly(principal),
+});

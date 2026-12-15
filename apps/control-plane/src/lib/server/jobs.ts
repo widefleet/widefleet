@@ -16,16 +16,9 @@ import {
   artifacts,
   deploymentEvents,
   deployments,
-  organizationRuntimes,
   jobReceipts,
   jobs,
 } from "./schema.ts";
-import {
-  ensureOrganizationRuntime,
-  loadRuntime,
-  runtimeReference,
-  type BundledRuntime,
-} from "./runtime-releases.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { lockOrganizationRuntime } from "./organization-runtime.ts";
 import { readDocumentation } from "./artifact-documentation.ts";
@@ -69,7 +62,6 @@ export const createJobService = (
   report: (event: z.infer<typeof contract.reportingOperation>) => void = () => {},
   appHttpsPort = 443,
   source?: SourceBackend,
-  bundledRuntime?: BundledRuntime,
 ) => ({
   authenticate: (token: string) =>
     transact(database, async (transaction) => {
@@ -217,24 +209,11 @@ export const createJobService = (
           })
         : null;
 
-      const selectedRuntime =
-        candidate.job.kind === "runtime"
-          ? runtimeReference.parse(candidate.job.runtime)
-          : execution.appliedRuntime
-            ? runtimeReference.parse(execution.appliedRuntime)
-            : await ensureOrganizationRuntime(
-                transaction,
-                storage,
-                execution.organizationId,
-                bundledRuntime,
-              );
-
       const [claimed] = await transaction
         .update(jobs)
         .set({
           state: "running",
           agentId,
-          runtime: selectedRuntime,
           deploymentId,
           access,
           network,
@@ -324,8 +303,6 @@ export const createJobService = (
 
       if (lease.isErr()) return lease;
 
-      const runtime = await loadRuntime(storage, runtimeReference.parse(lease.value.runtime));
-
       // Deliver the secrets the app has now, not those it had at claim, and
       // record their revision for completion to apply. The job row never
       // holds the values.
@@ -396,7 +373,6 @@ export const createJobService = (
         : null;
 
       return Result.ok({
-        ...runtime,
         appSecrets,
         serviceDocumentation:
           artifact && documentation ? { artifactId: artifact.id, documentation } : undefined,
@@ -551,17 +527,6 @@ export const createJobService = (
               message: "Migration completion requires a file status result",
             });
 
-          if (
-            result.outcome === "succeeded" &&
-            lease.kind !== "migrations" &&
-            lease.kind !== "workflows"
-          ) {
-            await transaction
-              .update(organizationRuntimes)
-              .set({ appliedRuntime: lease.runtime })
-              .where(eq(organizationRuntimes.organizationId, lease.organizationId));
-          }
-
           await transaction
             .update(jobs)
             .set({ state: result.outcome, finishedAt: new Date(), result })
@@ -636,10 +601,6 @@ export const createJobService = (
               .where(eq(deployments.id, lease.deploymentId));
 
             if (!published) throw new Error("Published app artifact is missing");
-            await transaction
-              .update(organizationRuntimes)
-              .set({ appliedRuntime: lease.runtime })
-              .where(eq(organizationRuntimes.organizationId, lease.organizationId));
             await transaction
               .update(apps)
               .set({

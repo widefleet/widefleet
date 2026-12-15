@@ -182,7 +182,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
         migrations: createMigrationService(database, storage),
         connections: createConnectionService(environment.database.db, storage),
         appSecrets: createAppSecrets(environment.database.db, environment.encryption),
-        releases: createRuntimeReleaseService(database, storage),
+        releases: createRuntimeReleaseService(),
         uploads: createUploadService(database, storage, configuration),
         builds: createBuildService(database),
         templates: createTemplateInstalls(

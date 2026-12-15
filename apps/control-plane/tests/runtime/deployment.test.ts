@@ -6,10 +6,10 @@ import { organizationRuntimes, jobs } from "../../src/lib/server/schema.ts";
 import { createHash } from "node:crypto";
 import {
   CreateBucketCommand,
-  DeleteBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   DeleteObjectsCommand,
+  ListBucketsCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -18,6 +18,7 @@ import * as contract from "@platform/contracts";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer as createBridge, connect } from "node:net";
 import { createServer, request as upstreamRequest } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { tmpdir } from "node:os";
@@ -51,13 +52,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
   let server: ReturnType<typeof spawn>;
   let s3: S3Client;
+  const network = `runtime-test-${crypto.randomUUID()}`;
   let state: string;
   let accessToken: string;
   let managementHeaders: Headers;
   let managementUserId: string;
   let agentToken: string;
   let organizationId: string;
-  let dockerHost: string;
   let proxy: ReturnType<typeof createServer>;
   const createdApps: string[] = [];
   const hostnames = new Map<string, string>();
@@ -67,7 +68,17 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   const runtimeControlToken = "runtime-test-auth-proxy-key-never-deploy";
   let rejectCompletion = false;
   let rejectHeartbeat = false;
-  let activeAgent: ReturnType<typeof execFile> | undefined;
+
+  const bridge = createBridge((socket) => {
+    const upstream = connect(proxyPort, "127.0.0.1");
+    upstream.on("error", () => socket.destroy());
+    socket.on("error", () => upstream.destroy());
+    socket.pipe(upstream).pipe(socket);
+  });
+
+  const edgeName = `widefleet-access-test-${crypto.randomUUID()}`;
+  let operation: { resolve: () => void; reject: (error: Error) => void } | undefined;
+  let lostCompletions = 0;
   let cliExecutable: string;
   let appDirectory: string;
   const telemetryEnabled = false;
@@ -158,8 +169,36 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   beforeAll(async () => {
     environment = await createTestEnvironment(`http://localhost:${proxyPort}`);
     state = await mkdtemp(join(tmpdir(), "platform-runtime-test-"));
-    await writeFile(join(state, "auth-key"), "runtime-test-auth-proxy-key-never-deploy");
     const bucket = `runtime-test-${crypto.randomUUID()}`;
+    await execute("docker", ["network", "create", network]);
+    await execute("docker", [
+      "run",
+      "--name",
+      network,
+      "--network",
+      network,
+      "--network-alias",
+      "storage",
+      "-d",
+      "--publish",
+      "127.0.0.1::9000",
+      "-e",
+      "RUSTFS_ACCESS_KEY=local-tests",
+      "-e",
+      "RUSTFS_SECRET_KEY=local-tests-only",
+      "-e",
+      "RUSTFS_CONSOLE_ENABLE=false",
+      "-e",
+      "RUSTFS_ADDRESS=:9000",
+      "--tmpfs",
+      "/data:uid=10001,gid=10001",
+      "--tmpfs",
+      "/logs:uid=10001,gid=10001",
+      "rustfs/rustfs:1.0.1@sha256:1803faef57627e2d9c2e7d89d655d712ddded5389040054987163043fecb6a3c",
+    ]);
+    environment.configuration.S3_ENDPOINT =
+      "http://" + (await execute("docker", ["port", network, "9000/tcp"])).stdout.trim();
+    environment.environment.S3_ENDPOINT = environment.configuration.S3_ENDPOINT;
     environment.configuration.S3_BUCKET = bucket;
     environment.environment.S3_BUCKET = bucket;
     s3 = new S3Client({
@@ -168,6 +207,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       forcePathStyle: true,
       credentials: { accessKeyId: "local-tests", secretAccessKey: "local-tests-only" },
     });
+    // Docker publishes the port before RustFS can serve S3 requests.
+    await vi.waitFor(() => s3.send(new ListBucketsCommand({})), { timeout: 30_000, interval: 250 });
     await s3.send(new CreateBucketCommand({ Bucket: bucket }));
 
     const person = environment.users.createUser({
@@ -200,12 +241,17 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     ).token;
     managementHeaders.delete("cookie");
     managementHeaders.set("authorization", `Bearer ${accessToken}`);
-    dockerHost = (
-      await execute("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])
-    ).stdout.trim();
     // A private fixture proxy supplies the same trusted protocol header as Traefik.
     // The real CLI sends only its public Origin and never forges proxy headers.
     proxy = createServer((incoming, outgoing) => {
+      // Let the real embedded executor claim one job per test step.
+      if (incoming.url?.endsWith("/jobs/claim") && !operation) {
+        incoming.resume();
+        outgoing.writeHead(200, { "content-type": "application/json" }).end("null");
+
+        return;
+      }
+
       if (rejectHeartbeat && incoming.url?.endsWith("/heartbeat")) {
         incoming.resume();
         outgoing.writeHead(503).end("Synthetic heartbeat failure");
@@ -217,8 +263,18 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         incoming.resume();
         outgoing.writeHead(503).end("Synthetic lost completion");
 
+        if (++lostCompletions === 3) operation?.reject(new Error("Lost completion"));
+
         return;
       }
+
+      const completion = incoming.url?.endsWith("/complete") ? operation : undefined;
+      let body = "";
+
+      if (completion)
+        incoming.on("data", (chunk: Buffer) => {
+          body += chunk.toString();
+        });
 
       const upstream = upstreamRequest(
         {
@@ -230,6 +286,18 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         },
         (response) => {
           outgoing.writeHead(response.statusCode ?? 502, response.headers);
+
+          if (completion && response.statusCode === 200) {
+            response.on("end", () => {
+              const result = z
+                .object({ outcome: z.string(), message: z.string() })
+                .parse(JSON.parse(body));
+
+              if (result.outcome === "failed") completion.reject(new Error(result.message));
+              else completion.resolve();
+            });
+          }
+
           response.pipe(outgoing);
         },
       );
@@ -253,15 +321,34 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       join(environment.environment.PLATFORM_RUNTIME_DIRECTORY, "control-token"),
       runtimeControlToken,
     );
-    await execute("docker", ["network", "create", `platform-execution-${organizationId}`]);
+    // Keep the test API on loopback, including on rootless Docker.
+    const primary = `platform-execution-${organizationId}`;
+    await mkdir(join(state, "routes"));
+    bridge.listen(join(state, "api.sock"));
+    await once(bridge, "listening");
     await execute("docker", [
-      "network",
-      "connect",
-      `platform-execution-${organizationId}`,
-      "internal-app-platform-test-rustfs-1",
+      "run",
+      "-d",
+      "--name",
+      primary + "-api",
+      "--network",
+      network,
+      "--network-alias",
+      primary,
+      "--publish",
+      `127.0.0.1:${proxyPort - 1}:8080`,
+      "--volume",
+      `${state}/api.sock:/api.sock`,
+      "node:26.8.2-bookworm-slim@sha256:cd9f682fa2885cd1056e830424764158570061c59736a1da836bc3d73df095ae",
+      "node",
+      "-e",
+      `const net = require('node:net'); net.createServer(s => {
+        const upstream=net.connect('/api.sock');
+        s.on('error',()=>upstream.destroy());
+        upstream.on('error',()=>s.destroy());
+        s.pipe(upstream).pipe(s);
+      }).listen(${proxyPort},'127.0.0.1')`,
     ]);
-    await startRuntime();
-    await publishIdentity();
     await startServer();
 
     const registration = z
@@ -269,6 +356,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       .parse(await (await request("/agents", "POST", { name: "Runtime fixture agent" })).json());
 
     agentToken = registration.token;
+    await startRuntime();
+    await publishIdentity();
 
     let archive = process.env["CLI_RELEASE_ARCHIVE"];
     const npmPackage = process.env["CLI_NPM_PACKAGE"];
@@ -340,46 +429,23 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   afterAll(async () => {
     await stopServer();
 
+    bridge.close();
+    proxy?.closeAllConnections();
+
     if (proxy)
       await new Promise<void>((resolve, reject) =>
         proxy.close((error) => (error ? reject(error) : resolve())),
       );
 
-    // Remove only app IDs created by this isolated fixture, including partial failures.
     if (organizationId) {
       const name = `platform-execution-${organizationId}`;
-      await execute("docker", ["rm", "-f", name]).catch(() => undefined);
-      await execute("docker", [
-        "network",
-        "disconnect",
-        name,
-        "internal-app-platform-test-rustfs-1",
-      ]).catch(() => undefined);
-      await execute("docker", ["network", "rm", name]).catch(() => undefined);
+      await execute("docker", ["rm", "-f", name, name + "-api"]).catch(() => undefined);
     }
 
-    if (s3) {
-      while (true) {
-        const page = await s3.send(
-          new ListObjectsV2Command({ Bucket: environment.configuration.S3_BUCKET }),
-        );
-
-        const objects = (page.Contents ?? []).flatMap((entry) =>
-          entry.Key ? [{ Key: entry.Key }] : [],
-        );
-
-        if (objects.length === 0) break;
-        await s3.send(
-          new DeleteObjectsCommand({
-            Bucket: environment.configuration.S3_BUCKET,
-            Delete: { Objects: objects },
-          }),
-        );
-      }
-
-      await s3.send(new DeleteBucketCommand({ Bucket: environment.configuration.S3_BUCKET }));
-      s3.destroy();
-    }
+    // The isolated RustFS container owns its bucket on tmpfs.
+    s3?.destroy();
+    await execute("docker", ["rm", "-f", network]).catch(() => undefined);
+    await execute("docker", ["network", "rm", network]).catch(() => undefined);
 
     if (state) await rm(state, { recursive: true, force: true });
     await environment?.close();
@@ -387,28 +453,53 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
   const runtimeImage = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "app-platform-runtime:0.1.0";
 
-  const startRuntime = async (peer?: string) => {
+  const startRuntime = async (peer?: string, fixture?: string) => {
     const primary = `platform-execution-${organizationId}`;
     await execute("docker", [
       "run",
       "-d",
       "--name",
       peer ?? primary,
+      ...(fixture ? ["--volume", `${fixture}:/opt/widefleet-runtime/release.json:ro`] : []),
       "--user=0",
-      // Separate disks and processes, one loopback network for cluster RPC.
       "--network",
-      peer ? `container:${primary}` : primary,
-      ...(peer ? [] : ["--publish", `127.0.0.1:${proxyPort - 1}:8080`]),
+      peer ? network : `container:${primary}-api`,
+      "--entrypoint",
+      "sh",
+      ...(peer
+        ? []
+        : [
+            "--volume",
+            `${state}/routes:/routes`,
+            "--env",
+            `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
+            "--env",
+            `PLATFORM_AGENT_TOKEN=${agentToken}`,
+            "--env",
+            "PLATFORM_AGENT_POLL_SECONDS=1",
+            "--env",
+            `PLATFORM_RUNTIME_CONTAINER=${primary}`,
+            "--env",
+            "PLATFORM_ROUTING_DIRECTORY=/routes",
+            "--env",
+            "TLS_MODE=cloudflare",
+            "--env",
+            `PLATFORM_PROXY_URL=https://${edgeName}:8443`,
+            "--env",
+            "PLATFORM_RUNTIME_PLATFORM_URL=http://telemetry.invalid",
+            "--env",
+            "PLATFORM_USAGE_REPORTING=false",
+            "--env",
+            "PLATFORM_CRASH_REPORTING=false",
+          ]),
       "--volume",
       `${state}/${peer ?? organizationId}:/state`,
-      "--volume",
-      `${state}:/agent-state:ro`,
       "--volume",
       `${state}/installation.json:/runtime-config/installation.json:ro`,
       "--env",
       `APP_DOMAIN=${environment.configuration.APP_DOMAIN}`,
       "--env",
-      "FLEET_S3_ENDPOINT=http://internal-app-platform-test-rustfs-1:9000",
+      "FLEET_S3_ENDPOINT=http://storage:9000",
       "--env",
       `FLEET_S3_BUCKET=${environment.configuration.S3_BUCKET}`,
       "--env",
@@ -416,7 +507,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "--env",
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       runtimeImage,
-      ...(peer ? ["--listen=127.0.0.1:8083", "--cluster-addr=127.0.0.1:8082"] : []),
+      "-ec",
+      'exec platform-runtime --cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"',
     ]);
 
     if (peer) {
@@ -430,7 +522,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "--silent",
             "-H",
             `Authorization: Bearer ${runtimeControlToken}`,
-            "http://127.0.0.1:8083/.well-known/widefleet/runtime",
+            "http://127.0.0.1:8080/.well-known/widefleet/runtime",
           ]);
         },
         { timeout: 45_000 },
@@ -439,7 +531,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       return;
     }
 
-    runtimeOrigin = `http://${(await execute("docker", ["port", `platform-execution-${organizationId}`, "8080/tcp"])).stdout.trim()}`;
+    runtimeOrigin = `http://127.0.0.1:${proxyPort - 1}`;
     await vi.waitFor(
       async () =>
         expect(
@@ -451,6 +543,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ).toBe(200),
       { timeout: 45_000 },
     );
+  };
+
+  const replaceRuntime = async (fixture?: string) => {
+    const container = `platform-execution-${organizationId}`;
+    await execute("docker", ["stop", container]);
+    await execute("docker", ["rm", container]);
+    await startRuntime(undefined, fixture);
   };
 
   const publishIdentity = async () => {
@@ -468,60 +567,22 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     ).toBe(204);
   };
 
-  const agent = async (
-    runtimeContainer = `platform-execution-${organizationId}`,
-    edge?: { proxy: string; auth: string },
-  ) => {
-    runtimeOrigin = `http://${(await execute("docker", ["port", `platform-execution-${organizationId}`, "8080/tcp"])).stdout.trim()}`;
+  const agent = async () => {
+    if (operation) throw new Error("Overlapping fixture jobs");
+    const since = new Date().toISOString();
+    lostCompletions = 0;
+    const timeout = setTimeout(() => operation?.reject(new Error("Executor timed out")), 120_000);
 
-    const operation = execute(join(root, "target/debug/platform-agent"), ["--once"], {
-      cwd: root,
-      timeout: 120_000,
-      env: {
-        ...process.env,
-        DOCKER_HOST: dockerHost,
-        PLATFORM_URL: environment.configuration.PLATFORM_URL,
-        PLATFORM_AGENT_TOKEN: agentToken,
-        PLATFORM_AGENT_STATE: state,
-        PLATFORM_RUNTIME_CONTAINER: runtimeContainer,
-        PLATFORM_ROUTING_DIRECTORY: join(state, "routes"),
-        APP_DOMAIN: environment.configuration.APP_DOMAIN,
-        TLS_MODE: "cloudflare",
-        PLATFORM_PROXY_URL: edge?.proxy,
-        PLATFORM_APP_RUNTIME_URL: edge?.auth ?? runtimeOrigin,
-        PLATFORM_RUNTIME_KEY_FILE: join(state, "auth-key"),
-        FLEET_S3_ENDPOINT: "http://127.0.0.1:25400",
-        FLEET_RUNTIME_S3_ENDPOINT: "http://internal-app-platform-test-rustfs-1:9000",
-        FLEET_S3_BUCKET: environment.configuration.S3_BUCKET,
-        FLEET_S3_ACCESS_KEY_ID: "local-tests",
-        FLEET_S3_SECRET_ACCESS_KEY: "local-tests-only",
-        // Runtime transport is tested separately with a real local workerd. This
-        // fixture checks recreation/state and must not contact an external host.
-        PLATFORM_RUNTIME_PLATFORM_URL: "http://telemetry.invalid",
-      },
-    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        operation = { resolve, reject };
+      });
+    } finally {
+      clearTimeout(timeout);
+      operation = undefined;
+    }
 
-    activeAgent = operation.child;
-
-    return operation.catch(async (cause: unknown) => {
-      const logs = await Promise.allSettled(
-        createdApps.map(async (id) => {
-          const result = await execute("docker", [
-            "logs",
-            "--tail",
-            "100",
-            `platform-execution-${organizationId}`,
-          ]);
-
-          return `${id}:\n${result.stdout}\n${result.stderr}`;
-        }),
-      );
-
-      throw new Error(
-        `Agent command failed: ${String(cause)}\nFixture runtime logs:\n${logs.map((result) => (result.status === "fulfilled" ? result.value : String(result.reason))).join("\n")}`,
-        { cause },
-      );
-    });
+    return execute("docker", ["logs", "--since", since, `platform-execution-${organizationId}`]);
   };
 
   const createApp = async (slug: string, parentId: string | null = null, previewName?: string) => {
@@ -626,10 +687,15 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     return contract.deployment.parse(await response.json());
   };
 
-  const appRequest = (appId: string, method = "GET", path = "/", port = 8080) =>
+  const appRequest = (
+    appId: string,
+    method = "GET",
+    path = "/",
+    node = `platform-execution-${organizationId}`,
+  ) =>
     execute("docker", [
       "exec",
-      `platform-execution-${organizationId}`,
+      node,
       "curl",
       "--silent",
       "--show-error",
@@ -647,7 +713,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ...(path === "/.well-known/widefleet/ready"
         ? ["-H", `Authorization: Bearer ${runtimeControlToken}`]
         : []),
-      `http://127.0.0.1:${port}${path}`,
+      `http://127.0.0.1:8080${path}`,
     ]);
 
   const appState = async (appId: string, method = "GET") =>
@@ -667,26 +733,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       },
     });
 
-  const manageRuntime = async (path: string, body?: z.infer<typeof contract.runtimeRelease>) => {
-    const response = await fetch(`${environment.configuration.PLATFORM_URL}/api/v1${path}`, {
-      method: body ? "PUT" : "GET",
-      headers: managementHeaders,
-      body: body ? JSON.stringify(body) : null,
-    });
-
-    if (!response.ok) throw new Error(await response.text());
-
-    return z.json().parse(await response.json());
-  };
-
   const bundledRuntime = async () =>
     contract.runtimeRelease.parse(
       JSON.parse(
         await readFile(new URL(import.meta.resolve("@platform/app-runtime/release")), "utf8"),
       ),
     );
-
-  const installed = async () => ({ runtime: await bundledRuntime() });
 
   const wrappedRuntime = async (version: string, wrapper: string) => {
     const runtime = await bundledRuntime();
@@ -722,43 +774,36 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
   it("rejects a mismatched runtime container before changing the deployment", async () => {
     appDirectory = state;
-    const runtime = await bundledRuntime();
-    const binary = join(state, "mismatched-workerd");
-    await writeFile(binary, '#!/bin/sh\nprintf "workerd 0.0.0\\n"\n', { mode: 0o755 });
 
-    const before = await s3.send(
-      new GetObjectCommand({
-        Bucket: environment.configuration.S3_BUCKET,
-        Key: `organizations/${organizationId}/workerd/current.json`,
-      }),
-    );
+    const key = {
+      Bucket: environment.configuration.S3_BUCKET,
+      Key: `organizations/${organizationId}/workerd/current.json`,
+    };
 
-    const pointer = await before.Body?.transformToString();
-    await manageRuntime("/runtime", runtime);
-
-    const incompatible = await execute("docker", [
-      "run",
-      "--rm",
-      "-d",
-      "--network",
-      "none",
-      "--volume",
-      `${binary}:/usr/local/bin/workerd:ro`,
-      "--entrypoint",
-      "sleep",
-      runtimeImage,
-      "120",
-    ]);
-
-    const container = incompatible.stdout.trim();
-
-    try {
-      await expect(agent(container)).rejects.toThrow(
-        "Installed runtime requires workerd 2026-12-10",
-      );
-    } finally {
-      await execute("docker", ["rm", "-f", container]);
-    }
+    // Existing installations can retain a loader pointer. Never execute it.
+    const pointer = JSON.stringify({ loader: "retired", config: {} });
+    await s3.send(new PutObjectCommand({ ...key, Body: pointer }));
+    await expect(
+      execute("docker", [
+        "run",
+        "--rm",
+        "--network",
+        network,
+        "--user=0",
+        "--volume",
+        `${state}/installation.json:/runtime-config/installation.json:ro`,
+        "--env",
+        "FLEET_S3_ENDPOINT=http://storage:9000",
+        "--env",
+        `FLEET_S3_BUCKET=${environment.configuration.S3_BUCKET}`,
+        "--env",
+        "FLEET_S3_ACCESS_KEY_ID=local-tests",
+        "--env",
+        "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
+        runtimeImage,
+        "--workerd=/bin/true",
+      ]),
+    ).rejects.toThrow("Installed runtime requires workerd");
 
     const after = await s3.send(
       new GetObjectCommand({
@@ -777,121 +822,37 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     ).toBe(200);
   }, 120_000);
 
-  it("activates a runtime without apps and rolls it back through the CLI after replacing the executor", async () => {
+  it("uses the bundled release after replacing the runtime even with a stale storage pointer", async () => {
     appDirectory = state;
     const original = await bundledRuntime();
-    await manageRuntime("/runtime", original);
-    await agent();
-    expect(await manageRuntime("/runtime")).toMatchObject({
-      activeVersion: original.version,
-      state: "succeeded",
-    });
-    expect(createdApps).toHaveLength(0);
-    const container = `platform-execution-${organizationId}`;
-    const first = (await execute("docker", ["inspect", "--format", "{{.Id}}", container])).stdout;
+    expect(
+      (
+        await fetch(`${environment.configuration.PLATFORM_URL}/api/v1/runtime`, {
+          method: "PUT",
+          headers: managementHeaders,
+          body: JSON.stringify(original),
+        })
+      ).status,
+    ).toBe(409);
 
     const replacement = z
       .object({ agent: contract.agent, token: z.string() })
       .parse(await (await request("/agents", "POST", { name: "Replacement executor" })).json());
 
     agentToken = replacement.token;
-    const version = "0.1.2";
+    // Simulate abrupt loss directly before the next deployment writes auth KV.
+    await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
+    await startRuntime();
 
-    const next = {
-      ...original,
-      version,
-      modules: original.modules.map((module) => {
-        const source = module.source.replaceAll(
-          `runtimeVersion: ${JSON.stringify(original.version)}`,
-          `runtimeVersion: ${JSON.stringify(version)}`,
-        );
-
-        return { ...module, source, sha256: createHash("sha256").update(source).digest("hex") };
-      }),
-    };
-
-    await manageRuntime("/runtime", next);
-    await agent();
-    expect(await manageRuntime("/runtime")).toMatchObject({
-      activeVersion: version,
-      state: "succeeded",
+    const status = await fetch(`${runtimeOrigin}/.well-known/widefleet/runtime`, {
+      headers: { authorization: `Bearer ${runtimeControlToken}` },
     });
-    expect((await execute("docker", ["inspect", "--format", "{{.Id}}", container])).stdout).toBe(
-      first,
-    );
 
-    const rollback = contract.runtimeStatus.parse(
-      JSON.parse((await cli("runtime", "rollback", original.version, "--no-wait")).stdout),
-    );
-
-    expect(rollback.state).toBe("queued");
-    await agent();
-    expect(
-      contract.runtimeStatus.parse(JSON.parse((await cli("runtime", "status")).stdout)),
-    ).toMatchObject({ activeVersion: original.version, state: "succeeded" });
+    expect(await status.json()).toMatchObject({ runtimeVersion: original.version });
+    expect(createdApps).toHaveLength(0);
   }, 120000);
 
-  it("restores a failed runtime update and restarts from the last serving release without the control plane", async () => {
-    const draft = await createApp("runtime-unpublished");
-    const healthy = await createApp("runtime-a-healthy");
-    const app = await createApp("runtime-z-failure");
-    await publish(healthy.id, "healthy");
-    await agent();
-    await publish(app.id, "before");
-    await agent();
-    expect(await appState(app.id, "POST")).toMatchObject({ count: 1 });
-    const current = await installed();
-
-    // Runtime health and the first app pass, but the second app cannot load.
-    // Accepting only the first snapshot would publish a broken execution release.
-    const broken = await wrappedRuntime(
-      "0.1.99",
-      `
-      import runtime from './fixture-original.js';
-      export * from './fixture-original.js';
-      export default { ...runtime, async fetch(request, env, ctx) {
-        if (request.headers.get('x-widefleet-candidate')?.startsWith('${app.id}/'))
-          return new Response('App loading failed', { status: 500 });
-        const response = await runtime.fetch(request, env, ctx);
-        if (new URL(request.url).pathname === '/.well-known/widefleet/runtime' && response.ok)
-          return Response.json({ runtimeVersion: '0.1.99' });
-        return response;
-      } };
-    `,
-    );
-
-    await manageRuntime("/runtime", broken);
-
-    const [activation] = await environment.database.db
-      .select()
-      .from(jobs)
-      .where(and(eq(jobs.organizationId, organizationId), eq(jobs.state, "queued")));
-
-    expect(activation?.appId).toBeNull();
-    expect(activation?.kind).toBe("runtime");
-    await expect(agent()).rejects.toThrow();
-    expect(await appState(healthy.id)).toMatchObject({ version: "healthy" });
-    expect(await appState(app.id)).toMatchObject({ version: "before", count: 1 });
-    await stopServer();
-    await execute("docker", ["restart", `platform-execution-${organizationId}`]);
-    await vi.waitFor(
-      async () => expect(await appState(app.id)).toMatchObject({ version: "before", count: 1 }),
-      { timeout: 45000 },
-    );
-    await startServer();
-    // Deletion must use the serving release, not the failed desired update.
-    await request(`/apps/${app.id}`, "DELETE");
-    await agent();
-    await expect(appRequest(app.id)).rejects.toThrow("404");
-    await manageRuntime("/runtime", current.runtime);
-    await agent();
-    await request(`/apps/${draft.id}`, "DELETE");
-    await agent();
-    await request(`/apps/${healthy.id}`, "DELETE");
-    await agent();
-  }, 120000);
-
-  it("adds isolated app storage on two running nodes without reloading either runtime", async () => {
+  it("adds isolated storage without reloading either node and recovers after losing one node", async () => {
     const primary = `platform-execution-${organizationId}`;
     const peer = `${primary}-peer`;
 
@@ -910,6 +871,35 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
     try {
       await startRuntime(peer);
+
+      const ingress = async (path: string, ...headers: string[]) =>
+        (
+          await execute("docker", [
+            "exec",
+            peer,
+            "curl",
+            "--silent",
+            "--show-error",
+            "--unix-socket",
+            "/state/public.sock",
+            "-H",
+            `Host: ${first.hostname}`,
+            "-H",
+            "X-Forwarded-Proto: https",
+            "-H",
+            `Cookie: ${identity.cookie}`,
+            "-H",
+            `Authorization: Bearer ${runtimeControlToken}`,
+            "--write-out",
+            ":%{http_code}",
+            ...headers,
+            `http://localhost${path}`,
+          ])
+        ).stdout;
+
+      expect(await ingress("/.well-known/widefleet/runtime")).toBe(":404");
+      expect(await ingress("/", "-H", "X-Widefleet-Candidate: invalid")).toBe(":404");
+      expect(await ingress("/")).toBe("before:200");
       const before = await started();
 
       const source = `export default { async fetch(request, env) {
@@ -935,6 +925,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
           const upload = await env.FILES.createMultipartUpload("a//b");
           await upload.complete([await upload.uploadPart(1,env.TAG)]);
         }
+        if (request.method === "PUT") {
+          const value = env.TAG + "-updated";
+          await env.DB.prepare("UPDATE sample SET value = ?").bind(value).run();
+          await env.KV.put(key, value, {metadata:{owner:value}});
+          await env.FILES.put("a//b", value);
+        }
         const item = await env.KV.getWithMetadata(key);
         const file = await env.FILES.get("a//b");
         return Response.json([
@@ -945,7 +941,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ]);
       }}`;
 
-      const apps = [first, await createApp("storage-b")];
+      const second = await createApp("storage-b");
+      const apps = [first, second];
 
       for (const app of apps) {
         await publish(app.id, "storage", source, [
@@ -960,35 +957,50 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         );
       }
 
-      for (const [index, app] of apps.entries()) {
-        await appRequest(app.id, "POST", "/", index === 0 ? 8080 : 8083);
-      }
+      await appRequest(first.id, "POST", "/", primary);
+      await appRequest(second.id, "POST", "/", peer);
 
-      for (const { id, slug } of apps) {
-        for (const port of [8080, 8083]) {
-          const result = await appRequest(id, "GET", "/", port);
-          expect(JSON.parse(result.stdout)).toEqual([
-            slug,
-            slug,
-            slug,
-            slug,
-            "a//b",
-            slug,
-            ["a//b"],
-            false,
-          ]);
-        }
+      const verify = async (id: string, value: string, node: string) => {
+        const result = await appRequest(id, "GET", "/", node);
+        expect(JSON.parse(result.stdout)).toEqual([
+          value,
+          value,
+          value,
+          value,
+          "a//b",
+          value,
+          ["a//b"],
+          false,
+        ]);
+      };
+
+      for (const app of apps) {
+        await verify(app.id, app.slug, primary);
+        await verify(app.id, app.slug, peer);
       }
 
       const oversized = await appRequest(first.id, "GET", "/oversize");
       expect(JSON.parse(oversized.stdout)).toEqual({ rejected: true, stored: null });
 
+      expect(await started()).toEqual(before);
+      // The peer first wrote this app's data. Lose that process without a graceful handoff.
+      await execute("docker", ["kill", peer]);
+      await vi.waitFor(() => verify(second.id, second.slug, primary), {
+        timeout: 65_000,
+        interval: 500,
+      });
+      await appRequest(second.id, "PUT");
+      await execute("docker", ["start", peer]);
+      await vi.waitFor(() => verify(second.id, second.slug + "-updated", peer), {
+        timeout: 45_000,
+        interval: 500,
+      });
+      await verify(first.id, first.slug, peer);
+
       for (const { id } of apps) {
         await request(`/apps/${id}`, "DELETE");
         await agent();
       }
-
-      expect(await started()).toEqual(before);
     } finally {
       await execute("docker", ["rm", "-f", peer]).catch(() => undefined);
     }
@@ -1153,7 +1165,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     createdApps.push(preview.id);
     hostnames.set(preview.id, preview.hostname);
     expect(preview.parentId).toBe(app.id);
-    expect(preview.hostname).toBe(`review.${app.hostname}`);
+    expect(preview.hostname).toBe(`review-${app.hostname}`);
     expect(previewResult.url).toBe(preview.url);
     expect(previewResult.source).toBeNull();
     await agent();
@@ -1180,15 +1192,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     expect(previewPage.stdout).not.toContain("Persisted starter note");
     expect(
       JSON.parse(await readFile(join(state, `routes/platform-app-${preview.id}.yaml`), "utf8")),
-    ).toMatchObject({
-      http: {
-        routers: {
-          [`platform-app-${preview.id}`]: {
-            tls: { certResolver: "letsencrypt", domains: [{ main: `*.${app.hostname}` }] },
-          },
-        },
-      },
-    });
+    ).toHaveProperty(["http", "routers", `platform-app-${preview.id}`, "tls"], {});
     expect((await curl("http://127.0.0.1:8080/")).stdout).toContain("Persisted starter note");
     await cli("delete", preview.id, "--yes");
     await agent();
@@ -1344,8 +1348,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ],
     });
 
-    const currentPackages = await installed();
-
     const wrapper = `
       import runtime from './fixture-original.js';
       export * from './fixture-original.js';
@@ -1370,8 +1372,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       } };
     `;
 
-    await manageRuntime("/runtime", await wrappedRuntime("0.1.98", wrapper));
-    await agent();
+    const fixture = join(state, "probe-release.json");
+    await writeFile(fixture, JSON.stringify(await wrappedRuntime("0.1.98", wrapper)));
+    await replaceRuntime(fixture);
 
     const marker = (name: string) =>
       `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/_fixture/${name}`;
@@ -1427,8 +1430,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         serving: null,
       });
 
-      if (!activeAgent) throw new Error("Missing agent process");
-      activeAgent.kill("SIGKILL");
+      await execute("docker", ["kill", `platform-execution-${organizationId}`]);
+      operation?.reject(new Error("Executor interrupted"));
       await expect(interrupted).rejects.toThrow();
 
       const [job] = await environment.database.db
@@ -1455,6 +1458,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     } finally {
       await release();
       await interrupted.catch(() => undefined);
+      await execute("docker", ["start", `platform-execution-${organizationId}`]);
     }
 
     config.kv_namespaces = [{ binding: "KV", id: "fixture" }];
@@ -1463,8 +1467,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     const recovered = await agent();
     expect(recovered.stdout + recovered.stderr).not.toContain(publicationMessage);
     expect(await read("/fixture/pending-resource")).toEqual({ staged: null, serving: null });
-    await manageRuntime("/runtime", currentPackages.runtime);
-    await agent();
+    await replaceRuntime();
 
     await cli("delete", app.id, "--yes");
     await agent();
@@ -1595,7 +1598,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         "--name",
         edgeName,
         "--network",
-        `platform-execution-${organizationId}`,
+        network,
         "--publish",
         "127.0.0.1::8443",
         "--volume",
@@ -1834,7 +1837,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
     expect(await nativeAfter.Body?.transformToString()).toBe(pointerBefore);
     const preview = await createApp("runtime-preview", app.id, "review");
-    expect(preview.hostname).toBe(`review.${app.hostname}`);
+    expect(preview.hostname).toBe(`review-${app.hostname}`);
     await publish(preview.id, "preview");
     await agent();
     expect(await appState(preview.id)).toEqual({ version: "preview", count: 0, file: null });
@@ -2346,8 +2349,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     const app = await createApp("runtime-app-access");
     const first = await publish(app.id, "one");
     await agent();
-    const edgeName = `widefleet-access-test-${crypto.randomUUID()}`;
-    const edge = { proxy: `https://${edgeName}:8443`, auth: runtimeOrigin };
+
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
@@ -2357,7 +2359,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         "--name",
         edgeName,
         "--network",
-        `platform-execution-${organizationId}`,
+        network,
         "--publish",
         "127.0.0.1::8443",
         "--volume",
@@ -2368,7 +2370,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         "--providers.file.watch=true",
       ]);
       const published = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      let origin = `https://${app.hostname}:${new URL(`https://${published}`).port}`;
+      const edge = { proxy: `https://${published}` };
+      let origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
       browser = await chromium.launch();
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
       const path = `/apps/${app.id}/access`;
@@ -2380,7 +2383,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         state: "pending",
         groups: ["finance"],
       });
-      await agent(undefined, edge);
+      await agent();
       expect(await (await request(path, "GET")).json()).toMatchObject({
         state: "active",
         revision: 1,
@@ -2408,7 +2411,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
       const preview = await createApp("runtime-access-review", app.id, "review");
       await publish(preview.id, "preview");
-      await agent(undefined, edge);
+      await agent();
       let previewOrigin = `https://${preview.hostname}:${new URL(origin).port}`;
       expect(
         (
@@ -2427,8 +2430,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
       await execute("docker", ["stop", edgeName]);
       await publish(app.id, "two");
-      await expect(agent(undefined, edge)).rejects.toThrow(
-        /The auth proxy has not confirmed.*curl: \((6|7)\)/s,
+      await expect(agent()).rejects.toThrow(
+        /The auth proxy has not confirmed.*error sending request/s,
       );
       expect(await appState(app.id)).toMatchObject({ version: "one" });
       expect(await (await request(`/apps/${app.id}`, "GET")).json()).toMatchObject({
@@ -2436,17 +2439,18 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       });
       await execute("docker", ["start", edgeName]);
       const restarted = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      origin = `https://${app.hostname}:${new URL(`https://${restarted}`).port}`;
+      edge.proxy = `https://${restarted}`;
+      origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
       previewOrigin = `https://${preview.hostname}:${new URL(origin).port}`;
       const second = await publish(app.id, "two");
-      await agent(undefined, edge);
+      await agent();
       expect(await appState(app.id)).toMatchObject({ version: "two" });
       expect(await (await request(`/apps/${app.id}`, "GET")).json()).toMatchObject({
         activeDeploymentId: second.id,
       });
       await cli("access", "set", "--app", app.id, "--all-authenticated", "--no-wait");
-      await agent(undefined, edge);
-      await agent(undefined, edge);
+      await agent();
+      await agent();
       expect(JSON.parse((await cli("access", "show", "--app", app.id)).stdout)).toMatchObject({
         state: "active",
         revision: 2,
@@ -2537,7 +2541,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       Prefix: `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/workflow-versions/${app.id}/`,
     };
 
-    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(1);
+    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(0);
 
     const operation = async (...args: string[]) => {
       const queued = contract.workflowOperation.parse(
@@ -2628,8 +2632,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     expect(await operation("status", "example", "retained-instance")).toMatchObject({
       status: "paused",
     });
-    await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
-    await startRuntime();
+    await replaceRuntime();
     await operation("resume", "example", "retained-instance");
     await writeFile(
       join(appDirectory, "worker.js"),
@@ -2688,7 +2691,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ?.status,
     ).toBe("failed");
     expect((await appRequest(app.id)).stdout).toBe("new code");
-    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(1);
+    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(0);
     await cli("delete", app.id, "--yes");
     await execute("docker", ["restart", `platform-execution-${organizationId}`]);
     await agent();
@@ -2725,7 +2728,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     await cli("delete", scheduledApp.id, "--yes");
     await agent();
   }, 180_000);
-  it("does not retain rejected Workflow versions or block runtime rollback", async () => {
+  it("keeps the previous app active after rejecting invalid Workflow code", async () => {
     appDirectory = join(state, "rejected workflow app");
     await mkdir(join(appDirectory, "public"), { recursive: true });
     const app = await createApp("rejected-workflow-app");
@@ -2763,35 +2766,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         )
       ).KeyCount,
     ).toBe(0);
-    const original = await bundledRuntime();
-
-    const previous = await wrappedRuntime(
-      "0.1.97",
-      `
-      import runtime from './fixture-original.js';
-      export * from './fixture-original.js';
-      export default { ...runtime, async fetch(request, env, ctx) {
-        const response = await runtime.fetch(request, env, ctx);
-        if (new URL(request.url).pathname === '/.well-known/widefleet/runtime' && response.ok)
-          return Response.json({ runtimeVersion: '0.1.97' });
-        return response;
-      } };
-    `,
-    );
-
-    delete previous.workflows;
-    await manageRuntime("/runtime", previous);
-    await agent();
-    expect(await manageRuntime("/runtime")).toMatchObject({
-      activeVersion: "0.1.97",
-      state: "succeeded",
-    });
     expect((await appRequest(app.id)).stdout).toBe("plain app");
-    await manageRuntime("/runtime", original);
-    await agent();
     await cli("delete", app.id, "--yes");
-    await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
-    await startRuntime();
+    await replaceRuntime();
     await agent();
     await expect(appRequest(app.id)).rejects.toThrow();
   }, 180_000);

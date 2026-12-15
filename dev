@@ -3,14 +3,13 @@ set -euo pipefail
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$project_root"
 export WIDEFLEET_LOCAL_DATA="$project_root/.local/demo"
-docker_endpoint="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
-if [[ "$docker_endpoint" != unix://* ]]; then
-  echo 'The local demo needs a local Docker Unix socket; remote Docker contexts are unsupported.' >&2
-  exit 1
-fi
-export WIDEFLEET_DOCKER_SOCKET="${docker_endpoint#unix://}"
 compose=(docker compose -f "$project_root/infra/local/compose.yaml")
 local_tool() { "${compose[@]}" run --rm -T --no-deps tools node --env-file=/data/identity.env local/control.ts "$@"; }
+# The tools container owns the private demo state, including on rootful Docker.
+load_demo_token() {
+  WIDEFLEET_LOCAL_TOKEN="$("${compose[@]}" run --rm -T --no-deps tools node -p "require('/data/demo.json').agentToken")"
+  export WIDEFLEET_LOCAL_TOKEN
+}
 if docker container inspect widefleet-local-proxy >/dev/null 2>&1; then
   existing_routes="$(docker inspect widefleet-local-proxy --format '{{range .Mounts}}{{if eq .Destination "/routes"}}{{.Source}}{{end}}{{end}}')"
   if [[ "$existing_routes" != "$WIDEFLEET_LOCAL_DATA/routes" ]]; then
@@ -26,16 +25,20 @@ case "${1:-up}" in
     fi
     mkdir -p "$WIDEFLEET_LOCAL_DATA"
     docker build -f infra/runtime/Dockerfile -t app-platform-runtime:0.1.0 .
-    docker build -f infra/agent/Dockerfile -t app-platform-agent:0.1.0 .
     "${compose[@]}" build tools
     "${compose[@]}" run --rm -T --no-deps configure
     "${compose[@]}" up -d --wait postgres storage proxy identity clickhouse otel-collector
     "${compose[@]}" run --rm -T --no-deps tools node --env-file=/data/identity.env tools/prepare-installation.ts
     "${compose[@]}" run --rm -T --no-deps tools node --env-file=/data/identity.env tools/initialize-storage.ts
+    unset WIDEFLEET_LOCAL_TOKEN
+    if [[ -f "$WIDEFLEET_LOCAL_DATA/demo.json" ]]; then load_demo_token; fi
     "${compose[@]}" up -d --wait runtime builder
     "${compose[@]}" up -d --wait control-plane
     local_tool seed
-    "${compose[@]}" up -d agent
+    if [[ -z "${WIDEFLEET_LOCAL_TOKEN:-}" ]]; then
+      load_demo_token
+      "${compose[@]}" up -d --wait --no-deps runtime
+    fi
     local_tool deploy
     echo 'Management: http://localhost:25450 (choose admin@example.test)'
     echo 'App: https://team-notes.apps.localhost:25453'
@@ -53,13 +56,11 @@ case "${1:-up}" in
   app-id) local_tool app-id ;;
   logs) "${compose[@]}" logs --tail 100 -f ;;
   down)
-    "${compose[@]}" stop agent
     "${compose[@]}" stop
     echo 'Local demo stopped; data retained. Run ./dev up to resume.'
     ;;
   reset)
     [[ "${2:-}" == --yes ]] || { echo 'This deletes all local demo apps and data. Repeat with ./dev reset --yes.' >&2; exit 1; }
-    "${compose[@]}" stop agent
     "${compose[@]}" down --volumes --remove-orphans
     if [[ -d "$WIDEFLEET_LOCAL_DATA" ]]; then
       docker run --rm --mount "type=bind,source=$WIDEFLEET_LOCAL_DATA,target=/data" \

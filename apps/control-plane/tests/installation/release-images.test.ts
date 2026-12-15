@@ -10,7 +10,7 @@ const execute = promisify(execFile);
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
-const digest = `docker.io/widefleet/agent@sha256:${"a".repeat(64)}`;
+const digest = `docker.io/widefleet/runtime@sha256:${"a".repeat(64)}`;
 
 const revision = "b".repeat(40);
 
@@ -51,7 +51,7 @@ esac
   );
 
   const metadata = {
-    name: "agent",
+    name: "runtime",
     namespace: "widefleet",
     is_private: false,
   };
@@ -76,7 +76,7 @@ esac
   ]);
 
   const run = (script = "recover-release-image", environment = {}) =>
-    execute("bash", [`tools/${script}.sh`, "agent"], {
+    execute("bash", [`tools/${script}.sh`, "runtime"], {
       cwd: root,
       env: {
         PATH: `${directory}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
@@ -99,10 +99,10 @@ it("recovers matching images and retains their registry digest across image tran
 
   try {
     await run();
-    expect(await readFile(join(directory, "agent.existing"), "utf8")).toBe("1\n");
-    expect(await readFile(join(directory, "agent.digest"), "utf8")).toBe(`${digest}\n`);
+    expect(await readFile(join(directory, "runtime.existing"), "utf8")).toBe("1\n");
+    expect(await readFile(join(directory, "runtime.digest"), "utf8")).toBe(`${digest}\n`);
     expect(await readFile(join(directory, "docker.log"), "utf8")).toContain(
-      `pull --platform linux/amd64 docker.io/widefleet/agent:${version}`,
+      `pull --platform linux/amd64 docker.io/widefleet/runtime:${version}`,
     );
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -114,7 +114,7 @@ it("allows missing images only before publication and fails on registry errors",
 
   try {
     await run("recover-release-image", { HTTP_STATUS: "404" });
-    expect(await readFile(join(directory, "agent.existing"), "utf8")).toBe("0\n");
+    expect(await readFile(join(directory, "runtime.existing"), "utf8")).toBe("0\n");
     await expect(
       run("recover-release-image", { HTTP_STATUS: "404", REQUIRE_EXISTING: "true" }),
     ).rejects.toThrow("refusing to rebuild");
@@ -152,7 +152,7 @@ it("rejects an existing image from another source commit", async () => {
     image.Config.Labels["org.opencontainers.image.revision"] = "c".repeat(40);
     await writeFile(join(directory, "image.json"), JSON.stringify([image]));
     await expect(run()).rejects.toThrow();
-    await expect(readFile(join(directory, "agent.digest"))).rejects.toThrow();
+    await expect(readFile(join(directory, "runtime.digest"))).rejects.toThrow();
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -162,12 +162,12 @@ it("verifies transported image IDs and rejects a mismatched artifact", async () 
   const { directory, run } = await fixture();
 
   try {
-    for (const component of ["runtime", "agent", "control-plane"]) {
+    for (const component of ["runtime", "control-plane"]) {
       await writeFile(join(directory, `${component}.id`), "sha256:tested\n");
     }
 
     await run("load-release-images");
-    await writeFile(join(directory, "agent.id"), "sha256:other\n");
+    await writeFile(join(directory, "runtime.id"), "sha256:other\n");
     await expect(run("load-release-images")).rejects.toThrow();
   } finally {
     await rm(directory, { recursive: true, force: true });

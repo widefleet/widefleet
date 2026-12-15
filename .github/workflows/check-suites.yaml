@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         # Each suite owns its services and fixed test ports on a separate runner.
-        # Keep Rust and runtime tests together to reuse the CLI and agent binaries.
+        # Keep Rust and runtime tests together to reuse the CLI and runtime binaries.
         suite: [source, integration, cloudflare, packaged-runtime, rust-runtime]
     env:
       PLATFORM_USAGE_REPORTING: "false"
@@ -209,8 +209,7 @@ jobs:
         run: |
           pnpm package:cli --binary target/debug/widefleet --output "$RUNNER_TEMP/cli"
           version=$(node -p 'require("./package.json").version')
-          # Match the packaged agent's UID with the runtime's UID on this rootful
-          # daemon; cap_drop=ALL remains enabled on the runtime container.
+          # Bind the private fixture files into root-owned containers.
           sudo env -u SUDO_USER "PATH=$PATH" "CI=true" \
             "CLI_NPM_PACKAGE=$RUNNER_TEMP/cli/widefleet-$version.tgz" \
             "DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')" \

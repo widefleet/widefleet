@@ -62,8 +62,12 @@ export const startWorkerd = async (
 
   if (config === "runtime.capnp") {
     await mkdir(join(directory, "disk"), { recursive: true });
-    await rm(join(directory, "operator.sock"), { force: true });
-    args.push("-d", "do-storage=disk", "-s", "operator=unix:operator.sock");
+    args.push("-d", "do-storage=disk");
+
+    for (const socket of ["operator", "management", "public"]) {
+      await rm(join(directory, `${socket}.sock`), { force: true });
+      args.push("-s", `${socket}=unix:${socket}.sock`);
+    }
   }
 
   const child = spawn(join(root, ".tools/workerd"), args, {

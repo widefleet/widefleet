@@ -1,5 +1,4 @@
-use crate::{config::Configuration, docker};
-use bollard::Docker;
+use crate::config::Configuration;
 use platform_core::{Error, Result, model::Job};
 use reqwest::Url;
 use serde_json::{Value, json};
@@ -22,59 +21,6 @@ pub fn publication(job: &Job) -> Result<Value> {
     )
 }
 
-pub fn origin(configuration: &Configuration) -> Result<Url> {
-    let address = Url::parse(&configuration.app_runtime_url)
-        .map_err(|error| Error::invalid(error.to_string()))?;
-    if !matches!(address.scheme(), "http" | "https")
-        || !address.username().is_empty()
-        || address.password().is_some()
-        || address.query().is_some()
-        || address.fragment().is_some()
-        || address.path() != "/"
-    {
-        return Err(Error::invalid(
-            "PLATFORM_APP_RUNTIME_URL must be the private auth proxy HTTP(S) origin".into(),
-        ));
-    }
-    Ok(address)
-}
-
-async fn update(configuration: &Configuration, job: &Job, body: Option<Value>) -> Result<()> {
-    let mut url = origin(configuration)?;
-    url.set_path(&format!(
-        "/.well-known/widefleet/auth/apps/{}",
-        job.hostname()?
-    ));
-    let key = tokio::fs::read_to_string(&configuration.runtime_key_file).await?;
-    if key.trim().len() < 32 {
-        return Err(Error::invalid("Auth proxy key is invalid".into()));
-    }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()?;
-    let request = match body {
-        Some(body) => client.put(url).json(&body),
-        None => client.delete(url),
-    };
-    let response = request.bearer_auth(key.trim()).send().await?;
-    if !response.status().is_success() {
-        return Err(Error::invalid(format!(
-            "Auth proxy configuration failed (HTTP {})",
-            response.status()
-        )));
-    }
-    Ok(())
-}
-
-pub async fn publish(configuration: &Configuration, job: &Job) -> Result<()> {
-    update(configuration, job, Some(publication(job)?)).await
-}
-
-pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
-    update(configuration, job, None).await
-}
-
 pub fn marker(job: &Job) -> Result<String> {
     let access = job
         .access
@@ -83,31 +29,12 @@ pub fn marker(job: &Job) -> Result<String> {
     Ok(format!("{}:{}", job.app_id()?, access.revision))
 }
 
-fn confirmed(headers: &str, expected: &str) -> bool {
-    let status = headers
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1));
-    matches!(status, Some("302" | "401"))
-        && headers.lines().any(|line| {
-            line.split_once(':').is_some_and(|(name, value)| {
-                name.eq_ignore_ascii_case("x-widefleet-access-revision") && value.trim() == expected
-            })
-        })
+fn confirmed(status: u16, revision: &str, expected: &str) -> bool {
+    matches!(status, 302 | 401) && revision == expected
 }
 
-fn observation(headers: &str) -> String {
-    let status = headers
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .filter(|status| status.len() == 3 && status.bytes().all(|byte| byte.is_ascii_digit()))
-        .unwrap_or("missing");
-    let revision = headers
-        .lines()
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.eq_ignore_ascii_case("x-widefleet-access-revision"))
-        .map(|(_, value)| value.trim())
+fn observation(status: u16, revision: &str) -> String {
+    let revision = Some(revision)
         .filter(|value| {
             !value.is_empty()
                 && value.len() <= 96
@@ -119,7 +46,7 @@ fn observation(headers: &str) -> String {
     format!("HTTP status {status}; observed access revision {revision}")
 }
 
-pub async fn verify(docker: &Docker, configuration: &Configuration, job: &Job) -> Result<()> {
+pub async fn verify(configuration: &Configuration, job: &Job) -> Result<()> {
     let expected = marker(job)?;
     if job.access.as_ref().is_some_and(|access| {
         access.revision == 0 && access.groups.is_empty() && access.people.is_empty()
@@ -128,8 +55,16 @@ pub async fn verify(docker: &Docker, configuration: &Configuration, job: &Job) -
         // changes additionally verify that ingress serves the requested revision.
         return Ok(());
     }
-    let origin =
-        Url::parse(&configuration.proxy_url).map_err(|error| Error::invalid(error.to_string()))?;
+    let url = if configuration.external_routing {
+        format!(
+            "https://{}:{}",
+            job.hostname()?,
+            configuration.app_https_port
+        )
+    } else {
+        configuration.proxy_url.clone()
+    };
+    let origin = Url::parse(&url).map_err(|error| Error::invalid(error.to_string()))?;
     if origin.scheme() != "https"
         || !origin.username().is_empty()
         || origin.password().is_some()
@@ -141,38 +76,39 @@ pub async fn verify(docker: &Docker, configuration: &Configuration, job: &Job) -
             "PLATFORM_PROXY_URL must be a private HTTPS origin".into(),
         ));
     }
-    let command = vec![
-        "curl".into(),
-        "--silent".into(),
-        "--show-error".into(),
-        "--max-time".into(),
-        "2".into(),
-        "--insecure".into(),
-        "--write-out".into(),
-        "HTTP %{http_code}\nX-Widefleet-Access-Revision: %header{x-widefleet-access-revision}\n"
-            .into(),
-        "--output".into(),
-        "/dev/null".into(),
-        "--header".into(),
-        format!("Host: {}", job.hostname()?),
-        origin.to_string(),
-    ];
-    // The private fleet network authenticates this hop. TLS verification is
-    // disabled only for this credential-free probe: the proxy's public certificate
-    // need not cover its private Docker name. Never follow the SSO redirect.
-    // Output only the status and revision, so even a curl failure after receiving
-    // response headers cannot include SSO cookies in the persisted error.
+    // Only private Traefik has an internal DNS name outside the certificate.
+    // Probe external ingress with the public hostname and never follow SSO.
+    let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(!configuration.external_routing)
+        // HTTP/2 derives :authority from the private URL instead of the app Host.
+        .http1_only()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .timeout(Duration::from_secs(2))
+        .build()?;
+    let host = match configuration.app_https_port {
+        443 => job.hostname()?.to_owned(),
+        port => format!("{}:{port}", job.hostname()?),
+    };
     let mut last_observation = String::from("no probe response");
     for _ in 0..30 {
-        match docker::execute_output(docker, &configuration.runtime_container, command.clone())
+        match client
+            .get(origin.clone())
+            .header("host", &host)
+            .send()
             .await
         {
-            Ok(headers) => {
-                let headers = String::from_utf8_lossy(&headers);
-                if confirmed(&headers, &expected) {
+            Ok(response) => {
+                let revision = response
+                    .headers()
+                    .get("x-widefleet-access-revision")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default();
+                let status = response.status().as_u16();
+                if confirmed(status, revision, &expected) {
                     return Ok(());
                 }
-                last_observation = observation(&headers);
+                last_observation = observation(status, revision);
             }
             Err(error) => last_observation = error.to_string(),
         }
@@ -245,43 +181,22 @@ mod tests {
 
     #[test]
     fn accepts_only_an_unauthenticated_response_from_the_expected_route() {
-        assert!(confirmed(
-            "HTTP/2 302 Found\r\nX-Widefleet-Access-Revision: app:2\r\n",
-            "app:2"
-        ));
-        assert!(confirmed(
-            "HTTP/1.1 401 Unauthorized\r\nx-widefleet-access-revision: app:2\r\n",
-            "app:2"
-        ));
-        assert!(!confirmed(
-            "HTTP/2 302 Found\r\nX-Widefleet-Access-Revision: app:1\r\n",
-            "app:2"
-        ));
-        assert!(!confirmed(
-            "HTTP/2 200 OK\r\nX-Widefleet-Access-Revision: app:2\r\n",
-            "app:2"
-        ));
-        assert!(!confirmed(
-            "HTTP/2 500 Error\r\nX-Widefleet-Access-Revision: app:2\r\n",
-            "app:2"
-        ));
+        assert!(confirmed(302, "app:2", "app:2"));
+        assert!(confirmed(401, "app:2", "app:2"));
+        assert!(!confirmed(302, "app:1", "app:2"));
+        assert!(!confirmed(200, "app:2", "app:2"));
+        assert!(!confirmed(500, "app:2", "app:2"));
     }
 
     #[test]
-    fn reports_status_and_revision_without_unrelated_response_headers() {
+    fn reports_only_valid_revisions() {
         assert_eq!(
-            observation(
-                "HTTP/2 503\r\nX-Widefleet-Access-Revision: app:1\r\nSet-Cookie: secret=session\r\n"
-            ),
+            observation(503, "app:1"),
             "HTTP status 503; observed access revision app:1"
         );
         assert_eq!(
-            observation("HTTP/2 302\r\nSet-Cookie: secret=session\r\n"),
+            observation(302, "secret=session"),
             "HTTP status 302; observed access revision missing or invalid"
-        );
-        assert_eq!(
-            observation("HTTP 000\nX-Widefleet-Access-Revision: \n"),
-            "HTTP status 000; observed access revision missing or invalid"
         );
     }
 }

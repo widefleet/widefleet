@@ -1,6 +1,6 @@
 [package]
 name = "platform-agent"
-default-run = "platform-agent"
+default-run = "platform-runtime"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
@@ -23,7 +23,6 @@ base64.workspace = true
 getrandom.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-bollard.workspace = true
 object_store.workspace = true
 futures-util.workspace = true
 tempfile.workspace = true
