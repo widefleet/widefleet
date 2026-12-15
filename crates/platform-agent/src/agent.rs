@@ -1,18 +1,7 @@
-mod access;
-mod artifact;
-mod config;
-mod docker;
-mod execution;
+use crate::{Configuration, access, artifact, execution, migrations, node, reporting, telemetry};
 #[cfg(test)]
+#[path = "execution_tests.rs"]
 mod execution_tests;
-mod migrations;
-mod reporting;
-use platform_agent::storage;
-mod telemetry;
-
-use bollard::Docker;
-use clap::Parser;
-use config::Configuration;
 use platform_core::{
     Error, Result,
     http::{Api, json},
@@ -108,20 +97,19 @@ where
     )
 }
 
-async fn recover(docker: &Docker, configuration: &Configuration, job: &Job) -> Result<()> {
+async fn recover(node: &node::Node, configuration: &Configuration, job: &Job) -> Result<()> {
     if let Some(recovery) = execution::recover(configuration, job).await? {
         if recovery.reload {
-            docker::reload(docker, &configuration.runtime_container).await?;
+            node.reload().await?;
+            node.ready().await?;
         }
         // The runtime reads the schedules of the version now serving. Until this
         // succeeds, the journal keeps the activation for the next recovery.
         if let Some((app_id, hostname)) = recovery.schedule
             && let Some(token) = execution::schedule_control(configuration, job).await?
         {
-            docker::ensure(docker, configuration).await?;
-            docker::app_workflow_request(
-                docker,
-                &configuration.runtime_container,
+            node.ready().await?;
+            node.app_workflow_request(
                 &app_id,
                 &hostname,
                 &job.id,
@@ -137,16 +125,15 @@ async fn recover(docker: &Docker, configuration: &Configuration, job: &Job) -> R
 
 async fn execute(
     api: &Api,
-    docker: &Docker,
+    node: &node::Node,
     configuration: &Configuration,
     job: &Job,
     cancelled: &AtomicBool,
 ) -> Result<Option<Value>> {
-    docker::verify_native(docker, configuration).await?;
-    docker::verify_storage(docker, configuration, job).await?;
-    recover(docker, configuration, job).await?;
+    node.verify(configuration, job).await?;
+    recover(node, configuration, job).await?;
     if matches!(job.kind, JobKind::Migrations) {
-        return migrations::run(api, docker, configuration, job, cancelled)
+        return migrations::run(api, node, configuration, job, cancelled)
             .await
             .map(|entries| Some(value!({ "migrations": entries })));
     }
@@ -162,15 +149,8 @@ async fn execute(
             .workflow
             .clone()
             .ok_or_else(|| Error::invalid("Workflow job has no request".into()))?;
-        docker::ensure(docker, configuration).await?;
-        let result = docker::workflow_request(
-            docker,
-            &configuration.runtime_container,
-            job,
-            &token,
-            request,
-        )
-        .await?;
+        node.ready().await?;
+        let result = node.workflow_request(job, &token, request).await?;
         return Ok(Some(value!({ "workflow": result })));
     }
     if matches!(job.kind, JobKind::Configure) && job.artifact_id.is_none() {
@@ -185,16 +165,11 @@ async fn execute(
         )
         .await?;
         if let Some(token) = execution::workflow_control(configuration, job).await? {
-            docker::ensure(docker, configuration).await?;
+            node.ready().await?;
             loop {
-                let result = docker::workflow_request(
-                    docker,
-                    &configuration.runtime_container,
-                    job,
-                    &token,
-                    value!({ "action": "purge" }),
-                )
-                .await?;
+                let result = node
+                    .workflow_request(job, &token, value!({ "action": "purge" }))
+                    .await?;
                 if result.get("done").and_then(Value::as_bool) == Some(true) {
                     break;
                 }
@@ -203,7 +178,7 @@ async fn execute(
                 }
             }
         }
-        docker::remove(configuration, job).await?;
+        node::remove(configuration, job).await?;
         access::remove(configuration, job).await?;
         let Some(packages) = execution::detach(configuration, job).await? else {
             // An app can be deleted before any native fleet installation succeeds.
@@ -261,56 +236,38 @@ async fn execute(
             .await?;
             execution::publish(configuration, job, change, &packages).await?;
         }
-        let address = docker::ensure(docker, configuration).await?;
+        node.ready().await?;
         if prepared.runtime_change.is_some() {
-            docker::reload(docker, &configuration.runtime_container).await?;
+            node.reload().await?;
+            node.ready().await?;
         }
-        docker::check_runtime(
-            docker,
-            &configuration.runtime_container,
-            &address,
-            &prepared.token,
-            &packages.runtime.version,
-        )
-        .await?;
+        node.check_runtime(&prepared.token, &packages.runtime.version)
+            .await?;
         if let Some(secrets) = &packages.app_secrets
             && secrets["revision"].as_u64().unwrap_or(0) > 0
         {
-            docker::runtime_request(
-                docker,
-                &configuration.runtime_container,
-                &prepared.token,
-                "app-secrets",
-                secrets,
-            )
-            .await?;
+            node.runtime_request(&prepared.token, "app-secrets", secrets)
+                .await?;
         }
         for app in &prepared.probes {
-            docker::check_candidate(
-                docker,
-                &configuration.runtime_container,
-                &address,
-                &prepared.token,
-                app,
-            )
-            .await?;
+            node.check_candidate(&prepared.token, app).await?;
         }
         // Confirm access before selecting new app code. A failed proxy probe
         // must not leave a newly serving deployment recorded as the old one.
         if prepared.app.is_some() {
             access::publish(configuration, job).await?;
-            docker::route(configuration, job).await?;
-            access::verify(docker, configuration, job).await?;
+            node::route(configuration, job).await?;
+            access::verify(configuration, job).await?;
         }
-        Ok::<_, Error>(address)
+        Ok::<_, Error>(())
     }
     .await;
     if let Err(error) = activation {
-        recover(docker, configuration, job).await?;
+        recover(node, configuration, job).await?;
         return Err(error);
     }
     execution::commit(configuration, job, &prepared).await?;
-    recover(docker, configuration, job).await?;
+    recover(node, configuration, job).await?;
     if matches!(job.kind, JobKind::Delete) {
         execution::remove(configuration, job).await?;
     }
@@ -320,24 +277,23 @@ async fn execute(
     // the index's periodic rebuild repairs it.
     if packages.runtime.search == Some(1)
         && let Some(hostname) = job.hostname.as_deref()
-        && let Err(error) = docker::runtime_request(
-            docker,
-            &configuration.runtime_container,
-            &prepared.token,
-            "service-index",
-            &value!({ "organizationId": job.organization_id, "hostname": hostname }),
-        )
-        .await
+        && let Err(error) = node
+            .runtime_request(
+                &prepared.token,
+                "service-index",
+                &value!({ "organizationId": job.organization_id, "hostname": hostname }),
+            )
+            .await
     {
         tracing::warn!(job = %job.id, %error, "Could not refresh the service search index");
     }
     if matches!(job.kind, JobKind::Runtime) {
-        let container = &configuration.runtime_container;
         let token = &prepared.token;
-        let message = rekey(move |request| async move {
-            docker::runtime_request(docker, container, token, "rekey", &request).await
-        })
-        .await;
+        let message =
+            rekey(
+                move |request| async move { node.runtime_request(token, "rekey", &request).await },
+            )
+            .await;
         return Ok(Some(value!({ "message": message })));
     }
     Ok(None)
@@ -367,7 +323,7 @@ async fn leased_execute(
                     if !matches!(job.kind, JobKind::Migrations | JobKind::Workflows) {
                         return Err(error);
                     }
-                    // Dropping a Docker exec stream does not stop its command. Drain
+                    // Closing the connection does not stop an in-flight transaction. Drain
                     // the current SQL file before reporting failure, and keep trying
                     // to renew the lease while waiting. Do not start another file.
                     cancelled.store(true, Ordering::Relaxed);
@@ -405,12 +361,7 @@ async fn run(
         ))
     })?;
     let api = Api::new(&configuration.url)?;
-    let docker = Docker::connect_with_local_defaults()
-        .map_err(|error| Error::invalid(format!("Could not connect to Docker: {error}")))?;
-    docker
-        .ping()
-        .await
-        .map_err(|error| Error::invalid(format!("Docker is unavailable: {error}")))?;
+    let node = node::Node::new(&configuration.runtime_state)?;
     loop {
         let claimed = async {
             json::<Option<Job>>(
@@ -431,7 +382,7 @@ async fn run(
                     &configuration.token,
                     &job,
                     &cancelled,
-                    execute(&api, &docker, &configuration, &job, &cancelled),
+                    execute(&api, &node, &configuration, &job, &cancelled),
                 )
                 .await;
                 if let (Some(sender), Err(error)) = (&reporting, &result) {
@@ -501,22 +452,21 @@ async fn run(
     }
 }
 
-#[tokio::main]
-async fn main() {
+pub async fn agent(configuration: Configuration) -> Result<()> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let configuration = Configuration::parse();
+
     let reporting = reporting::start(&configuration);
     let capture = reporting
         .as_ref()
         .map(|_| platform_core::reporting::PanicCapture::install());
     let sender = reporting.as_ref().map(|(sender, _)| sender.clone());
     let joined = tokio::spawn(run(configuration, sender)).await;
-    let panicked = joined.as_ref().is_err_and(tokio::task::JoinError::is_panic);
+
     let result = joined.unwrap_or_else(|_| Err(Error::invalid("Widefleet agent panicked".into())));
     if let Some((sender, task)) = reporting {
         let panic = capture.and_then(|capture| capture.take());
@@ -528,10 +478,7 @@ async fn main() {
         drop(sender);
         let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
     }
-    if let Err(error) = result {
-        tracing::error!(%error, "Agent stopped");
-        std::process::exit(if panicked { 101 } else { 1 });
-    }
+    result
 }
 
 #[cfg(test)]

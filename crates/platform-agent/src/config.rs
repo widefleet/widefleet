@@ -19,7 +19,10 @@ pub struct Configuration {
     pub token: String,
     #[arg(long, env = "PLATFORM_AGENT_STATE", default_value = ".local/agent")]
     pub state: PathBuf,
-    /// Runtime container started by the installation's Compose configuration.
+    /// Local runtime metadata and private control sockets.
+    #[arg(long, env = "PLATFORM_RUNTIME_STATE", default_value = "/state")]
+    pub runtime_state: PathBuf,
+    /// Upstream name used in Traefik routes.
     #[arg(
         long,
         env = "PLATFORM_RUNTIME_CONTAINER",

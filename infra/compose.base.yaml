@@ -60,7 +60,6 @@ services:
     volumes:
       - runtime-config:/runtime-config:ro
       - runtime-state:/state
-      - ${PLATFORM_DATA_DIRECTORY}/agent:/agent-state:ro
     networks: [management, edge]
     stop_grace_period: 45s
     read_only: true
@@ -117,14 +116,14 @@ services:
       PLATFORM_USAGE_REPORTING: ${PLATFORM_USAGE_REPORTING:-}
       PLATFORM_CRASH_REPORTING: ${PLATFORM_CRASH_REPORTING:-}
       PLATFORM_AGENT_TOKEN: ${PLATFORM_AGENT_TOKEN:-}
-      DOCKER_HOST: unix:///var/run/docker.sock
+      PLATFORM_RUNTIME_STATE: /runtime-state
       PLATFORM_AGENT_STATE: /state
       PLATFORM_ROUTING_DIRECTORY: /config/routes
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
       APP_HTTPS_PORT: ${APP_HTTPS_PORT:-443}
       PLATFORM_RUNTIME_CONTAINER: app-platform-runtime
     volumes:
-      - ${DOCKER_SOCKET_FILE:?Set the Docker socket path}:/var/run/docker.sock
+      - runtime-state:/runtime-state:ro
       - ${PLATFORM_DATA_DIRECTORY}/agent:/state
       - edge-config:/config
       - runtime-config:/runtime-config:ro

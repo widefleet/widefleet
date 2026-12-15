@@ -183,8 +183,6 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         `${state}/runtime:/runtime-config:ro`,
         "--volume",
         `${state}/runtime-state:/state`,
-        "--volume",
-        `${state}/agent:/agent-state:ro`,
         "--env=FLEET_S3_ENDPOINT=http://rustfs:9000",
         "--env",
         `FLEET_S3_BUCKET=${fleetBucket}`,
@@ -356,16 +354,10 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         await request(`/apps/${app.id}/worker`, "PUT", form),
       );
 
-      const socket = (
-        await execute("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])
-      ).stdout.trim();
-
-      expect(socket.startsWith("unix://")).toBe(true);
-
       const agentSettings = {
         PLATFORM_URL: environment.configuration.PLATFORM_URL,
         PLATFORM_AGENT_TOKEN: registration.token,
-        DOCKER_HOST: "unix:///var/run/docker.sock",
+        PLATFORM_RUNTIME_STATE: "/runtime-state",
         PLATFORM_AGENT_STATE: "/state",
         PLATFORM_ROUTING_DIRECTORY: "/state/routes",
         PLATFORM_RUNTIME_CONTAINER: runtimeName,
@@ -386,7 +378,7 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
             "--network",
             `container:${name}`,
             "--volume",
-            `${socket.slice("unix://".length)}:/var/run/docker.sock`,
+            `${state}/runtime-state:/runtime-state:ro`,
             "--volume",
             `${state}/agent:/state`,
             "--volume",

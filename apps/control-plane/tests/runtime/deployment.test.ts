@@ -57,7 +57,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   let managementUserId: string;
   let agentToken: string;
   let organizationId: string;
-  let dockerHost: string;
   let proxy: ReturnType<typeof createServer>;
   const createdApps: string[] = [];
   const hostnames = new Map<string, string>();
@@ -200,9 +199,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     ).token;
     managementHeaders.delete("cookie");
     managementHeaders.set("authorization", `Bearer ${accessToken}`);
-    dockerHost = (
-      await execute("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])
-    ).stdout.trim();
     // A private fixture proxy supplies the same trusted protocol header as Traefik.
     // The real CLI sends only its public Origin and never forges proxy headers.
     proxy = createServer((incoming, outgoing) => {
@@ -403,8 +399,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "--volume",
       `${state}/${peer ?? organizationId}:/state`,
       "--volume",
-      `${state}:/agent-state:ro`,
-      "--volume",
       `${state}/installation.json:/runtime-config/installation.json:ro`,
       "--env",
       `APP_DOMAIN=${environment.configuration.APP_DOMAIN}`,
@@ -471,7 +465,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   };
 
   const agent = async (
-    runtimeContainer = `platform-execution-${organizationId}`,
+    runtimeState = join(state, organizationId),
     edge?: { proxy: string; auth: string },
   ) => {
     runtimeOrigin = `http://${(await execute("docker", ["port", `platform-execution-${organizationId}`, "8080/tcp"])).stdout.trim()}`;
@@ -481,11 +475,11 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       timeout: 120_000,
       env: {
         ...process.env,
-        DOCKER_HOST: dockerHost,
+        PLATFORM_RUNTIME_STATE: runtimeState,
         PLATFORM_URL: environment.configuration.PLATFORM_URL,
         PLATFORM_AGENT_TOKEN: agentToken,
         PLATFORM_AGENT_STATE: state,
-        PLATFORM_RUNTIME_CONTAINER: runtimeContainer,
+        PLATFORM_RUNTIME_CONTAINER: `platform-execution-${organizationId}`,
         PLATFORM_ROUTING_DIRECTORY: join(state, "routes"),
         APP_DOMAIN: environment.configuration.APP_DOMAIN,
         TLS_MODE: "cloudflare",
@@ -730,8 +724,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   it("rejects a mismatched runtime container before changing the deployment", async () => {
     appDirectory = state;
     const runtime = await bundledRuntime();
-    const binary = join(state, "mismatched-workerd");
-    await writeFile(binary, '#!/bin/sh\nprintf "workerd 0.0.0\\n"\n', { mode: 0o755 });
 
     const before = await s3.send(
       new GetObjectCommand({
@@ -743,29 +735,18 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     const pointer = await before.Body?.transformToString();
     await manageRuntime("/runtime", runtime);
 
-    const incompatible = await execute("docker", [
-      "run",
-      "--rm",
-      "-d",
-      "--network",
-      "none",
-      "--volume",
-      `${binary}:/usr/local/bin/workerd:ro`,
-      "--entrypoint",
-      "sleep",
-      runtimeImage,
-      "120",
-    ]);
-
-    const container = incompatible.stdout.trim();
-
-    try {
-      await expect(agent(container)).rejects.toThrow(
-        "Installed runtime requires workerd 2026-12-10",
-      );
-    } finally {
-      await execute("docker", ["rm", "-f", container]);
-    }
+    const incompatible = await mkdtemp(join(state, "incompatible-"));
+    await writeFile(
+      join(incompatible, "runtime.json"),
+      JSON.stringify({
+        version: "0.0.0",
+        organizationId,
+        arguments: [],
+      }),
+    );
+    await expect(agent(incompatible)).rejects.toThrow(
+      "Installed runtime requires workerd 2026-12-10",
+    );
 
     const after = await s3.send(
       new GetObjectCommand({
@@ -2376,7 +2357,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     const first = await publish(app.id, "one");
     await agent();
     const edgeName = `widefleet-access-test-${crypto.randomUUID()}`;
-    const edge = { proxy: `https://${edgeName}:8443`, auth: runtimeOrigin };
+    const edge = { proxy: "", auth: runtimeOrigin };
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
@@ -2397,7 +2378,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         "--providers.file.watch=true",
       ]);
       const published = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      let origin = `https://${app.hostname}:${new URL(`https://${published}`).port}`;
+      edge.proxy = `https://${published}`;
+      let origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
       browser = await chromium.launch();
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
       const path = `/apps/${app.id}/access`;
@@ -2457,7 +2439,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       await execute("docker", ["stop", edgeName]);
       await publish(app.id, "two");
       await expect(agent(undefined, edge)).rejects.toThrow(
-        /The auth proxy has not confirmed.*curl: \((6|7)\)/s,
+        /The auth proxy has not confirmed.*error sending request/s,
       );
       expect(await appState(app.id)).toMatchObject({ version: "one" });
       expect(await (await request(`/apps/${app.id}`, "GET")).json()).toMatchObject({
@@ -2465,7 +2447,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       });
       await execute("docker", ["start", edgeName]);
       const restarted = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      origin = `https://${app.hostname}:${new URL(`https://${restarted}`).port}`;
+      edge.proxy = `https://${restarted}`;
+      origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
       previewOrigin = `https://${preview.hostname}:${new URL(origin).port}`;
       const second = await publish(app.id, "two");
       await agent(undefined, edge);

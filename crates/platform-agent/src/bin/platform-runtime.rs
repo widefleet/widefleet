@@ -4,7 +4,13 @@ use platform_agent::{runtime, storage::StorageOptions, workerd};
 use platform_core::{Error, Result, model::RuntimeRelease};
 use serde::Deserialize;
 use serde_json::json;
-use std::{os::unix::process::CommandExt, path::PathBuf};
+use std::path::PathBuf;
+use tokio::{
+    io::AsyncWriteExt,
+    net::UnixListener,
+    process::Child,
+    signal::unix::{SignalKind, signal},
+};
 
 #[path = "platform-runtime/migrate.rs"]
 mod migrate;
@@ -89,19 +95,12 @@ fn storage_error(error: object_store::Error) -> Error {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut options = Options::parse();
+    let options = Options::parse();
     let installation: Installation =
         serde_json::from_slice(&tokio::fs::read(&options.configuration).await?)?;
     if installation.control_token.len() < 32 {
         return Err(Error::invalid("Invalid runtime control token".into()));
     }
-    // Credentials are already mounted in this container; only the agent needs
-    // a second, Docker-host path when mounting files in other containers.
-    options.storage.credential_host_file = options
-        .storage
-        .azure_token_file
-        .clone()
-        .or(options.storage.google_credentials.clone());
     let storage = options.storage.resolve()?;
     let store = storage.object_store()?;
     let prefix = format!("organizations/{}", installation.organization_id);
@@ -184,18 +183,31 @@ async fn main() -> Result<()> {
         serde_json::from_slice(&selected)?
     };
     tokio::fs::create_dir_all(options.state.join("disk")).await?;
-    deployment
-        .install(store.as_ref(), &prefix, &options.state)
+    let version = tokio::process::Command::new(&options.workerd)
+        .arg("--version")
+        .env_remove("PLATFORM_AGENT_TOKEN")
+        .output()
         .await?;
-    let socket = options.state.join("operator.sock");
-    if socket.try_exists()? {
-        tokio::fs::remove_file(socket).await?;
+    let actual = String::from_utf8_lossy(&version.stdout);
+    if !version.status.success()
+        || actual.lines().next() != Some(format!("workerd {}", workerd::VERSION).as_str())
+    {
+        return Err(Error::invalid(format!(
+            "Installed runtime requires workerd {}, but reported {}",
+            workerd::VERSION,
+            actual.trim()
+        )));
     }
+    let socket = options.state.join("reload.sock");
+    if socket.try_exists()? {
+        tokio::fs::remove_file(&socket).await?;
+    }
+    let listener = UnixListener::bind(&socket)?;
     let arguments = storage.arguments(&installation.organization_id, false);
     tokio::fs::write(
         options.state.join("runtime.json"),
         serde_json::to_vec(&json!({
-            "organizationId": installation.organization_id, "arguments": arguments,
+            "version":workerd::VERSION, "organizationId": installation.organization_id, "arguments": arguments,
             "azureAccount": std::env::var("AZURE_STORAGE_ACCOUNT_NAME").ok(),
         }))?,
     )
@@ -210,11 +222,74 @@ async fn main() -> Result<()> {
     if let Some(address) = options.cluster_advertise {
         server.arg(format!("--cluster-advertise={address}"));
     }
-    let error = server
+    server
         .arg(format!("--cluster-addr={}", options.cluster_addr))
         .arg(format!("--socket-addr=http={}", options.listen))
-        .exec();
-    Err(error.into())
+        .arg(format!(
+            "--socket-addr=management=unix:{}",
+            options.state.join("management.sock").display()
+        ));
+    let mut server = tokio::process::Command::from(server);
+    server.kill_on_drop(true);
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let start = async |deployment: &workerd::Deployment,
+                       command: &mut tokio::process::Command|
+           -> Result<Child> {
+        deployment
+            .install(store.as_ref(), &prefix, &options.state)
+            .await?;
+        for file in ["operator.sock", "management.sock"] {
+            let socket = options.state.join(file);
+            if socket.try_exists()? {
+                tokio::fs::remove_file(socket).await?;
+            }
+        }
+        Ok(command.spawn()?)
+    };
+    let agent = async {
+        if std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty()) {
+            let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
+                .map_err(|error| Error::invalid(error.to_string()))?;
+            config.runtime_state = options.state.clone();
+            config.state = options.state.join("agent");
+            platform_agent::agent(config).await
+        } else {
+            std::future::pending().await
+        }
+    };
+    tokio::pin!(agent);
+    let mut child = start(&deployment, &mut server).await?;
+    loop {
+        let connection = tokio::select! {
+            _=term.recv()=>break,
+            _=interrupt.recv()=>break,
+            result=&mut agent=>{stop(&mut child).await?;return result},
+            status=child.wait()=>return Err(Error::invalid(format!("workerd exited unexpectedly: {}",status?))),
+            connection=listener.accept()=>connection?.0,
+        };
+        let mut connection = connection;
+        let bytes = read(store.as_ref(), format!("{prefix}/{}", workerd::CURRENT))
+            .await?
+            .ok_or_else(|| Error::invalid("Missing runtime deployment".into()))?;
+        let next = serde_json::from_slice(&bytes)?;
+        stop(&mut child).await?;
+        child = start(&next, &mut server).await?;
+        let _ = connection.write_u8(1).await;
+    }
+    stop(&mut child).await
+}
+
+async fn stop(child: &mut Child) -> Result<()> {
+    if let Some(pid) = child
+        .id()
+        .and_then(|id| rustix::process::Pid::from_raw(id as i32))
+    {
+        rustix::process::kill_process(pid, rustix::process::Signal::TERM)
+            .map_err(std::io::Error::from)?;
+    }
+    child.wait().await?;
+    Ok(())
 }
 
 #[cfg(test)]

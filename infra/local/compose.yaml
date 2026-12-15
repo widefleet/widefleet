@@ -118,7 +118,6 @@ services:
     volumes:
       - ${WIDEFLEET_LOCAL_DATA}/platform/auth:/runtime-config:ro
       - runtime:/state
-      - ${WIDEFLEET_LOCAL_DATA}/agent:/agent-state:ro
     healthcheck:
       test: [CMD, curl, --fail, --silent, http://127.0.0.1:8081/ready]
       interval: 1s
@@ -140,7 +139,7 @@ services:
     command: ["node", "--env-file=/data/identity.env", "local/control.ts", "agent"]
     environment:
       <<: *environment
-      DOCKER_HOST: unix:///var/run/docker.sock
+      PLATFORM_RUNTIME_STATE: /runtime-state
       PLATFORM_AGENT_STATE: /data/agent
       PLATFORM_ROUTING_DIRECTORY: /data/routes
       FLEET_S3_ENDPOINT: http://storage:9000
@@ -156,7 +155,7 @@ services:
       PLATFORM_RUNTIME_PLATFORM_URL: http://widefleet-local-proxy:25450
     volumes:
       - ${WIDEFLEET_LOCAL_DATA}:/data
-      - ${WIDEFLEET_DOCKER_SOCKET:?Run ./dev}:/var/run/docker.sock
+      - runtime:/runtime-state:ro
     stop_grace_period: 45s
   tools:
     <<: *local

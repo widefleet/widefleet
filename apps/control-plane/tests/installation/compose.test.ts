@@ -275,8 +275,11 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         );
       }
 
-      expect(services["agent"]?.environment["FLEET_CREDENTIAL_HOST_FILE"]).toBe(
-        "/tmp/fixture-identity-token",
+      expect(services["agent"]?.volumes.some((mount) => mount.target.includes("docker.sock"))).toBe(
+        false,
+      );
+      expect(services["agent"]?.volumes).toContainEqual(
+        expect.objectContaining({ target: "/runtime-state", read_only: true }),
       );
       expect(services["control-plane"]?.volumes).toContainEqual(
         expect.objectContaining({

@@ -1,7 +1,7 @@
 use crate::config::Configuration;
+use crate::workerd;
 use futures_util::TryStreamExt;
 use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions, path::Path as ObjectPath};
-use platform_agent::workerd;
 use platform_core::{
     Error, Result,
     model::{
@@ -287,7 +287,7 @@ pub async fn prepare(
 ) -> Result<Prepared> {
     if packages.runtime.protocol != 3
         || packages.runtime.auth != 1
-        || !platform_agent::runtime::supports(&packages.runtime)
+        || !crate::runtime::supports(&packages.runtime)
     {
         return Err(Error::invalid(
             "Unsupported runtime installation protocol or engine version".into(),
@@ -461,10 +461,9 @@ pub async fn prepare(
             }
         }
     }
-    let loader = platform_agent::runtime::loader(&packages.runtime)?;
-    let secrets_keys =
-        platform_agent::runtime::secrets_keys(store.as_ref(), &job.organization_id).await?;
-    let mut config = platform_agent::runtime::configuration(
+    let loader = crate::runtime::loader(&packages.runtime)?;
+    let secrets_keys = crate::runtime::secrets_keys(store.as_ref(), &job.organization_id).await?;
+    let mut config = crate::runtime::configuration(
         &packages.runtime,
         &token,
         &secrets_keys,
@@ -556,7 +555,7 @@ pub async fn publish(
         store.as_ref(),
         &root,
         config.clone(),
-        platform_agent::runtime::loader(&packages.runtime)?
+        crate::runtime::loader(&packages.runtime)?
             .as_bytes()
             .to_vec(),
     )

@@ -4,7 +4,6 @@ export const installationSettings = {
   PLATFORM_AGENT_IMAGE: "fixture/agent:latest",
   PLATFORM_RUNTIME_IMAGE: "fixture/runtime:latest",
   PLATFORM_DATA_DIRECTORY: "/tmp/widefleet-installation-fixture",
-  DOCKER_SOCKET_FILE: "/var/run/docker.sock",
   PLATFORM_URL: "https://platform.example.test",
   PLATFORM_USAGE_REPORTING: "false",
   PLATFORM_CRASH_REPORTING: "false",

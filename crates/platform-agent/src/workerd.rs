@@ -8,7 +8,6 @@ use std::{path::Path, process::Command};
 pub const VERSION: &str = "2026-12-10";
 pub const CURRENT: &str = "workerd/current.json";
 pub const PACKAGES: &str = "workerd/v1/services/r2/widefleet-packages";
-pub const OPERATOR: &str = "/state/operator.sock";
 
 fn invalid(message: &str) -> Error {
     Error::invalid(message.into())
@@ -147,7 +146,8 @@ pub fn server(
     token: &str,
 ) -> Result<Command> {
     let mut cmd = Command::new(binary);
-    cmd.arg("serve")
+    cmd.env_remove("PLATFORM_AGENT_TOKEN")
+        .arg("serve")
         .arg("--experimental")
         .arg(dir.join("runtime.capnp"))
         .arg(format!(
@@ -166,7 +166,7 @@ pub fn server(
             "WORKERD_CLUSTER_KEY",
             sha256(format!("widefleet:cluster:{token}").as_bytes()),
         )
-        .envs(storage.environment(false));
+        .envs(storage.environment());
     match storage {
         FleetStorage::S3 {
             endpoint, region, ..

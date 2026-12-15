@@ -49,8 +49,7 @@ fn preserves_s3_defaults_and_distinct_agent_and_runtime_endpoints() -> Result<()
         storage.arguments(organization, true)[3],
         "http://storage:9000"
     );
-    assert_eq!(storage.environment(false), storage.environment(true));
-    assert!(storage.credential_mount().is_none());
+
     assert!(storage.object_store().is_ok());
     Ok(())
 }
@@ -70,7 +69,7 @@ fn cloud_backends_use_native_bucket_schemes_without_s3_flags_or_keys() -> Result
         );
         assert!(
             !storage
-                .environment(true)
+                .environment()
                 .iter()
                 .any(|(key, _)| key.starts_with("AWS_"))
         );
@@ -99,7 +98,7 @@ fn azure_supports_account_keys_and_explicit_managed_identities() -> Result<()> {
     let storage = options.resolve()?;
     assert!(
         storage
-            .environment(true)
+            .environment()
             .contains(&("AZURE_STORAGE_ACCESS_KEY".into(), "dGVzdC1rZXk=".into()))
     );
     assert!(storage.object_store().is_ok());
@@ -109,7 +108,7 @@ fn azure_supports_account_keys_and_explicit_managed_identities() -> Result<()> {
     let storage = options.resolve()?;
     assert!(
         storage
-            .environment(true)
+            .environment()
             .contains(&("AZURE_CLIENT_ID".into(), Uuid::nil().to_string()))
     );
     options.azure_tenant_id = Some(Uuid::nil().to_string());
@@ -118,35 +117,20 @@ fn azure_supports_account_keys_and_explicit_managed_identities() -> Result<()> {
 }
 
 #[test]
-fn credential_files_are_explicit_read_only_docker_host_mounts() -> Result<()> {
+fn gcs_requires_a_readable_local_file() -> Result<()> {
     let file = tempfile::NamedTempFile::new()?;
-    let host = PathBuf::from("/srv/widefleet/identity.json");
     let mut options = gcs();
     options.google_credentials = Some(file.path().into());
-    assert!(options.resolve().is_err());
-    options.credential_host_file = Some(host.clone());
     let storage = options.resolve()?;
     assert_eq!(
-        storage.environment(false),
+        storage.environment(),
         vec![(
             "GOOGLE_APPLICATION_CREDENTIALS".into(),
             file.path().to_string_lossy().into_owned()
         )]
     );
-    assert_eq!(
-        storage.environment(true),
-        vec![(
-            "GOOGLE_APPLICATION_CREDENTIALS".into(),
-            RUNTIME_CREDENTIAL.into()
-        )]
-    );
-    let mount = storage
-        .credential_mount()
-        .ok_or_else(|| invalid("Missing credential mount"))?;
-    assert_eq!(mount.source.as_deref(), host.to_str());
-    assert_eq!(mount.target.as_deref(), Some(RUNTIME_CREDENTIAL));
-    assert_eq!(mount.read_only, Some(true));
-    assert_eq!(mount.typ, Some(MountType::BIND));
+    drop(file);
+    assert!(options.resolve().is_err());
     Ok(())
 }
 
@@ -157,17 +141,12 @@ fn azure_workload_identity_mounts_the_live_token_file() -> Result<()> {
     options.azure_client_id = Some(Uuid::nil().to_string());
     options.azure_tenant_id = Some(Uuid::nil().to_string());
     options.azure_token_file = Some(file.path().into());
-    options.credential_host_file = Some("/run/identity/token".into());
     let storage = options.resolve()?;
-    assert!(storage.environment(true).contains(&(
-        "AZURE_FEDERATED_TOKEN_FILE".into(),
-        RUNTIME_CREDENTIAL.into()
-    )));
-    assert!(storage.environment(false).contains(&(
+    assert!(storage.environment().contains(&(
         "AZURE_FEDERATED_TOKEN_FILE".into(),
         file.path().to_string_lossy().into_owned()
     )));
-    assert!(storage.credential_mount().is_some());
+
     Ok(())
 }
 

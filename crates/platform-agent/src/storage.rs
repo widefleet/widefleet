@@ -1,4 +1,3 @@
-use bollard::models::{Mount, MountType};
 use clap::{Args, ValueEnum};
 use object_store::{
     ObjectStore, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder, gcp::GoogleCloudStorageBuilder,
@@ -9,8 +8,6 @@ use std::{
     sync::Arc,
 };
 use uuid::Uuid;
-
-const RUNTIME_CREDENTIAL: &str = "/run/widefleet/storage-credential";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum Provider {
@@ -52,15 +49,6 @@ pub struct StorageOptions {
     pub gcs_bucket: Option<String>,
     #[arg(long, env = "GOOGLE_APPLICATION_CREDENTIALS")]
     pub google_credentials: Option<PathBuf>,
-    /// Docker-host path of the credential file, mounted read-only into app runtimes.
-    #[arg(long, env = "FLEET_CREDENTIAL_HOST_FILE")]
-    pub credential_host_file: Option<PathBuf>,
-}
-
-#[derive(Clone)]
-pub struct CredentialFile {
-    local: PathBuf,
-    host: PathBuf,
 }
 
 #[derive(Clone)]
@@ -70,7 +58,7 @@ pub enum AzureIdentity {
     Workload {
         client_id: String,
         tenant_id: String,
-        token: CredentialFile,
+        token: PathBuf,
     },
 }
 
@@ -91,7 +79,7 @@ pub enum FleetStorage {
     },
     Gcs {
         bucket: String,
-        credentials: Option<CredentialFile>,
+        credentials: Option<PathBuf>,
     },
 }
 
@@ -125,15 +113,8 @@ fn name(value: &Option<String>, label: &str) -> Result<String> {
     }
     Ok(value)
 }
-fn credential_file(local: &Path, host: &Option<PathBuf>) -> Result<CredentialFile> {
-    let host = host.as_ref().ok_or_else(|| {
-        invalid("FLEET_CREDENTIAL_HOST_FILE is required when fleet authentication uses a file")
-    })?;
-    if !local.is_absolute()
-        || !host.is_absolute()
-        || local.to_str().is_none()
-        || host.to_str().is_none()
-    {
+fn credential_file(local: &Path) -> Result<PathBuf> {
+    if !local.is_absolute() || local.to_str().is_none() {
         return Err(invalid(
             "Fleet credential paths must be absolute UTF-8 paths",
         ));
@@ -144,10 +125,7 @@ fn credential_file(local: &Path, host: &Option<PathBuf>) -> Result<CredentialFil
         ));
     }
     std::fs::File::open(local)?;
-    Ok(CredentialFile {
-        local: local.into(),
-        host: host.clone(),
-    })
+    Ok(local.into())
 }
 
 impl StorageOptions {
@@ -171,14 +149,6 @@ impl StorageOptions {
         {
             return Err(invalid(
                 "Fleet storage contains settings for an unselected provider",
-            ));
-        }
-        if self.credential_host_file.is_some()
-            && self.azure_token_file.is_none()
-            && self.google_credentials.is_none()
-        {
-            return Err(invalid(
-                "FLEET_CREDENTIAL_HOST_FILE requires an Azure or Google credential file",
             ));
         }
         match self.storage_provider {
@@ -237,14 +207,13 @@ impl StorageOptions {
                     AzureIdentity::Workload {
                         client_id: required(&self.azure_client_id, "AZURE_CLIENT_ID")?,
                         tenant_id: required(&self.azure_tenant_id, "AZURE_TENANT_ID")?,
-                        token: credential_file(
-                            self.azure_token_file.as_ref().ok_or_else(|| {
+                        token: credential_file(self.azure_token_file.as_ref().ok_or_else(
+                            || {
                                 invalid(
                                     "AZURE_FEDERATED_TOKEN_FILE is required for workload identity",
                                 )
-                            })?,
-                            &self.credential_host_file,
-                        )?,
+                            },
+                        )?)?,
                     }
                 } else {
                     AzureIdentity::Managed(self.azure_client_id.clone())
@@ -260,7 +229,7 @@ impl StorageOptions {
                 credentials: self
                     .google_credentials
                     .as_ref()
-                    .map(|file| credential_file(file, &self.credential_host_file))
+                    .map(|file| credential_file(file))
                     .transpose()?,
             }),
         }
@@ -318,33 +287,8 @@ impl FleetStorage {
         }
         args
     }
-    fn credential_file(&self) -> Option<&CredentialFile> {
-        match self {
-            Self::Azure {
-                identity: AzureIdentity::Workload { token, .. },
-                ..
-            } => Some(token),
-            Self::Gcs { credentials, .. } => credentials.as_ref(),
-            _ => None,
-        }
-    }
-    pub fn credential_mount(&self) -> Option<Mount> {
-        self.credential_file().map(|file| Mount {
-            typ: Some(MountType::BIND),
-            source: Some(file.host.to_string_lossy().into()),
-            target: Some(RUNTIME_CREDENTIAL.into()),
-            read_only: Some(true),
-            ..Default::default()
-        })
-    }
-    pub fn environment(&self, runtime: bool) -> Vec<(String, String)> {
-        let path = |file: &CredentialFile| {
-            if runtime {
-                RUNTIME_CREDENTIAL.into()
-            } else {
-                file.local.to_string_lossy().into_owned()
-            }
-        };
+    pub fn environment(&self) -> Vec<(String, String)> {
+        let path = |file: &Path| file.to_string_lossy().into_owned();
         match self {
             Self::S3 {
                 access_key,
@@ -428,7 +372,7 @@ impl FleetStorage {
                         builder = builder
                             .with_client_id(client_id)
                             .with_tenant_id(tenant_id)
-                            .with_federated_token_file(token.local.to_string_lossy())
+                            .with_federated_token_file(token.to_string_lossy())
                     }
                 }
                 Arc::new(builder.build().map_err(storage_error)?)
@@ -439,7 +383,7 @@ impl FleetStorage {
             } => {
                 let mut builder = GoogleCloudStorageBuilder::new().with_bucket_name(bucket);
                 if let Some(file) = credentials {
-                    builder = builder.with_application_credentials(file.local.to_string_lossy());
+                    builder = builder.with_application_credentials(file.to_string_lossy());
                 }
                 Arc::new(builder.build().map_err(storage_error)?)
             }

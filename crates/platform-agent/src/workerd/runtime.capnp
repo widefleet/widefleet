@@ -57,6 +57,7 @@ const config :Workerd.Config = (
  ],
  sockets = [
   (name = "http", address = "0.0.0.0:8080", http = (forwardedProtoHeader = "X-Forwarded-Proto"), service = "widefleet"),
+  (name = "management", http = (), service = "widefleet"),
   (name = "operator", http = (), service = "operator"),
  ],
 );

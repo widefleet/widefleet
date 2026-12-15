@@ -3,12 +3,6 @@ set -euo pipefail
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$project_root"
 export WIDEFLEET_LOCAL_DATA="$project_root/.local/demo"
-docker_endpoint="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
-if [[ "$docker_endpoint" != unix://* ]]; then
-  echo 'The local demo needs a local Docker Unix socket; remote Docker contexts are unsupported.' >&2
-  exit 1
-fi
-export WIDEFLEET_DOCKER_SOCKET="${docker_endpoint#unix://}"
 compose=(docker compose -f "$project_root/infra/local/compose.yaml")
 local_tool() { "${compose[@]}" run --rm -T --no-deps tools node --env-file=/data/identity.env local/control.ts "$@"; }
 if docker container inspect widefleet-local-proxy >/dev/null 2>&1; then
