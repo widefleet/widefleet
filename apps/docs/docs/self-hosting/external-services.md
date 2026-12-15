@@ -120,6 +120,12 @@ Omit the ACME file to use existing certificates. Place `fullchain.pem` and `priv
 
 ## Start and verify
 
+For upgrades, first follow [Versions and updates](/self-hosting/installation#versions-and-updates). If the old release ran a separate agent, remove it from the old checkout using your existing `COMPOSE_FILE` selection.
+
+```sh
+docker compose --env-file release-images.env --env-file /absolute/deployment.env --profile agent rm -sf agent
+```
+
 Create the host data directory and its `tls` subdirectory. Widefleet uses named volumes for keys, generated edge/runtime configuration, runtime state and optional ACME state. For local services, also prepare the PostgreSQL/RustFS paths and ownership from [operations](/self-hosting/installation). Place external credential/CA/token files before starting their consumers.
 
 ```sh

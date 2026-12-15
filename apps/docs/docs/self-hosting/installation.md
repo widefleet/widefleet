@@ -235,7 +235,17 @@ The reference installation is designed for trusted company app creators. Its ins
 
 Use matching 0.8.0 control-plane, CLI and runtime releases. Updating or rolling back the runtime briefly interrupts app requests on a single host. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
 
-Back up the installation and follow the release notes for any migration steps. Use the matching checkout and verified image manifest, then repeat the Compose startup command with your existing private environment and storage. Check the running version with `widefleet runtime status`. To roll back, repeat this procedure with the previous compatible checkout and manifest. See [runtime versions](/reference/runtime#versions-and-updates).
+Before upgrading, let active jobs finish and take a [consistent backup](#whole-installation-backup-and-restore). Check the release notes for migration steps.
+
+If the previous release ran a separate `agent` service, remove that container **before switching checkouts**. Otherwise it can keep claiming jobs with the same token as the new runtime. Use the old release's Compose files, project name, image manifest and private environment. For example, with the default 0.7.24 installation, run the following command.
+
+```sh
+docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent rm -sf agent
+```
+
+Keep `PLATFORM_AGENT_TOKEN` for the runtime. The new release no longer needs `DOCKER_SOCKET_FILE` or the agent's state directory. Keep the old state with your backup. For celld installations, stop the old runtime and complete the offline migration in the release notes before starting workerd.
+
+Use the matching checkout and verified image manifest, then repeat the Compose startup command with your existing private environment and storage. Check the running version with `widefleet runtime status`. To roll back, repeat this procedure with the previous compatible checkout and manifest. See [runtime versions](/reference/runtime#versions-and-updates).
 
 Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved.
 
