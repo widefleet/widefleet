@@ -3057,33 +3057,37 @@ export default { async fetch(request, env, ctx) {
         marker: "private-field",
       });
     });
-    it("limits nested HTTP and RPC calls to eight hops while reusing each app version", async () => {
+    it("limits HTTP and RPC chains to eight hops including calls from field initializers", async () => {
       const metadata = {
         ...snapshot(relayId, identityRelay).metadata,
-        entrypoints: ["DepthRelay"],
+        entrypoints: ["DepthRelay", "EagerRelay"],
       };
 
       const hop = `import {WorkerEntrypoint, env} from 'cloudflare:workers';
+export class EagerRelay extends WorkerEntrypoint {
+  #secondHop = this.env.NEXT.hop(2);
+  async fetch() { return Response.json(await this.#secondHop); }
+}
 export class DepthRelay extends WorkerEntrypoint {
   async hop(count) {
     if (count > 8) throw new Error("Exceeded the call limit");
     try {
       const response = await env.NEXT.fetch("https://next.invalid/" + (count + 1));
       return await response.json();
-    } catch (error) { return {count, error: error.message}; }
+    } catch (error) { return {count, caller: this.ctx.props.caller?.subject, error: error.message}; }
   }
   async fetch(request) {
     const count = Number(new URL(request.url).pathname.slice(1));
     try { return Response.json(await this.env.NEXT.hop(count + 1)); }
-    catch (error) { return Response.json({count, error: error.message}); }
+    catch (error) { return Response.json({count, caller: this.ctx.props.caller?.subject, error: error.message}); }
   }
 }`;
 
-      const grant = (app: string) => ({
+      const grant = (app: string, entrypoint = "DepthRelay") => ({
         organizationId: "widefleet",
         app,
         hostname: `${app}.apps.example.test`,
-        entrypoint: "DepthRelay",
+        entrypoint,
       });
 
       const relay = await publish(relayId, hop, "v1", {
@@ -3108,15 +3112,16 @@ export class DepthRelay extends WorkerEntrypoint {
         "v1",
         {
           metadata: { ...metadata, web: true, entrypoints: ["default"] },
-          capabilities: { A: grant(relayId), B: grant(identityTargetId) },
+          capabilities: { A: grant(relayId), B: grant(identityTargetId, "EagerRelay") },
         },
       );
 
-      const response = await request("/identity/hop");
+      const response = await request("/identity/hop?user=bob");
       expect(response.status, await response.clone().text()).toBe(200);
 
       const stopped = {
         count: 8,
+        caller: "bob",
         error: "App calls through connected apps are nested more than 8 deep",
       };
 
@@ -3127,7 +3132,7 @@ export class DepthRelay extends WorkerEntrypoint {
         .parse(await (await request("/executions")).json());
 
       const keys = executions
-        .filter((entry) => entry.entrypoint === "DepthRelay")
+        .filter((entry) => entry.entrypoint === "DepthRelay" || entry.entrypoint === "EagerRelay")
         .map((entry) => entry.key);
 
       expect(keys).toHaveLength(16);

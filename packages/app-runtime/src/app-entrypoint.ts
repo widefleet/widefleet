@@ -7,7 +7,10 @@ import type { AppValue } from "./app-rpc.ts";
 type Environment = Record<string, AppValue>;
 
 type Entrypoint = {
-  new (ctx: ExecutionContext, env: Environment): WorkerEntrypoint<Environment, AppInvocation>;
+  new (
+    ctx: ExecutionContext<AppInvocation>,
+    env: Environment,
+  ): WorkerEntrypoint<Environment, AppInvocation>;
   readonly prototype: WorkerEntrypoint<Environment, AppInvocation>;
 };
 
@@ -57,13 +60,7 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
 
   const contexts = new WeakMap<object, ReturnType<typeof appContext>>();
 
-  class ScopedEntrypoint extends constructor.data {
-    constructor(ctx: ExecutionContext<AppInvocation>, env: Environment) {
-      const run = appContext(ctx.props);
-      super(ctx, withBindings(env));
-      contexts.set(this, run);
-    }
-  }
+  class ScopedEntrypoint extends constructor.data {}
 
   const seen = new Set(["constructor"]);
 
@@ -89,13 +86,24 @@ export const callerEntrypoint = (application: Entrypoint | Handler) => {
         value(this: WorkerEntrypoint<Environment, AppInvocation>, ...args: AppValue[]) {
           const run = contexts.get(this);
 
-          // A constructor can call its own methods before super() returns.
+          // Methods called during construction already run in the constructor's context.
           return run ? run(() => method.apply(this, args)) : method.apply(this, args);
         },
       });
     }
 
-  return ScopedEntrypoint;
+  // Field initializers can call connected apps before the constructor returns.
+  // Wrap construction itself so they inherit the same depth and caller as methods.
+  return new Proxy(ScopedEntrypoint, {
+    construct(target, [ctx, env]: ConstructorParameters<Entrypoint>, newTarget: Entrypoint) {
+      const run = appContext(ctx.props);
+      const instance = run(() => Reflect.construct(target, [ctx, withBindings(env)], newTarget));
+
+      contexts.set(instance, run);
+
+      return instance;
+    },
+  });
 };
 
 // The bootstrap publishes each entrypoint the deployment names. A name the main module has no
