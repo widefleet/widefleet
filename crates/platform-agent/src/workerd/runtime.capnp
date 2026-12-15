@@ -49,6 +49,11 @@ const config :Workerd.Config = (
   durableObjectStorage = (localDisk = "do-storage"),
  )),
 @storage@
+ (name = "public", worker = (
+  modules = [(name = "public.js", esModule = embed "public.js")],
+  compatibilityDate = "2026-10-01",
+  bindings = [(name = "RUNTIME", service = "widefleet")],
+ )),
  (name = "operator", worker = (
   modules = [(name = "operator.js", esModule = embed "operator.js")],
   compatibilityDate = "2026-10-01",
@@ -57,6 +62,7 @@ const config :Workerd.Config = (
  ],
  sockets = [
   (name = "http", address = "0.0.0.0:8080", http = (forwardedProtoHeader = "X-Forwarded-Proto"), service = "widefleet"),
+  (name = "public", http = (forwardedProtoHeader = "X-Forwarded-Proto"), service = "public"),
   (name = "management", http = (), service = "widefleet"),
   (name = "operator", http = (), service = "operator"),
  ],

@@ -930,6 +930,35 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
     try {
       await startRuntime(peer);
+
+      const ingress = async (path: string, ...headers: string[]) =>
+        (
+          await execute("docker", [
+            "exec",
+            peer,
+            "curl",
+            "--silent",
+            "--show-error",
+            "--unix-socket",
+            "/state/public.sock",
+            "-H",
+            `Host: ${first.hostname}`,
+            "-H",
+            "X-Forwarded-Proto: https",
+            "-H",
+            `Cookie: ${identity.cookie}`,
+            "-H",
+            `Authorization: Bearer ${runtimeControlToken}`,
+            "--write-out",
+            ":%{http_code}",
+            ...headers,
+            `http://localhost${path}`,
+          ])
+        ).stdout;
+
+      expect(await ingress("/.well-known/widefleet/runtime")).toBe(":404");
+      expect(await ingress("/", "-H", "X-Widefleet-Candidate: invalid")).toBe(":404");
+      expect(await ingress("/")).toBe("before:200");
       const before = await started();
 
       const source = `export default { async fetch(request, env) {

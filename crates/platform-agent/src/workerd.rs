@@ -132,6 +132,7 @@ pub async fn write_storage_services(dir: &Path) -> Result<()> {
 
 pub async fn write_config(dir: &Path, config: &Value) -> Result<()> {
     write_storage_services(dir).await?;
+    tokio::fs::write(dir.join("public.js"), include_str!("workerd/public.js")).await?;
     tokio::fs::write(dir.join("operator.js"), include_str!("workerd/operator.js")).await?;
     tokio::fs::write(dir.join("storage.js"), include_str!("workerd/storage.js")).await?;
     tokio::fs::write(dir.join("runtime.capnp"), render(config)?).await?;

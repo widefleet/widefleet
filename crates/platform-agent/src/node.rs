@@ -271,21 +271,20 @@ pub async fn route(configuration: &Configuration, job: &Job) -> Result<()> {
 }
 
 async fn route_host(configuration: &Configuration, name: &str, hostname: &str) -> Result<()> {
-    tokio::fs::create_dir_all(&configuration.routing_directory).await?;
+    let Some(directory) = &configuration.routing_directory else {
+        return Ok(());
+    };
+    tokio::fs::create_dir_all(directory).await?;
     let tls = route_tls(configuration, hostname)?;
     let upstream = format!("http://{}:8080", configuration.runtime_container);
     let route = value!({ "http": {
         "routers": { name: { "rule": format!("Host(`{hostname}`) && !PathPrefix(`/.well-known/widefleet/`) && !HeaderRegexp(`X-Widefleet-Candidate`, `.*`)") , "entryPoints": ["websecure"], "tls": tls, "service": &name } },
         "services": { name: { "loadBalancer": { "servers": [{ "url": upstream }] } } },
     } });
-    let temporary = configuration.routing_directory.join(format!(".{name}.tmp"));
+    let temporary = directory.join(format!(".{name}.tmp"));
     // JSON is valid YAML; Traefik's file provider discovers .yaml, not .json.
     tokio::fs::write(&temporary, serde_json::to_vec_pretty(&route)?).await?;
-    tokio::fs::rename(
-        temporary,
-        configuration.routing_directory.join(format!("{name}.yaml")),
-    )
-    .await?;
+    tokio::fs::rename(temporary, directory.join(format!("{name}.yaml"))).await?;
     Ok(())
 }
 
@@ -315,9 +314,10 @@ fn route_tls(configuration: &Configuration, hostname: &str) -> Result<Value> {
 }
 
 pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
-    let route = configuration
-        .routing_directory
-        .join(format!("platform-app-{}.yaml", job.app_id()?));
+    let Some(directory) = &configuration.routing_directory else {
+        return Ok(());
+    };
+    let route = directory.join(format!("platform-app-{}.yaml", job.app_id()?));
     match tokio::fs::remove_file(route).await {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

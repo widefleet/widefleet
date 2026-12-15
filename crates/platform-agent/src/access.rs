@@ -108,8 +108,16 @@ pub async fn verify(configuration: &Configuration, job: &Job) -> Result<()> {
         // changes additionally verify that ingress serves the requested revision.
         return Ok(());
     }
-    let origin =
-        Url::parse(&configuration.proxy_url).map_err(|error| Error::invalid(error.to_string()))?;
+    let url = if configuration.external_routing {
+        format!(
+            "https://{}:{}",
+            job.hostname()?,
+            configuration.app_https_port
+        )
+    } else {
+        configuration.proxy_url.clone()
+    };
+    let origin = Url::parse(&url).map_err(|error| Error::invalid(error.to_string()))?;
     if origin.scheme() != "https"
         || !origin.username().is_empty()
         || origin.password().is_some()
@@ -121,10 +129,10 @@ pub async fn verify(configuration: &Configuration, job: &Job) -> Result<()> {
             "PLATFORM_PROXY_URL must be a private HTTPS origin".into(),
         ));
     }
-    // This private, credential-free probe checks routing before activation. Its
-    // internal address need not match the public certificate. Never follow SSO.
+    // Only private Traefik has an internal DNS name outside the certificate.
+    // Probe external ingress with the public hostname and never follow SSO.
     let client = reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
+        .danger_accept_invalid_certs(!configuration.external_routing)
         // HTTP/2 derives :authority from the private URL instead of the app Host.
         .http1_only()
         .redirect(reqwest::redirect::Policy::none())

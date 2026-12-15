@@ -43,6 +43,9 @@ struct Options {
     state: PathBuf,
     #[arg(long, default_value = "0.0.0.0:8080")]
     listen: std::net::SocketAddr,
+    /// Expose apps without the management endpoints or candidate header.
+    #[arg(long, env = "PLATFORM_PUBLIC_LISTEN")]
+    public_listen: Option<std::net::SocketAddr>,
     #[arg(long, env = "PLATFORM_CLUSTER_ADDR", default_value = "127.0.0.1:8081")]
     cluster_addr: std::net::SocketAddr,
     /// Private address peers use when the bind address is not directly reachable.
@@ -231,7 +234,12 @@ async fn main() -> Result<()> {
     if let Some(address) = options.cluster_advertise {
         server.arg(format!("--cluster-advertise={address}"));
     }
+    let public = options
+        .public_listen
+        .map(|address| address.to_string())
+        .unwrap_or_else(|| format!("unix:{}", options.state.join("public.sock").display()));
     server
+        .arg(format!("--socket-addr=public={public}"))
         .arg(format!("--cluster-addr={}", options.cluster_addr))
         .arg(format!("--socket-addr=http={}", options.listen))
         .arg(format!(
@@ -248,7 +256,7 @@ async fn main() -> Result<()> {
         deployment
             .install(store.as_ref(), &prefix, &options.state)
             .await?;
-        for file in ["operator.sock", "management.sock"] {
+        for file in ["operator.sock", "management.sock", "public.sock"] {
             let socket = options.state.join(file);
             if socket.try_exists()? {
                 tokio::fs::remove_file(socket).await?;

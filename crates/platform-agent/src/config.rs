@@ -31,9 +31,20 @@ pub struct Configuration {
     pub runtime_container: String,
     #[command(flatten)]
     pub storage: crate::storage::StorageOptions,
+    /// The ingress routes the entire app domain to the public listener.
+    #[arg(
+        long,
+        env = "PLATFORM_EXTERNAL_ROUTING",
+        conflicts_with = "routing_directory"
+    )]
+    pub external_routing: bool,
     /// Traefik watches this persistent directory independently of the agent.
-    #[arg(long, env = "PLATFORM_ROUTING_DIRECTORY")]
-    pub routing_directory: PathBuf,
+    #[arg(
+        long,
+        env = "PLATFORM_ROUTING_DIRECTORY",
+        required_unless_present = "external_routing"
+    )]
+    pub routing_directory: Option<PathBuf>,
     /// Private Traefik HTTPS origin reachable from fleet containers for access-rule verification.
     #[arg(
         long,
