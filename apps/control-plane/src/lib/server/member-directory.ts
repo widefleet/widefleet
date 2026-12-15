@@ -123,6 +123,24 @@ export const createMemberDirectory = (database: Database) => ({
 
     return rows.map(listed);
   },
+  memberships: async (organizationId: string, subject: string, ids: string[]) => {
+    const rows = await database
+      .select({ id: team.id })
+      .from(teamMember)
+      .innerJoin(team, eq(team.id, teamMember.teamId))
+      .innerJoin(member, eq(member.userId, teamMember.userId))
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(
+        and(
+          verifiedMember(organizationId),
+          eq(team.organizationId, organizationId),
+          eq(teamMember.userId, subject),
+          inArray(team.id, ids),
+        ),
+      );
+
+    return rows.map(({ id }) => id);
+  },
   teamsById: async (organizationId: string, ids: string[]) =>
     database
       .select({ id: team.id, name: team.name })

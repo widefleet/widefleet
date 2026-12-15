@@ -1,3 +1,4 @@
+import { googleGroupsScope } from "@platform/contracts";
 import { describe, expect, it } from "vitest";
 import { companyIdentity } from "../src/lib/server/company-identity.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
@@ -6,6 +7,7 @@ import { googleField } from "@platform/directory";
 const noMembers = {
   search: async () => [],
   teams: async () => [],
+  memberships: async () => [],
   teamsById: async () => [],
   teamMembers: async () => [],
   lookup: async () => [],
@@ -394,4 +396,27 @@ describe("Google Workspace directory", () => {
       "The Google Workspace access of admin@example.test has ended. Ask an administrator to connect the directory again.",
     );
   });
+});
+
+it("matches only requested direct Workspace groups for the linked account", async () => {
+  const client = google((url) => {
+    if (url.pathname.endsWith("/users/1001")) return Response.json(ada);
+    expect(url.pathname).toBe("/v1/groups/-/memberships:searchDirectGroups");
+    expect(url.searchParams.get("query")).toContain('member_key_id == "ada@example.test"');
+
+    return Response.json(
+      url.searchParams.get("pageToken") === "next"
+        ? { memberships: [finance] }
+        : { memberships: [{ groupKey: { id: "other@example.test" } }], nextPageToken: "next" },
+    );
+  });
+
+  const config = identity();
+  const directory = createDirectory(async () => config, noMembers, client.request);
+  const check = () => directory.groups.memberships(organizationId, ada.id, [finance.groupKey.id]);
+  expect((await check()).unwrap()).toEqual([]);
+  expect(client.requests).toHaveLength(0);
+  config.scopes = [googleGroupsScope];
+  expect((await check()).unwrap()).toEqual([finance.groupKey.id]);
+  expect(client.requests).toHaveLength(3);
 });
