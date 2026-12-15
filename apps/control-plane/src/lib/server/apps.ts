@@ -69,7 +69,7 @@ const live = (principal: Pick<Principal, "application">) =>
     isNotNull(apps.activeDeploymentId),
   );
 
-// The apps that the catalog shows to everyone in the organization.
+// Published apps are candidates for the catalog before checking the caller’s access.
 const published = (principal: Pick<Principal, "application">) =>
   and(live(principal), eq(apps.catalogListed, true));
 
@@ -596,7 +596,7 @@ export const createAppService = (
     }),
   /**
    * The running apps the caller owns, newest first, whether the catalog lists them or not.
-   * The owner can publish their first app in onboarding or manage listings in app settings.
+   * Home shows unlisted apps to their owner so they can publish them from the card.
    * Connectors have their place on My connections instead.
    */
   ownedLiveApps: (principal: Principal) =>

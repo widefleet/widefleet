@@ -7,6 +7,7 @@
   import * as DropdownMenu from "@platform/ui/dropdown-menu";
   import HomeCard from "#shadcn/components/HomeCard.svelte";
   import { matchesApp } from "#lib/home-catalog";
+  import * as Popover from "@platform/ui/popover";
   import { toast } from "@platform/ui/sonner";
   import { failureMessage } from "#lib/sso-setup.svelte";
   import { Input } from "@platform/ui/input";
@@ -24,7 +25,8 @@
   import Search from "@lucide/svelte/icons/search";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import EyeOff from "@lucide/svelte/icons/eye-off";
-  import { untrack } from "svelte";
+  import Info from "@lucide/svelte/icons/info";
+  import { onMount, untrack } from "svelte";
   import { getWorkspaceContext } from "#lib/workspace-context";
   import { getWorkspace } from "#lib/workspace.remote";
   import type { PageProps } from "./$types";
@@ -42,6 +44,8 @@
 
   // The running apps the reader owns. Until they publish one, only its link leads to it.
   const owned = $derived(await getOwnedApps({ organizationId: workspace.organizationId }));
+
+  const unlisted = $derived(owned.filter((app) => !app.catalogListed));
 
   const published = $derived(new Set(owned.flatMap((app) => (app.catalogListed ? [app.id] : []))));
 
@@ -81,7 +85,40 @@
     void goto(url, { shallow: true, replace: true });
   };
 
-  const matches = $derived(apps.filter((app) => matchesApp(app, search)));
+  // One search covers both sections.
+  const found = (app: (typeof catalog)[number]) => matchesApp(app, search);
+
+  const matches = $derived(apps.filter(found));
+
+  const unlistedMatches = $derived(unlisted.filter(found));
+
+  // The newest unlisted apps lead; the others wait behind Show all, which the browser remembers.
+  const expandedKey = "widefleet:home-unlisted-expanded";
+
+  let expanded = $state(false);
+
+  onMount(() => {
+    try {
+      expanded = localStorage.getItem(expandedKey) === "true";
+    } catch {
+      // Without storage, the section starts collapsed.
+    }
+  });
+
+  const toggleExpanded = () => {
+    expanded = !expanded;
+
+    try {
+      localStorage.setItem(expandedKey, String(expanded));
+    } catch {
+      // Without storage, the choice lasts until the page is left.
+    }
+  };
+
+  // A search shows every unlisted match, so older apps can be found too.
+  const shownUnlisted = $derived(
+    search || expanded ? unlistedMatches : unlistedMatches.slice(0, 3),
+  );
 
   const owner = $derived(current.principal.role === "owner");
 
@@ -120,8 +157,7 @@
   // chosen. An earlier answer cannot then undo a later choice, also for another app.
   let listingSaves = Promise.resolve();
 
-  // The card moves between the sections at once. A rejected change drops the overrides, so the
-  // card returns, and the toast explains why.
+  // A rejected change drops the overrides, so the card returns and the toast explains why.
   const setListing = (app: (typeof owned)[number], listed: boolean) => {
     // A queued save still belongs to the workspace it was chosen in.
     const { organizationId } = workspace;
@@ -158,17 +194,18 @@
   };
 </script>
 
-{#snippet card(app: (typeof catalog)[number])}
+{#snippet card(app: (typeof catalog)[number], unlistedApp: (typeof owned)[number] | null)}
   {@const used = app.uses.flatMap((id) => connectors.get(id) ?? [])}
   <HomeCard
     {app}
+    unlisted={!!unlistedApp}
     icon={app.activeDeploymentId
       ? workspace.path(`/apps/${app.id}/icon?deployment=${app.activeDeploymentId}`)
       : null}
     href={workspace.path(`${managed.has(app.id) ? "" : "/catalog"}/apps/${app.id}`)}
   >
     {#snippet options()}
-      {#if published.has(app.id)}
+      {#if !unlistedApp && published.has(app.id)}
         {@const own = owned.find((entry) => entry.id === app.id)}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
@@ -188,7 +225,15 @@
       {/if}
     {/snippet}
     {#snippet footer()}
-      {#if used.length}
+      {#if unlistedApp}
+        <Button
+          variant="outline"
+          size="sm"
+          class="relative z-10"
+          onclick={() => setListing(unlistedApp, true)}
+          >Publish<span class="sr-only"> {app.displayName}</span></Button
+        >
+      {:else if used.length}
         <span
           role="img"
           aria-label={`Uses ${names.format(used.map((connector) => connector.displayName))}`}
@@ -257,15 +302,64 @@
     skip={skipGetStartedSteps}
   />
 {/if}
-{#if search && !matches.length}
+{#if search && !matches.length && !unlistedMatches.length}
   <EmptyState title="No matching apps" description="Try another search or show all apps again."
     >{#snippet icon()}<Search />{/snippet}<Button variant="outline" onclick={() => searchFor("")}
       >Reset search</Button
     ></EmptyState
   >
 {:else}
+  <!-- While getting started, the last step offers the newest app, so one app is not shown twice. -->
+  {#if unlistedMatches.length && !(gettingStarted && owner && unlisted.length === 1)}
+    <section aria-labelledby="unlisted-heading" class="mt-8">
+      <div class="flex min-h-8 items-center justify-between gap-4">
+        <div class="flex items-center gap-1">
+          <h2 id="unlisted-heading" class="flex items-center gap-2 text-sm font-medium">
+            <EyeOff class="text-muted-foreground size-3.5" />Unlisted<span
+              class="text-muted-foreground font-normal">{unlistedMatches.length}</span
+            >
+          </h2>
+          <Popover.Root>
+            <Popover.Trigger
+              openOnHover
+              class={buttonVariants({
+                variant: "ghost",
+                size: "icon-sm",
+                class: "text-muted-foreground",
+              })}
+              aria-label="About unlisted apps"><Info /></Popover.Trigger
+            >
+            <!-- The text needs no focus, so focus stays on the button and Tab moves on. -->
+            <Popover.Content
+              align="start"
+              trapFocus={false}
+              onOpenAutoFocus={(event) => event.preventDefault()}
+              aria-label="About unlisted apps"
+              class="text-muted-foreground text-xs/5"
+            >
+              <p>Unlisted apps open through their link.</p>
+              <p>Publish an app to show it on Home for people with access in {organizationName}.</p>
+              <p>Either way, app access decides who can open it.</p>
+            </Popover.Content>
+          </Popover.Root>
+        </div>
+        {#if !search && unlisted.length > 3}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="text-muted-foreground"
+            aria-expanded={expanded}
+            onclick={toggleExpanded}>{expanded ? "Show less" : "Show all"}</Button
+          >
+        {/if}
+      </div>
+      <ul class="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {#each shownUnlisted as app (app.id)}{@render card(app, app)}{/each}
+      </ul>
+    </section>
+  {/if}
   {#if (!search || matches.length) && !(gettingStarted && !apps.length)}
-    <section aria-labelledby="published-heading" class="mt-8">
+    <section aria-labelledby="published-heading" class={unlistedMatches.length ? "mt-12" : "mt-8"}>
       <h2
         id="published-heading"
         class="flex min-h-8 items-center gap-2 border-b pb-3 text-sm font-medium"
@@ -274,8 +368,14 @@
       </h2>
       {#if matches.length}
         <ul class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {#each matches as app (app.id)}{@render card(app)}{/each}
+          {#each matches as app (app.id)}{@render card(app, null)}{/each}
         </ul>
+      {:else if unlisted.length}
+        <p
+          class="text-muted-foreground mt-6 rounded-xl border border-dashed px-6 py-10 text-center text-sm"
+        >
+          Nothing published yet
+        </p>
       {:else if !gettingStarted}
         <EmptyState
           title="No apps to discover yet"

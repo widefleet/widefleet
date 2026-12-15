@@ -2791,25 +2791,12 @@ test.describe(`app catalog`, () => {
       // An app that is not published has no page for people who do not manage it.
       expect((await readerContext.request.get(`/widefleet/apps/${record.id}`)).status()).toBe(404);
 
-      // Management access alone does not put an app on Home.
+      // The search on Home covers the owner's unlisted apps too.
       await page.goto("/widefleet?q=catalog");
-      const publishedLink = page.getByRole("link", { name: record.displayName, exact: true });
-      await expect(publishedLink).toHaveCount(0);
-      await page.goto(`/widefleet/apps/${record.id}/settings`);
-      await page.getByRole("switch", { name: "Published on Home", exact: true }).click();
-      await expect
-        .poll(
-          async () =>
-            (
-              await environment.database.db
-                .select({ listed: apps.catalogListed })
-                .from(apps)
-                .where(eq(apps.id, record.id))
-            )[0]?.listed,
-        )
-        .toBe(true);
-      await page.goto("/widefleet?q=catalog");
-      await expect(publishedLink).toBeVisible();
+      const unlisted = page.getByRole("region", { name: /^Unlisted/u });
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
       // Typing filters at once and keeps the search in the address for a reload.
       const searchField = page.getByRole("searchbox", { name: "Search apps" });
       await searchField.fill("nothing-matches");
@@ -2821,17 +2808,49 @@ test.describe(`app catalog`, () => {
       // Going back from an app's page returns to the search the address shows.
       await searchField.fill("catalog");
       await expect(page).toHaveURL(/\/widefleet\?q=catalog$/u);
-      await publishedLink.click();
+      await unlisted.getByRole("link", { name: record.displayName, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/widefleet/apps/${record.id}$`, "u"));
       await page.goBack();
       await expect(page).toHaveURL(/\/widefleet\?q=catalog$/u);
       await expect(searchField).toHaveValue("catalog");
-      await expect(publishedLink).toBeVisible();
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
       await searchField.fill("nothing-matches");
       await page.getByRole("button", { name: "Reset search", exact: true }).click();
-      await expect(publishedLink).toBeVisible();
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
       await expect(page).toHaveURL(/\/widefleet$/u);
 
+      // The owner finds the unlisted app on Home and publishes it there.
+      await page.goto("/widefleet");
+      // Home loads the getting-started status after rendering; the button needs its handlers.
+      await page.waitForLoadState("networkidle");
+      // The explanation opens from the keyboard and leaves focus free to move on.
+      const info = page.getByRole("button", { name: "About unlisted apps" });
+      await info.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Unlisted apps open through their link.")).toBeVisible();
+      await expect(info).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(info).not.toBeFocused();
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
+      await unlisted
+        .getByRole("button", { name: `Publish ${record.displayName}`, exact: true })
+        .click();
+      // The card moves at once, before the save is confirmed.
+      await expect(unlisted).toHaveCount(0);
+      await expect
+        .poll(() =>
+          environment.database.db
+            .select({ catalogListed: apps.catalogListed })
+            .from(apps)
+            .where(eq(apps.id, record.id)),
+        )
+        .toEqual([{ catalogListed: true }]);
       await readerPage.reload();
       await expect(
         readerPage.getByRole("link", { name: record.displayName, exact: true }),
@@ -2842,7 +2861,9 @@ test.describe(`app catalog`, () => {
       ).toHaveCount(0);
       await page.getByRole("button", { name: `Options for ${record.displayName}` }).click();
       await page.getByRole("menuitem", { name: "Unpublish" }).click();
-      await expect(publishedLink).toHaveCount(0);
+      await expect(
+        unlisted.getByRole("link", { name: record.displayName, exact: true }),
+      ).toBeVisible();
       await expect
         .poll(() =>
           environment.database.db

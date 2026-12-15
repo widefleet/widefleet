@@ -8,6 +8,7 @@
     icon,
     href,
     open,
+    unlisted = false,
     options,
     footer,
   }: {
@@ -15,6 +16,7 @@
     icon: string | null;
     href?: string;
     open?: () => void;
+    unlisted?: boolean;
     options?: Snippet;
     footer?: Snippet;
   } = $props();
@@ -22,6 +24,7 @@
 
 <li
   id={"app-" + app.id}
+  class:border-dashed={unlisted}
   class="hover:border-primary/30 hover:bg-muted/30 relative flex h-full flex-col rounded-xl border transition-colors"
 >
   <div class="flex-1 p-5">
