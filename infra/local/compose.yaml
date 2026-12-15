@@ -83,6 +83,7 @@ services:
       retries: 30
   control-plane:
     <<: *local
+    depends_on: [postgres, storage]
     network_mode: service:proxy
     command: ["node", "--env-file=/data/identity.env", "build"]
     environment:
@@ -105,6 +106,7 @@ services:
       retries: 30
   runtime:
     image: app-platform-runtime:0.1.0
+    depends_on: [storage]
     network_mode: service:proxy
     # The local tools create private configuration as container root.
     user: "0:0"
