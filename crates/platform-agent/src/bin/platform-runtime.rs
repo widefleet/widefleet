@@ -50,7 +50,7 @@ struct Options {
     /// Private address peers use when the bind address is not directly reachable.
     #[arg(long, env = "PLATFORM_CLUSTER_ADVERTISE")]
     cluster_advertise: Option<std::net::SocketAddr>,
-    /// Immutable deployment selected by the orchestrator. Empty pins the first release.
+    /// Immutable deployment selected by the orchestrator. Empty loads the last committed release.
     #[arg(long, env = "PLATFORM_DEPLOYMENT")]
     deployment: Option<String>,
     #[arg(long, env = "APP_DOMAIN")]
@@ -207,17 +207,6 @@ async fn main() -> Result<()> {
             initialize(store.as_ref(), current, serde_json::to_vec(&deployment)?).await?;
         serde_json::from_slice(&selected)?
     };
-    // The first ReplicaSet has no annotation yet. A replacement of that ReplicaSet
-    // must keep its original release even after a later rollout changes CURRENT.
-    if options.deployment.as_deref() == Some("") {
-        let bytes = initialize(
-            store.as_ref(),
-            format!("{prefix}/workerd/initial.json"),
-            serde_json::to_vec(&deployment)?,
-        )
-        .await?;
-        deployment = serde_json::from_slice(&bytes)?;
-    }
     tokio::fs::create_dir_all(options.state.join("disk")).await?;
     let version = tokio::process::Command::new(&options.workerd)
         .arg("--version")

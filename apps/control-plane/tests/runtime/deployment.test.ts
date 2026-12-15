@@ -904,6 +904,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       );
 
       await expectVersion(original.version);
+      // Without a revision annotation, a replacement must boot the committed release.
+      await execute("docker", ["restart", peer]);
+      await expectVersion(version);
 
       const key = `organizations/${organizationId}/workerd`;
 
