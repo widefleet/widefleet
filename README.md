@@ -71,13 +71,13 @@ Use `pnpm dev` to develop locally with your coding agent. Run `widefleet preview
 ```mermaid
 flowchart LR
     Project["Your app project"] -->|"CLI: build and upload"| Management["Management UI and API"]
-    Runtime["Runtime with deployment executor"] -->|"Fetch deployment jobs"| Management
+    Runtime["App runtime"] -->|"Fetch deployment jobs"| Management
     Team["Your team"] -->|"Company SSO"| Runtime
     Runtime --> Data["App databases and files"]
     Runtime --> Systems["Approved systems and app services"]
 ```
 
-Management stores configuration and deployment jobs. The executor fetches jobs and installs apps and previews as separate Dynamic Workers in workerd. App requests can continue while management is unavailable if the runtime, proxy, identity service and storage remain available. See the [architecture](docs/architecture.md) for the deployment and authentication model.
+Management stores configuration and deployment jobs. Runtime replicas fetch jobs and install apps and previews as separate Dynamic Workers in workerd. App requests can continue while management is unavailable if the runtime, proxy, identity service and storage remain available. See the [architecture](docs/architecture.md) for the deployment and authentication model.
 
 ## Self-hosting and current support
 

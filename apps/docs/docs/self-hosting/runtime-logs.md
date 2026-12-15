@@ -37,7 +37,7 @@ Prepare `${PLATFORM_DATA_DIRECTORY}/clickhouse` and `${PLATFORM_DATA_DIRECTORY}/
 
 Using the intended private environment file and matching image manifest, pull and start `clickhouse` and `otel-collector`, then recreate management and the runtime. No telemetry port is published. Only management connects to the internal telemetry network; app runtimes send OTLP to the management origin over HTTPS. `infra/telemetry/schema.sql` initializes a new ClickHouse data directory. Existing directories need explicitly applied, versioned schema updates; startup initialization does not migrate an existing schema.
 
-The next app deployment enables telemetry for that app by including its destination in the app snapshot. This does not recreate the shared container. Rotating `BETTER_AUTH_SECRET` rotates app ingestion credentials and requires redeploying existing apps. Disabling the deployment executor does not revoke telemetry for an already published app.
+The next app deployment enables telemetry for that app by including its destination in the app snapshot. This does not recreate the shared container. Rotating `BETTER_AUTH_SECRET` rotates app ingestion credentials and requires redeploying existing apps. Disabling the registered agent does not revoke telemetry for an already published app.
 
 ## Querying
 

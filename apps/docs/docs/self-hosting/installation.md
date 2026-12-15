@@ -187,10 +187,10 @@ directory.
 
 Release 0.8.0 provides two public Linux amd64 images on Docker Hub. Pulling them does not require a registry login:
 
-| Image                               | Purpose                                               |
-| ----------------------------------- | ----------------------------------------------------- |
-| `docker.io/widefleet/control-plane` | Management UI, API and installation initialization    |
-| `docker.io/widefleet/runtime`       | workerd, app sign-in, builder and deployment executor |
+| Image                               | Purpose                                            |
+| ----------------------------------- | -------------------------------------------------- |
+| `docker.io/widefleet/control-plane` | Management UI, API and installation initialization |
+| `docker.io/widefleet/runtime`       | workerd, app sign-in, builder and deployment jobs  |
 
 Both images and the bundled app runtime use version `0.8.0`. Installation pins container images by digest using the release manifest.
 
@@ -219,15 +219,15 @@ docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/d
 
 Compose starts PostgreSQL and storage, then runs the one-time `initialize` service to prepare storage, the database schema, keys and edge/runtime configuration. The runtime starts after initialization succeeds; management waits for the runtime health check. Expect `initialize` to exit successfully and `runtime` and `control-plane` to become healthy. If startup fails, inspect `docker compose ... logs initialize runtime control-plane`. Open `PLATFORM_URL` and complete [first setup](#infrastructure-and-first-start). Infrastructure changes such as domains or TLS mode require recreating the affected services through Compose.
 
-Sign in to management, register an agent, and set `PLATFORM_AGENT_TOKEN` in your private deployment environment file to the one-time token. Recreate the runtime to connect its built-in executor.
+Sign in to management, register an agent, and set `PLATFORM_AGENT_TOKEN` in your private deployment environment file to the one-time token. Recreate the runtime so it can claim deployment jobs.
 
 ```sh
 docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d --no-deps runtime
 ```
 
-Apps belong to the installation organization. Agent registration authorizes an executor for that organization while preserving app and storage identities. Use the same Docker host, node-state directory, routing directory and storage configuration when replacing an executor. A replacement can claim pending or expired jobs without changing apps. The installer manages one runtime node.
+Apps belong to the installation organization. Agent registration authorizes the runtime to claim jobs for that organization. Use the same Docker host, node-state directory, routing directory and storage configuration when replacing the runtime container. A replacement can claim pending or expired jobs without changing apps. The installer manages one runtime node.
 
-Only ports 80 and 443 are published. PostgreSQL, object storage and runtime operator APIs have no host ports. The deployment executor runs inside the runtime without a Docker socket. Apps run in separate V8 isolates with app-scoped resource bindings inside the shared runtime container. Compose connects it to the private management and edge networks.
+Only ports 80 and 443 are published. PostgreSQL, object storage and runtime operator APIs have no host ports. The runtime processes deployment jobs without a Docker socket. Apps run in separate V8 isolates with app-scoped resource bindings inside the shared runtime container. Compose connects it to the private management and edge networks.
 
 The reference installation is designed for trusted company app creators. Its installation-wide storage credentials are available to workerd and remain outside app Worker bindings. The runtime has a read-only root filesystem and a persistent writable node-state directory. No additional platform CPU, memory or request-concurrency limits are imposed.
 
@@ -235,7 +235,7 @@ The reference installation is designed for trusted company app creators. Its ins
 
 Use matching 0.8.0 control-plane, CLI and runtime releases. Updating or rolling back the runtime briefly interrupts app requests on a single host. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
 
-Check the selected and active versions with `widefleet runtime status`. Use the [runtime commands](/reference/runtime#versions-and-updates) to update or roll back with an administrator login. Updating container images and activating a runtime remain separate actions.
+Back up the installation and follow the release notes for any migration steps. Use the matching checkout and verified image manifest, then repeat the Compose startup command with your existing private environment and storage. Check the running version with `widefleet runtime status`. To roll back, repeat this procedure with the previous compatible checkout and manifest. See [runtime versions](/reference/runtime#versions-and-updates).
 
 Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved.
 
@@ -271,7 +271,7 @@ App access rules are separate from management permissions. Configure them on the
 
 With [ClickHouse telemetry](/self-hosting/runtime-logs) enabled, `widefleet logs --level error --since 1h --json` queries server and browser failures with private source-map resolution. `widefleet logs --follow` follows incoming telemetry. These commands use current app permissions; ordinary app users do not receive diagnostic access automatically.
 
-App requests and ordinary runtime restarts use persisted routes, runtime artifacts and runtime storage independently of management and the executor. Rejected activation restores the serving deployment. An interrupted activation is recovered by the next executor before new work; allow that recovery before deliberately restarting a node with an unfinished update. See [activation and recovery](/reference/runtime#activation-and-recovery).
+App requests and ordinary runtime restarts use persisted routes, app snapshots and runtime storage independently of management. See [activation and recovery](/reference/runtime#activation-and-recovery).
 
 ## Whole-installation backup and restore
 

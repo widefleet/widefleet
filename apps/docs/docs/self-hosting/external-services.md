@@ -134,7 +134,7 @@ docker compose --env-file release-images.env --env-file /absolute/deployment.env
 docker compose --env-file release-images.env --env-file /absolute/deployment.env ps --all
 ```
 
-Complete the staging/production certificate check if using ACME. Then verify `https://platform.example.com/healthz`, sign in to management, register the agent, and set `PLATFORM_AGENT_TOKEN` in the private environment file. Recreate the runtime to connect the executor.
+Complete the staging/production certificate check if using ACME. Then verify `https://platform.example.com/healthz`, sign in to management, register the agent, and set `PLATFORM_AGENT_TOKEN` in the private environment file. Recreate the runtime so it can claim deployment jobs.
 
 ```sh
 docker compose --env-file release-images.env --env-file /absolute/deployment.env up -d --no-deps runtime
