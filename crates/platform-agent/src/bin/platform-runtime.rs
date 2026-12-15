@@ -250,9 +250,7 @@ async fn main() -> Result<()> {
     server.kill_on_drop(true);
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let start = async |deployment: &workerd::Deployment,
-                       command: &mut tokio::process::Command|
-           -> Result<Child> {
+    let mut start = async |deployment: &workerd::Deployment| -> Result<Child> {
         deployment
             .install(store.as_ref(), &prefix, &options.state)
             .await?;
@@ -262,7 +260,7 @@ async fn main() -> Result<()> {
                 tokio::fs::remove_file(socket).await?;
             }
         }
-        let mut child = command.spawn()?;
+        let mut child = server.spawn()?;
         let mut address = options.cluster_addr;
         if address.port() != 0 {
             if address.ip().is_unspecified() {
@@ -309,7 +307,7 @@ async fn main() -> Result<()> {
         }
     };
     tokio::pin!(agent);
-    let mut child = start(&deployment, &mut server).await?;
+    let mut child = start(&deployment).await?;
     let current = format!("{prefix}/{}", workerd::CURRENT);
     let load = async || -> Result<workerd::Deployment> {
         let bytes = read(store.as_ref(), current.clone())
@@ -331,6 +329,20 @@ async fn main() -> Result<()> {
             _ = poll.tick(), if options.follow_deployments => None,
             connection = listener.accept(), if !options.follow_deployments => Some(connection?.0),
         };
+        let mut switch = async |child: &mut Child, next: &workerd::Deployment| -> Result<bool> {
+            stop(child).await?;
+            match start(next).await {
+                Ok(started) => {
+                    *child = started;
+                    Ok(true)
+                }
+                Err(error) => {
+                    eprintln!("Rejected runtime, restoring last release: {error}");
+                    *child = start(&deployment).await?;
+                    Ok(false)
+                }
+            }
+        };
         let Some(connection) = connection else {
             let next = match load().await {
                 Ok(next) if next == deployment => continue,
@@ -348,18 +360,10 @@ async fn main() -> Result<()> {
                     continue;
                 }
             };
-            if load().await.is_ok_and(|current| current == next) {
-                stop(&mut child).await?;
-                match start(&next, &mut server).await {
-                    Ok(started) => {
-                        child = started;
-                        deployment = next;
-                    }
-                    Err(error) => {
-                        eprintln!("Restoring last runtime: {error}");
-                        child = start(&deployment, &mut server).await?;
-                    }
-                }
+            if load().await.is_ok_and(|current| current == next)
+                && switch(&mut child, &next).await?
+            {
+                deployment = next;
             }
             slot.release(store.as_ref()).await;
             continue;
@@ -390,17 +394,11 @@ async fn main() -> Result<()> {
                 }
             },
         };
-        stop(&mut child).await?;
-        child = match start(&next, &mut server).await {
-            Ok(child) => child,
-            Err(error) => {
-                eprintln!("Rejected runtime: {error}");
-                child = start(&deployment, &mut server).await?;
-                let _ = connection.write_u8(0).await;
-                continue;
-            }
-        };
-        let _ = connection.write_u8(1).await;
+        let started = switch(&mut child, &next).await?;
+        let _ = connection.write_u8(u8::from(started)).await;
+        if !started {
+            continue;
+        }
         if trial {
             // The agent keeps this socket open only while probing. EOF means
             // it died before committing. Other nodes still see the old release.
@@ -412,7 +410,7 @@ async fn main() -> Result<()> {
             };
             if !accepted {
                 stop(&mut child).await?;
-                child = start(&deployment, &mut server).await?;
+                child = start(&deployment).await?;
                 let _ = connection.write_u8(1).await;
                 continue;
             }
