@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { configurationSchema } from "../src/lib/server/config.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
@@ -9,6 +10,7 @@ import { companyIdentity } from "../src/lib/server/company-identity.ts";
 const noMembers = {
   search: async () => [],
   teams: async () => [],
+  memberships: async () => [],
   teamsById: async () => [],
   teamMembers: async () => [],
   lookup: async () => [],
@@ -468,4 +470,37 @@ describe("company directory", () => {
       companyAccountProvider(identity("https://another.example.test")),
     );
   });
+});
+
+it("checks only the requested group IDs in batches for one Entra user", async () => {
+  const subject = crypto.randomUUID();
+  const ids = Array.from({ length: 41 }, () => crypto.randomUUID());
+  const batches: string[][] = [];
+
+  const directory = createDirectory(
+    async () => configuration.IDENTITY,
+    noMembers,
+    async (input, init) => {
+      const call = new Request(input, init);
+
+      if (call.url.endsWith("/token"))
+        return Response.json({ access_token: "test-only", expires_in: 3600 });
+      expect(call.url).toBe(`https://graph.microsoft.com/v1.0/users/${subject}/checkMemberGroups`);
+      expect(call.method).toBe("POST");
+      const { groupIds } = z.object({ groupIds: z.array(z.uuid()) }).parse(await call.json());
+      batches.push(groupIds);
+
+      return Response.json({ value: [groupIds[0], crypto.randomUUID()] });
+    },
+  );
+
+  const result = await directory.groups.memberships("widefleet", subject, [
+    ...ids,
+    ...ids,
+    "invalid",
+  ]);
+
+  expect(result.unwrap()).toEqual([ids[0], ids[20], ids[40]]);
+  expect(batches.map((batch) => batch.length)).toEqual([20, 20, 1]);
+  expect(batches.flat()).toEqual(ids);
 });

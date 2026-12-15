@@ -189,6 +189,15 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       })),
     );
 
+    expect(
+      (await groups.memberships(organizationId, people.ada, [purchasing, sales, foreign])).unwrap(),
+    ).toEqual([purchasing]);
+    expect(
+      (await groups.memberships(organizationId, people.unverified, [purchasing])).unwrap(),
+    ).toEqual([]);
+    expect(
+      (await groups.memberships(otherOrganizationId, people.ada, [purchasing])).unwrap(),
+    ).toEqual([]);
     const roster = (await groups.members(organizationId, { id: purchasing, limit: 1 })).unwrap();
     expect(roster.people).toEqual([person("ada", "Ada Lovelace")]);
 
@@ -251,6 +260,9 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
         createMemberDirectory(environment.database.db),
       );
 
+      expect(
+        (await directory.groups.memberships(organizationId, "unknown", ["group"])).unwrap(),
+      ).toEqual([]);
       const listed = await directory.people.search(organizationId, { limit: 5 });
       expect(listed.isErr() && listed.error.message).toBe(people);
 

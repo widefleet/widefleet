@@ -184,16 +184,30 @@ export const createEntraDirectory = (
   // Advanced queries ($search, or $filter with $orderby) need eventual consistency. Graph
   // v1.0 searches for names with "&" only with the current search behavior.
   // A missing object answers null when the caller asks for it, such as an unknown group.
-  const graph = async (url: URL, permission: string, missing: "fail" | "null" = "fail") => {
-    const response = await request(url, {
-      headers: {
-        authorization: `Bearer ${await accessToken()}`,
-        ConsistencyLevel: "eventual",
-        Prefer: "legacySearch=false",
-      },
+  const graph = async (
+    url: URL,
+    permission: string,
+    missing: "fail" | "null" = "fail",
+    groupIds?: string[],
+  ) => {
+    const headers = new Headers({ authorization: `Bearer ${await accessToken()}` });
+
+    const init: RequestInit = {
+      headers,
       redirect: noRedirect,
       signal: AbortSignal.timeout(10_000),
-    });
+    };
+
+    if (groupIds) {
+      init.method = "POST";
+      headers.set("content-type", "application/json");
+      init.body = JSON.stringify({ groupIds });
+    } else {
+      headers.set("ConsistencyLevel", "eventual");
+      headers.set("Prefer", "legacySearch=false");
+    }
+
+    const response = await request(url, init);
 
     if (response.status === 404 && missing === "null") {
       releaseBody(response);
@@ -324,6 +338,24 @@ export const createEntraDirectory = (
           return groupLookupResult.parse({
             groups: ids.flatMap((id) => found.get(id.toLowerCase()) ?? []),
           });
+        }),
+      // Graph checks transitive membership in up to twenty groups per request.
+      memberships: (subject: string, candidates: string[]) =>
+        attempt(async () => {
+          if (!z.uuid().safeParse(subject).success) return [];
+          const ids = candidates.filter((id) => z.uuid().safeParse(id).success);
+          const url = new URL(`${graphUsersUrl}/${subject}/checkMemberGroups`);
+          const matched: string[] = [];
+
+          for (const batch of chunks(ids, 20)) {
+            const answer = await graph(url, "GroupMember.Read.All", "null", batch);
+
+            if (answer === null) return [];
+            const { value } = z.object({ value: z.array(z.uuid()) }).parse(answer);
+            matched.push(...value.filter((id) => batch.includes(id)));
+          }
+
+          return matched;
         }),
       // Members of nested groups count, as in the groups apps receive at sign-in.
       members: (input: z.input<typeof groupMembers>) =>

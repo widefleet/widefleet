@@ -172,6 +172,8 @@ const failureMessage = (
 };
 
 const googleUser = z.looseObject({
+  suspended: z.boolean().optional(),
+  archived: z.boolean().optional(),
   id: z.string().min(1),
   primaryEmail: z.string().max(320).optional(),
   name: z.object({ fullName: z.string().max(512).optional() }).optional(),
@@ -553,6 +555,57 @@ export const createGoogleDirectory = (
         }),
     },
     groups: {
+      // Resolve the current primary address from the stable Google subject. An
+      // address stored on a workspace profile may have been reassigned.
+      memberships: (subject: string, candidates: string[]) =>
+        attempt(async () => {
+          if (!userId.test(subject)) return [];
+          const user = await google(userUrl(`/${subject}`), "users");
+
+          if (user === null) return [];
+          const account = googleUser.parse(user);
+
+          if (
+            account.id !== subject ||
+            account.suspended ||
+            account.archived ||
+            !account.primaryEmail
+          )
+            return [];
+          const remaining = new Set(candidates);
+          const matched: string[] = [];
+          const seen = new Set<string>();
+          const url = new URL(`${googleGroupsUrl}/-/memberships:searchDirectGroups`);
+          url.searchParams.set(
+            "query",
+            `member_key_id == ${JSON.stringify(account.primaryEmail)} && 'cloudidentity.googleapis.com/groups.discussion_forum' in labels`,
+          );
+          url.searchParams.set("pageSize", "1000");
+
+          while (remaining.size) {
+            const answer = await google(url, "groups");
+
+            const page = z
+              .object({
+                memberships: z
+                  .array(z.object({ groupKey: z.object({ id: z.string() }) }))
+                  .default([]),
+                nextPageToken: z.string().optional(),
+              })
+              .parse(answer);
+
+            for (const { groupKey } of page.memberships)
+              if (remaining.delete(groupKey.id)) matched.push(groupKey.id);
+
+            if (!page.nextPageToken) break;
+
+            if (seen.has(page.nextPageToken) || seen.size >= 100) throw invalidCursor();
+            seen.add(page.nextPageToken);
+            url.searchParams.set("pageToken", page.nextPageToken);
+          }
+
+          return matched;
+        }),
       search: (input: z.input<typeof groupSearch>) =>
         attempt(async () => {
           const query = groupSearch.parse(input);
