@@ -20,7 +20,7 @@ enum Action {
 }
 
 #[derive(Parser)]
-#[command(version)]
+#[command(name = "platform-runtime", version)]
 struct Options {
     #[command(subcommand)]
     command: Option<Action>,

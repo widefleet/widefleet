@@ -256,7 +256,7 @@ describe("App source repositories", () => {
       })
     ).unwrap();
 
-    expect(preview.hostname).toBe(`${name}.${app.hostname}`);
+    expect(preview.hostname).toBe(`${name}-${app.hostname}`);
     expect(
       await service.create(creator, {
         slug: "duplicate-review",
