@@ -1,7 +1,7 @@
 ---
 title: Show apps in Microsoft Teams
 description: Embed published apps in a Teams tab or your own portal so colleagues use them without signing in again.
-lastModified: 2026-12-15
+lastModified: 2026-12-16
 ---
 
 Show your published apps inside a Microsoft Teams tab or another page your
@@ -51,12 +51,11 @@ Replace `https://workspace.example.com` with your Widefleet control plane
 origin. Home lists [published apps](/guides/applications#make-the-app-discoverable)
 that the signed-in person can open. Choose **Apps** to return to the search.
 
-Home accepts the same hosts you allowed above. If you configured embedding
-before installing Embedded Home, save the embedding settings again. This
-allows the HTTPS workspace origin to frame the app inside the portal.
+Home accepts the same hosts you allowed above. Widefleet automatically
+includes the HTTPS workspace origin so Home can display apps inside the portal.
 
-Signing in through Home can create
-a Widefleet account and add the person to the organization as a **Member**.
+Signing in through Home can create a Widefleet account and add the person
+to the organization as a **Member**.
 Existing members keep their roles. The embedded session works only for the
 catalog. Managing apps requires a separate workspace sign-in.
 
