@@ -3,7 +3,7 @@ import { buildSignIn, isBuildToken } from "./build-tokens.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { verifyAccessToken } from "./access-token.ts";
 import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
-import type { CliLoginSettings } from "./mcp-cli-login.ts";
+import { createCompanyAdmission, type CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import { organizationLogo } from "../organization-logo.ts";
@@ -419,6 +419,10 @@ export const createIdentityService = (
     });
 
   return {
+    admitCompanyUser: companySettings
+      ? createCompanyAdmission(database, configuration, companySettings, access, allowUser)
+      : null,
+    allowUser,
     authenticate,
     organizations,
     authenticateUser: verify,

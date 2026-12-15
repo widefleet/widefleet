@@ -1,3 +1,4 @@
+import { homeCaller } from "#server/home";
 import MarkdownIt from "markdown-it";
 import { createAppPrompt, templateCatalog, readTemplate } from "#server/app-templates";
 import { command, form, getRequestEvent, query, requested } from "$app/server";
@@ -23,10 +24,10 @@ import { workspacePath } from "#lib/workspace-path";
 export const getCatalog = query(organizationSelection, async (selection) => {
   const { runtime, principal } = await remoteContext(selection);
 
-  return queryValue(await runtime.apps.catalog(principal));
+  return queryValue(await runtime.apps.catalog(principal, () => homeCaller(runtime, principal)));
 });
 
-// The running apps a person owns, so Home can offer the unlisted ones to them.
+// Ownership drives the first-app setup checklist independently of app access.
 export const getOwnedApps = query(organizationSelection, async (selection) => {
   const { runtime, principal } = await remoteContext(selection);
 

@@ -193,6 +193,42 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "worke
       if (directory) await rm(directory, { recursive: true, force: true });
     });
 
+    it("allows Embedded Home as the immediate parent under an authorized portal", async () => {
+      const platformUrl = "https://workspace.example.test";
+      const portal = "https://portal.example.test";
+      const base = "https://auth.apps.example.test/.well-known/widefleet/auth";
+
+      const put = async (path: string, value: z.infer<ReturnType<typeof z.json>>) => {
+        const response = await request(base + path, {
+          method: "PUT",
+          headers: {
+            authorization: "Bearer test-only-auth-proxy-control-key-32-characters",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(value),
+        });
+
+        expect(response.status, await response.text()).toBe(204);
+      };
+
+      await put("/mcp/login", { origin: "https://mcp.apps.example.test", platformUrl });
+      const signIn = new URL("https://auth.apps.example.test/oauth2/widefleet/embedded");
+      signIn.searchParams.set("rd", "https://ledger.apps.example.test/");
+      const open = () => request(signIn.href, { headers: { "sec-fetch-dest": "iframe" } });
+      expect((await open()).status).toBe(404);
+      await put("/organizations/widefleet/configuration", {
+        ...configuration,
+        provider: { type: "entra", tenantId, authority: idp.origin },
+        embeddingOrigins: [portal],
+      });
+      const response = await open();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-security-policy")).toContain(
+        `frame-ancestors ${portal} ${platformUrl}`,
+      );
+      expect(await response.text()).toContain(platformUrl);
+    });
+
     it("isolates organization providers, callback destinations and simultaneous browser sessions", async () => {
       const organizationId = "other-organization";
       const app = "https://ledger-other.apps.example.test/";

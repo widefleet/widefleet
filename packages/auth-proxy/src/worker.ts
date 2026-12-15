@@ -313,6 +313,21 @@ export const createAuthHandler = (
           ? reply(503, "Organization sign-in is not configured")
           : reply(404, "Not found");
 
+      // Embedded Home sits between the configured host and the app. A frame's
+      // policy must allow both ancestors, including on the sign-in page.
+      const origins = installed.configuration.embeddingOrigins;
+
+      if (origins?.length && request.headers.get("sec-fetch-dest") === "iframe") {
+        const login = await environment.AUTH_CONFIG.get(mcpLoginKey);
+
+        if (login) {
+          const { platformUrl } = await decodeMcpLogin(environment.WIDEFLEET_CONTROL_TOKEN, login);
+          const origin = new URL(platformUrl).origin;
+
+          if (!origins.includes(origin)) origins.push(origin);
+        }
+      }
+
       const proxy = createAuthProxy(installed.configuration, {
         pictures: environment.USER_PICTURES,
         browserLogins,

@@ -1,0 +1,168 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import * as embedded from "@platform/auth-proxy/embedded";
+import { symmetricEncrypt } from "better-auth/crypto";
+import * as identities from "@platform/auth-proxy/identity";
+import { issuer } from "@platform/auth-proxy/identity";
+import { createTestEnvironment } from "./environment.ts";
+import { createAppService } from "../src/lib/server/apps.ts";
+import { createIdentityService } from "../src/lib/server/identity.ts";
+import { apps, organizationSettings } from "../src/lib/server/schema.ts";
+import { account, member } from "../src/lib/server/auth-schema.ts";
+import { embeddedHome } from "../src/lib/server/embedded-home.ts";
+import { homeCaller } from "../src/lib/server/home.ts";
+import { allowedHost, matchesApp } from "../src/lib/home-catalog.ts";
+
+const origin = "https://platform.example.test";
+
+const host = "https://portal.example.test";
+
+const endpoint = origin + "/organizations/widefleet/embed/catalog";
+
+const subject = crypto.randomUUID();
+
+describe("Embedded Home", () => {
+  let env: Awaited<ReturnType<typeof createTestEnvironment>>;
+  beforeAll(async () => {
+    env = await createTestEnvironment(origin, "entra", { trustProvider: true });
+  });
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await env?.close();
+  });
+
+  it("only accepts host messages from configured origins, including subdomains", () => {
+    const origins = [host, "https://*.teams.example.test"];
+    expect(allowedHost(host, origins)).toBe(true);
+    expect(allowedHost("https://a.b.teams.example.test", origins)).toBe(true);
+
+    for (const value of [
+      "https://teams.example.test",
+      "http://x.teams.example.test",
+      "https://x.teams.example.test.evil.test",
+      "https://x.teams.example.test:8888",
+      "null",
+    ])
+      expect(allowedHost(value, origins)).toBe(false);
+    expect(
+      matchesApp({ hostname: "a", description: "Forecast", displayName: "Sales" }, " FORE "),
+    ).toBe(true);
+  });
+
+  it("admits a new company member, isolates its cookie and checks app access on both Home views", async () => {
+    const db = env.database.db;
+    const service = createAppService(db, env.configuration);
+
+    const runtime = {
+      ...env,
+      apps: service,
+      identity: createIdentityService(
+        env.auth,
+        db,
+        env.configuration,
+        undefined,
+        undefined,
+        env.encryption,
+        env.settings,
+      ),
+    };
+
+    await expect(embeddedHome(runtime, "widefleet")).rejects.toMatchObject({ status: 404 });
+    await db.update(organizationSettings).set({ settings: { embeddingOrigins: [host] } });
+    const home = await embeddedHome(runtime, "widefleet");
+
+    const submit = (source: string) =>
+      home.signIn(
+        new Request(endpoint, {
+          method: "POST",
+          headers: { origin: source, "content-type": "application/json" },
+          body: JSON.stringify({ token: "test" }),
+        }),
+      );
+
+    await expect(submit(host)).rejects.toMatchObject({ status: 403 });
+    await expect(home.catalog(new Request(endpoint))).rejects.toMatchObject({ status: 401 });
+    vi.spyOn(embedded, "entraIdentity").mockResolvedValue({
+      identity: {
+        id: subject,
+        name: "Catalog Reader",
+        email: "catalog@example.test",
+        groups: ["sales"],
+      },
+      expiresAt: Date.now() + 600000,
+    });
+    const result = await submit(origin);
+    const cookies = result.headers.getSetCookie();
+    expect(cookies[0]).toContain("HttpOnly; SameSite=None; Partitioned");
+    const headers = { cookie: cookies.map((v) => v.split(";")[0]).join("; ") };
+    const request = new Request(endpoint, { headers });
+    expect(await env.auth.api.getSession({ headers })).toBeNull();
+    const { principal } = await home.catalog(request);
+    expect(principal.role).toBe("member");
+    const current = await env.settings.resolve("widefleet");
+
+    if (!current.identity) throw new Error("Missing test SSO");
+    const person = { issuer: issuer(current.identity.provider), subject };
+
+    for (const [slug, accessGroups, accessPeople] of [
+      ["public-app", [], []],
+      ["direct-app", [], [person]],
+      ["sales-app", ["sales"], []],
+      ["other-app", ["finance"], []],
+      ["hidden-app", [], []],
+    ] as const) {
+      const app = (
+        await service.create(principal, { slug, displayName: slug, parentId: null })
+      ).unwrap();
+
+      await db
+        .update(apps)
+        .set({
+          state: "active",
+          catalogListed: slug !== "hidden-app",
+          activeDeploymentId: crypto.randomUUID(),
+          accessGroups,
+          accessPeople,
+        })
+        .where(eq(apps.id, app.id));
+    }
+
+    expect((await home.catalog(request)).apps.map((app) => app.displayName)).toEqual([
+      "direct-app",
+      "public-app",
+      "sales-app",
+    ]);
+    expect(
+      (await service.catalog(principal, () => homeCaller(runtime, principal)))
+        .unwrap()
+        .map((app) => app.displayName),
+    ).toEqual(["direct-app", "public-app"]);
+    const key = (await env.auth.$context).secretConfig;
+    const token = await symmetricEncrypt({ key, data: "graph-token" });
+    await db.update(account).set({ accessToken: token }).where(eq(account.userId, principal.id));
+    const graph = vi.spyOn(identities, "graphGroups").mockResolvedValue(["sales"]);
+
+    const visible = (
+      await service.catalog(principal, () => homeCaller(runtime, principal))
+    ).unwrap();
+
+    expect(graph).toHaveBeenCalledWith("graph-token");
+    expect(visible.map((app) => app.displayName)).toEqual(
+      (await home.catalog(request)).apps.map((app) => app.displayName),
+    );
+    const sales = visible.find((app) => app.displayName === "sales-app");
+
+    if (!sales) throw new Error("Missing group grant");
+    await db
+      .update(apps)
+      .set({ accessGroups: ["other"] })
+      .where(eq(apps.id, sales.id));
+    expect((await home.catalog(request, sales.id)).apps).toEqual([]);
+    expect((await service.list(principal)).unwrap()).toHaveLength(5);
+    await db.update(member).set({ role: "admin" }).where(eq(member.userId, principal.id));
+    await submit(origin);
+    expect((await home.catalog(request)).principal.role).toBe("admin");
+    await db.delete(member).where(eq(member.userId, principal.id));
+    await expect(home.catalog(request)).rejects.toMatchObject({ status: 403 });
+  });
+});

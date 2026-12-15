@@ -116,19 +116,22 @@ export const mcpSubjects = async (
   return owned.flat();
 };
 
-// Signs a CLI in as the user behind an MCP authorization. The MCP server signs a
-// short-lived code; the edge verifies it here and this approves the CLI's own
-// device request, so token issuance stays on the normal device grant.
-export const createMcpCliLogin = (
+type Accounts = AuthContext["internalAdapter"];
+
+type CompanyLogin = Pick<
+  z.infer<typeof mcpCliLogin>,
+  "organizationId" | "issuer" | "subject" | "name" | "email"
+>;
+
+// Workspace entry through a verified company identity shares account linking, pending
+// invitation handling and membership limits across the CLI and the embedded catalog.
+export const createCompanyAdmission = (
   database: DatabaseExecutor,
   configuration: Configuration,
-  settings: CliLoginSettings,
+  settings: Pick<CliLoginSettings, "resolve">,
   access?: OrganizationAccess,
+  allowUser?: (userId: string) => Promise<boolean>,
 ) => {
-  type Accounts = AuthContext["internalAdapter"];
-
-  type Login = z.infer<typeof mcpCliLogin>;
-
   const pendingInvitation = async (organizationId: string, email: string) => {
     const [pending] = await database
       .select({ id: invitation.id })
@@ -146,11 +149,11 @@ export const createMcpCliLogin = (
     return Boolean(pending);
   };
 
-  // A first CLI login creates the Widefleet account a first company sign-in would: a new user
+  // A first login creates the Widefleet account a first company sign-in would: a new user
   // with the company account, or, where the operator allows linking by email, the company
   // account linked to the user with that address. Other cases, such as a pending invitation,
   // go through the company sign-in in the browser.
-  const createCompanyAccount = async (login: Login, accounts: Accounts) => {
+  const createCompanyAccount = async (login: CompanyLogin, accounts: Accounts) => {
     const { identity, sso } = await settings.resolve(login.organizationId);
 
     if (!identity || !sso || providerIssuer(identity.provider) !== login.issuer) return null;
@@ -192,9 +195,9 @@ export const createMcpCliLogin = (
     return created.user.id;
   };
 
-  // Like a company sign-in, the CLI login adds the person to the organization unless an
+  // Like a company sign-in, a first login adds the person to the organization unless an
   // invitation names their role.
-  const membership = async (login: Login, userId: string) => {
+  const membership = async (login: CompanyLogin, userId: string) => {
     const [current] = await database
       .select({ id: member.id })
       .from(member)
@@ -214,6 +217,36 @@ export const createMcpCliLogin = (
 
     return true;
   };
+
+  return async (login: CompanyLogin, accounts: Accounts) => {
+    const { organizationId } = login;
+
+    if (
+      access &&
+      !(await access.filterOrganizations([{ id: organizationId }])).includes(organizationId)
+    )
+      return null;
+
+    const userId =
+      (await mcpAccount(database, configuration, settings, login)) ??
+      (await createCompanyAccount(login, accounts));
+
+    if (!userId || (allowUser && !(await allowUser(userId)))) return null;
+
+    return (await membership(login, userId)) ? userId : null;
+  };
+};
+
+// Signs a CLI in as the user behind an MCP authorization. The MCP server signs a
+// short-lived code; the edge verifies it here and this approves the CLI's own
+// device request, so token issuance stays on the normal device grant.
+export const createMcpCliLogin = (
+  database: DatabaseExecutor,
+  configuration: Configuration,
+  settings: CliLoginSettings,
+  access?: OrganizationAccess,
+) => {
+  const admit = createCompanyAdmission(database, configuration, settings, access);
 
   return {
     async redeem(code: string, userCode: string, accounts: Accounts) {
@@ -262,17 +295,9 @@ export const createMcpCliLogin = (
         if (!used.length || login.expiresAt <= Date.now()) throw invalidCode();
       });
 
-      // The installation must still admit the organization before anything is created in it.
-      const available =
-        !access ||
-        (await access.filterOrganizations([{ id: organizationId }])).includes(organizationId);
+      const userId = await admit(login, accounts);
 
-      const userId = available
-        ? ((await mcpAccount(database, configuration, settings, login)) ??
-          (await createCompanyAccount(login, accounts)))
-        : null;
-
-      if (!userId || !(await membership(login, userId))) {
+      if (!userId) {
         // A company sign-in in the browser covers the remaining cases, such as accepting a
         // pending invitation. The link opens that organization's sign-in.
         const [current] = await database

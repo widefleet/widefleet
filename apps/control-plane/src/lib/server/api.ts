@@ -7,6 +7,7 @@ import * as contract from "@platform/contracts";
 import type { Result } from "better-result";
 import { z } from "zod";
 import type { Runtime } from "./runtime.ts";
+import { homeCaller } from "./home.ts";
 import type { Principal } from "./identity.ts";
 import { parseWorkerUpload, readBody } from "./upload-body.ts";
 import { binaryPaths, binarySchemas } from "./openapi-binary.ts";
@@ -1171,7 +1172,13 @@ export const createApi = (runtime: Runtime) => {
         mcp: { name: "catalog", summary: "List the apps published in the organization's catalog." },
       })
       .output(z.array(contract.catalogEntry))
-      .handler(async ({ context }) => unwrap(await runtime.apps.catalog(context.principal))),
+      .handler(async ({ context }) =>
+        unwrap(
+          await runtime.apps.catalog(context.principal, () =>
+            homeCaller(runtime, context.principal),
+          ),
+        ),
+      ),
     catalogApp: read
       .route({ method: "GET", path: "/catalog/apps/{appId}" })
       .meta({

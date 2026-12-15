@@ -541,6 +541,21 @@ const provisionApp = async (
   return result;
 };
 
+export type CatalogCaller = Parameters<typeof contract.hasAppAccess>[1];
+
+// A management role never stands in for the person who will open the app.
+const catalogAllows = (
+  record: Pick<typeof apps.$inferSelect, "accessGroups" | "accessPeople">,
+  caller: CatalogCaller | null,
+) => {
+  const groups = contract.appAccessGroups.parse(record.accessGroups);
+  const people = contract.appAccessPeople.parse(record.accessPeople);
+
+  return caller
+    ? contract.hasAppAccess({ groups, people }, caller)
+    : !groups.length && !people.length;
+};
+
 export const createAppService = (
   database: Database,
   configuration: Configuration,
@@ -548,21 +563,40 @@ export const createAppService = (
   observation?: Observation,
   sourceSupported = false,
 ) => ({
-  catalog: (principal: Principal) =>
+  catalog: (
+    principal: Principal,
+    resolveCaller?: () => Promise<CatalogCaller | null>,
+    appId?: string,
+  ) =>
     readOnly(database, async (transaction) => {
       const records = await transaction
-        .select(catalogColumns)
+        .select({
+          ...catalogColumns,
+          accessGroups: apps.accessGroups,
+          accessPeople: apps.accessPeople,
+        })
         .from(apps)
         .leftJoin(deployments, eq(deployments.id, apps.activeDeploymentId))
         .leftJoin(artifacts, eq(artifacts.id, deployments.artifactId))
-        .where(published(principal))
+        .where(and(published(principal), appId ? eq(apps.id, appId) : undefined))
         .orderBy(apps.displayName, apps.id);
 
-      return Result.ok(records.map((record) => presentCatalogEntry(record, configuration)));
+      const caller =
+        resolveCaller && records.some((record) => !catalogAllows(record, null))
+          ? await resolveCaller()
+          : null;
+
+      return Result.ok(
+        records.flatMap(({ accessGroups, accessPeople, ...record }) =>
+          catalogAllows({ accessGroups, accessPeople }, caller)
+            ? [presentCatalogEntry(record, configuration)]
+            : [],
+        ),
+      );
     }),
   /**
    * The running apps the caller owns, newest first, whether the catalog lists them or not.
-   * Home shows the unlisted ones to their owner, who decides when everyone may find them.
+   * The owner can publish their first app in onboarding or manage listings in app settings.
    * Connectors have their place on My connections instead.
    */
   ownedLiveApps: (principal: Principal) =>
