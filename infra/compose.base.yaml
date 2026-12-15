@@ -127,7 +127,7 @@ services:
       - ${PLATFORM_DATA_DIRECTORY}/agent:/state
       - edge-config:/config
       - runtime-config:/runtime-config:ro
-    networks: [management]
+    networks: [management, edge]
     stop_grace_period: 45s
 
 networks:

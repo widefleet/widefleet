@@ -139,11 +139,15 @@ pub async fn verify(configuration: &Configuration, job: &Job) -> Result<()> {
         .no_proxy()
         .timeout(Duration::from_secs(2))
         .build()?;
+    let host = match configuration.app_https_port {
+        443 => job.hostname()?.to_owned(),
+        port => format!("{}:{port}", job.hostname()?),
+    };
     let mut last_observation = String::from("no probe response");
     for _ in 0..30 {
         match client
             .get(origin.clone())
-            .header("host", job.hostname()?)
+            .header("host", &host)
             .send()
             .await
         {
