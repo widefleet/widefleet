@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-12-04
+lastModified: 2026-12-15
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -42,7 +42,7 @@ Previews inherit the original app's group list and cannot override it, even
 when the preview has a different owner. Changes update existing previews as well
 as newly created ones. The lists start empty for existing apps during upgrade.
 Deleting an original app also requests deletion of all its previews. Their
-existing access rules remain in place until the deployment agent removes them.
+existing access rules remain in place until the runtime removes them.
 
 ## CLI
 
@@ -80,10 +80,10 @@ to the same owner or administrator permissions as the management UI.
 
 ## Activation and failures
 
-Saving changes stores the desired rules and queues agent work. **Saved · applies from the first deployment**
+Saving changes queues the new rules for activation. **Saved · applies from the first deployment**
 means that the rules will be used on the first deployment. **Activation pending**
 means that a published app is waiting for its new rules. **Active** means that the
-agent has confirmed the active runtime revision. The parent page also displays each
+runtime has confirmed the new rules. The parent page also displays each
 preview's activation status. Use **Refresh status** to refresh it.
 
 Rules are applied independently to each hostname, not atomically across all
@@ -154,8 +154,14 @@ return `403`.
 
 ## Installation and verification
 
-Use matching control-plane, agent and runtime images from the [installation guide](/self-hosting/installation). The standard Compose topology includes app authentication in the shared runtime.
+Use matching control plane and runtime images from the [installation guide](/self-hosting/installation).
+The runtime applies access rules locally over its management socket.
 
-For a custom topology, configure the agent's `PLATFORM_APP_RUNTIME_URL` (default `http://runtime:8080/`) and `PLATFORM_PROXY_URL` (default `https://app-platform-proxy:8443`) as private origins reachable by the relevant services. Preserve the runtime control-key mount from the Compose configuration.
+To confirm a rule change, the runtime checks the app through the proxy. With
+Compose, set `PLATFORM_PROXY_URL` on the runtime if your private HTTPS proxy
+uses a different address from `https://app-platform-proxy:8443`. With the Helm
+chart, each runtime pod must be able to reach the app's public HTTPS hostname.
 
-After changing a group rule, wait for **Active** and verify access with an allowed and a disallowed account. If activation fails, check agent, runtime and proxy logs before retrying.
+After changing a group rule, wait for **Active** and verify access with an
+allowed and a disallowed account. If activation fails, check the runtime and
+proxy logs before retrying.
