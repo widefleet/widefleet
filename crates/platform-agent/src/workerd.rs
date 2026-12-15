@@ -13,7 +13,7 @@ fn invalid(message: &str) -> Error {
     Error::invalid(message.into())
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 pub struct Deployment {
     pub config: Value,
     pub loader: String,

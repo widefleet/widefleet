@@ -1,8 +1,14 @@
-FROM rust:1.99.0-bookworm@sha256:59037199c44290f2befcdd58dcc540164763fc296950255aaefeef096a1866b0 AS native
+FROM rust:1.99.0-bookworm@sha256:59037199c44290f2befcdd58dcc540164763fc296950255aaefeef096a1866b0 AS toolchain
+
+FROM toolchain AS sources
 WORKDIR /source
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates
+
+FROM sources AS native
 RUN cargo build --locked --release --package platform-agent --bin platform-runtime
+
+FROM sources AS wasm
 # The app builder's service documentation and app icon modules.
 RUN rustup target add wasm32-wasip1 \
     && cargo build --locked --profile wasm --package platform-service-docs-wasm --package platform-app-icons-wasm --target wasm32-wasip1
@@ -16,7 +22,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm fetch
 COPY . .
-COPY --from=native /source/target/wasm32-wasip1/wasm/platform_service_docs_wasm.wasm /source/target/wasm32-wasip1/wasm/platform_app_icons_wasm.wasm target/wasm32-wasip1/wasm/
+COPY --from=wasm /source/target/wasm32-wasip1/wasm/platform_service_docs_wasm.wasm /source/target/wasm32-wasip1/wasm/platform_app_icons_wasm.wasm target/wasm32-wasip1/wasm/
 RUN pnpm install --offline --frozen-lockfile \
     && pnpm --filter @platform/app-runtime build \
     && pnpm --filter @platform/app-builder build

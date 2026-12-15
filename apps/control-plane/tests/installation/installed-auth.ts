@@ -80,6 +80,17 @@ export const installedAuth = async () => {
       )
     ).stdout.trim();
 
+  // PID 1 supervises workerd. Track the child's PID and start time across updates.
+  const workerIdentity = async () => {
+    const stat = `awk '$2 == "(workerd)" && $4 == 1 { print $1, $22 }' /proc/[0-9]*/stat`;
+    const { stdout } = await docker("exec", name, "sh", "-ec", stat);
+
+    return z
+      .string()
+      .regex(/^\d+ \d+$/)
+      .parse(stdout.trim());
+  };
+
   const inspect = async () => ({
     status: activationStatus.parse(
       JSON.parse(
@@ -90,7 +101,7 @@ export const installedAuth = async () => {
         ),
       ),
     ),
-    process: (await docker("exec", name, "cat", "/proc/1/stat")).stdout.split(" ")[21],
+    worker: await workerIdentity(),
   });
 
   const control = async (path: string, method: string, body?: string) =>

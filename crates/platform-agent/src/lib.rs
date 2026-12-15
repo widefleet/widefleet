@@ -4,6 +4,7 @@ mod access;
 mod artifact;
 mod config;
 mod execution;
+mod kubernetes;
 mod migrations;
 mod node;
 mod reporting;
@@ -13,3 +14,5 @@ mod telemetry;
 pub mod workerd;
 
 pub use config::Configuration;
+
+pub use node::Switch;

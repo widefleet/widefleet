@@ -26,4 +26,3 @@ ingress:
   enabled: true
   className: ""
   tlsSecret: ""
-  previewParents: []

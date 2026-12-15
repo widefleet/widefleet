@@ -25,6 +25,9 @@ spec:
       labels: {app: {{ .Release.Name }}-control}
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.agentSecret }}
+      serviceAccountName: {{ .Release.Name }}-executor
+      {{- end }}
       terminationGracePeriodSeconds: 60
       securityContext:
         {{- include "widefleet.security" . | nindent 8 }}
@@ -42,6 +45,19 @@ spec:
             httpGet: {port: 3000, path: /healthz}
       volumes:
         {{- include "widefleet.volumes" . | nindent 8 }}
+        {{- if .Values.agentSecret }}
+        - name: executor-api
+          projected:
+            sources:
+              - serviceAccountToken: {path: token}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef: {fieldPath: metadata.namespace}
+        {{- end }}
         - name: platform
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-control" .Release.Name) .Values.controlPlane.existingClaim }}

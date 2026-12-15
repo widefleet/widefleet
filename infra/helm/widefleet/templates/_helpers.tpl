@@ -76,9 +76,13 @@ env:
     value: "$(POD_IP):8081"
   {{- include "widefleet.storage" (dict "values" .root.Values "prefix" "FLEET_") | nindent 2 }}
   {{- if .serving }}
-  - {name: PLATFORM_FOLLOW_DEPLOYMENTS, value: "true"}
+  - name: PLATFORM_DEPLOYMENT
+    valueFrom:
+      fieldRef:
+        fieldPath: "metadata.annotations['widefleet.com/deployment']"
   - {name: PLATFORM_PUBLIC_LISTEN, value: "0.0.0.0:8082"}
   {{- else if .root.Values.agentSecret }}
+  - {name: PLATFORM_KUBERNETES_DEPLOYMENT, value: "{{ .root.Release.Name }}-runtime"}
   - name: PLATFORM_AGENT_TOKEN
     valueFrom:
       secretKeyRef: {name: {{ .root.Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
@@ -91,6 +95,9 @@ volumeMounts:
   - {name: config, mountPath: /runtime-config, readOnly: true}
   - {name: state, mountPath: /state}
   - {name: tmp, mountPath: /tmp}
+  {{- if and (not .serving) .root.Values.agentSecret }}
+  - {name: executor-api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+  {{- end }}
 startupProbe:
   httpGet: {port: 8081, path: /ready}
   periodSeconds: 2
