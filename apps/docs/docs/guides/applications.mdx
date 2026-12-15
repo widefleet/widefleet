@@ -1,7 +1,7 @@
 ---
 title: Applications
 description: Give colleagues access to a deployed app and publish it on Home.
-lastModified: 2026-12-04
+lastModified: 2026-12-15
 ---
 
 Use this guide to share a deployed app with your team. You need app-owner or
@@ -103,7 +103,7 @@ The app's address and the `name` in `wrangler.jsonc` stay the same.
 
 Publish an app so colleagues find it on **Home**:
 
-- On **Home**, your unlisted apps come first. Choose **Publish** on the app's card.
+- Open **Manage**, select the app, then open **Settings** and turn on **Published on Home**.
 - In the CLI, use the app ID that `widefleet apps` shows:
 
   ```sh
@@ -111,8 +111,12 @@ Publish an app so colleagues find it on **Home**:
   widefleet catalog list
   ```
 
-The app's access groups decide who can open it. To unlist it, choose
-**Unpublish** on its card or run `widefleet catalog unpublish APP_UUID`.
+Home and [Embedded Home](/guides/embedded-apps#choose-what-to-embed) show
+published apps that the signed-in person can open. Publishing keeps the app's
+existing access rules. You can still manage an app that you cannot open.
+
+To remove the listing, turn off **Published on Home** in the app's settings
+or run `widefleet catalog unpublish APP_UUID`.
 
 ## Install it as an app
 
