@@ -64,7 +64,7 @@ export const startWorkerd = async (
     await mkdir(join(directory, "disk"), { recursive: true });
     args.push("-d", "do-storage=disk");
 
-    for (const socket of ["operator", "management"]) {
+    for (const socket of ["operator", "management", "public"]) {
       await rm(join(directory, `${socket}.sock`), { force: true });
       args.push("-s", `${socket}=unix:${socket}.sock`);
     }
