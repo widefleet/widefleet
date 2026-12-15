@@ -2378,7 +2378,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(retry.error).toBeNull();
     expect(retry.state).toBe("saved");
   });
-  it("creates named previews below their parent hostname while preserving legacy preview URLs", async () => {
+  it("shares one wildcard for apps and named previews while preserving legacy preview URLs", async () => {
     const parent = await createApp("preview-parent");
 
     const input = {
@@ -2392,12 +2392,22 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(response.status).toBe(200);
     const preview = contract.app.parse(await response.json());
     expect(preview).toMatchObject({
-      hostname: `review.${parent.hostname}`,
+      hostname: `review-${parent.hostname}`,
       parentId: parent.id,
       organizationId: parent.organizationId,
     });
-    expect(preview.url).toBe(`https://review.${parent.hostname}/`);
+    expect(preview.url).toBe(`https://review-${parent.hostname}/`);
     expect(preview.id).not.toBe(parent.id);
+
+    expect(
+      (
+        await json("/apps", "POST", {
+          slug: "review-preview-parent",
+          displayName: "Conflict",
+          parentId: null,
+        })
+      ).status,
+    ).toBe(409);
 
     const legacy = await json("/apps", "POST", {
       slug: "legacy-preview",
@@ -2423,6 +2433,14 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(
       (await json("/apps", "POST", { ...input, slug: "outsider-preview" }, outsiderHeaders)).status,
     ).toBe(404);
+
+    // Reopening a preview created before the switch keeps its published address.
+    await environment.database.db
+      .update(apps)
+      .set({ hostname: `review.${parent.hostname}` })
+      .where(eq(apps.id, preview.id));
+    const existing = await json(`/apps/by-name/${input.slug}`, "PUT", {});
+    expect(contract.app.parse(await existing.json()).hostname).toBe(`review.${parent.hostname}`);
   });
 
   it("keeps the existing SSO policy active when migrating published apps", async () => {

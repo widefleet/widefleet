@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-components=(runtime agent control-plane)
+components=(runtime control-plane)
 
 # Check all destinations and existing bytes before the first push.
 for component in "${components[@]}"; do

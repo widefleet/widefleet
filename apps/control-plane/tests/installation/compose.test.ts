@@ -49,8 +49,6 @@ const render = async (files: string[], settings: Record<string, string> = instal
         environmentFile,
         ...files.flatMap((file) => ["-f", `infra/${file}.yaml`]),
         "--profile",
-        "agent",
-        "--profile",
         "tools",
         "--profile",
         "images",
@@ -85,7 +83,7 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
           APP_HTTPS_PORT: port,
         });
 
-        for (const name of ["control-plane", "runtime", "agent"]) {
+        for (const name of ["control-plane", "runtime"]) {
           expect(services[name]?.environment["APP_DOMAIN"]).toBe(
             installationSettings["APP_DOMAIN"],
           );
@@ -106,6 +104,9 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         control.volumes.find((mount) => mount.target === "/var/lib/widefleet/runtime")?.source,
       ).toBe(runtime.volumes.find((mount) => mount.target === "/runtime-config")?.source);
       expect(control.volumes.some((mount) => mount.target.includes("docker.sock"))).toBe(false);
+      expect(services).not.toHaveProperty("agent");
+      expect(runtime.environment["PLATFORM_AGENT_TOKEN"]).toBe("");
+      expect(runtime.networks).toHaveProperty("edge");
       expect(services).not.toHaveProperty("configure-edge");
     });
 
@@ -120,7 +121,7 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         "fixture-catalog-token",
       );
 
-      for (const name of ["runtime", "agent", "proxy"])
+      for (const name of ["runtime", "proxy"])
         expect(services[name]?.environment).not.toHaveProperty("GITHUB_TOKEN");
     });
 
@@ -171,37 +172,35 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         );
 
         const control = serviceSchema.parse(services["control-plane"]);
-        const agent = serviceSchema.parse(services["agent"]);
+        const runtime = serviceSchema.parse(services["runtime"]);
 
         const configuration = configurationSchema.parse(control.environment);
 
         expect(configuration.PLATFORM_USAGE_REPORTING).toBe(false);
         expect(configuration.PLATFORM_CRASH_REPORTING).toBe(false);
-        expect(agent.environment["PLATFORM_USAGE_REPORTING"]).toBe("false");
-        expect(agent.environment["PLATFORM_CRASH_REPORTING"]).toBe("false");
+        expect(runtime.environment["PLATFORM_USAGE_REPORTING"]).toBe("false");
+        expect(runtime.environment["PLATFORM_CRASH_REPORTING"]).toBe("false");
 
         if (storage === "s3")
-          expect(agent.environment["FLEET_RUNTIME_S3_ENDPOINT"]).toBe(
-            "https://storage.example.test",
-          );
+          expect(runtime.environment["FLEET_S3_ENDPOINT"]).toBe("https://storage.example.test");
         expect(configuration.ARTIFACT_STORAGE_PROVIDER).toBe(storage === "rustfs" ? "s3" : storage);
         expect(Boolean(services["postgres"])).toBe(database === "local");
         expect(Boolean(control.depends_on["postgres"])).toBe(database === "local");
         expect(Boolean(services["storage"])).toBe(storage === "rustfs");
         expect(Boolean(services["initialize"]?.depends_on["storage"])).toBe(storage === "rustfs");
-        expect(agent.environment["PLATFORM_RUNTIME_CONTAINER"]).toBe("app-platform-runtime");
+        expect(runtime.environment["PLATFORM_RUNTIME_CONTAINER"]).toBe("app-platform-runtime");
         expect(configuration.TLS_MODE).toBe(tls);
-        expect(agent.environment["TLS_MODE"] ?? "provided").toBe(tls);
-        expect(agent.environment["APP_DOMAIN"]).toBe(configuration.APP_DOMAIN);
+        expect(runtime.environment["TLS_MODE"] ?? "provided").toBe(tls);
+        expect(runtime.environment["APP_DOMAIN"]).toBe(configuration.APP_DOMAIN);
         expect(services["proxy"]?.volumes.some((mount) => mount.target === "/acme")).toBe(
           tls === "cloudflare",
         );
         expect(control.environment["CF_DNS_API_TOKEN_FILE"]).toBeUndefined();
-        expect(agent.environment["CF_DNS_API_TOKEN_FILE"]).toBeUndefined();
+        expect(runtime.environment["CF_DNS_API_TOKEN_FILE"]).toBeUndefined();
 
         if (storage === "azure" || storage === "gcs")
           expect(
-            Object.keys(agent.environment).filter((key) => key.startsWith("FLEET_S3_")),
+            Object.keys(runtime.environment).filter((key) => key.startsWith("FLEET_S3_")),
           ).toEqual([]);
       },
     );
@@ -245,7 +244,7 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         expect(Object.keys(services[name]?.networks ?? {})).toEqual(["telemetry"]);
       }
 
-      expect(services["agent"]?.networks).not.toHaveProperty("telemetry");
+      expect(services["runtime"]?.networks).not.toHaveProperty("telemetry");
       expect(services["proxy"]?.networks).not.toHaveProperty("telemetry");
     });
 
@@ -262,7 +261,7 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         },
       );
 
-      for (const name of ["initialize", "control-plane", "agent", "runtime"]) {
+      for (const name of ["initialize", "control-plane", "runtime"]) {
         const service = serviceSchema.parse(services[name]);
         expect(service.environment["AZURE_CLIENT_ID"]).toBe(installationSettings.ENTRA_CLIENT_ID);
         expect(service.environment["AZURE_STORAGE_ACCESS_KEY"] ?? undefined).toBeUndefined();
@@ -275,11 +274,11 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         );
       }
 
-      expect(services["agent"]?.volumes.some((mount) => mount.target.includes("docker.sock"))).toBe(
-        false,
-      );
-      expect(services["agent"]?.volumes).toContainEqual(
-        expect.objectContaining({ target: "/runtime-state", read_only: true }),
+      expect(
+        services["runtime"]?.volumes.some((mount) => mount.target.includes("docker.sock")),
+      ).toBe(false);
+      expect(services["runtime"]?.volumes).toContainEqual(
+        expect.objectContaining({ target: "/state" }),
       );
       expect(services["control-plane"]?.volumes).toContainEqual(
         expect.objectContaining({

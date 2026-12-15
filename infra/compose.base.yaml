@@ -53,6 +53,13 @@ services:
     image: ${PLATFORM_RUNTIME_IMAGE:?Load the release images environment file}
     restart: unless-stopped
     environment:
+      PLATFORM_URL: ${PLATFORM_URL}
+      PLATFORM_USAGE_REPORTING: ${PLATFORM_USAGE_REPORTING:-}
+      PLATFORM_CRASH_REPORTING: ${PLATFORM_CRASH_REPORTING:-}
+      PLATFORM_AGENT_TOKEN: ${PLATFORM_AGENT_TOKEN:-}
+      PLATFORM_ROUTING_DIRECTORY: /config/routes
+      PLATFORM_RUNTIME_CONTAINER: app-platform-runtime
+      PLATFORM_APP_RUNTIME_URL: http://127.0.0.1:8080
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
       APP_HTTPS_PORT: ${APP_HTTPS_PORT:-443}
     depends_on:
@@ -60,6 +67,7 @@ services:
     volumes:
       - runtime-config:/runtime-config:ro
       - runtime-state:/state
+      - edge-config:/config
     networks: [management, edge]
     stop_grace_period: 45s
     read_only: true
@@ -104,31 +112,6 @@ services:
       - edge-config:/config:ro
       - ${PLATFORM_DATA_DIRECTORY}/tls:/tls:ro
     networks: [edge]
-
-  agent:
-    image: ${PLATFORM_AGENT_IMAGE:?Load the release images environment file}
-    profiles: [agent]
-    restart: unless-stopped
-    depends_on:
-      runtime: { condition: service_healthy }
-    environment:
-      PLATFORM_URL: ${PLATFORM_URL}
-      PLATFORM_USAGE_REPORTING: ${PLATFORM_USAGE_REPORTING:-}
-      PLATFORM_CRASH_REPORTING: ${PLATFORM_CRASH_REPORTING:-}
-      PLATFORM_AGENT_TOKEN: ${PLATFORM_AGENT_TOKEN:-}
-      PLATFORM_RUNTIME_STATE: /runtime-state
-      PLATFORM_AGENT_STATE: /state
-      PLATFORM_ROUTING_DIRECTORY: /config/routes
-      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
-      APP_HTTPS_PORT: ${APP_HTTPS_PORT:-443}
-      PLATFORM_RUNTIME_CONTAINER: app-platform-runtime
-    volumes:
-      - runtime-state:/runtime-state:ro
-      - ${PLATFORM_DATA_DIRECTORY}/agent:/state
-      - edge-config:/config
-      - runtime-config:/runtime-config:ro
-    networks: [management, edge]
-    stop_grace_period: 45s
 
 networks:
   management:

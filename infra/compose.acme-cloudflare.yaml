@@ -9,7 +9,7 @@ services:
       TLS_MODE: cloudflare
       ACME_ENVIRONMENT: ${ACME_ENVIRONMENT:-production}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
-  agent:
+  runtime:
     environment:
       TLS_MODE: cloudflare
   proxy:

@@ -23,8 +23,6 @@ pub struct StorageOptions {
     pub storage_provider: Provider,
     #[arg(long, env = "FLEET_S3_ENDPOINT")]
     pub fleet_endpoint: Option<String>,
-    #[arg(long, env = "FLEET_RUNTIME_S3_ENDPOINT")]
-    pub runtime_endpoint: Option<String>,
     #[arg(long, env = "FLEET_S3_BUCKET")]
     pub fleet_bucket: Option<String>,
     #[arg(long, env = "FLEET_S3_REGION")]
@@ -66,7 +64,7 @@ pub enum AzureIdentity {
 pub enum FleetStorage {
     S3 {
         endpoint: String,
-        runtime_endpoint: String,
+
         bucket: String,
         region: String,
         access_key: String,
@@ -131,7 +129,6 @@ fn credential_file(local: &Path) -> Result<PathBuf> {
 impl StorageOptions {
     pub fn resolve(&self) -> Result<FleetStorage> {
         let s3_present = self.fleet_endpoint.is_some()
-            || self.runtime_endpoint.is_some()
             || self.fleet_bucket.is_some()
             || self.fleet_region.is_some()
             || self.fleet_access_key.is_some()
@@ -155,10 +152,6 @@ impl StorageOptions {
             Provider::S3 => {
                 let endpoint = required(&self.fleet_endpoint, "FLEET_S3_ENDPOINT")?;
                 Ok(FleetStorage::S3 {
-                    runtime_endpoint: self
-                        .runtime_endpoint
-                        .clone()
-                        .unwrap_or_else(|| endpoint.clone()),
                     endpoint,
                     bucket: name(&self.fleet_bucket, "FLEET_S3_BUCKET")?,
                     region: self
@@ -237,30 +230,6 @@ impl StorageOptions {
 }
 
 impl FleetStorage {
-    pub fn verify_runtime(
-        &self,
-        organization_id: &str,
-        arguments: &[String],
-        environment: &[String],
-    ) -> Result<()> {
-        for expected in self.arguments(organization_id, true).as_chunks::<2>().0 {
-            if !arguments.windows(2).any(|actual| actual == expected) {
-                return Err(invalid(
-                    "The existing app uses different fleet storage; migrate its data and runtime explicitly before changing storage configuration",
-                ));
-            }
-        }
-        if let Self::Azure { account, .. } = self
-            && !environment.contains(&format!("AZURE_STORAGE_ACCOUNT_NAME={account}"))
-        {
-            return Err(invalid(
-                "The existing app uses a different Azure storage account; an explicit storage migration is required",
-            ));
-        }
-
-        Ok(())
-    }
-
     pub fn bucket_url(&self, organization_id: &str) -> String {
         let (scheme, bucket) = match self {
             Self::S3 { bucket, .. } => ("s3", bucket),
@@ -268,24 +237,6 @@ impl FleetStorage {
             Self::Gcs { bucket, .. } => ("gs", bucket),
         };
         format!("{scheme}://{bucket}/organizations/{organization_id}")
-    }
-    pub fn arguments(&self, organization_id: &str, runtime: bool) -> Vec<String> {
-        let mut args = vec!["--bucket".into(), self.bucket_url(organization_id)];
-        if let Self::S3 {
-            endpoint,
-            runtime_endpoint,
-            region,
-            ..
-        } = self
-        {
-            args.extend([
-                "--endpoint".into(),
-                if runtime { runtime_endpoint } else { endpoint }.clone(),
-                "--region".into(),
-                region.clone(),
-            ]);
-        }
-        args
     }
     pub fn environment(&self) -> Vec<(String, String)> {
         let path = |file: &Path| file.to_string_lossy().into_owned();

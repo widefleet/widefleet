@@ -131,7 +131,7 @@ async fn execute(
     job: &Job,
     cancelled: &AtomicBool,
 ) -> Result<Option<Value>> {
-    node.verify(configuration, job).await?;
+    node.verify(job)?;
     recover(node, configuration, job).await?;
     if matches!(job.kind, JobKind::Migrations) {
         return migrations::run(api, node, configuration, job, cancelled)
@@ -261,8 +261,8 @@ async fn execute(
         execution::commit(configuration, job, &prepared).await
     }
     .await;
-    if let Some(stream) = trial {
-        node::finish_trial(stream, activation.is_ok()).await?;
+    if let Some(trial) = trial {
+        trial.finish(activation.is_ok()).await?;
     }
     activation?;
     recover(node, configuration, job).await?;
@@ -341,6 +341,7 @@ async fn leased_execute(
 }
 
 async fn run(
+    node: node::Node,
     mut configuration: Configuration,
     reporting: Option<tokio::sync::mpsc::Sender<platform_core::reporting::Report>>,
 ) -> Result<()> {
@@ -359,7 +360,7 @@ async fn run(
         ))
     })?;
     let api = Api::new(&configuration.url)?;
-    let node = node::Node::new(&configuration.runtime_state)?;
+
     loop {
         let claimed = async {
             json::<Option<Job>>(
@@ -434,13 +435,9 @@ async fn run(
                         Err(_) => tokio::time::sleep(Duration::from_secs(2)).await,
                     }
                 }
-                if configuration.once {
-                    return result.map(|_| ());
-                }
             }
-            Ok(None) if configuration.once => return Ok(()),
             Ok(None) => {}
-            Err(error) if configuration.once => return Err(error),
+
             Err(error) => tracing::warn!(%error, "Could not poll management API"),
         }
         tokio::select! {
@@ -450,7 +447,11 @@ async fn run(
     }
 }
 
-pub async fn agent(configuration: Configuration) -> Result<()> {
+pub async fn agent(
+    configuration: Configuration,
+    organization_id: String,
+    switches: tokio::sync::mpsc::Sender<node::Switch>,
+) -> Result<()> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
@@ -463,7 +464,8 @@ pub async fn agent(configuration: Configuration) -> Result<()> {
         .as_ref()
         .map(|_| platform_core::reporting::PanicCapture::install());
     let sender = reporting.as_ref().map(|(sender, _)| sender.clone());
-    let joined = tokio::spawn(run(configuration, sender)).await;
+    let node = node::Node::new(&configuration.runtime_state, organization_id, switches)?;
+    let joined = tokio::spawn(run(node, configuration, sender)).await;
 
     let result = joined.unwrap_or_else(|_| Err(Error::invalid("Widefleet agent panicked".into())));
     if let Some((sender, task)) = reporting {
