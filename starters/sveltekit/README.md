@@ -88,7 +88,7 @@ A browser grant allows connections and resource loading, including scripts/style
 
 ## Runtime diagnostics
 
-The starter reports unexpected SvelteKit server errors and browser JavaScript errors automatically. Browser reporting includes client navigation errors, global errors and unhandled promise rejections. Reports go to the authenticated `/_widefleet/errors` endpoint and enter celld through structured `console.error` output. Expected HTTP errors below 500 do not produce error reports. Server requests include their HTTP status, so a plain 5xx response is also visible even without a thrown exception.
+The starter reports unexpected SvelteKit server errors and browser JavaScript errors automatically. Browser reporting includes client navigation errors, global errors and unhandled promise rejections. Reports go to the authenticated `/_widefleet/errors` endpoint and reach the runtime logs through structured `console.error` output. Expected HTTP errors below 500 do not produce error reports. Server requests include their HTTP status, so a plain 5xx response is also visible even without a thrown exception.
 
 When catching a technical failure intentionally, report it before returning a fallback:
 

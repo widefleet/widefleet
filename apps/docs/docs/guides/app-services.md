@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
@@ -189,7 +189,7 @@ another user. Company login cookies and tokens stay outside app code.
 
 Connections authorize the calling app to use the API. Services must additionally
 validate arguments and enforce their own per-user permissions. Calls without an
-authenticated HTTP invocation, such as cron, queues and workflows, have no verified
+authenticated HTTP invocation, such as hosted Cron handlers and scheduled Workflows, have no verified
 user; a service receives `caller: null`. Delegation expires after five minutes and
 further service hops do not extend it. Start a new authenticated request for later
 user actions; do not persist delegation proofs in jobs.

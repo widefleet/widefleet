@@ -1,12 +1,12 @@
 ---
 title: Runtime logs
 description: Enable app telemetry and query errors with private source maps.
-lastModified: 2026-11-16
+lastModified: 2026-12-16
 ---
 
 Runtime logs stay in your infrastructure.
 
-Widefleet uses ClickHouse as its telemetry store. The starter captures browser and server errors automatically; app authors and coding agents query the same authorized API through `widefleet logs`. The local `./dev` installation starts ClickHouse and the Collector automatically. For an existing installation, use matching CLI, management and agent builds with telemetry support and enable the versioned configuration below.
+Widefleet uses ClickHouse as its telemetry store. The starter captures browser and server errors automatically; app authors and coding agents query the same authorized API through `widefleet logs`. The local `./dev` installation starts ClickHouse and the Collector automatically. For an existing installation, use matching CLI, management and runtime builds with telemetry support and enable the versioned configuration below.
 
 ```mermaid
 flowchart LR
@@ -35,9 +35,9 @@ The original `infra/compose.yaml` include wrapper remains usable without telemet
 
 Prepare `${PLATFORM_DATA_DIRECTORY}/clickhouse` and `${PLATFORM_DATA_DIRECTORY}/otel-queue`. The Collector runs as container UID/GID 10001; that identity must own `otel-queue`. ClickHouse's entrypoint prepares ownership of its data directory. For rootless Docker, set ownership through a temporary container on the same daemon, as in the storage setup in [operations](/self-hosting/installation). Retain both directories across updates and include them in the installation's stopped, consistent backups.
 
-Using the intended private environment file and matching image manifest, pull and start `clickhouse` and `otel-collector`, then recreate management and the agent. No telemetry port is published. Only management connects to the internal telemetry network; app runtimes send OTLP to the management origin over HTTPS. `infra/telemetry/schema.sql` initializes a new ClickHouse data directory. Existing directories need explicitly applied, versioned schema updates; startup initialization does not migrate an existing schema.
+Using the intended private environment file and matching image manifest, pull and start `clickhouse` and `otel-collector`, then recreate management and the runtime. No telemetry port is published. Only management connects to the internal telemetry network; app runtimes send OTLP to the management origin over HTTPS. `infra/telemetry/schema.sql` initializes a new ClickHouse data directory. Existing directories need explicitly applied, versioned schema updates; startup initialization does not migrate an existing schema.
 
-The next app deployment enables telemetry for that app by including its destination in the app snapshot. This does not recreate the shared container. Rotating `BETTER_AUTH_SECRET` rotates app ingestion credentials and requires redeploying existing apps. Disabling the deployment executor does not revoke telemetry for an already published app.
+The next app deployment enables telemetry for that app by including its destination in the app snapshot. This does not recreate the shared container. Rotating `BETTER_AUTH_SECRET` rotates app ingestion credentials and requires redeploying existing apps. Disabling the registered agent does not revoke telemetry for an already published app.
 
 ## Querying
 
@@ -67,7 +67,7 @@ Log queries return HTTP 503 with code `TELEMETRY_NOT_CONFIGURED` when runtime lo
 
 A tail is a trusted handler receiving console records and exceptions after a Dynamic Worker HTTP request. The loader attaches an app-specific handler, which sends OTLP JSON to management using credentials unavailable to app code. Ingress verifies the credential and that the app still exists and is not deleting; the Collector overwrites the resource app ID from a trusted ingress header before queuing. An application's message cannot choose another app's partition.
 
-Dynamic Worker tails cover HTTP requests. RPC, Cron and Queue console logs and exceptions are outside this capture channel in celld 0.6.1. Native fleet OTLP export is disabled to keep ingestion scoped to individual apps, so native distributed traces are also absent. Operators can inspect container logs for fleet diagnostics.
+Dynamic Worker tails cover HTTP requests. This channel excludes RPC console logs and exceptions. Native fleet OTLP export is disabled to keep ingestion scoped to individual apps, so native distributed traces are also absent. Operators can inspect container logs for fleet diagnostics.
 
 The starter reports unexpected SvelteKit errors, server HTTP 5xx outcomes, browser `error` and `unhandledrejection` events, and explicit `captureError` calls. Browser reporting requires existing app authentication, same-origin requests, bounded payloads, rate limits and duplicate suppression. Browser reports preserve the build ID of the running tab. The loader injects the server deployment ID. The trusted tail adds the executing snapshot’s build and deployment IDs to ordinary console records and unhandled exceptions; structured reports keep their own context. HTTP tails do not provide native trace/span IDs, so ordinary console records cannot inherit request IDs from the starter’s structured request records.
 

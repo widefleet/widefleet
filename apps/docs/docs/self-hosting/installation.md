@@ -1,10 +1,10 @@
 ---
 title: Single-host installation
 description: "Install Widefleet on one Linux server with Docker Compose: first start, company SSO, app access, logs, updates, and whole-installation backup and restore."
-lastModified: 2026-12-04
+lastModified: 2026-12-15
 ---
 
-This guide installs Widefleet **0.7.24** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
+This guide installs Widefleet **0.8.0** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
 
 This page describes local PostgreSQL, RustFS and operator-provided certificates. [External services and automatic HTTPS](/self-hosting/external-services) use the same maintained base configuration with selectable service files.
 
@@ -185,58 +185,67 @@ directory.
 
 ## Pull the release images
 
-Release 0.7.24 provides three public Linux amd64 images on Docker Hub. Pulling them does not require a registry login:
+Release 0.8.0 provides two public Linux amd64 images on Docker Hub. Pulling them does not require a registry login:
 
-| Image                               | Purpose                                                |
-| ----------------------------------- | ------------------------------------------------------ |
-| `docker.io/widefleet/control-plane` | Management UI, API and installation initialization     |
-| `docker.io/widefleet/agent`         | Deployment agent and matching celld publish executable |
-| `docker.io/widefleet/runtime`       | Shared celld runtime, including app sign-in            |
+| Image                               | Purpose                                            |
+| ----------------------------------- | -------------------------------------------------- |
+| `docker.io/widefleet/control-plane` | Management UI, API and installation initialization |
+| `docker.io/widefleet/runtime`       | workerd, app sign-in, builder and deployment jobs  |
 
-All three images and the bundled app runtime use version `0.7.24`. Installation pins container images by digest using the release manifest.
+Both images and the bundled app runtime use version `0.8.0`. Installation pins container images by digest using the release manifest.
 
-Open [release v0.7.24](https://github.com/widefleet/widefleet/releases/tag/v0.7.24) and download `widefleet-images-0.7.24.env` and `widefleet-images-0.7.24.env.sha256` into the repository root. Select the matching configuration and verify the manifest:
+Open [release v0.8.0](https://github.com/widefleet/widefleet/releases/tag/v0.8.0) and download `widefleet-images-0.8.0.env` and `widefleet-images-0.8.0.env.sha256` into the repository root. Select the matching configuration and verify the manifest:
 
 ```sh
-git checkout v0.7.24
-sha256sum --check widefleet-images-0.7.24.env.sha256
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent pull
+git checkout v0.8.0
+sha256sum --check widefleet-images-0.8.0.env.sha256
+docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml pull
 ```
 
-Keep the image manifest with the private deployment environment and supply both files to Compose. The pull includes the three Widefleet images and the PostgreSQL, RustFS and Traefik dependencies. Compose starts the `runtime` service directly; app sign-in runs inside it.
+Keep the image manifest with the private deployment environment and supply both files to Compose. The pull includes the two Widefleet images and the PostgreSQL, RustFS and Traefik dependencies. Compose starts the `runtime` service directly; app sign-in runs inside it.
 
 ## Start services
 
-Create the data directory and its `objects`, `agent`, `postgres` and `tls` subdirectories. Authentication keys, edge configuration, runtime configuration and runtime state use named Docker volumes. Automatic HTTPS adds an `acme` volume. RustFS runs as container UID/GID `10001`; grant that identity ownership of `objects`. With rootless Docker, do this through a temporary container in the same Docker context rather than guessing the host's mapped UID:
+Create the data directory and its `objects`, `postgres` and `tls` subdirectories. Authentication keys, edge configuration, runtime configuration and runtime state use named Docker volumes. Automatic HTTPS adds an `acme` volume. RustFS runs as container UID/GID `10001`; grant that identity ownership of `objects`. With rootless Docker, do this through a temporary container in the same Docker context rather than guessing the host's mapped UID:
 
 ```sh
 docker run --rm --user 0 \
   -v /absolute/data/path/objects:/data \
   debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 \
   chown 10001:10001 /data
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml ps --all
+docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
+docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml ps --all
 ```
 
 Compose starts PostgreSQL and storage, then runs the one-time `initialize` service to prepare storage, the database schema, keys and edge/runtime configuration. The runtime starts after initialization succeeds; management waits for the runtime health check. Expect `initialize` to exit successfully and `runtime` and `control-plane` to become healthy. If startup fails, inspect `docker compose ... logs initialize runtime control-plane`. Open `PLATFORM_URL` and complete [first setup](#infrastructure-and-first-start). Infrastructure changes such as domains or TLS mode require recreating the affected services through Compose.
 
-Sign in to management, register an agent, and copy its one-time token into `PLATFORM_AGENT_TOKEN`. Start it with:
+Sign in to management, register an agent, and set `PLATFORM_AGENT_TOKEN` in your private deployment environment file to the one-time token. Recreate the runtime so it can claim deployment jobs.
 
 ```sh
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent up -d agent
+docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d --no-deps runtime
 ```
 
-Apps belong to the installation organization. Agent registration authorizes an executor for that organization while preserving app and storage identities. Use the same Docker host, node-state directory, routing directory and storage configuration when replacing an executor. A replacement can claim pending or expired jobs without changing apps. The installer manages one runtime node.
+Apps belong to the installation organization. Agent registration authorizes the runtime to claim jobs for that organization. Use the same Docker host, node-state directory, routing directory and storage configuration when replacing the runtime container. A replacement can claim pending or expired jobs without changing apps. The installer manages one runtime node.
 
-Only ports 80 and 443 are published. PostgreSQL, object storage and runtime operator APIs have no host ports. The agent's Docker socket grants host-level control and is available only to the agent. Apps run in separate V8 isolates with app-scoped resource bindings inside the shared runtime container. Compose connects it to the private management and edge networks.
+Only ports 80 and 443 are published. PostgreSQL, object storage and runtime operator APIs have no host ports. The runtime processes deployment jobs without a Docker socket. Apps run in separate V8 isolates with app-scoped resource bindings inside the shared runtime container. Compose connects it to the private management and edge networks.
 
-The reference installation is designed for trusted company app creators. Its installation-wide storage credentials are passed to celld, not to app Worker bindings. The runtime has a read-only root filesystem and a persistent writable node-state directory. No additional platform CPU, memory or request-concurrency limits are imposed.
+The reference installation is designed for trusted company app creators. Its installation-wide storage credentials are available to workerd and remain outside app Worker bindings. The runtime has a read-only root filesystem and a persistent writable node-state directory. No additional platform CPU, memory or request-concurrency limits are imposed.
 
 ## Versions and updates
 
-Use matching 0.7.24 control-plane, agent, CLI and app runtime releases. The native runtime is celld 0.6.3-widefleet.2. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
+Use matching 0.8.0 control-plane, CLI and runtime releases. Updating or rolling back the runtime briefly interrupts app requests on a single host. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
 
-Check the selected and active versions with `widefleet runtime status`. Use the [runtime commands](/reference/runtime#versions-and-updates) to update or roll back with an administrator login. Updating container images and activating a runtime remain separate actions.
+Before upgrading, let active jobs finish and take a [consistent backup](#whole-installation-backup-and-restore). Check the release notes for migration steps.
+
+If the previous release ran a separate `agent` service, remove that container **before switching checkouts**. Otherwise it can keep claiming jobs with the same token as the new runtime. Use the old release's Compose files, project name, image manifest and private environment. For example, with the default 0.7.24 installation, run the following command.
+
+```sh
+docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent rm -sf agent
+```
+
+Keep `PLATFORM_AGENT_TOKEN` for the runtime. The new release no longer needs `DOCKER_SOCKET_FILE` or the agent's state directory. Keep the old state with your backup. For celld installations, stop the old runtime and complete the offline migration in the release notes before starting workerd.
+
+Use the matching checkout and verified image manifest, then repeat the Compose startup command with your existing private environment and storage. Check the running version with `widefleet runtime status`. To roll back, repeat this procedure with the previous compatible checkout and manifest. See [runtime versions](/reference/runtime#versions-and-updates).
 
 Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved.
 
@@ -268,23 +277,23 @@ App access rules are separate from management permissions. Configure them on the
 
 ## Logs and recovery
 
-`docker compose ... logs agent` reports job progress. The management UI and `widefleet events` show persisted deployment events. `docker compose ... logs runtime` shows the shared runtime. Keep logs private; user code may log application data.
+`docker compose ... logs runtime` shows app runtime logs and deployment job progress. The management UI and `widefleet events` show persisted deployment events. Keep logs private; user code may log application data.
 
 With [ClickHouse telemetry](/self-hosting/runtime-logs) enabled, `widefleet logs --level error --since 1h --json` queries server and browser failures with private source-map resolution. `widefleet logs --follow` follows incoming telemetry. These commands use current app permissions; ordinary app users do not receive diagnostic access automatically.
 
-App requests and ordinary runtime restarts use persisted routes, runtime artifacts and runtime storage independently of management and the executor. Rejected activation restores the serving deployment. An interrupted activation is recovered by the next executor before new work; allow that recovery before deliberately restarting a node with an unfinished update. See [activation and recovery](/reference/runtime#activation-and-recovery).
+App requests and ordinary runtime restarts use persisted routes, app snapshots and runtime storage independently of management. See [activation and recovery](/reference/runtime#activation-and-recovery).
 
 ## Whole-installation backup and restore
 
 Use an operator-managed, encrypted backup outside this host. Back up a **stopped, consistent installation**, not selected D1 object prefixes. Capture the environment/secrets, pinned image digests, repository revision, PostgreSQL directory, complete object-store directory, runtime state directories, proxy routes and TLS material together.
 
 1. Stop incoming traffic at the proxy, stop new deploy submissions and wait for active deployment jobs to finish. Record the organization ID, active runtime version and deployed app versions.
-2. Stop the agent and control plane. Stop the `runtime` service gracefully, allowing its configured 45-second shutdown period. If enabled, stop the OpenTelemetry Collector and ClickHouse; then stop PostgreSQL and RustFS.
+2. Stop the control plane. Stop the `runtime` service gracefully, allowing its configured 45-second shutdown period. If enabled, stop the OpenTelemetry Collector and ClickHouse; then stop PostgreSQL and RustFS.
 3. Archive the complete `PLATFORM_DATA_DIRECTORY` and the `platform-state`, `edge-config`, `runtime-config`, `runtime-state` and optional `acme` volumes, preserving ownership and permissions. Include the Compose project name and overrides, private environment, image manifest and any externally supplied encryption keyring or infrastructure secrets. The database and its keyring must be restored together. With external object storage, back up the complete bucket too; it holds the runtime's keyring for app secrets. Do not run `docker compose down --volumes`.
-4. Copy the encrypted archive off-host. Start the control plane through Compose, which starts its storage, initialization and runtime dependencies. Start any telemetry services and the agent, then the proxy. Verify an existing database record and its associated file.
+4. Copy the encrypted archive off-host. Start the control plane through Compose, which starts its storage, initialization and runtime dependencies. Start any telemetry services, then the proxy. Verify an existing database record and its associated file.
 
 To restore on the existing host, stop the same services, restore the complete matching snapshot and environment, and restart with the recorded source and image versions. Do not mix database, object-store or runtime-state snapshots. Do not copy live PostgreSQL data files.
 
-On a replacement host, restore the same absolute data path, Compose project name, named volumes and ownership before starting services. Restore the saved agent credential in the private environment. Start management and its dependencies, then telemetry and the agent. Restrict proxy access to the restore operator while checking sign-in, `widefleet runtime status`, an existing app, a database record and the corresponding private file. The restored runtime state and routes retain the installed deployments. Enable general access after these checks pass. Never run the old and restored runtime against the same storage simultaneously.
+On a replacement host, restore the same absolute data path, Compose project name, named volumes and ownership before starting services. Restore the saved agent credential in the private environment. Start management and its dependencies, then telemetry. Restrict proxy access to the restore operator while checking sign-in, `widefleet runtime status`, an existing app, a database record and the corresponding private file. The restored runtime state and routes retain the installed deployments. Enable general access after these checks pass. Never run the old and restored runtime against the same storage simultaneously.
 
 Before relying on the backup, complete a restore drill using the installation's actual storage and backup target.

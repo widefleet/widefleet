@@ -3,7 +3,7 @@ title: Self-hosting
 description: Requirements and installation guidance for operating Widefleet on your own infrastructure.
 sidebar:
   label: Overview
-lastModified: 2026-11-16
+lastModified: 2026-12-15
 ---
 
 Run the Widefleet platform in your own environment. Your team builds and deploys
@@ -15,7 +15,7 @@ For a first look without company SSO or DNS configuration, use the
 
 ## Requirements
 
-- A Linux x86-64 host with Docker Engine 29.8.1 and Docker Compose 2.20.0 or newer.
+- A Linux x86-64 host with Docker Engine 29.8.1 and Docker Compose 2.20.0 or newer, or a [Kubernetes cluster](/self-hosting/kubernetes).
 - A management hostname and a separate app domain with DNS and HTTPS configured.
 - PostgreSQL and object storage, either on the host or supplied by external services.
 - Microsoft Entra or another supported OpenID Connect provider for company sign-in.
@@ -26,9 +26,12 @@ operator host does not need a local Node.js, pnpm or Rust installation.
 
 ## Install the platform
 
-Follow the [single-host installation guide](/self-hosting/installation)
-for the maintained Compose configuration and commands. Run its commands from a
-checkout of the matching release. It covers:
+Use [Docker Compose](/self-hosting/installation) to try Widefleet on one host or run
+a small installation that can tolerate interruptions during runtime updates.
+Choose [Kubernetes](/self-hosting/kubernetes) to spread app traffic across nodes
+and roll out runtime updates one pod at a time. Both use a single control plane.
+
+Run the Compose commands from a checkout of the matching release. The guide covers
 
 1. Configuring domains, database and storage credentials, persistent data and TLS.
 2. Starting the platform and creating the first administrator.
@@ -56,4 +59,4 @@ for authentication options and provider-specific configuration.
 - [Versions and updates](/self-hosting/installation#versions-and-updates): select matching platform components and manage runtime versions.
 - [Backup and restore](/self-hosting/installation#whole-installation-backup-and-restore): preserve and recover the coordinated installation state.
 - [Runtime logs](/self-hosting/runtime-logs): enable telemetry and investigate app failures.
-- [Runtime updates](/reference/runtime#versions-and-updates): select, verify and roll back runtime packages.
+- [Runtime updates](/reference/runtime#versions-and-updates): verify and roll back runtime images.
