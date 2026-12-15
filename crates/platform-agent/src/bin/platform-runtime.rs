@@ -10,6 +10,8 @@ use tokio::{
     signal::unix::{SignalKind, signal},
 };
 
+#[path = "platform-runtime/management.rs"]
+mod management;
 #[path = "platform-runtime/migrate.rs"]
 mod migrate;
 
@@ -50,6 +52,13 @@ struct Options {
     /// Private address peers use when the bind address is not directly reachable.
     #[arg(long, env = "PLATFORM_CLUSTER_ADVERTISE")]
     cluster_advertise: Option<std::net::SocketAddr>,
+    /// Private control plane service reachable from the executor.
+    #[arg(
+        long,
+        env = "PLATFORM_CONTROL_PLANE_URL",
+        conflicts_with = "deployment"
+    )]
+    control_plane_url: Option<String>,
     /// Immutable deployment selected by the orchestrator. Empty loads the last committed release.
     #[arg(long, env = "PLATFORM_DEPLOYMENT")]
     deployment: Option<String>,
@@ -61,7 +70,7 @@ struct Options {
     storage: StorageOptions,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Installation {
     organization_id: String,
@@ -295,6 +304,11 @@ async fn main() -> Result<()> {
         }
         Ok(child)
     };
+    let control = options
+        .control_plane_url
+        .as_deref()
+        .map(platform_core::http::Api::internal)
+        .transpose()?;
     let agent = async {
         if embedded {
             let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
@@ -302,13 +316,26 @@ async fn main() -> Result<()> {
             config.runtime_state = options.state.clone();
             config.state = options.state.join("agent");
             config.storage = options.storage.clone();
-            platform_agent::agent(config, installation.organization_id.clone(), switches).await
+            platform_agent::agent(
+                config,
+                installation.organization_id.clone(),
+                switches,
+                control.clone(),
+            )
+            .await
         } else {
             std::future::pending().await
         }
     };
     tokio::pin!(agent);
     let mut child = start(&deployment).await?;
+    if let Some(api) = &control {
+        tokio::spawn(management::run(
+            api.clone(),
+            installation.clone(),
+            options.listen,
+        ));
+    }
     let current = format!("{prefix}/{}", workerd::CURRENT);
     let load = async || -> Result<workerd::Deployment> {
         let bytes = read(store.as_ref(), current.clone())

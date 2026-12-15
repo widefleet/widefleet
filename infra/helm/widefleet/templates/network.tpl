@@ -12,7 +12,7 @@ spec:
         - podSelector:
             matchLabels: {app: {{ .Release.Name }}-control}
       ports: [{port: 8080}]
-{{- range $component, $port := dict "control" 3000 "runtime" 8082 }}
+{{- range $component, $port := dict "control" 3000 "runtime" 8082 "executor" 0 }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -23,12 +23,16 @@ spec:
     matchLabels: {app: {{ $.Release.Name }}-{{ $component }}}
   policyTypes: [Ingress]
   ingress:
+    {{- if $port }}
     - ports: [{port: {{ $port }}}]
+    {{- end }}
+    {{- if ne $component "control" }}
     - from:
         - podSelector:
             matchExpressions:
               - key: app
                 operator: In
-                values: [{{ $.Release.Name }}-control, {{ $.Release.Name }}-runtime]
+                values: [{{ $.Release.Name }}-executor, {{ $.Release.Name }}-runtime]
       ports: [{port: 8081}]
+    {{- end }}
 {{- end }}

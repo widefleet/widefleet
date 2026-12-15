@@ -1,3 +1,4 @@
+import { executor } from "./runtime-management-node.ts";
 import { createProductAnalytics } from "./analytics.ts";
 import { createRuntimeExtension } from "#runtime-extension";
 import type { RuntimeExtension, RuntimeExtensionContext } from "./runtime-extension.ts";
@@ -124,11 +125,16 @@ export const initializeRuntime = async (
         );
       }
     } else {
-      // Publication failures remain visible in settings and can be retried there.
-      // Keep the control plane available so an operator can perform that recovery.
-      await settings.republish().catch((cause: unknown) => {
-        console.error("App sign-in configuration could not be republished", cause);
-      });
+      // A returning executor needs the current settings. Do not hold a settings
+      // transaction or block control-plane startup while it is offline.
+      const republish = async () => {
+        await settings.republish().catch((cause: unknown) => {
+          console.error("App sign-in configuration could not be republished", cause);
+        });
+      };
+
+      if (executor) void executor.ready.then(republish);
+      else await republish();
     }
 
     await registerCli(database.db, configuration, keys.encryption);

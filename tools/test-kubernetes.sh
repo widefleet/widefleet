@@ -49,6 +49,7 @@ ingress:
   tlsSecret: example-tls
 controlPlane:
   env:
+    LOGIN_CODE_DELIVERY: console
     PLATFORM_USAGE_REPORTING: "false"
     PLATFORM_CRASH_REPORTING: "false"
 EOF
@@ -79,36 +80,43 @@ JS
 forward_control() {
   if [[ -n ${forward_pid:-} ]]; then kill "$forward_pid" 2>/dev/null || true; fi
   : >"$scratch/ports"
-  kubectl -n "$namespace" port-forward deploy/wf-control :3000 :8080 >"$scratch/ports" &
+  kubectl -n "$namespace" port-forward deploy/wf-control :3000 >"$scratch/ports" &
   forward_pid=$!
   for _ in {1..100}; do
-    if grep -q '127.0.0.1:.* -> 8080' "$scratch/ports"; then break; fi
+    if grep -q '127.0.0.1:.* -> 3000' "$scratch/ports"; then break; fi
     sleep 0.1
   done
   api=$(sed -n 's|^Forwarding from 127.0.0.1:\([0-9]*\) -> 3000$|http://127.0.0.1:\1/api/v1|p' "$scratch/ports")
-  auth=$(sed -n 's|^Forwarding from 127.0.0.1:\([0-9]*\) -> 8080$|http://127.0.0.1:\1|p' "$scratch/ports")
-  test -n "$api" && test -n "$auth"
+  test -n "$api"
 }
 request() {
   curl -fsS -H 'Host: platform.example.test' -H 'Origin: https://platform.example.test' \
     -H 'X-Forwarded-Proto: https' -H "Authorization: Bearer $token" "$@"
 }
 forward_control
+request "$api/settings" | jq -e '.activation.state == "active"'
 agent=$(request --json '{"name":"kind"}' "$api/agents" | jq -er .token)
 cluster_command create secret generic agent --from-literal=PLATFORM_AGENT_TOKEN="$agent"
 install_chart --set agentSecret=agent
+# Keep the original port-forward. Registering and losing the executor must
+# leave the same control pod serving authenticated management requests.
+cluster_command scale deploy/wf-executor --replicas=0
+cluster_command wait --for=delete pod -l app=wf-executor --timeout=90s
+request --max-time 5 "$api/me" >/dev/null
+cluster_command rollout restart deploy/wf-control
+cluster_command rollout status deploy/wf-control --timeout=90s
 forward_control
-node --input-type=module -e '
-  import {runtimeIdentity} from "./apps/control-plane/tests/runtime-identity.ts";
-  console.log(JSON.stringify(await runtimeIdentity()));
-' >"$scratch/identity"
-cookie=$(jq -er .cookie "$scratch/identity")
-jq .configuration "$scratch/identity" | curl -fsS -X PUT -H "Authorization: Bearer $key" \
-  --json @- "$auth/.well-known/widefleet/auth/organizations/widefleet/configuration"
-
+request --max-time 5 "$api/me" >/dev/null
+cluster_command scale deploy/wf-executor --replicas=1
+cluster_command rollout status deploy/wf-executor --timeout=120s
+request "$api/settings" | jq -e '.activation.state == "active"'
 app=$(request --json '{"slug":"notes","displayName":"Notes"}' "$api/apps" | jq -er .id)
 session=$(request --json '{"manifest":{}}' "$api/apps/$app/assets-upload-session" | jq -er .id)
 cat >"$scratch/worker.js" <<'JS'
+import { WorkerEntrypoint } from "cloudflare:workers";
+export class UserConnection extends WorkerEntrypoint {
+  status() { return {setup: "ready", connection: "disconnected", account: null}; }
+}
 export default {
   async fetch(request, env) {
     if (request.method === "POST") {
@@ -125,7 +133,7 @@ export default {
 };
 JS
 cat >"$scratch/metadata" <<EOF
-{"main_module":"worker.js","compatibility_date":"2026-10-01","compatibility_flags":[],
+{"main_module":"worker.js","entrypoints":["UserConnection"],"compatibility_date":"2026-10-01","compatibility_flags":[],
  "assets":{"upload_session":"$session","binding":"ASSETS"},
  "bindings":[{"type":"d1","name":"DB","database_name":"notes"},
              {"type":"kv_namespace","name":"KV","id":"notes"},
@@ -140,6 +148,19 @@ for _ in {1..90}; do
   sleep 1
 done
 test "$active" = "$deployment"
+
+# The synthetic owner needs a verified address to use personal connectors.
+cluster_command exec deploy/pg -- psql -U postgres -c \
+  "UPDATE \"user\" SET email_verified = true WHERE email = 'owner@example.test'"
+request "$api/user-connections" | jq -e '.[0].status.connection == "disconnected"'
+
+node --input-type=module -e '
+  import {runtimeIdentity} from "./apps/control-plane/tests/runtime-identity.ts";
+  console.log(JSON.stringify(await runtimeIdentity()));
+' >"$scratch/identity"
+cookie=$(jq -er .cookie "$scratch/identity")
+jq .configuration "$scratch/identity" | cluster_command exec -i deploy/wf-executor -- \
+  curl -fsS -X PUT -H "Authorization: Bearer $key" --json @- "http://127.0.0.1:8080/.well-known/widefleet/auth/organizations/widefleet/configuration"
 
 # Probe every replica independently, including the replacement after a hard loss.
 probe() {
@@ -172,7 +193,7 @@ preview=$(request --json "$(jq -nc --arg parent "$app" '{parentId:$parent,slug:"
 test "$(jq -r .hostname <<<"$preview")" = review-notes.apps.example.test
 
 # Exercise an actual loader change and rollback rather than just a Pod restart.
-cluster_command exec deploy/wf-control -c executor -- cat /opt/widefleet-runtime/release.json >"$scratch/release.json"
+cluster_command exec deploy/wf-executor -c executor -- cat /opt/widefleet-runtime/release.json >"$scratch/release.json"
 original=$(jq -er .version "$scratch/release.json")
 node --input-type=module - "$scratch/release.json" >"$scratch/next.json" <<'JS'
 import {readFileSync} from "node:fs";

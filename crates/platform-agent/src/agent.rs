@@ -341,6 +341,7 @@ async fn leased_execute(
 }
 
 async fn run(
+    control: Option<Api>,
     node: node::Node,
     mut configuration: Configuration,
     reporting: Option<tokio::sync::mpsc::Sender<platform_core::reporting::Report>>,
@@ -359,7 +360,10 @@ async fn run(
             "Another agent is using this state directory: {error}"
         ))
     })?;
-    let api = Api::new(&configuration.url)?;
+    let api = match control {
+        Some(api) => api,
+        None => Api::new(&configuration.url)?,
+    };
 
     loop {
         let claimed = async {
@@ -451,6 +455,7 @@ pub async fn agent(
     configuration: Configuration,
     organization_id: String,
     switches: tokio::sync::mpsc::Sender<node::Switch>,
+    control: Option<Api>,
 ) -> Result<()> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -465,7 +470,7 @@ pub async fn agent(
         .map(|_| platform_core::reporting::PanicCapture::install());
     let sender = reporting.as_ref().map(|(sender, _)| sender.clone());
     let node = node::Node::new(&configuration.runtime_state, organization_id, switches)?;
-    let joined = tokio::spawn(run(node, configuration, sender)).await;
+    let joined = tokio::spawn(run(control, node, configuration, sender)).await;
 
     let result = joined.unwrap_or_else(|_| Err(Error::invalid("Widefleet agent panicked".into())));
     if let Some((sender, task)) = reporting {

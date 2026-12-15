@@ -1,7 +1,26 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import type { Configuration } from "./config.ts";
+import { readConfiguration, type Configuration } from "./config.ts";
+import { createExecutorChannel } from "./executor-channel.ts";
+
+const controlKey = async (configuration: Configuration) =>
+  z
+    .string()
+    .min(32)
+    .parse(
+      (
+        await readFile(join(configuration.PLATFORM_RUNTIME_DIRECTORY, "control-token"), "utf8")
+      ).trim(),
+    );
+
+export let executor: ReturnType<typeof createExecutorChannel> | undefined;
+
+// Standalone installation tools and local development can target an explicit runtime.
+export const openExecutorChannel = async () => {
+  if (!process.env["PLATFORM_APP_RUNTIME_URL"])
+    executor = createExecutorChannel(await controlKey(readConfiguration()));
+};
 
 export const runtimeManagementRequest = async (
   configuration: Configuration,
@@ -10,14 +29,8 @@ export const runtimeManagementRequest = async (
   body?: string | null,
   signal?: AbortSignal,
 ) => {
-  const key = z
-    .string()
-    .min(32)
-    .parse(
-      (
-        await readFile(join(configuration.PLATFORM_RUNTIME_DIRECTORY, "control-token"), "utf8")
-      ).trim(),
-    );
+  if (executor) return executor.dispatch(path, method, body, signal);
+  const key = await controlKey(configuration);
 
   const options: RequestInit = {
     method,

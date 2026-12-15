@@ -31,8 +31,6 @@ env:
     value: https://{{ required "Set platformHost" .Values.platformHost }}
   - name: APP_DOMAIN
     value: {{ required "Set appDomain" .Values.appDomain | quote }}
-  - name: PLATFORM_APP_RUNTIME_URL
-    value: http://127.0.0.1:8080
   - name: PLATFORM_APP_BUILDER_URL
     value: http://{{ .Release.Name }}-builder:8080
   - name: S3_BUCKET
@@ -81,23 +79,22 @@ env:
       fieldRef:
         fieldPath: "metadata.annotations['widefleet.com/deployment']"
   - {name: PLATFORM_PUBLIC_LISTEN, value: "0.0.0.0:8082"}
-  {{- else if .root.Values.agentSecret }}
+  {{- else }}
+  - {name: PLATFORM_CONTROL_PLANE_URL, value: "http://{{ .root.Release.Name }}-control:3000"}
+  {{- if .root.Values.agentSecret }}
   - {name: PLATFORM_KUBERNETES_DEPLOYMENT, value: "{{ .root.Release.Name }}-runtime"}
   - name: PLATFORM_AGENT_TOKEN
     valueFrom:
       secretKeyRef: {name: {{ .root.Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
-  - {name: PLATFORM_URL, value: "http://127.0.0.1:3000"}
-  - {name: PLATFORM_RUNTIME_PLATFORM_URL, value: "https://{{ .root.Values.platformHost }}"}
+  - {name: PLATFORM_URL, value: "https://{{ .root.Values.platformHost }}"}
   - {name: PLATFORM_APP_RUNTIME_URL, value: "http://127.0.0.1:8080"}
   - {name: PLATFORM_EXTERNAL_ROUTING, value: "true"}
+  {{- end }}
   {{- end }}
 volumeMounts:
   - {name: config, mountPath: /runtime-config, readOnly: true}
   - {name: state, mountPath: /state}
   - {name: tmp, mountPath: /tmp}
-  {{- if and (not .serving) .root.Values.agentSecret }}
-  - {name: executor-api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
-  {{- end }}
 startupProbe:
   httpGet: {port: 8081, path: /ready}
   periodSeconds: 2
@@ -108,13 +105,17 @@ readinessProbe:
   failureThreshold: 1
 {{- end -}}
 
-{{- define "widefleet.volumes" -}}
+{{- define "widefleet.config" -}}
 - name: config
   secret:
     secretName: {{ .Values.runtimeSecret }}
     items:
       - {key: installation.json, path: installation.json}
       - {key: control-token, path: control-token}
+{{- end -}}
+
+{{- define "widefleet.volumes" -}}
+{{ include "widefleet.config" . }}
 - {name: state, emptyDir: {}}
 - {name: tmp, emptyDir: {}}
 {{- end -}}
