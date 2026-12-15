@@ -264,8 +264,8 @@ async fn execute(
     if let Some(trial) = trial {
         trial.finish(activation.is_ok()).await?;
     }
-    activation?;
     recover(node, configuration, job).await?;
+    activation?;
     if matches!(job.kind, JobKind::Delete) {
         execution::remove(configuration, job).await?;
     }

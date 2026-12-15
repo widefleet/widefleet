@@ -10,10 +10,7 @@ spec:
     - {name: http, port: {{ $port }}, targetPort: {{ $port }}}
 {{- end }}
 {{- if .Values.ingress.enabled }}
-{{- $hosts := list (printf "*.%s" .Values.appDomain) }}
-{{- range .Values.ingress.previewParents }}
-{{- $hosts = append $hosts (printf "*.%s.%s" . $.Values.appDomain) }}
-{{- end }}
+{{- $wildcard := printf "*.%s" .Values.appDomain }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -24,7 +21,7 @@ spec:
   ingressClassName: {{ . | quote }}
   {{- end }}
   tls:
-    - hosts: {{ prepend $hosts .Values.platformHost | toJson }}
+    - hosts: {{ list .Values.platformHost $wildcard | toJson }}
       secretName: {{ required "Set ingress.tlsSecret" .Values.ingress.tlsSecret }}
   rules:
     - host: {{ .Values.platformHost | quote }}
@@ -34,13 +31,11 @@ spec:
             pathType: Prefix
             backend:
               service: {name: {{ .Release.Name }}-control, port: {number: 3000}}
-    {{- range $hosts }}
-    - host: {{ . | quote }}
+    - host: {{ $wildcard | quote }}
       http:
         paths:
           - path: /
             pathType: Prefix
             backend:
-              service: {name: {{ $.Release.Name }}-runtime, port: {number: 8082}}
-    {{- end }}
+              service: {name: {{ .Release.Name }}-runtime, port: {number: 8082}}
 {{- end }}

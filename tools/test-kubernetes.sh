@@ -27,6 +27,7 @@ cluster_command create deployment storage --image=rustfs/rustfs:1.0.1 --dry-run=
   kubectl set env --local -f - RUSTFS_ACCESS_KEY=local-tests RUSTFS_SECRET_KEY=local-tests-only \
     RUSTFS_ADDRESS=:9000 RUSTFS_CONSOLE_ENABLE=false -o yaml | kubectl apply -f -
 cluster_command expose deployment storage --port=9000
+cluster_command rollout status deploy/storage --timeout=90s
 cluster_command create secret generic widefleet-credentials \
   --from-literal=DATABASE_URL=postgres://postgres:pg-local@pg/postgres \
   --from-literal=S3_ACCESS_KEY_ID=local-tests --from-literal=S3_SECRET_ACCESS_KEY=local-tests-only
@@ -165,8 +166,58 @@ mapfile -t pods < <(replicas)
 writer=${pods[0]}
 probe "$writer" POST
 verify 2
-cluster_command scale deploy/wf-runtime --replicas=5
-verify 5
+
+# A preview must fit the existing TLS wildcard without changing the Ingress.
+preview=$(request --json "$(jq -nc --arg parent "$app" '{parentId:$parent,slug:"notes-review",displayName:"Review",previewName:"review"}')" "$api/apps")
+test "$(jq -r .hostname <<<"$preview")" = review-notes.apps.example.test
+
+# Exercise an actual loader change and rollback rather than just a Pod restart.
+cluster_command exec deploy/wf-control -c executor -- cat /opt/widefleet-runtime/release.json >"$scratch/release.json"
+original=$(jq -er .version "$scratch/release.json")
+node --input-type=module - "$scratch/release.json" >"$scratch/next.json" <<'JS'
+import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+const release = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const version = "99.0.1";
+for (const module of release.modules) {
+  module.source = module.source.replaceAll(
+    "runtimeVersion: " + JSON.stringify(release.version),
+    "runtimeVersion: " + JSON.stringify(version),
+  );
+  module.sha256 = createHash("sha256").update(module.source).digest("hex");
+}
+console.log(JSON.stringify({...release, version}));
+JS
+verify_version() {
+  local status
+  for _ in {1..180}; do
+    status=$(request "$api/runtime")
+    case $(jq -r .state <<<"$status") in
+      succeeded) break ;;
+      failed) jq -r .message <<<"$status" >&2; return 1 ;;
+    esac
+    sleep 2
+  done
+  jq -e --arg version "$1" '.state == "succeeded" and .activeVersion == $version' <<<"$status"
+  verify "$2"
+  for pod in "${pods[@]}"; do
+    cluster_command exec "$pod" -- curl -fsS -H "Authorization: Bearer $key" \
+      http://127.0.0.1:8080/.well-known/widefleet/runtime | jq -e --arg version "$1" '.runtimeVersion == $version'
+  done
+}
+request -X PUT --json "@$scratch/next.json" "$api/runtime" >/dev/null
+verify_version 99.0.1 2
+# Helm must preserve the executor's revision when scaling the serving Deployment.
+revision() {
+  cluster_command get deploy/wf-runtime -o json | jq -er '.spec.template.metadata.annotations["widefleet.com/deployment"]'
+}
+pinned=$(revision)
+install_chart --set agentSecret=agent --set runtimeReplicas=5
+test "$(revision)" = "$pinned"
+verify_version 99.0.1 5
+request --json "$(jq -nc --arg version "$original" '{version:$version}')" "$api/runtime/rollback" >/dev/null
+verify_version "$original" 5
+writer=${pods[0]}
 test "$(cluster_command get pods -l app=wf-runtime -o json | jq '[.items[].spec.nodeName] | unique | length')" -gt 1
 cluster_command delete pod "$writer" --force --grace-period=0
 verify 5

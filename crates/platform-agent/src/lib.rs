@@ -4,6 +4,7 @@ mod access;
 mod artifact;
 mod config;
 mod execution;
+mod kubernetes;
 mod migrations;
 mod node;
 mod reporting;

@@ -624,7 +624,11 @@ pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<
             .await?;
         }
     } else if let Some(previous) = pending.previous {
-        put(&store, &primary, serde_json::to_vec(&previous)?).await?;
+        let bytes = serde_json::to_vec(&previous)?;
+        if let Some(name) = &configuration.kubernetes_deployment {
+            rollout(&store, job, name, bytes.clone()).await?;
+        }
+        put(&store, &primary, bytes).await?;
     }
     Ok(Some(Recovery { reload, schedule }))
 }
@@ -682,11 +686,45 @@ pub async fn migration_database(
     ))
 }
 
+async fn rollout(
+    store: &Arc<dyn ObjectStore>,
+    job: &Job,
+    name: &str,
+    bytes: Vec<u8>,
+) -> Result<()> {
+    let digest = sha256(&bytes);
+    put(
+        store,
+        &format!("{}/workerd/deployments/{digest}", prefix(job)),
+        bytes,
+    )
+    .await?;
+    crate::kubernetes::rollout(name, &digest).await
+}
+
 pub async fn commit(configuration: &Configuration, job: &Job, prepared: &Prepared) -> Result<()> {
     let store = configuration.storage.resolve()?.object_store()?;
+    let journal = format!("{}/pending.json", prefix(job));
+    if let (Some(name), Some(change)) = (
+        &configuration.kubernetes_deployment,
+        &prepared.runtime_change,
+    ) {
+        let previous = read(&store, &format!("{}/{}", prefix(job), workerd::CURRENT))
+            .await?
+            .ok_or_else(|| Error::invalid("Missing active runtime deployment".into()))?;
+        let previous: workerd::Deployment = serde_json::from_slice(&previous)?;
+        // An interrupted rollout must restore the old ReplicaSet before the next job.
+        put(
+            &store,
+            &journal,
+            serde_json::to_vec(&json!({"validated":false,"previous":previous}))?,
+        )
+        .await?;
+        rollout(&store, job, name, serde_json::to_vec(change)?).await?;
+    }
     put(
         &store,
-        &format!("{}/pending.json", prefix(job)),
+        &journal,
         serde_json::to_vec(
             &json!({ "validated": true, "deployment": prepared.runtime_change, "app": prepared.app, "packages": prepared.packages }),
         )?,
