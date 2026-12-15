@@ -259,9 +259,6 @@ const run = async (executable: string, args: string[], token?: string) => {
       await writeFile(stateFile, JSON.stringify({ ...registration, appId: demo.id }), {
         mode: 0o600,
       });
-      await writeFile("/data/executor.env", `WIDEFLEET_LOCAL_TOKEN=${registration.agentToken}\n`, {
-        mode: 0o600,
-      });
       console.info("Local administrator, agent and example app are ready");
     } else if (command === "deploy") {
       const state = await readState();
