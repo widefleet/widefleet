@@ -6,6 +6,7 @@ import { EmbeddedSignInFailure, embeddedProfile } from "@platform/auth-proxy/emb
 import { issuer } from "@platform/auth-proxy/identity";
 import { openSession, sealSession, type SessionCookie } from "@platform/auth-proxy/session-cookie";
 import { organizationIdentifier } from "@platform/contracts";
+import { readAppIcon } from "./app-icons.ts";
 import { appCallbackUrl } from "./app-sign-in.ts";
 import { homeCatalog } from "./home.ts";
 import type { Runtime } from "./runtime-services.ts";
@@ -13,7 +14,14 @@ import type { Runtime } from "./runtime-services.ts";
 export const embeddedHome = async (
   runtime: Pick<
     Runtime,
-    "database" | "settings" | "configuration" | "identity" | "auth" | "apps" | "directory"
+    | "database"
+    | "settings"
+    | "configuration"
+    | "identity"
+    | "auth"
+    | "apps"
+    | "directory"
+    | "storage"
   >,
   organizationId: string,
 ) => {
@@ -53,6 +61,22 @@ export const embeddedHome = async (
   };
 
   const company = issuer(config.provider);
+
+  const requireMember = async (request: Request) => {
+    const person = await openSession(config, cookie, request.headers);
+
+    if (!person) error(401, "Sign in to see your apps");
+
+    const member = await runtime.identity.companyMember({
+      organizationId,
+      issuer: company,
+      subject: person.id,
+    });
+
+    if (!member) error(403, "Organization unavailable");
+
+    return member;
+  };
 
   return {
     origins: identity.embeddingOrigins,
@@ -102,20 +126,14 @@ export const embeddedHome = async (
 
       return new Response(null, { status: 204, headers });
     },
-    async catalog(request: Request, appId?: string) {
-      const person = await openSession(config, cookie, request.headers);
+    async icon(request: Request, appId: string) {
+      const { principal } = await requireMember(request);
 
-      if (!person) error(401, "Sign in to see your apps");
-
-      const member = await runtime.identity.companyMember({
-        organizationId,
-        issuer: company,
-        subject: person.id,
-      });
-
-      if (!member) error(403, "Organization unavailable");
-      const { principal, organization } = member;
-      const catalog = await homeCatalog(runtime, principal, appId);
+      return readAppIcon(runtime.database.db, runtime.storage, principal, appId);
+    },
+    async catalog(request: Request) {
+      const { principal, organization } = await requireMember(request);
+      const catalog = await homeCatalog(runtime, principal);
 
       const apps = catalog
         .filter((app) => !app.connector)

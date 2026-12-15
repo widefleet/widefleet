@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import { workerMetadata } from "@platform/contracts";
 import * as embedded from "@platform/auth-proxy/embedded";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
@@ -9,7 +10,10 @@ import { createTestEnvironment } from "./environment.ts";
 import { createInstalledAppSignIn } from "../src/lib/server/app-sign-in-installed.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
-import { apps, organizationSettings } from "../src/lib/server/schema.ts";
+import { hashAsset } from "../src/lib/server/asset-hash.ts";
+import { createStorage } from "../src/lib/server/storage.ts";
+import { memoryStorage } from "./memory-storage.fixture.ts";
+import { apps, artifacts, deployments, organizationSettings } from "../src/lib/server/schema.ts";
 import { member } from "../src/lib/server/auth-schema.ts";
 import { embeddedHome } from "../src/lib/server/embedded-home.ts";
 import { homeCatalog } from "../src/lib/server/home.ts";
@@ -32,6 +36,38 @@ describe("Embedded Home", () => {
     vi.restoreAllMocks();
     await env?.close();
   });
+
+  const installIcon = async (
+    appId: string,
+    deploymentId: string,
+    storage: ReturnType<typeof createStorage>,
+  ) => {
+    const db = env.database.db;
+    const bytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const hash = hashAsset("/favicon.svg", bytes);
+    const artifactId = crypto.randomUUID();
+    await db.insert(artifacts).values({
+      id: artifactId,
+      appId,
+      metadata: workerMetadata.parse({
+        main_module: "worker.js",
+        compatibility_date: "2026-10-01",
+        assets: { upload_session: artifactId },
+      }),
+      modules: [],
+      manifest: { "/favicon.svg": { hash, size: bytes.length } },
+    });
+    await db.insert(deployments).values({
+      id: deploymentId,
+      appId,
+      artifactId,
+      status: "succeeded",
+      requestId: crypto.randomUUID(),
+    });
+    (await storage.put(`apps/${appId}/assets/${hash}`, bytes, "image/svg+xml")).unwrap();
+
+    return bytes;
+  };
 
   it("only accepts host messages from configured origins, including subdomains", () => {
     const origins = [host, "https://*.teams.example.test"];
@@ -85,6 +121,7 @@ describe("Embedded Home", () => {
     const runtime = {
       ...env,
       apps: service,
+      storage: createStorage(env.configuration, memoryStorage()),
       directory: createDirectory(
         async (id) => (await env.settings.resolve(id)).identity,
         createMemberDirectory(db),
@@ -165,26 +202,44 @@ describe("Embedded Home", () => {
       "direct-app",
       "public-app",
     ]);
-    vi.spyOn(runtime.directory.groups, "memberships").mockImplementation(
-      async (_org, _subject, ids) => Result.ok(ids.filter((id) => id === "sales")),
-    );
+
+    const memberships = vi
+      .spyOn(runtime.directory.groups, "memberships")
+      .mockImplementation(async (_org, _subject, ids) =>
+        Result.ok(ids.filter((id) => id === "sales")),
+      );
+
     const visible = await homeCatalog(runtime, principal);
+    memberships.mockClear();
     expect(visible.map((app) => app.displayName)).toEqual(
       (await home.catalog(request)).apps.map((app) => app.displayName),
     );
     const sales = visible.find((app) => app.displayName === "sales-app");
 
     if (!sales) throw new Error("Missing group grant");
+
+    if (!sales.activeDeploymentId) throw new Error("Missing deployment");
+    const bytes = await installIcon(sales.id, sales.activeDeploymentId, runtime.storage);
+    await expect(home.icon(new Request(endpoint), sales.id)).rejects.toMatchObject({ status: 401 });
+    expect((await home.icon(request, sales.id)).unwrap().icon?.bytes).toEqual(bytes);
+    expect(memberships).toHaveBeenCalledTimes(1);
+
     await db
       .update(apps)
       .set({ accessGroups: ["other"] })
       .where(eq(apps.id, sales.id));
-    expect((await home.catalog(request, sales.id)).apps).toEqual([]);
+    expect((await home.catalog(request)).apps.map((app) => app.id)).not.toContain(sales.id);
     expect((await service.list(principal)).unwrap()).toHaveLength(5);
+    await db
+      .update(apps)
+      .set({ ownerId: env.owner.id, catalogListed: false })
+      .where(eq(apps.id, sales.id));
+    expect((await home.icon(request, sales.id)).isErr()).toBe(true);
     await db.update(member).set({ role: "admin" }).where(eq(member.userId, principal.id));
     await submit(origin);
     expect((await home.catalog(request)).principal.role).toBe("admin");
     await db.delete(member).where(eq(member.userId, principal.id));
     await expect(home.catalog(request)).rejects.toMatchObject({ status: 403 });
+    await expect(home.icon(request, sales.id)).rejects.toMatchObject({ status: 403 });
   });
 });

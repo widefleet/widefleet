@@ -560,7 +560,7 @@ export const createAppService = (
 
       return Result.ok(records.map((record) => presentCatalogEntry(record, configuration)));
     }),
-  homeCandidates: (principal: Principal, appId?: string) =>
+  homeCandidates: (principal: Principal) =>
     readOnly(database, async (transaction) => {
       const records = await transaction
         .select({
@@ -574,7 +574,6 @@ export const createAppService = (
         .where(
           and(
             published(principal),
-            appId ? eq(apps.id, appId) : undefined,
             eq(apps.appliedAccessRevision, apps.accessRevision),
             isNull(apps.accessError),
           ),
