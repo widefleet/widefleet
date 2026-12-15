@@ -7,6 +7,7 @@ import type { Runtime } from "./runtime-services.ts";
 export const homeCatalog = async (
   runtime: Pick<Runtime, "database" | "configuration" | "settings" | "directory" | "apps">,
   principal: Principal,
+  appId?: string,
 ) => {
   const identify = createAppUserIdentity(
     runtime.database.db,
@@ -22,7 +23,7 @@ export const homeCatalog = async (
 
   if (!person) return [];
 
-  const candidates = (await runtime.apps.homeCandidates(principal)).unwrap();
+  const candidates = (await runtime.apps.homeCandidates(principal, appId)).unwrap();
   const direct = { ...person, groups: [] };
 
   const ids = candidates.flatMap(({ access }) =>

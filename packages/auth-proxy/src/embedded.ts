@@ -1,7 +1,7 @@
 import { base64url, createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 import { cookiePrefix } from "./authentication.ts";
-import type { AuthConfiguration } from "./configuration.ts";
+import { frameOrigins, type AuthConfiguration } from "./configuration.ts";
 import { graphGroups, issuer, proxyIdentity } from "./identity.ts";
 import { fetchGraphPicture, type PictureStore } from "./picture.ts";
 import {
@@ -84,13 +84,8 @@ const graphProfile = z.object({
 });
 
 // The token's audience is the client that also signs users in to apps, so it
-// authenticates the same person a regular company sign-in would. Callers without a
-// page to show the person's picture pass no store.
-export const entraIdentity = async (
-  configuration: AuthConfiguration,
-  token: string,
-  pictures: PictureStore | null,
-) => {
+// authenticates the same person a regular company sign-in would.
+const verifiedProfile = async (configuration: AuthConfiguration, token: string) => {
   const provider = configuration.provider;
 
   if (provider.type !== "entra") throw new EmbeddedSignInFailure(401, "invalid_token");
@@ -189,6 +184,35 @@ export const entraIdentity = async (
 
   if (profile.id !== claims.oid) throw new EmbeddedSignInFailure(401, "invalid_token");
 
+  // Regular Entra sign-in uses the same object ID, so apps see one caller.
+  const identity = proxyIdentity.safeParse({
+    id: claims.oid,
+    name: profile.displayName ?? "",
+    // Accounts without a mailbox have no mail address; their sign-in name is
+    // the address colleagues know them by.
+    email: profile.mail ?? profile.userPrincipalName,
+    groups: [],
+  });
+
+  if (!identity.success) throw new EmbeddedSignInFailure(401, "invalid_token");
+
+  return { accessToken, identity: identity.data, expiresAt: claims.exp * 1000 };
+};
+
+// Workspace admission needs the verified profile only. Home resolves grants using
+// the organization's directory, independently of the embedded app session.
+export const embeddedProfile = async (configuration: AuthConfiguration, token: string) => {
+  const { identity, expiresAt } = await verifiedProfile(configuration, token);
+
+  return { identity, expiresAt };
+};
+
+export const entraIdentity = async (
+  configuration: AuthConfiguration,
+  token: string,
+  pictures: PictureStore | null,
+) => {
+  const { identity, expiresAt, accessToken } = await verifiedProfile(configuration, token);
   let groups: string[];
 
   try {
@@ -200,24 +224,15 @@ export const entraIdentity = async (
   // A missing picture never blocks sign-in.
   const picture = pictures
     ? await pictures
-        .refresh(claims.oid, () => fetchGraphPicture(accessToken))
+        .refresh(identity.id, () => fetchGraphPicture(accessToken))
         .catch(() => undefined)
     : undefined;
 
-  // Regular Entra sign-in uses the same object ID, so apps see one caller.
-  const identity = proxyIdentity.safeParse({
-    id: claims.oid,
-    picture,
-    name: profile.displayName ?? "",
-    // Accounts without a mailbox have no mail address; their sign-in name is
-    // the address colleagues know them by.
-    email: profile.mail ?? profile.userPrincipalName,
-    groups,
-  });
+  const caller = proxyIdentity.safeParse({ ...identity, groups, picture });
 
-  if (!identity.success) throw new EmbeddedSignInFailure(401, "invalid_token");
+  if (!caller.success) throw new EmbeddedSignInFailure(401, "invalid_token");
 
-  return { identity: identity.data, expiresAt: claims.exp * 1000 };
+  return { identity: caller.data, expiresAt };
 };
 
 const embeddedCookie = (configuration: AuthConfiguration): SessionCookie => ({
@@ -317,7 +332,7 @@ else {
 export const embeddedPage = (configuration: AuthConfiguration, target: URL) => {
   const nonce = base64url.encode(crypto.getRandomValues(new Uint8Array(16)));
   const path = embeddedPath(configuration.organizationId);
-  const origins = configuration.embeddingOrigins ?? [];
+  const origins = frameOrigins(configuration);
 
   const body = `<!doctype html>
 <html lang="en">

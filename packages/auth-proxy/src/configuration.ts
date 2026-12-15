@@ -63,6 +63,11 @@ export const authConfiguration = z
     // Omitted unless configured, so existing publications keep their revision.
     allowBrowserWorkers: z.boolean().optional(),
     embeddingOrigins: embeddingOrigins.min(1).optional(),
+    // An intermediate frame published by the platform, never a portal wildcard.
+    embeddedHomeOrigin: z
+      .url({ protocol: /^https$/ })
+      .refine((value) => new URL(value).origin === value && !value.includes("*"))
+      .optional(),
     directory: directorySource.optional(),
   })
   .superRefine((configuration, context) => {
@@ -108,6 +113,15 @@ export const authConfiguration = z
   });
 
 export type AuthConfiguration = z.infer<typeof authConfiguration>;
+
+// The browser checks every ancestor of both the sign-in page and the app.
+export const frameOrigins = ({ embeddingOrigins, embeddedHomeOrigin }: AuthConfiguration) => {
+  if (!embeddingOrigins?.length) return [];
+
+  return embeddedHomeOrigin && !embeddingOrigins.includes(embeddedHomeOrigin)
+    ? [...embeddingOrigins, embeddedHomeOrigin]
+    : embeddingOrigins;
+};
 
 export const sessionVersion = async (configuration: AuthConfiguration) => {
   // Changing the identity source must invalidate identities issued by the old

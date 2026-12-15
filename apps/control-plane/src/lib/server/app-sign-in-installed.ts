@@ -43,6 +43,10 @@ export const createInstalledAppSignIn = (
       emailDomains: emailDomains.length ? emailDomains : undefined,
       allowBrowserWorkers: identity.allowBrowserWorkers || undefined,
       embeddingOrigins: identity.embeddingOrigins.length ? identity.embeddingOrigins : undefined,
+      embeddedHomeOrigin:
+        identity.embeddingOrigins.length && configuration.PLATFORM_URL.startsWith("https://")
+          ? new URL(configuration.PLATFORM_URL).origin
+          : undefined,
       directory,
     });
 
