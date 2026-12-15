@@ -125,6 +125,8 @@ pub async fn verify(configuration: &Configuration, job: &Job) -> Result<()> {
     // internal address need not match the public certificate. Never follow SSO.
     let client = reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
+        // HTTP/2 derives :authority from the private URL instead of the app Host.
+        .http1_only()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .timeout(Duration::from_secs(2))
