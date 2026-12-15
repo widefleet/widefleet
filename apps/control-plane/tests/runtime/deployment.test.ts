@@ -383,14 +383,14 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
   const runtimeImage = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "app-platform-runtime:0.1.0";
 
-  const startRuntime = async (peer?: string) => {
+  const startRuntime = async (peer?: string, deployment = "") => {
     const primary = `platform-execution-${organizationId}`;
     await execute("docker", [
       "run",
       "-d",
       "--name",
       peer ?? primary,
-      ...(peer ? ["--env", "PLATFORM_FOLLOW_DEPLOYMENTS=true"] : []),
+      ...(peer ? ["--env", `PLATFORM_DEPLOYMENT=${deployment}`] : []),
       "--user=0",
       "--network",
       primary,
@@ -834,6 +834,26 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         first,
       );
 
+      await expectVersion(original.version);
+      const key = `organizations/${organizationId}/workerd`;
+      const snapshot = await s3.send(
+        new GetObjectCommand({
+          Bucket: environment.configuration.S3_BUCKET,
+          Key: `${key}/current.json`,
+        }),
+      );
+      const body = await snapshot.Body?.transformToByteArray();
+      if (!body) throw new Error("Missing runtime deployment");
+      const digest = createHash("sha256").update(body).digest("hex");
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: environment.configuration.S3_BUCKET,
+          Key: `${key}/deployments/${digest}`,
+          Body: body,
+        }),
+      );
+      await execute("docker", ["rm", "-f", peer]);
+      await startRuntime(peer, digest);
       await expectVersion(version);
 
       const rollback = contract.runtimeStatus.parse(
@@ -845,6 +865,10 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       expect(
         contract.runtimeStatus.parse(JSON.parse((await cli("runtime", "status")).stdout)),
       ).toMatchObject({ activeVersion: original.version, state: "succeeded" });
+      await execute("docker", ["restart", peer]);
+      await expectVersion(version);
+      await execute("docker", ["rm", "-f", peer]);
+      await startRuntime(peer);
       await expectVersion(original.version);
     } finally {
       await execute("docker", ["rm", "-f", peer]);

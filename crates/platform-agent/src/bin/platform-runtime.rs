@@ -48,9 +48,9 @@ struct Options {
     /// Private address peers use when the bind address is not directly reachable.
     #[arg(long, env = "PLATFORM_CLUSTER_ADVERTISE")]
     cluster_advertise: Option<std::net::SocketAddr>,
-    /// Follow validated deployments on serving nodes without a local agent.
-    #[arg(long, env = "PLATFORM_FOLLOW_DEPLOYMENTS", default_value_t = false)]
-    follow_deployments: bool,
+    /// Immutable deployment selected by the orchestrator. Empty pins the first release.
+    #[arg(long, env = "PLATFORM_DEPLOYMENT")]
+    deployment: Option<String>,
     #[arg(long, env = "APP_DOMAIN")]
     app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
@@ -108,7 +108,27 @@ async fn main() -> Result<()> {
     let store = storage.object_store()?;
     let prefix = format!("organizations/{}", installation.organization_id);
     let current = format!("{prefix}/{}", workerd::CURRENT);
-    let installed = read(store.as_ref(), current.clone()).await?;
+    let embedded = std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty());
+    if options.deployment.is_some() && (embedded || options.command.is_some()) {
+        return Err(Error::invalid(
+            "Only serving nodes can pin deployments".into(),
+        ));
+    }
+    let installed = match options.deployment.as_deref() {
+        Some(id) if !id.is_empty() => {
+            if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(Error::invalid("Invalid runtime deployment digest".into()));
+            }
+            let bytes = read(store.as_ref(), format!("{prefix}/workerd/deployments/{id}"))
+                .await?
+                .ok_or_else(|| Error::invalid("Missing pinned runtime deployment".into()))?;
+            if platform_core::sha256(&bytes) != id {
+                return Err(Error::invalid("Invalid runtime deployment checksum".into()));
+            }
+            Some(bytes)
+        }
+        _ => read(store.as_ref(), current.clone()).await?,
+    };
     let migrating = options.command.is_some();
     if migrating && installed.is_some() {
         return Err(Error::invalid("A workerd deployment already exists".into()));
@@ -185,6 +205,17 @@ async fn main() -> Result<()> {
             initialize(store.as_ref(), current, serde_json::to_vec(&deployment)?).await?;
         serde_json::from_slice(&selected)?
     };
+    // The first ReplicaSet has no annotation yet. A replacement of that ReplicaSet
+    // must keep its original release even after a later rollout changes CURRENT.
+    if options.deployment.as_deref() == Some("") {
+        let bytes = initialize(
+            store.as_ref(),
+            format!("{prefix}/workerd/initial.json"),
+            serde_json::to_vec(&deployment)?,
+        )
+        .await?;
+        deployment = serde_json::from_slice(&bytes)?;
+    }
     tokio::fs::create_dir_all(options.state.join("disk")).await?;
     let version = tokio::process::Command::new(&options.workerd)
         .arg("--version")
@@ -200,12 +231,6 @@ async fn main() -> Result<()> {
             workerd::VERSION,
             actual.trim()
         )));
-    }
-    let embedded = std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty());
-    if embedded && options.follow_deployments {
-        return Err(Error::invalid(
-            "Only serving nodes can follow deployments".into(),
-        ));
     }
     let socket = options.state.join("reload.sock");
     if socket.try_exists()? {
@@ -307,8 +332,6 @@ async fn main() -> Result<()> {
             .ok_or_else(|| Error::invalid("Missing runtime deployment".into()))?;
         Ok(serde_json::from_slice(&bytes)?)
     };
-    let mut poll = tokio::time::interval(Duration::from_secs(5));
-    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let connection = tokio::select! {
             _ = term.recv() => break,
@@ -318,8 +341,7 @@ async fn main() -> Result<()> {
                 return result;
             },
             status = child.wait() => return Err(Error::invalid(format!("workerd exited unexpectedly: {}",status?))),
-            _ = poll.tick(), if options.follow_deployments => None,
-            connection = listener.accept(), if !options.follow_deployments => Some(connection?.0),
+            connection = listener.accept(), if options.deployment.is_none() => connection?.0,
         };
         let mut switch = async |child: &mut Child, next: &workerd::Deployment| -> Result<bool> {
             stop(child).await?;
@@ -334,31 +356,6 @@ async fn main() -> Result<()> {
                     Ok(false)
                 }
             }
-        };
-        let Some(connection) = connection else {
-            let next = match load().await {
-                Ok(next) if next == deployment => continue,
-                Ok(next) => next,
-                Err(error) => {
-                    eprintln!("Checking runtime deployment: {error}");
-                    continue;
-                }
-            };
-            let slot = match rollout::acquire(store.as_ref(), &prefix).await {
-                Ok(Some(slot)) => slot,
-                Ok(None) => continue,
-                Err(error) => {
-                    eprintln!("Reserving runtime update: {error}");
-                    continue;
-                }
-            };
-            if load().await.is_ok_and(|current| current == next)
-                && switch(&mut child, &next).await?
-            {
-                deployment = next;
-            }
-            slot.release(store.as_ref()).await;
-            continue;
         };
         let mut connection = BufReader::new(connection);
         let mut message = String::new();
@@ -412,9 +409,6 @@ async fn main() -> Result<()> {
     }
     stop(&mut child).await
 }
-
-#[path = "platform-runtime/rollout.rs"]
-mod rollout;
 
 async fn stop(child: &mut Child) -> Result<()> {
     if let Some(pid) = child
