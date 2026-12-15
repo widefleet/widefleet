@@ -4,7 +4,7 @@ description: Install Widefleet with Helm and scale app traffic across workerd re
 lastModified: 2026-12-15
 ---
 
-Use this guide for a new installation. Helm runs one control plane with a deployment executor, one app builder and two serving pods. Scaling the serving pods increases capacity for app requests. Management and deployments still depend on the single control plane.
+Use this guide for a new installation. Helm runs the control plane, deployment executor and app builder in separate pods. Two additional pods serve app traffic. Scaling the serving pods increases capacity for app requests. Management and deployments still depend on the single control plane.
 
 ## Prepare the cluster
 
@@ -75,7 +75,9 @@ printf '\nagentSecret: widefleet-agent\n' >> values.yaml
 helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
 ```
 
-The control plane restarts to connect the executor. The chart grants the executor permission to patch the `wf-runtime` Deployment and read its rollout status in this namespace. Only the executor container mounts the service account token. Allow it to reach the Kubernetes API.
+Helm restarts only the `wf-executor` Deployment to load the agent token. The executor needs access to the Kubernetes API to patch the `wf-runtime` Deployment and read its rollout status. The chart grants these permissions only to the executor.
+
+The executor connects to `wf-control:3000` to receive management requests and deployment jobs. If it goes offline, you can still access the control plane. Deployments, changes to app sign-in and personal connector operations need the executor. Check its connection with `kubectl -n widefleet logs deploy/wf-executor`.
 
 Verify that the agent checks in, then deploy an app and open its HTTPS URL.
 
