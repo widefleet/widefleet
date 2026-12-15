@@ -274,7 +274,6 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         "--env",
         `PLATFORM_AGENT_TOKEN=${registration.token}`,
         "--env=PLATFORM_ROUTING_DIRECTORY=/state/routes",
-        "--env=PLATFORM_APP_RUNTIME_URL=http://127.0.0.1:8080",
         "--env=PLATFORM_USAGE_REPORTING=false",
         "--env=PLATFORM_CRASH_REPORTING=false",
         "--volume",

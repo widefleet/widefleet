@@ -107,6 +107,37 @@ impl Node {
         }
         Ok(response.json().await?)
     }
+
+    pub async fn update_access(&self, hostname: &str, body: Option<Value>) -> Result<()> {
+        let url = format!("http://runtime/.well-known/widefleet/auth/apps/{hostname}");
+        // Immediately after losing a node, workerd can serve HTTP before auth KV
+        // accepts writes. Only retry this idempotent PUT/DELETE on a transient 503.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let request = match &body {
+                Some(body) => self.client.put(&url).json(body),
+                None => self.client.delete(&url),
+            };
+            let status = request
+                .bearer_auth(&self.token)
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await?
+                .status();
+            if status.is_success() {
+                return Ok(());
+            }
+            if status != reqwest::StatusCode::SERVICE_UNAVAILABLE
+                || tokio::time::Instant::now() >= deadline
+            {
+                return Err(Error::invalid(format!(
+                    "Auth proxy configuration failed (HTTP {status})"
+                )));
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
     pub async fn check_candidate(&self, app: &PublishedApp) -> Result<()> {
         let ready = self
             .request(

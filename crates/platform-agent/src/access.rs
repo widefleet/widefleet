@@ -21,68 +21,6 @@ pub fn publication(job: &Job) -> Result<Value> {
     )
 }
 
-pub fn origin(configuration: &Configuration) -> Result<Url> {
-    let address = Url::parse(&configuration.app_runtime_url)
-        .map_err(|error| Error::invalid(error.to_string()))?;
-    if !matches!(address.scheme(), "http" | "https")
-        || !address.username().is_empty()
-        || address.password().is_some()
-        || address.query().is_some()
-        || address.fragment().is_some()
-        || address.path() != "/"
-    {
-        return Err(Error::invalid(
-            "PLATFORM_APP_RUNTIME_URL must be the private auth proxy HTTP(S) origin".into(),
-        ));
-    }
-    Ok(address)
-}
-
-async fn update(configuration: &Configuration, job: &Job, body: Option<Value>) -> Result<()> {
-    let mut url = origin(configuration)?;
-    url.set_path(&format!(
-        "/.well-known/widefleet/auth/apps/{}",
-        job.hostname()?
-    ));
-    let key = tokio::fs::read_to_string(&configuration.runtime_key_file).await?;
-    if key.trim().len() < 32 {
-        return Err(Error::invalid("Auth proxy key is invalid".into()));
-    }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()?;
-    // Immediately after losing a node, workerd can serve HTTP before auth KV
-    // accepts writes. Only retry this idempotent PUT/DELETE on a transient 503.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    loop {
-        let request = match &body {
-            Some(body) => client.put(url.clone()).json(body),
-            None => client.delete(url.clone()),
-        };
-        let status = request.bearer_auth(key.trim()).send().await?.status();
-        if status.is_success() {
-            return Ok(());
-        }
-        if status != reqwest::StatusCode::SERVICE_UNAVAILABLE
-            || tokio::time::Instant::now() >= deadline
-        {
-            return Err(Error::invalid(format!(
-                "Auth proxy configuration failed (HTTP {status})"
-            )));
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-}
-
-pub async fn publish(configuration: &Configuration, job: &Job) -> Result<()> {
-    update(configuration, job, Some(publication(job)?)).await
-}
-
-pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
-    update(configuration, job, None).await
-}
-
 pub fn marker(job: &Job) -> Result<String> {
     let access = job
         .access

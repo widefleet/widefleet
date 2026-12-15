@@ -55,18 +55,3 @@ volumeMounts:
   - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
   {{- end }}
 {{- end -}}
-
-{{- define "widefleet.config" -}}
-- name: config
-  secret:
-    secretName: {{ .Values.runtimeSecret }}
-    items:
-      - {key: installation.json, path: installation.json}
-      - {key: control-token, path: control-token}
-{{- end -}}
-
-{{- define "widefleet.volumes" -}}
-{{ include "widefleet.config" . }}
-- {name: state, emptyDir: {}}
-- {name: tmp, emptyDir: {}}
-{{- end -}}

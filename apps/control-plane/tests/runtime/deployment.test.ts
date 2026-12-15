@@ -169,7 +169,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
   beforeAll(async () => {
     environment = await createTestEnvironment(`http://localhost:${proxyPort}`);
     state = await mkdtemp(join(tmpdir(), "platform-runtime-test-"));
-    await writeFile(join(state, "auth-key"), "runtime-test-auth-proxy-key-never-deploy");
     const bucket = `runtime-test-${crypto.randomUUID()}`;
     await execute("docker", ["network", "create", network]);
     await execute("docker", [
@@ -471,8 +470,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ? []
         : [
             "--volume",
-            `${state}/auth-key:/runtime-config/control-token:ro`,
-            "--volume",
             `${state}/routes:/routes`,
             "--env",
             `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
@@ -488,8 +485,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "TLS_MODE=cloudflare",
             "--env",
             `PLATFORM_PROXY_URL=https://${edgeName}:8443`,
-            "--env",
-            "PLATFORM_APP_RUNTIME_URL=http://127.0.0.1:8080",
             "--env",
             "PLATFORM_RUNTIME_PLATFORM_URL=http://telemetry.invalid",
             "--env",

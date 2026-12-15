@@ -51,19 +51,6 @@ pub struct Configuration {
         default_value = "https://app-platform-proxy:8443"
     )]
     pub proxy_url: String,
-    /// Private runtime origin reachable from the agent and Traefik.
-    #[arg(
-        long,
-        env = "PLATFORM_APP_RUNTIME_URL",
-        default_value = "http://runtime:8080/"
-    )]
-    pub app_runtime_url: String,
-    #[arg(
-        long,
-        env = "PLATFORM_RUNTIME_KEY_FILE",
-        default_value = "/runtime-config/control-token"
-    )]
-    pub runtime_key_file: PathBuf,
     /// Match the certificate mode configured for Traefik.
     #[arg(long, env = "TLS_MODE", default_value = "provided")]
     pub tls_mode: TlsMode,

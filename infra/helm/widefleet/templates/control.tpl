@@ -34,7 +34,12 @@ spec:
           readinessProbe:
             httpGet: {port: 3000, path: /healthz}
       volumes:
-        {{- include "widefleet.config" . | nindent 8 }}
+        - name: config
+          secret:
+            secretName: {{ .Values.runtimeSecret }}
+            items:
+              - {key: installation.json, path: installation.json}
+              - {key: control-token, path: control-token}
         - name: platform
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-control" .Release.Name) .Values.controlPlane.existingClaim }}

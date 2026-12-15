@@ -47,7 +47,6 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ .Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
             - {name: PLATFORM_URL, value: "https://{{ .Values.platformHost }}"}
-            - {name: PLATFORM_APP_RUNTIME_URL, value: "http://127.0.0.1:8080"}
             - {name: PLATFORM_EXTERNAL_ROUTING, value: "true"}
             {{- end }}
           volumeMounts:
@@ -63,4 +62,10 @@ spec:
             periodSeconds: 2
             failureThreshold: 1
       volumes:
-        {{- include "widefleet.volumes" . | nindent 8 }}
+        - name: config
+          secret:
+            secretName: {{ .Values.runtimeSecret }}
+            items:
+              - {key: installation.json, path: installation.json}
+        - {name: state, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
