@@ -3,11 +3,9 @@ use object_store::{ObjectStore, ObjectStoreExt, PutMode, path::Path as ObjectPat
 use platform_agent::{runtime, storage::StorageOptions, workerd};
 use platform_core::{Error, Result, model::RuntimeRelease};
 use serde::Deserialize;
-use serde_json::json;
+
 use std::{path::PathBuf, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::UnixListener,
     process::Child,
     signal::unix::{SignalKind, signal},
 };
@@ -22,6 +20,7 @@ enum Action {
 }
 
 #[derive(Parser)]
+#[command(version)]
 struct Options {
     #[command(subcommand)]
     command: Option<Action>,
@@ -51,9 +50,9 @@ struct Options {
     /// Private address peers use when the bind address is not directly reachable.
     #[arg(long, env = "PLATFORM_CLUSTER_ADVERTISE")]
     cluster_advertise: Option<std::net::SocketAddr>,
-    /// Follow validated deployments on serving nodes without a local agent.
-    #[arg(long, env = "PLATFORM_FOLLOW_DEPLOYMENTS", default_value_t = false)]
-    follow_deployments: bool,
+    /// Immutable deployment selected by the orchestrator. Empty pins the first release.
+    #[arg(long, env = "PLATFORM_DEPLOYMENT")]
+    deployment: Option<String>,
     #[arg(long, env = "APP_DOMAIN")]
     app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
@@ -111,7 +110,27 @@ async fn main() -> Result<()> {
     let store = storage.object_store()?;
     let prefix = format!("organizations/{}", installation.organization_id);
     let current = format!("{prefix}/{}", workerd::CURRENT);
-    let installed = read(store.as_ref(), current.clone()).await?;
+    let embedded = std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty());
+    if options.deployment.is_some() && (embedded || options.command.is_some()) {
+        return Err(Error::invalid(
+            "Only serving nodes can pin deployments".into(),
+        ));
+    }
+    let installed = match options.deployment.as_deref() {
+        Some(id) if !id.is_empty() => {
+            if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(Error::invalid("Invalid runtime deployment digest".into()));
+            }
+            let bytes = read(store.as_ref(), format!("{prefix}/workerd/deployments/{id}"))
+                .await?
+                .ok_or_else(|| Error::invalid("Missing pinned runtime deployment".into()))?;
+            if platform_core::sha256(&bytes) != id {
+                return Err(Error::invalid("Invalid runtime deployment checksum".into()));
+            }
+            Some(bytes)
+        }
+        _ => read(store.as_ref(), current.clone()).await?,
+    };
     let migrating = options.command.is_some();
     if migrating && installed.is_some() {
         return Err(Error::invalid("A workerd deployment already exists".into()));
@@ -188,6 +207,17 @@ async fn main() -> Result<()> {
             initialize(store.as_ref(), current, serde_json::to_vec(&deployment)?).await?;
         serde_json::from_slice(&selected)?
     };
+    // The first ReplicaSet has no annotation yet. A replacement of that ReplicaSet
+    // must keep its original release even after a later rollout changes CURRENT.
+    if options.deployment.as_deref() == Some("") {
+        let bytes = initialize(
+            store.as_ref(),
+            format!("{prefix}/workerd/initial.json"),
+            serde_json::to_vec(&deployment)?,
+        )
+        .await?;
+        deployment = serde_json::from_slice(&bytes)?;
+    }
     tokio::fs::create_dir_all(options.state.join("disk")).await?;
     let version = tokio::process::Command::new(&options.workerd)
         .arg("--version")
@@ -204,26 +234,7 @@ async fn main() -> Result<()> {
             actual.trim()
         )));
     }
-    let embedded = std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty());
-    if embedded && options.follow_deployments {
-        return Err(Error::invalid(
-            "Only serving nodes can follow deployments".into(),
-        ));
-    }
-    let socket = options.state.join("reload.sock");
-    if socket.try_exists()? {
-        tokio::fs::remove_file(&socket).await?;
-    }
-    let listener = UnixListener::bind(&socket)?;
-    let arguments = storage.arguments(&installation.organization_id, false);
-    tokio::fs::write(
-        options.state.join("runtime.json"),
-        serde_json::to_vec(&json!({
-            "version":workerd::VERSION, "organizationId": installation.organization_id, "arguments": arguments,
-            "azureAccount": std::env::var("AZURE_STORAGE_ACCOUNT_NAME").ok(),
-        }))?,
-    )
-    .await?;
+    let (switches, mut commands) = tokio::sync::mpsc::channel::<platform_agent::Switch>(1);
     let mut server = workerd::server(
         &options.workerd,
         &options.state,
@@ -301,7 +312,8 @@ async fn main() -> Result<()> {
                 .map_err(|error| Error::invalid(error.to_string()))?;
             config.runtime_state = options.state.clone();
             config.state = options.state.join("agent");
-            platform_agent::agent(config).await
+            config.storage = options.storage.clone();
+            platform_agent::agent(config, installation.organization_id.clone(), switches).await
         } else {
             std::future::pending().await
         }
@@ -315,8 +327,6 @@ async fn main() -> Result<()> {
             .ok_or_else(|| Error::invalid("Missing runtime deployment".into()))?;
         Ok(serde_json::from_slice(&bytes)?)
     };
-    let mut poll = tokio::time::interval(Duration::from_secs(5));
-    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let connection = tokio::select! {
             _ = term.recv() => break,
@@ -326,8 +336,7 @@ async fn main() -> Result<()> {
                 return result;
             },
             status = child.wait() => return Err(Error::invalid(format!("workerd exited unexpectedly: {}",status?))),
-            _ = poll.tick(), if options.follow_deployments => None,
-            connection = listener.accept(), if !options.follow_deployments => Some(connection?.0),
+            Some(command) = commands.recv(), if embedded => command,
         };
         let mut switch = async |child: &mut Child, next: &workerd::Deployment| -> Result<bool> {
             stop(child).await?;
@@ -343,48 +352,18 @@ async fn main() -> Result<()> {
                 }
             }
         };
-        let Some(connection) = connection else {
-            let next = match load().await {
-                Ok(next) if next == deployment => continue,
-                Ok(next) => next,
-                Err(error) => {
-                    eprintln!("Checking runtime deployment: {error}");
-                    continue;
-                }
-            };
-            let slot = match rollout::acquire(store.as_ref(), &prefix).await {
-                Ok(Some(slot)) => slot,
-                Ok(None) => continue,
-                Err(error) => {
-                    eprintln!("Reserving runtime update: {error}");
-                    continue;
-                }
-            };
-            if load().await.is_ok_and(|current| current == next)
-                && switch(&mut child, &next).await?
-            {
-                deployment = next;
-            }
-            slot.release(store.as_ref()).await;
-            continue;
-        };
-        let mut connection = BufReader::new(connection);
-        let mut message = String::new();
-        if !matches!(
-            tokio::time::timeout(Duration::from_secs(5), connection.read_line(&mut message)).await,
-            Ok(Ok(_))
-        ) {
-            continue;
-        }
-        let Ok(candidate) = serde_json::from_str::<Option<workerd::Deployment>>(&message) else {
-            continue;
-        };
+        let platform_agent::Switch {
+            candidate,
+            ready,
+            decision,
+            finished,
+        } = connection;
         let trial = candidate.is_some();
         let next = match candidate {
             Some(next) => next,
             None => match load().await {
                 Ok(next) if next == deployment => {
-                    let _ = connection.write_u8(1).await;
+                    let _ = ready.send(true);
                     continue;
                 }
                 Ok(next) => next,
@@ -395,34 +374,30 @@ async fn main() -> Result<()> {
             },
         };
         let started = switch(&mut child, &next).await?;
-        let _ = connection.write_u8(u8::from(started)).await;
+        let _ = ready.send(started);
         if !started {
             continue;
         }
         if trial {
-            // The agent keeps this socket open only while probing. EOF means
-            // it died before committing. Other nodes still see the old release.
+            // Dropping a trial before commit restores the previous release.
             let accepted = tokio::select! {
                 _ = term.recv()=>break,
                 _ = interrupt.recv()=>break,
                 _ = child.wait()=>false,
-                decision = connection.read_u8()=>matches!(decision,Ok(1)),
+                accepted = decision=>matches!(accepted,Ok(true)),
             };
             if !accepted {
                 stop(&mut child).await?;
                 child = start(&deployment).await?;
-                let _ = connection.write_u8(1).await;
+                let _ = finished.send(());
                 continue;
             }
-            let _ = connection.write_u8(1).await;
+            let _ = finished.send(());
         }
         deployment = next;
     }
     stop(&mut child).await
 }
-
-#[path = "platform-runtime/rollout.rs"]
-mod rollout;
 
 async fn stop(child: &mut Child) -> Result<()> {
     if let Some(pid) = child

@@ -22,7 +22,7 @@ const fixture = async () => {
   await writeFile(join(built, "revision"), revision);
   const checksums = [];
 
-  for (const name of ["platform-agent", "widefleet"]) {
+  for (const name of ["platform-runtime", "widefleet"]) {
     const path = `source/target/release/${name}`;
     const content = `#!/bin/sh\necho ${name}\n`;
     await writeFile(join(built, path), content, { mode: 0o755 });
@@ -49,14 +49,14 @@ const fixture = async () => {
   return { directory, built, downloaded, pack, run };
 };
 
-it("preserves the exact agent and CLI bytes and executable modes across artifact transport", async () => {
+it("preserves the exact runtime and CLI bytes and executable modes across artifact transport", async () => {
   const { directory, built, downloaded, pack, run } = await fixture();
 
   try {
     await pack();
     await run();
 
-    for (const name of ["platform-agent", "widefleet"]) {
+    for (const name of ["platform-runtime", "widefleet"]) {
       const path = `source/target/release/${name}`;
       expect(await readFile(join(downloaded, path))).toEqual(await readFile(join(built, path)));
       await access(join(downloaded, path), constants.X_OK);
@@ -78,7 +78,7 @@ it("rejects binaries from another source commit", async () => {
   }
 });
 
-it.each(["platform-agent", "widefleet"])("rejects modified %s bytes", async (name) => {
+it.each(["platform-runtime", "widefleet"])("rejects modified %s bytes", async (name) => {
   const { directory, built, pack, run } = await fixture();
 
   try {
@@ -94,7 +94,7 @@ it("rejects an archive that lost executable permissions", async () => {
   const { directory, built, pack, run } = await fixture();
 
   try {
-    await chmod(join(built, "source/target/release/platform-agent"), 0o644);
+    await chmod(join(built, "source/target/release/platform-runtime"), 0o644);
     await pack();
     await expect(run()).rejects.toThrow();
   } finally {

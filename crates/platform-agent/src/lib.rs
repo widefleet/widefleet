@@ -13,3 +13,5 @@ mod telemetry;
 pub mod workerd;
 
 pub use config::Configuration;
+
+pub use node::Switch;

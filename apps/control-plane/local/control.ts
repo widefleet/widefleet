@@ -63,10 +63,7 @@ const run = async (executable: string, args: string[], token?: string) => {
   }
 };
 
-if (command === "agent") {
-  process.env["PLATFORM_AGENT_TOKEN"] = (await readState()).agentToken;
-  await run("platform-agent", []);
-} else {
+{
   const database = createDatabase(configuration);
 
   try {
@@ -260,6 +257,9 @@ if (command === "agent") {
         );
 
       await writeFile(stateFile, JSON.stringify({ ...registration, appId: demo.id }), {
+        mode: 0o600,
+      });
+      await writeFile("/data/executor.env", `WIDEFLEET_LOCAL_TOKEN=${registration.agentToken}\n`, {
         mode: 0o600,
       });
       console.info("Local administrator, agent and example app are ready");

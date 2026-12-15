@@ -209,8 +209,7 @@ jobs:
         run: |
           pnpm package:cli --binary target/debug/widefleet --output "$RUNNER_TEMP/cli"
           version=$(node -p 'require("./package.json").version')
-          # Match the packaged agent's UID with the runtime's UID on this rootful
-          # daemon; cap_drop=ALL remains enabled on the runtime container.
+          # Bind the private fixture files into root-owned containers.
           sudo env -u SUDO_USER "PATH=$PATH" "CI=true" \
             "CLI_NPM_PACKAGE=$RUNNER_TEMP/cli/widefleet-$version.tgz" \
             "DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')" \

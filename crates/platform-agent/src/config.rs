@@ -8,7 +8,7 @@ pub enum TlsMode {
 }
 
 #[derive(Clone, Parser)]
-#[command(version, about = "Poll and execute App Platform deployment jobs")]
+
 pub struct Configuration {
     #[arg(long, env = "PLATFORM_URL")]
     pub url: String,
@@ -17,10 +17,10 @@ pub struct Configuration {
     pub runtime_platform_url: Option<String>,
     #[arg(long, env = "PLATFORM_AGENT_TOKEN", hide_env_values = true)]
     pub token: String,
-    #[arg(long, env = "PLATFORM_AGENT_STATE", default_value = ".local/agent")]
+    #[arg(skip)]
     pub state: PathBuf,
     /// Local runtime metadata and private control sockets.
-    #[arg(long, env = "PLATFORM_RUNTIME_STATE", default_value = "/state")]
+    #[arg(skip)]
     pub runtime_state: PathBuf,
     /// Upstream name used in Traefik routes.
     #[arg(
@@ -29,7 +29,7 @@ pub struct Configuration {
         default_value = "app-platform-runtime"
     )]
     pub runtime_container: String,
-    #[command(flatten)]
+    #[arg(skip)]
     pub storage: crate::storage::StorageOptions,
     /// The ingress routes the entire app domain to the public listener.
     #[arg(
@@ -73,9 +73,6 @@ pub struct Configuration {
     pub app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
     pub app_https_port: u16,
-    #[arg(long, default_value_t = 3)]
+    #[arg(long, env = "PLATFORM_AGENT_POLL_SECONDS", default_value_t = 3)]
     pub poll_seconds: u64,
-    /// Handle at most one job, useful for a local integration test.
-    #[arg(long)]
-    pub once: bool,
 }

@@ -3,18 +3,40 @@ use platform_core::{
     Error, Result,
     model::{Job, PublishedApp},
 };
-use serde::Deserialize;
+
 use serde_json::{Value, json as value};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::UnixStream,
-};
+use tokio::sync::{mpsc, oneshot};
+
+pub struct Switch {
+    pub candidate: Option<workerd::Deployment>,
+    pub ready: oneshot::Sender<bool>,
+    pub decision: oneshot::Receiver<bool>,
+    pub finished: oneshot::Sender<()>,
+}
+
+pub struct Trial {
+    decision: oneshot::Sender<bool>,
+    finished: oneshot::Receiver<()>,
+}
+
+impl Trial {
+    pub async fn finish(self, commit: bool) -> Result<()> {
+        self.decision.send(commit).map_err(stopped)?;
+        self.finished.await.map_err(stopped)
+    }
+}
+
+fn stopped<T>(_: T) -> Error {
+    Error::invalid("Runtime supervisor stopped".into())
+}
 
 pub struct Node {
+    organization_id: String,
+    switches: mpsc::Sender<Switch>,
     state: PathBuf,
     client: reqwest::Client,
 }
@@ -29,48 +51,27 @@ fn local_client(socket: PathBuf) -> Result<reqwest::Client> {
 }
 
 impl Node {
-    pub fn new(state: &Path) -> Result<Self> {
+    pub fn new(
+        state: &Path,
+        organization_id: String,
+        switches: mpsc::Sender<Switch>,
+    ) -> Result<Self> {
         Ok(Self {
+            organization_id,
+            switches,
             state: state.into(),
             client: local_client(state.join("management.sock"))?,
         })
     }
 
-    pub async fn verify(&self, configuration: &Configuration, job: &Job) -> Result<()> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Installed {
-            version: String,
-            organization_id: String,
-            arguments: Vec<String>,
-            azure_account: Option<String>,
-        }
-        let installed: Installed =
-            serde_json::from_slice(&tokio::fs::read(self.state.join("runtime.json")).await?)?;
-        if installed.version != workerd::VERSION {
-            return Err(Error::invalid(format!(
-                "Installed runtime requires workerd {}, but reported {}",
-                workerd::VERSION,
-                installed.version
-            )));
-        }
-        if installed.organization_id != job.organization_id {
+    pub fn verify(&self, job: &Job) -> Result<()> {
+        if self.organization_id != job.organization_id {
             return Err(Error::invalid(
                 "The runtime belongs to a different organization".into(),
             ));
         }
-        let environment = installed
-            .azure_account
-            .map(|account| format!("AZURE_STORAGE_ACCOUNT_NAME={account}"))
-            .into_iter()
-            .collect::<Vec<_>>();
-        configuration.storage.resolve()?.verify_runtime(
-            &job.organization_id,
-            &installed.arguments,
-            &environment,
-        )
+        Ok(())
     }
-
     pub async fn ready(&self) -> Result<()> {
         for _ in 0..60 {
             if self
@@ -90,22 +91,31 @@ impl Node {
         ))
     }
 
-    async fn command(&self, deployment: Option<&workerd::Deployment>) -> Result<UnixStream> {
-        let mut stream = UnixStream::connect(self.state.join("reload.sock")).await?;
-        let mut message = serde_json::to_vec(&deployment)?;
-        message.push(b'\n');
-        stream.write_all(&message).await?;
-        acknowledge(&mut stream).await?;
-        Ok(stream)
+    async fn command(&self, candidate: Option<workerd::Deployment>) -> Result<Trial> {
+        let (ready, started) = oneshot::channel();
+        let (decision, verdict) = oneshot::channel();
+        let (done, finished) = oneshot::channel();
+        self.switches
+            .send(Switch {
+                candidate,
+                ready,
+                decision: verdict,
+                finished: done,
+            })
+            .await
+            .map_err(stopped)?;
+        if !started.await.map_err(stopped)? {
+            return Err(Error::invalid("Runtime did not start".into()));
+        }
+        Ok(Trial { decision, finished })
     }
-
     pub async fn reload(&self) -> Result<()> {
         self.command(None).await?;
         Ok(())
     }
 
-    pub async fn trial(&self, deployment: &workerd::Deployment) -> Result<UnixStream> {
-        self.command(Some(deployment)).await
+    pub async fn trial(&self, deployment: &workerd::Deployment) -> Result<Trial> {
+        self.command(Some(deployment.clone())).await
     }
 
     pub async fn query(&self, database: &str, sql: &str) -> Result<Vec<Value>> {
@@ -248,21 +258,6 @@ impl Node {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-}
-
-async fn acknowledge(stream: &mut UnixStream) -> Result<()> {
-    let result = tokio::time::timeout(Duration::from_secs(90), stream.read_u8())
-        .await
-        .map_err(|_| Error::invalid("Runtime reload timed out".into()))??;
-    if result != 1 {
-        return Err(Error::invalid("Runtime did not start".into()));
-    }
-    Ok(())
-}
-
-pub async fn finish_trial(mut stream: UnixStream, commit: bool) -> Result<()> {
-    stream.write_u8(u8::from(commit)).await?;
-    acknowledge(&mut stream).await
 }
 
 pub async fn route(configuration: &Configuration, job: &Job) -> Result<()> {
