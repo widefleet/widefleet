@@ -25,13 +25,17 @@ fn local_client(socket: PathBuf) -> Result<reqwest::Client> {
         .build()?)
 }
 
+pub fn management_client(state: &Path) -> Result<reqwest::Client> {
+    local_client(state.join("management.sock"))
+}
+
 impl Node {
     pub fn new(state: &Path, organization_id: String, token: String) -> Result<Self> {
         Ok(Self {
             organization_id,
             token,
             state: state.into(),
-            client: local_client(state.join("management.sock"))?,
+            client: management_client(state)?,
         })
     }
 

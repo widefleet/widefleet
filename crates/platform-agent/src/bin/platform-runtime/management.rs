@@ -1,8 +1,8 @@
 use platform_core::{Error, Result, http::Api};
-use reqwest::{Method, StatusCode};
+use reqwest::{Client, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
-use std::{net::SocketAddr, time::Duration};
+use std::time::Duration;
 
 #[derive(Deserialize)]
 struct Call {
@@ -32,19 +32,17 @@ fn allowed(method: &str, path: &str, organization: &str) -> bool {
 }
 
 async fn forward(
-    api: &Api,
+    client: &Client,
     call: &Call,
     installation: &super::Installation,
-    address: SocketAddr,
 ) -> Result<(u16, String)> {
     if !allowed(&call.method, &call.path, &installation.organization_id) {
         return Ok((403, String::new()));
     }
     let method = Method::from_bytes(call.method.as_bytes())
         .map_err(|_| Error::invalid("Invalid management method".into()))?;
-    let mut request = api
-        .client
-        .request(method, format!("http://{address}{}", call.path))
+    let mut request = client
+        .request(method, format!("http://runtime{}", call.path))
         .bearer_auth(&installation.control_token)
         .header("content-type", "application/json")
         .timeout(Duration::from_secs(15));
@@ -57,19 +55,7 @@ async fn forward(
 
 // Sign-in is configured before the first deployment agent is registered. Keep
 // management available independently of job leases and long-running rollouts.
-pub async fn run(
-    api: Api,
-    installation: super::Installation,
-    mut address: SocketAddr,
-    version: String,
-) {
-    if address.ip().is_unspecified() {
-        address.set_ip(if address.is_ipv4() {
-            std::net::Ipv4Addr::LOCALHOST.into()
-        } else {
-            std::net::Ipv6Addr::LOCALHOST.into()
-        });
-    }
+pub async fn run(api: Api, installation: super::Installation, client: Client, version: String) {
     let credential = platform_core::sha256(
         format!("widefleet-executor:{}", installation.control_token).as_bytes(),
     );
@@ -103,10 +89,10 @@ pub async fn run(
             }
         };
         let reply = exchange(Method::PUT);
-        let api = api.clone();
+        let client = client.clone();
         let installation = installation.clone();
         replies.spawn(async move {
-            let (status, body) = forward(&api, &call, &installation, address)
+            let (status, body) = forward(&client, &call, &installation)
                 .await
                 .unwrap_or_else(|_| (503, String::new()));
             let response = reply

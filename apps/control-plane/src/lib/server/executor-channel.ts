@@ -29,9 +29,20 @@ export const createExecutorChannel = (key: string) => {
   const queued = new Map<string, Call>();
   const pending = new Map<string, (response: Response) => void>();
   // A replica holds one long poll. Taking one waiter must leave the others asleep.
-  const waiting = new Map<(response: Response) => void, string>();
-  const serving = new Map<string, string>();
-  const versions = () => [...new Set([...waiting.values(), ...serving.values()])].sort();
+  const waiting = new Set<(response: Response) => void>();
+  // Keep the version visible between requests. Expire it after two missed polls.
+  const pollMs = 25_000;
+  const lastSeen = new Map<string, number>();
+
+  const versions = () => {
+    const cutoff = Date.now() - 2 * pollMs;
+
+    for (const [version, seen] of lastSeen) {
+      if (seen <= cutoff) lastSeen.delete(version);
+    }
+
+    return [...lastSeen.keys()].sort();
+  };
 
   const dispatch = async (
     path: string,
@@ -49,7 +60,6 @@ export const createExecutorChannel = (key: string) => {
     return new Promise<Response>((resolve, reject) => {
       const cancel = () => {
         pending.delete(id);
-        serving.delete(id);
         queued.delete(id);
         reject(new Error("Runtime management request aborted", { cause: stop.reason }));
       };
@@ -58,18 +68,14 @@ export const createExecutorChannel = (key: string) => {
       pending.set(id, (response) => {
         stop.removeEventListener("abort", cancel);
         pending.delete(id);
-        serving.delete(id);
         resolve(response);
       });
       const call = { id, path, method, body: body ?? null };
 
-      const next = waiting.entries().next().value;
+      const next = waiting.values().next().value;
 
-      if (next) {
-        const [send, version] = next;
-        serving.set(id, version);
-        send(Response.json(call));
-      } else queued.set(id, call);
+      if (next) next(Response.json(call));
+      else queued.set(id, call);
     });
   };
 
@@ -101,18 +107,18 @@ export const createExecutorChannel = (key: string) => {
     const version = runtimeVersion.safeParse(request.headers.get("x-widefleet-runtime-version"));
 
     if (!version.success) return new Response(null, { status: 400 });
+    request.signal.throwIfAborted();
+    lastSeen.set(version.data, Date.now());
     connected();
     const first = queued.values().next().value;
 
     if (first) {
       queued.delete(first.id);
-      serving.set(first.id, version.data);
 
       return Response.json(first);
     }
 
-    const stop = AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]);
-    stop.throwIfAborted();
+    const stop = AbortSignal.any([request.signal, AbortSignal.timeout(pollMs)]);
 
     return new Promise<Response>((resolve) => {
       const close = () => finish(new Response(null, { status: 204 }));
@@ -123,7 +129,7 @@ export const createExecutorChannel = (key: string) => {
         resolve(response);
       };
 
-      waiting.set(finish, version.data);
+      waiting.add(finish);
       stop.addEventListener("abort", close, { once: true });
     });
   };

@@ -296,7 +296,7 @@ async fn main() -> Result<()> {
         tokio::spawn(management::run(
             api.clone(),
             installation.clone(),
-            options.listen,
+            platform_agent::management_client(&options.state)?,
             runtime_version,
         ));
     }

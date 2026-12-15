@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createExecutorChannel } from "../src/lib/server/executor-channel.ts";
 
@@ -72,8 +72,28 @@ it("keeps replicas waiting independently and reports mixed images during a rollo
   expect(channel.versions()).toEqual(["0.8.0", "0.9.0"]);
   await channel.exchange(reply(first.id));
   expect((await pending).status).toBe(200);
-  expect(channel.versions()).toEqual(["0.9.0"]);
+  expect(channel.versions()).toEqual(["0.8.0", "0.9.0"]);
   second.abort();
   expect((await b).status).toBe(204);
+});
+
+it("expires only versions that stopped polling", async () => {
+  const now = Date.now();
+  using clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const channel = createExecutorChannel(key);
+  const stop = new AbortController();
+  const old = channel.exchange(poll(stop.signal));
+  const current = channel.exchange(poll(stop.signal, credential, "0.9.0"));
+  stop.abort();
+  await Promise.all([old, current]);
+  clock.mockReturnValue(now + 25_000);
+  expect(channel.versions()).toEqual(["0.8.0", "0.9.0"]);
+  const renewed = new AbortController();
+  const next = channel.exchange(poll(renewed.signal, credential, "0.9.0"));
+  clock.mockReturnValue(now + 50_000);
+  expect(channel.versions()).toEqual(["0.9.0"]);
+  renewed.abort();
+  await next;
+  clock.mockReturnValue(now + 75_000);
   expect(channel.versions()).toEqual([]);
 });

@@ -13,3 +13,4 @@ mod telemetry;
 pub mod workerd;
 
 pub use config::Configuration;
+pub use node::management_client;
