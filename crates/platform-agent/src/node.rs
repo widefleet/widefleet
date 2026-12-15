@@ -9,7 +9,10 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::io::AsyncReadExt;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::UnixStream,
+};
 
 pub struct Node {
     state: PathBuf,
@@ -87,15 +90,22 @@ impl Node {
         ))
     }
 
+    async fn command(&self, deployment: Option<&workerd::Deployment>) -> Result<UnixStream> {
+        let mut stream = UnixStream::connect(self.state.join("reload.sock")).await?;
+        let mut message = serde_json::to_vec(&deployment)?;
+        message.push(b'\n');
+        stream.write_all(&message).await?;
+        acknowledge(&mut stream).await?;
+        Ok(stream)
+    }
+
     pub async fn reload(&self) -> Result<()> {
-        let mut stream = tokio::net::UnixStream::connect(self.state.join("reload.sock")).await?;
-        let result = tokio::time::timeout(Duration::from_secs(90), stream.read_u8())
-            .await
-            .map_err(|_| Error::invalid("Runtime reload timed out".into()))??;
-        if result != 1 {
-            return Err(Error::invalid("Runtime did not start".into()));
-        }
+        self.command(None).await?;
         Ok(())
+    }
+
+    pub async fn trial(&self, deployment: &workerd::Deployment) -> Result<UnixStream> {
+        self.command(Some(deployment)).await
     }
 
     pub async fn query(&self, database: &str, sql: &str) -> Result<Vec<Value>> {
@@ -239,6 +249,22 @@ impl Node {
         }
     }
 }
+
+async fn acknowledge(stream: &mut UnixStream) -> Result<()> {
+    let result = tokio::time::timeout(Duration::from_secs(90), stream.read_u8())
+        .await
+        .map_err(|_| Error::invalid("Runtime reload timed out".into()))??;
+    if result != 1 {
+        return Err(Error::invalid("Runtime did not start".into()));
+    }
+    Ok(())
+}
+
+pub async fn finish_trial(mut stream: UnixStream, commit: bool) -> Result<()> {
+    stream.write_u8(u8::from(commit)).await?;
+    acknowledge(&mut stream).await
+}
+
 pub async fn route(configuration: &Configuration, job: &Job) -> Result<()> {
     let name = format!("platform-app-{}", job.app_id()?);
     route_host(configuration, &name, job.hostname()?).await

@@ -390,6 +390,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "-d",
       "--name",
       peer ?? primary,
+      ...(peer ? ["--env", "PLATFORM_FOLLOW_DEPLOYMENTS=true"] : []),
       "--user=0",
       "--network",
       primary,
@@ -798,26 +799,57 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       }),
     };
 
-    await manageRuntime("/runtime", next);
-    await agent();
-    expect(await manageRuntime("/runtime")).toMatchObject({
-      activeVersion: version,
-      state: "succeeded",
-    });
-    expect((await execute("docker", ["inspect", "--format", "{{.Id}}", container])).stdout).toBe(
-      first,
-    );
+    const peer = `${container}-rollout`;
 
-    const rollback = contract.runtimeStatus.parse(
-      JSON.parse((await cli("runtime", "rollback", original.version, "--no-wait")).stdout),
-    );
+    const expectVersion = async (version: string) => {
+      await vi.waitFor(
+        async () => {
+          const { stdout } = await execute("docker", [
+            "exec",
+            peer,
+            "curl",
+            "--fail",
+            "--silent",
+            "-H",
+            `Authorization: Bearer ${runtimeControlToken}`,
+            "http://127.0.0.1:8080/.well-known/widefleet/runtime",
+          ]);
 
-    expect(rollback.state).toBe("queued");
-    await agent();
-    expect(
-      contract.runtimeStatus.parse(JSON.parse((await cli("runtime", "status")).stdout)),
-    ).toMatchObject({ activeVersion: original.version, state: "succeeded" });
-  }, 120000);
+          expect(JSON.parse(stdout)).toMatchObject({ runtimeVersion: version });
+        },
+        { timeout: 45_000, interval: 500 },
+      );
+    };
+
+    try {
+      await startRuntime(peer);
+      await expectVersion(original.version);
+      await manageRuntime("/runtime", next);
+      await agent();
+      expect(await manageRuntime("/runtime")).toMatchObject({
+        activeVersion: version,
+        state: "succeeded",
+      });
+      expect((await execute("docker", ["inspect", "--format", "{{.Id}}", container])).stdout).toBe(
+        first,
+      );
+
+      await expectVersion(version);
+
+      const rollback = contract.runtimeStatus.parse(
+        JSON.parse((await cli("runtime", "rollback", original.version, "--no-wait")).stdout),
+      );
+
+      expect(rollback.state).toBe("queued");
+      await agent();
+      expect(
+        contract.runtimeStatus.parse(JSON.parse((await cli("runtime", "status")).stdout)),
+      ).toMatchObject({ activeVersion: original.version, state: "succeeded" });
+      await expectVersion(original.version);
+    } finally {
+      await execute("docker", ["rm", "-f", peer]);
+    }
+  }, 180000);
 
   it("restores a failed runtime update and restarts from the last serving release without the control plane", async () => {
     const draft = await createApp("runtime-unpublished");

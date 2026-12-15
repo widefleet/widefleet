@@ -270,7 +270,7 @@ async fn retained_workflows<'a>(
 }
 
 pub struct Prepared {
-    pub runtime_change: Option<Value>,
+    pub runtime_change: Option<workerd::Deployment>,
     pub token: String,
     pub app: Option<PublishedApp>,
     pub probes: Vec<PublishedApp>,
@@ -486,9 +486,20 @@ pub async fn prepare(
         .await?
         .ok_or_else(|| Error::invalid("Runtime has not been initialized".into()))?;
     let installed: workerd::Deployment = serde_json::from_slice(&installed)?;
-    let runtime_change = (installed.config != config
-        || installed.loader != sha256(loader.as_bytes()))
-    .then_some(config);
+    let runtime_change =
+        if installed.config != config || installed.loader != sha256(loader.as_bytes()) {
+            Some(
+                workerd::Deployment::stage(
+                    store.as_ref(),
+                    &prefix(job),
+                    config,
+                    loader.as_bytes().to_vec(),
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
     if let Some(app) = &candidate {
         if let Some(documentation) = &packages.service_documentation {
             publish_service_documentation(
@@ -541,41 +552,10 @@ pub async fn prepare(
     })
 }
 
-pub async fn publish(
-    configuration: &Configuration,
-    job: &Job,
-    config: &Value,
-    packages: &RuntimePackages,
-) -> Result<()> {
-    let storage = configuration.storage.resolve()?;
-    let store = storage.object_store()?;
-    let root = prefix(job);
-    let key = format!("{root}/{}", workerd::CURRENT);
-    let deployment = workerd::Deployment::stage(
-        store.as_ref(),
-        &root,
-        config.clone(),
-        crate::runtime::loader(&packages.runtime)?
-            .as_bytes()
-            .to_vec(),
-    )
-    .await?;
-    let previous = read(&store, &key)
-        .await?
-        .ok_or_else(|| Error::invalid("Runtime has not been initialized".into()))?;
-    let previous: workerd::Deployment = serde_json::from_slice(&previous)?;
-    put(
-        &store,
-        &format!("{root}/pending.json"),
-        serde_json::to_vec(&json!({"previous":previous,"validated":false}))?,
-    )
-    .await?;
-    put(&store, &key, serde_json::to_vec(&deployment)?).await
-}
-
 #[derive(serde::Deserialize)]
 struct Pending {
     previous: Option<workerd::Deployment>,
+    deployment: Option<workerd::Deployment>,
     validated: bool,
     app: Option<PublishedApp>,
     packages: Option<RuntimePackages>,
@@ -595,7 +575,7 @@ pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<
         return Ok(None);
     };
     let pending: Pending = serde_json::from_slice(&bytes)?;
-    let reload = !pending.validated;
+    let reload = !pending.validated || pending.deployment.is_some();
     let schedule = pending
         .app
         .as_ref()
@@ -603,6 +583,9 @@ pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<
         .map(|app| (app.artifact.app_id, app.hostname.clone()));
     let primary = format!("{}/{}", prefix(job), workerd::CURRENT);
     if pending.validated {
+        if let Some(deployment) = pending.deployment {
+            put(&store, &primary, serde_json::to_vec(&deployment)?).await?;
+        }
         if let Some(app) = pending.app {
             if app
                 .artifact
@@ -705,7 +688,7 @@ pub async fn commit(configuration: &Configuration, job: &Job, prepared: &Prepare
         &store,
         &format!("{}/pending.json", prefix(job)),
         serde_json::to_vec(
-            &json!({ "validated": true, "app": prepared.app, "packages": prepared.packages }),
+            &json!({ "validated": true, "deployment": prepared.runtime_change, "app": prepared.app, "packages": prepared.packages }),
         )?,
     )
     .await

@@ -4,9 +4,9 @@ use platform_agent::{runtime, storage::StorageOptions, workerd};
 use platform_core::{Error, Result, model::RuntimeRelease};
 use serde::Deserialize;
 use serde_json::json;
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixListener,
     process::Child,
     signal::unix::{SignalKind, signal},
@@ -48,6 +48,9 @@ struct Options {
     /// Private address peers use when the bind address is not directly reachable.
     #[arg(long, env = "PLATFORM_CLUSTER_ADVERTISE")]
     cluster_advertise: Option<std::net::SocketAddr>,
+    /// Follow validated deployments on serving nodes without a local agent.
+    #[arg(long, env = "PLATFORM_FOLLOW_DEPLOYMENTS", default_value_t = false)]
+    follow_deployments: bool,
     #[arg(long, env = "APP_DOMAIN")]
     app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
@@ -137,7 +140,7 @@ async fn main() -> Result<()> {
         ));
     }
 
-    let deployment: workerd::Deployment = if let Some(bytes) = installed {
+    let mut deployment: workerd::Deployment = if let Some(bytes) = installed {
         serde_json::from_slice(&bytes)?
     } else {
         let release: RuntimeRelease =
@@ -198,6 +201,12 @@ async fn main() -> Result<()> {
             actual.trim()
         )));
     }
+    let embedded = std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty());
+    if embedded && options.follow_deployments {
+        return Err(Error::invalid(
+            "Only serving nodes can follow deployments".into(),
+        ));
+    }
     let socket = options.state.join("reload.sock");
     if socket.try_exists()? {
         tokio::fs::remove_file(&socket).await?;
@@ -245,10 +254,43 @@ async fn main() -> Result<()> {
                 tokio::fs::remove_file(socket).await?;
             }
         }
-        Ok(command.spawn()?)
+        let mut child = command.spawn()?;
+        let mut address = options.cluster_addr;
+        if address.port() != 0 {
+            if address.ip().is_unspecified() {
+                address.set_ip(if address.is_ipv4() {
+                    std::net::Ipv4Addr::LOCALHOST.into()
+                } else {
+                    std::net::Ipv6Addr::LOCALHOST.into()
+                });
+            }
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(2))
+                .build()?;
+            let ready = async {
+                loop {
+                    if client
+                        .get(format!("http://{address}/ready"))
+                        .send()
+                        .await
+                        .is_ok_and(|r| r.status().is_success())
+                    {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            };
+            tokio::select! {
+                status = child.wait()=>return Err(Error::invalid(format!("workerd failed to start: {}",status?))),
+                _ = tokio::time::sleep(Duration::from_secs(60))=>return Err(Error::invalid("workerd readiness timed out".into())),
+                () = ready => {}
+            }
+        }
+        Ok(child)
     };
     let agent = async {
-        if std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty()) {
+        if embedded {
             let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
                 .map_err(|error| Error::invalid(error.to_string()))?;
             config.runtime_state = options.state.clone();
@@ -260,25 +302,121 @@ async fn main() -> Result<()> {
     };
     tokio::pin!(agent);
     let mut child = start(&deployment, &mut server).await?;
-    loop {
-        let connection = tokio::select! {
-            _=term.recv()=>break,
-            _=interrupt.recv()=>break,
-            result=&mut agent=>{stop(&mut child).await?;return result},
-            status=child.wait()=>return Err(Error::invalid(format!("workerd exited unexpectedly: {}",status?))),
-            connection=listener.accept()=>connection?.0,
-        };
-        let mut connection = connection;
-        let bytes = read(store.as_ref(), format!("{prefix}/{}", workerd::CURRENT))
+    let current = format!("{prefix}/{}", workerd::CURRENT);
+    let load = async || -> Result<workerd::Deployment> {
+        let bytes = read(store.as_ref(), current.clone())
             .await?
             .ok_or_else(|| Error::invalid("Missing runtime deployment".into()))?;
-        let next = serde_json::from_slice(&bytes)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    };
+    let mut poll = tokio::time::interval(Duration::from_secs(5));
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let connection = tokio::select! {
+            _ = term.recv() => break,
+            _ = interrupt.recv() => break,
+            result = &mut agent => {
+                stop(&mut child).await?;
+                return result;
+            },
+            status = child.wait() => return Err(Error::invalid(format!("workerd exited unexpectedly: {}",status?))),
+            _ = poll.tick(), if options.follow_deployments => None,
+            connection = listener.accept(), if !options.follow_deployments => Some(connection?.0),
+        };
+        let Some(connection) = connection else {
+            let next = match load().await {
+                Ok(next) if next == deployment => continue,
+                Ok(next) => next,
+                Err(error) => {
+                    eprintln!("Checking runtime deployment: {error}");
+                    continue;
+                }
+            };
+            let slot = match rollout::acquire(store.as_ref(), &prefix).await {
+                Ok(Some(slot)) => slot,
+                Ok(None) => continue,
+                Err(error) => {
+                    eprintln!("Reserving runtime update: {error}");
+                    continue;
+                }
+            };
+            if load().await.is_ok_and(|current| current == next) {
+                stop(&mut child).await?;
+                match start(&next, &mut server).await {
+                    Ok(started) => {
+                        child = started;
+                        deployment = next;
+                    }
+                    Err(error) => {
+                        eprintln!("Restoring last runtime: {error}");
+                        child = start(&deployment, &mut server).await?;
+                    }
+                }
+            }
+            slot.release(store.as_ref()).await;
+            continue;
+        };
+        let mut connection = BufReader::new(connection);
+        let mut message = String::new();
+        if !matches!(
+            tokio::time::timeout(Duration::from_secs(5), connection.read_line(&mut message)).await,
+            Ok(Ok(_))
+        ) {
+            continue;
+        }
+        let Ok(candidate) = serde_json::from_str::<Option<workerd::Deployment>>(&message) else {
+            continue;
+        };
+        let trial = candidate.is_some();
+        let next = match candidate {
+            Some(next) => next,
+            None => match load().await {
+                Ok(next) if next == deployment => {
+                    let _ = connection.write_u8(1).await;
+                    continue;
+                }
+                Ok(next) => next,
+                Err(error) => {
+                    eprintln!("Loading runtime: {error}");
+                    continue;
+                }
+            },
+        };
         stop(&mut child).await?;
-        child = start(&next, &mut server).await?;
+        child = match start(&next, &mut server).await {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!("Rejected runtime: {error}");
+                child = start(&deployment, &mut server).await?;
+                let _ = connection.write_u8(0).await;
+                continue;
+            }
+        };
         let _ = connection.write_u8(1).await;
+        if trial {
+            // The agent keeps this socket open only while probing. EOF means
+            // it died before committing. Other nodes still see the old release.
+            let accepted = tokio::select! {
+                _ = term.recv()=>break,
+                _ = interrupt.recv()=>break,
+                _ = child.wait()=>false,
+                decision = connection.read_u8()=>matches!(decision,Ok(1)),
+            };
+            if !accepted {
+                stop(&mut child).await?;
+                child = start(&deployment, &mut server).await?;
+                let _ = connection.write_u8(1).await;
+                continue;
+            }
+            let _ = connection.write_u8(1).await;
+        }
+        deployment = next;
     }
     stop(&mut child).await
 }
+
+#[path = "platform-runtime/rollout.rs"]
+mod rollout;
 
 async fn stop(child: &mut Child) -> Result<()> {
     if let Some(pid) = child

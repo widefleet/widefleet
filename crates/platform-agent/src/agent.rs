@@ -225,20 +225,21 @@ async fn execute(
         telemetry,
     )
     .await?;
+    node.ready().await?;
+    let mut trial = if let Some(change) = &prepared.runtime_change {
+        event(
+            api,
+            configuration,
+            job,
+            "Validating the runtime on the deployment node",
+        )
+        .await?;
+        Some(node.trial(change).await?)
+    } else {
+        None
+    };
     let activation = async {
-        if let Some(change) = &prepared.runtime_change {
-            event(
-                api,
-                configuration,
-                job,
-                "Publishing the shared fleet's native configuration",
-            )
-            .await?;
-            execution::publish(configuration, job, change, &packages).await?;
-        }
-        node.ready().await?;
-        if prepared.runtime_change.is_some() {
-            node.reload().await?;
+        if trial.is_some() {
             node.ready().await?;
         }
         node.check_runtime(&prepared.token, &packages.runtime.version)
@@ -259,14 +260,14 @@ async fn execute(
             node::route(configuration, job).await?;
             access::verify(configuration, job).await?;
         }
-        Ok::<_, Error>(())
+        execution::commit(configuration, job, &prepared).await
     }
     .await;
-    if let Err(error) = activation {
-        recover(node, configuration, job).await?;
-        return Err(error);
+    if let Some(stream) = trial.take() {
+        node::finish_trial(stream, activation.is_ok()).await?;
+        node.ready().await?;
     }
-    execution::commit(configuration, job, &prepared).await?;
+    activation?;
     recover(node, configuration, job).await?;
     if matches!(job.kind, JobKind::Delete) {
         execution::remove(configuration, job).await?;
