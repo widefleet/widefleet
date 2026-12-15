@@ -179,7 +179,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       jobs: createJobService(environment.database.db, storage, environment.encryption, (event) => {
         reportedOperations.push(event);
       }),
-      releases: createRuntimeReleaseService(environment.database.db, storage),
+      releases: createRuntimeReleaseService(undefined, async () => ["0.8.0"]),
       uploads: createUploadService(environment.database.db, storage, configuration),
       builds: createBuildService(environment.database.db),
       templates: createTemplateInstalls(
@@ -320,7 +320,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     ).toBe(400);
   });
 
-  it("installs and rolls back runtime releases on an empty execution through replaceable executors", async () => {
+  it("reports the running image and rejects self-hosted loader changes without queueing work", async () => {
     const release = contract.runtimeRelease.parse(
       JSON.parse(
         await readFile(new URL(import.meta.resolve("@platform/app-runtime/release")), "utf8"),
@@ -328,143 +328,20 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     );
 
     expect(await (await json("/runtime", "GET")).json()).toMatchObject({
-      activeVersion: null,
+      activeVersion: "0.8.0",
       desiredVersion: null,
+      versions: ["0.8.0"],
     });
     expect((await json("/runtime", "PUT", release, outsiderHeaders)).status).toBe(403);
-    const submitted = await json("/runtime", "PUT", release);
-    expect(submitted.status).toBe(200);
-    expect(contract.runtimeStatus.parse(await submitted.json())).toMatchObject({
-      state: "queued",
-      desiredVersion: release.version,
-      activeVersion: null,
-    });
-
-    const claim = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
-    );
-
-    expect(claim).toMatchObject({
-      organizationId,
-      appId: null,
-      kind: "runtime",
-      hostname: null,
-      artifactId: null,
-    });
-
-    const packages = contract.runtimePackages.parse(
-      await (
-        await json(
-          `/agent/jobs/${claim.id}/packages?leaseToken=${claim.leaseToken}`,
-          "GET",
-          undefined,
-          agentHeaders,
-        )
-      ).json(),
-    );
-
-    expect(packages.runtime).toEqual(release);
-    expect(await environment.database.db.select().from(apps)).toHaveLength(0);
-    const storedReleases = await environment.database.db.select().from(runtimeReleases);
-    expect(storedReleases).toHaveLength(1);
-    expect(storedReleases[0]?.version).toBe(release.version);
-    expect(storedReleases[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    await environment.database.db
-      .update(jobs)
-      .set({ leaseUntil: new Date(0) })
-      .where(eq(jobs.id, claim.id));
-
-    const replacement = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await json("/agents", "POST", { name: "Runtime replacement" })).json());
-
-    const credentials = new Headers({ authorization: `Bearer ${replacement.token}` });
-
-    const retry = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, credentials)).json(),
-    );
-
-    expect(retry.id).toBe(claim.id);
-    expect(retry.organizationId).toBe(claim.organizationId);
-    expect(
-      (
-        await json(
-          `/agent/jobs/${claim.id}/complete`,
-          "POST",
-          { leaseToken: claim.leaseToken, outcome: "succeeded", message: "Stale" },
-          agentHeaders,
-        )
-      ).status,
-    ).toBe(409);
-    expect(
-      (
-        await json(
-          `/agent/jobs/${retry.id}/complete`,
-          "POST",
-          { leaseToken: retry.leaseToken, outcome: "succeeded", message: "Activated" },
-          credentials,
-        )
-      ).status,
-    ).toBe(200);
-    await json(`/agents/${replacement.agent.id}`, "DELETE");
-    const next = { ...release, version: "0.1.1" };
-    expect((await json("/runtime", "PUT", next)).status).toBe(200);
-
-    const failed = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
-    );
-
-    expect(
-      (
-        await json(
-          `/agent/jobs/${failed.id}/complete`,
-          "POST",
-          { leaseToken: failed.leaseToken, outcome: "failed", message: "Readiness failed" },
-          agentHeaders,
-        )
-      ).status,
-    ).toBe(200);
-    expect(await (await json("/runtime", "GET")).json()).toMatchObject({
-      desiredVersion: next.version,
-      activeVersion: release.version,
-      state: "failed",
-      message: "Readiness failed",
-    });
+    expect((await json("/runtime", "GET", undefined, outsiderHeaders)).status).toBe(403);
+    expect((await json("/runtime", "PUT", release)).status).toBe(409);
     expect((await json("/runtime/rollback", "POST", { version: release.version })).status).toBe(
-      200,
+      409,
     );
-
-    const rollback = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
-    );
-
+    expect(await environment.database.db.select().from(runtimeReleases)).toHaveLength(0);
     expect(
-      (
-        await json(
-          `/agent/jobs/${rollback.id}/complete`,
-          "POST",
-          { leaseToken: rollback.leaseToken, outcome: "succeeded", message: "Rolled back" },
-          agentHeaders,
-        )
-      ).status,
-    ).toBe(200);
-    expect(await (await json("/runtime", "GET")).json()).toMatchObject({
-      activeVersion: release.version,
-      desiredVersion: release.version,
-      state: "succeeded",
-    });
-    expect(
-      (
-        await json("/runtime", "PUT", {
-          ...release,
-          modules: release.modules.map((module) => ({
-            ...module,
-            source: module.source + "changed",
-          })),
-        })
-      ).status,
-    ).toBe(400);
-    expect((await json("/runtime/rollback", "POST", { version: "99.0.0" })).status).toBe(404);
+      await environment.database.db.select().from(jobs).where(eq(jobs.kind, "runtime")),
+    ).toHaveLength(0);
   });
 
   it("authenticates group search and validates query parameters through the API", async () => {
@@ -1371,6 +1248,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       ).json(),
     );
 
+    expect(packages).not.toHaveProperty("runtime");
     expect(packages.serviceDocumentation).toEqual({
       artifactId: first.artifactId,
       documentation: stored,

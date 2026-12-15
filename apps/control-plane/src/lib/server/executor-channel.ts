@@ -1,3 +1,4 @@
+import { runtimeVersion } from "@platform/contracts";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
@@ -27,7 +28,10 @@ export const createExecutorChannel = (key: string) => {
 
   const queued = new Map<string, Call>();
   const pending = new Map<string, (response: Response) => void>();
-  let waiting: ((response: Response) => void) | undefined;
+  // A replica holds one long poll. Taking one waiter must leave the others asleep.
+  const waiting = new Map<(response: Response) => void, string>();
+  const serving = new Map<string, string>();
+  const versions = () => [...new Set([...waiting.values(), ...serving.values()])].sort();
 
   const dispatch = async (
     path: string,
@@ -45,6 +49,7 @@ export const createExecutorChannel = (key: string) => {
     return new Promise<Response>((resolve, reject) => {
       const cancel = () => {
         pending.delete(id);
+        serving.delete(id);
         queued.delete(id);
         reject(new Error("Runtime management request aborted", { cause: stop.reason }));
       };
@@ -53,12 +58,18 @@ export const createExecutorChannel = (key: string) => {
       pending.set(id, (response) => {
         stop.removeEventListener("abort", cancel);
         pending.delete(id);
+        serving.delete(id);
         resolve(response);
       });
       const call = { id, path, method, body: body ?? null };
 
-      if (waiting) waiting(Response.json(call));
-      else queued.set(id, call);
+      const next = waiting.entries().next().value;
+
+      if (next) {
+        const [send, version] = next;
+        serving.set(id, version);
+        send(Response.json(call));
+      } else queued.set(id, call);
     });
   };
 
@@ -87,11 +98,15 @@ export const createExecutorChannel = (key: string) => {
     }
 
     if (request.method !== "POST") return new Response(null, { status: 405 });
+    const version = runtimeVersion.safeParse(request.headers.get("x-widefleet-runtime-version"));
+
+    if (!version.success) return new Response(null, { status: 400 });
     connected();
     const first = queued.values().next().value;
 
     if (first) {
       queued.delete(first.id);
+      serving.set(first.id, version.data);
 
       return Response.json(first);
     }
@@ -104,15 +119,14 @@ export const createExecutorChannel = (key: string) => {
 
       const finish = (response: Response) => {
         stop.removeEventListener("abort", close);
-        waiting = undefined;
+        waiting.delete(finish);
         resolve(response);
       };
 
-      waiting?.(new Response(null, { status: 204 }));
-      waiting = finish;
+      waiting.set(finish, version.data);
       stop.addEventListener("abort", close, { once: true });
     });
   };
 
-  return { dispatch, exchange, ready };
+  return { dispatch, exchange, ready, versions };
 };

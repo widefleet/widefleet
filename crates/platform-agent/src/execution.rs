@@ -5,7 +5,7 @@ use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions, path::Path 
 use platform_core::{
     Error, Result,
     model::{
-        Artifact, Binding, Job, JobKind, Module, ModuleType, PublishedApp, PublishedAppSkills,
+        Artifact, Binding, Job, Module, ModuleType, PublishedApp, PublishedAppSkills,
         PublishedCapability, PublishedServiceDocumentation, RuntimePackages,
     },
     sha256,
@@ -232,51 +232,6 @@ async fn remove_key(store: &Arc<dyn ObjectStore>, key: &str) -> Result<()> {
     }
 }
 
-// Only static loaders and releases missing a Workflow capability need to
-// inspect pinned versions. Current loaders resolve storage from each snapshot.
-async fn retained_workflows<'a>(
-    store: &Arc<dyn ObjectStore>,
-    job: &Job,
-    apps: impl Iterator<Item = &'a PublishedApp>,
-) -> Result<Vec<PublishedApp>> {
-    let mut retained = Vec::new();
-    for app_id in apps.map(|app| app.artifact.app_id).collect::<BTreeSet<_>>() {
-        let versions = ObjectPath::from(package_key(job, &format!("workflow-versions/{app_id}/")));
-        for object in store
-            .list(Some(&versions))
-            .try_collect::<Vec<_>>()
-            .await
-            .map_err(storage_error)?
-        {
-            if let Some(bytes) = read(store, object.location.as_ref()).await? {
-                let version: uuid::Uuid = serde_json::from_slice(&bytes)?;
-                let snapshot = read(
-                    store,
-                    &package_key(job, &format!("versions/{app_id}/{version}.json")),
-                )
-                .await?
-                .ok_or_else(|| Error::invalid("Retained Workflow version is missing".into()))?;
-                let app: PublishedApp = serde_json::from_slice(&snapshot)?;
-                if app.artifact.app_id != app_id || app.version != version {
-                    return Err(Error::invalid(
-                        "Retained Workflow version does not match its app".into(),
-                    ));
-                }
-                retained.push(app);
-            }
-        }
-    }
-    Ok(retained)
-}
-
-pub struct Prepared {
-    pub runtime_change: Option<workerd::Deployment>,
-    pub token: String,
-    pub app: Option<PublishedApp>,
-    pub probes: Vec<PublishedApp>,
-    packages: RuntimePackages,
-}
-
 pub async fn prepare(
     configuration: &Configuration,
     job: &Job,
@@ -284,17 +239,8 @@ pub async fn prepare(
     packages: &RuntimePackages,
     directory: &Path,
     telemetry: Option<platform_core::model::TelemetryDestination>,
-) -> Result<Prepared> {
-    if packages.runtime.protocol != 3
-        || packages.runtime.auth != 1
-        || !crate::runtime::supports(&packages.runtime)
-    {
-        return Err(Error::invalid(
-            "Unsupported runtime installation protocol or engine version".into(),
-        ));
-    }
+) -> Result<Option<PublishedApp>> {
     let store = configuration.storage.resolve()?.object_store()?;
-    let token = control_token(&store, job).await?;
     migrate_app_services(&store, package_key(job, "").trim_end_matches('/')).await?;
     let mut current = Vec::new();
     let hosts = ObjectPath::from(package_key(job, "hosts/"));
@@ -420,86 +366,6 @@ pub async fn prepare(
             .await?;
         }
     }
-    let runtime = &packages.runtime;
-    let mut legacy = BTreeMap::<&str, BTreeMap<String, Value>>::new();
-    if runtime.celld.is_some() || runtime.workflows != Some(1) || runtime.schedules != Some(1) {
-        let retained = retained_workflows(&store, job, current.iter().chain(&candidate)).await?;
-        for app in current.iter().chain(&candidate).chain(&retained) {
-            let owner = app.artifact.app_id.to_string();
-            for binding in &app.artifact.metadata.worker.bindings {
-                if let Binding::Workflow { schedules, .. } = binding {
-                    if runtime.workflows != Some(1) {
-                        return Err(Error::invalid(
-                            "This organization requires an app runtime with Workflow protocol 1"
-                                .into(),
-                        ));
-                    }
-                    if runtime.schedules != Some(1) && !schedules.is_empty() {
-                        return Err(Error::invalid(
-                            "Update the app runtime before deploying Workflow schedules".into(),
-                        ));
-                    }
-                }
-                if runtime.celld.is_none() {
-                    continue;
-                }
-                let Some(id) = resource_id(&owner, binding) else {
-                    continue;
-                };
-                let native = format!("B_{id}");
-                // Stored celld-era loaders still look up each binding directly on env.
-                let (field, key) = match binding {
-                    Binding::D1 { .. } => ("d1_databases", "database_id"),
-                    Binding::R2Bucket { .. } => ("r2_buckets", "bucket_name"),
-                    Binding::KvNamespace { .. } => ("kv_namespaces", "id"),
-                    _ => continue,
-                };
-                legacy
-                    .entry(field)
-                    .or_default()
-                    .insert(native.clone(), json!({"binding":native, (key):id}));
-            }
-        }
-    }
-    let loader = crate::runtime::loader(&packages.runtime)?;
-    let secrets_keys = crate::runtime::secrets_keys(store.as_ref(), &job.organization_id).await?;
-    let mut config = crate::runtime::configuration(
-        &packages.runtime,
-        &token,
-        &secrets_keys,
-        configuration.app_domain.as_deref(),
-        configuration.app_https_port,
-    )?;
-    for (field, bindings) in legacy {
-        config
-            .as_object_mut()
-            .ok_or_else(|| Error::invalid("Invalid runtime configuration".into()))?
-            .entry(field)
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
-            .ok_or_else(|| Error::invalid("Invalid runtime bindings".into()))?
-            .extend(bindings.into_values());
-    }
-    // Bootstrap and migration also publish this pointer. Compare the inputs
-    // workerd actually loads, even on the first job after either operation.
-    let installed = read(&store, &format!("{}/{}", prefix(job), workerd::CURRENT))
-        .await?
-        .ok_or_else(|| Error::invalid("Runtime has not been initialized".into()))?;
-    let installed: workerd::Deployment = serde_json::from_slice(&installed)?;
-    let runtime_change =
-        if installed.config != config || installed.loader != sha256(loader.as_bytes()) {
-            Some(
-                workerd::Deployment::stage(
-                    store.as_ref(),
-                    &prefix(job),
-                    config,
-                    loader.as_bytes().to_vec(),
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
     if let Some(app) = &candidate {
         if let Some(documentation) = &packages.service_documentation {
             publish_service_documentation(
@@ -531,106 +397,34 @@ pub async fn prepare(
         )
         .await?;
     }
-    // Runtime changes affect every published snapshot, including serving hosts
-    // whose management acknowledgment has not arrived yet.
-    let probes = match job.kind {
-        JobKind::Runtime => current,
-        JobKind::Delete | JobKind::Migrations | JobKind::Workflows => Vec::new(),
-        JobKind::Deploy | JobKind::Configure => candidate.iter().cloned().collect(),
-    };
-    Ok(Prepared {
-        runtime_change,
-        probes,
-        token,
-        app: candidate,
-        packages: RuntimePackages {
-            app_secrets: None,
-            service_documentation: None,
-            app_skills: None,
-            ..packages.clone()
-        },
-    })
+    Ok(candidate)
 }
 
 #[derive(serde::Deserialize)]
 struct Pending {
-    previous: Option<workerd::Deployment>,
-    deployment: Option<workerd::Deployment>,
     validated: bool,
     app: Option<PublishedApp>,
-    packages: Option<RuntimePackages>,
 }
 
-pub struct Recovery {
-    pub reload: bool,
-    /// The app whose activation the runtime still has to schedule.
-    pub schedule: Option<(uuid::Uuid, String)>,
-}
-
-// Leave the journal durable until the caller has reloaded the running node.
-// A failure or process exit at any point must repeat this recovery next time.
-pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<Recovery>> {
+// Only publish a validated app. A pending runtime change from an older
+// installation must never replace the loader supplied by the image.
+pub async fn recover(configuration: &Configuration, job: &Job) -> Result<Option<PublishedApp>> {
     let store = configuration.storage.resolve()?.object_store()?;
     let Some(bytes) = read(&store, &format!("{}/pending.json", prefix(job))).await? else {
         return Ok(None);
     };
     let pending: Pending = serde_json::from_slice(&bytes)?;
-    let reload = !pending.validated || pending.deployment.is_some();
-    let schedule = pending
-        .app
-        .as_ref()
-        .filter(|_| pending.validated)
-        .map(|app| (app.artifact.app_id, app.hostname.clone()));
-    let primary = format!("{}/{}", prefix(job), workerd::CURRENT);
-    if pending.validated {
-        if let Some(deployment) = pending.deployment {
-            put(&store, &primary, serde_json::to_vec(&deployment)?).await?;
-        }
-        if let Some(app) = pending.app {
-            if app
-                .artifact
-                .metadata
-                .worker
-                .bindings
-                .iter()
-                .any(|binding| matches!(binding, Binding::Workflow { .. }))
-            {
-                put(
-                    &store,
-                    &package_key(
-                        job,
-                        &format!(
-                            "workflow-versions/{}/{}.json",
-                            app.artifact.app_id, app.version
-                        ),
-                    ),
-                    serde_json::to_vec(&app.version)?,
-                )
-                .await?;
-            }
-            put(
-                &store,
-                &package_key(job, &format!("hosts/{}.json", app.hostname)),
-                serde_json::to_vec(&app)?,
-            )
-            .await?;
-        }
-        if let Some(packages) = pending.packages {
-            put(
-                &store,
-                &format!("{}/installed-packages.json", prefix(job)),
-                serde_json::to_vec(&packages)?,
-            )
-            .await?;
-        }
-    } else if let Some(previous) = pending.previous {
-        let bytes = serde_json::to_vec(&previous)?;
-        if let Some(name) = &configuration.kubernetes_deployment {
-            rollout(&store, job, name, bytes.clone()).await?;
-        }
-        put(&store, &primary, bytes).await?;
-    }
-    Ok(Some(Recovery { reload, schedule }))
+    let Some(app) = pending.app.filter(|_| pending.validated) else {
+        finish_recovery(configuration, job).await?;
+        return Ok(None);
+    };
+    put(
+        &store,
+        &package_key(job, &format!("hosts/{}.json", app.hostname)),
+        serde_json::to_vec(&app)?,
+    )
+    .await?;
+    Ok(Some(app))
 }
 
 pub async fn finish_recovery(configuration: &Configuration, job: &Job) -> Result<()> {
@@ -686,68 +480,23 @@ pub async fn migration_database(
     ))
 }
 
-async fn rollout(
-    store: &Arc<dyn ObjectStore>,
-    job: &Job,
-    name: &str,
-    bytes: Vec<u8>,
-) -> Result<()> {
-    let digest = sha256(&bytes);
-    put(
-        store,
-        &format!("{}/workerd/deployments/{digest}", prefix(job)),
-        bytes,
-    )
-    .await?;
-    crate::kubernetes::rollout(name, &digest).await
-}
-
-pub async fn commit(configuration: &Configuration, job: &Job, prepared: &Prepared) -> Result<()> {
+pub async fn commit(configuration: &Configuration, job: &Job, app: &PublishedApp) -> Result<()> {
     let store = configuration.storage.resolve()?.object_store()?;
-    let journal = format!("{}/pending.json", prefix(job));
-    if let (Some(name), Some(change)) = (
-        &configuration.kubernetes_deployment,
-        &prepared.runtime_change,
-    ) {
-        let previous = read(&store, &format!("{}/{}", prefix(job), workerd::CURRENT))
-            .await?
-            .ok_or_else(|| Error::invalid("Missing active runtime deployment".into()))?;
-        let previous: workerd::Deployment = serde_json::from_slice(&previous)?;
-        // An interrupted rollout must restore the old ReplicaSet before the next job.
-        put(
-            &store,
-            &journal,
-            serde_json::to_vec(&json!({"validated":false,"previous":previous}))?,
-        )
-        .await?;
-        rollout(&store, job, name, serde_json::to_vec(change)?).await?;
-    }
     put(
         &store,
-        &journal,
-        serde_json::to_vec(
-            &json!({ "validated": true, "deployment": prepared.runtime_change, "app": prepared.app, "packages": prepared.packages }),
-        )?,
+        &format!("{}/pending.json", prefix(job)),
+        serde_json::to_vec(&json!({"validated":true,"app":app}))?,
     )
     .await
 }
 
-pub async fn detach(configuration: &Configuration, job: &Job) -> Result<Option<RuntimePackages>> {
+pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
     let store = configuration.storage.resolve()?.object_store()?;
     remove_key(
         &store,
         &package_key(job, &format!("hosts/{}.json", job.hostname()?)),
     )
     .await?;
-    // Delete using the installed release, even if a newer requested release failed.
-    read(&store, &format!("{}/installed-packages.json", prefix(job)))
-        .await?
-        .map(|bytes| serde_json::from_slice(&bytes).map_err(Error::from))
-        .transpose()
-}
-
-pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
-    let store = configuration.storage.resolve()?.object_store()?;
     let versions = store
         .list(Some(&ObjectPath::from(package_key(
             job,
@@ -796,39 +545,6 @@ pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
     }
     // Drop live bindings without deleting persistent storage shared by prior versions.
     Ok(())
-}
-
-pub async fn workflow_control(configuration: &Configuration, job: &Job) -> Result<Option<String>> {
-    runtime_control(configuration, job, |release| release.workflows == Some(1)).await
-}
-
-/// The control token when the installed runtime starts Workflow schedules.
-pub async fn schedule_control(configuration: &Configuration, job: &Job) -> Result<Option<String>> {
-    runtime_control(configuration, job, |release| release.schedules == Some(1)).await
-}
-
-async fn runtime_control(
-    configuration: &Configuration,
-    job: &Job,
-    supported: impl Fn(&platform_core::model::RuntimeRelease) -> bool,
-) -> Result<Option<String>> {
-    let store = configuration.storage.resolve()?.object_store()?;
-    let Some(bytes) = read(&store, &format!("{}/installed-packages.json", prefix(job))).await?
-    else {
-        return Ok(None);
-    };
-    let installed: RuntimePackages = serde_json::from_slice(&bytes)?;
-    if !supported(&installed.runtime) {
-        return Ok(None);
-    }
-    control_token(&store, job).await.map(Some)
-}
-
-async fn control_token(store: &Arc<dyn ObjectStore>, job: &Job) -> Result<String> {
-    let token = read(store, &format!("{}/control-token", prefix(job)))
-        .await?
-        .ok_or_else(|| Error::invalid("Runtime control token is missing".into()))?;
-    String::from_utf8(token).map_err(|error| Error::invalid(error.to_string()))
 }
 
 #[cfg(test)]

@@ -56,55 +56,6 @@ volumeMounts:
   {{- end }}
 {{- end -}}
 
-{{- define "widefleet.runtime" -}}
-image: {{ required "Set images.runtime" .root.Values.images.runtime | quote }}
-securityContext:
-  allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: true
-  capabilities: {drop: ["ALL"]}
-args: ["--listen=127.0.0.1:8080"]
-env:
-  - name: APP_DOMAIN
-    value: {{ .root.Values.appDomain | quote }}
-  - name: POD_IP
-    valueFrom: {fieldRef: {fieldPath: status.podIP}}
-  - name: PLATFORM_CLUSTER_ADDR
-    value: "0.0.0.0:8081"
-  - name: PLATFORM_CLUSTER_ADVERTISE
-    value: "$(POD_IP):8081"
-  {{- include "widefleet.storage" (dict "values" .root.Values "prefix" "FLEET_") | nindent 2 }}
-  {{- if .serving }}
-  - name: PLATFORM_DEPLOYMENT
-    valueFrom:
-      fieldRef:
-        fieldPath: "metadata.annotations['widefleet.com/deployment']"
-  - {name: PLATFORM_PUBLIC_LISTEN, value: "0.0.0.0:8082"}
-  {{- else }}
-  - {name: PLATFORM_CONTROL_PLANE_URL, value: "http://{{ .root.Release.Name }}-control:3000"}
-  {{- if .root.Values.agentSecret }}
-  - {name: PLATFORM_KUBERNETES_DEPLOYMENT, value: "{{ .root.Release.Name }}-runtime"}
-  - name: PLATFORM_AGENT_TOKEN
-    valueFrom:
-      secretKeyRef: {name: {{ .root.Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
-  - {name: PLATFORM_URL, value: "https://{{ .root.Values.platformHost }}"}
-  - {name: PLATFORM_APP_RUNTIME_URL, value: "http://127.0.0.1:8080"}
-  - {name: PLATFORM_EXTERNAL_ROUTING, value: "true"}
-  {{- end }}
-  {{- end }}
-volumeMounts:
-  - {name: config, mountPath: /runtime-config, readOnly: true}
-  - {name: state, mountPath: /state}
-  - {name: tmp, mountPath: /tmp}
-startupProbe:
-  httpGet: {port: 8081, path: /ready}
-  periodSeconds: 2
-  failureThreshold: 60
-readinessProbe:
-  httpGet: {port: 8081, path: /ready}
-  periodSeconds: 2
-  failureThreshold: 1
-{{- end -}}
-
 {{- define "widefleet.config" -}}
 - name: config
   secret:

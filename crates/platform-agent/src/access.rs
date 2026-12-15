@@ -52,18 +52,27 @@ async fn update(configuration: &Configuration, job: &Job, body: Option<Value>) -
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .build()?;
-    let request = match body {
-        Some(body) => client.put(url).json(&body),
-        None => client.delete(url),
-    };
-    let response = request.bearer_auth(key.trim()).send().await?;
-    if !response.status().is_success() {
-        return Err(Error::invalid(format!(
-            "Auth proxy configuration failed (HTTP {})",
-            response.status()
-        )));
+    // Immediately after losing a node, workerd can serve HTTP before auth KV
+    // accepts writes. Only retry this idempotent PUT/DELETE on a transient 503.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let request = match &body {
+            Some(body) => client.put(url.clone()).json(body),
+            None => client.delete(url.clone()),
+        };
+        let status = request.bearer_auth(key.trim()).send().await?.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        if status != reqwest::StatusCode::SERVICE_UNAVAILABLE
+            || tokio::time::Instant::now() >= deadline
+        {
+            return Err(Error::invalid(format!(
+                "Auth proxy configuration failed (HTTP {status})"
+            )));
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    Ok(())
 }
 
 pub async fn publish(configuration: &Configuration, job: &Job) -> Result<()> {

@@ -24,6 +24,43 @@ spec:
             matchLabels: {app: {{ .Release.Name }}-runtime}
       containers:
         - name: runtime
-          {{- include "widefleet.runtime" (dict "root" . "serving" true) | nindent 10 }}
+          image: {{ required "Set images.runtime" .Values.images.runtime | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          args: ["--listen=127.0.0.1:8080"]
+          env:
+            - name: APP_DOMAIN
+              value: {{ .Values.appDomain | quote }}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: PLATFORM_CLUSTER_ADDR
+              value: "0.0.0.0:8081"
+            - name: PLATFORM_CLUSTER_ADVERTISE
+              value: "$(POD_IP):8081"
+            {{- include "widefleet.storage" (dict "values" .Values "prefix" "FLEET_") | nindent 12 }}
+            - {name: PLATFORM_PUBLIC_LISTEN, value: "0.0.0.0:8082"}
+            - {name: PLATFORM_CONTROL_PLANE_URL, value: "http://{{ .Release.Name }}-control:3000"}
+            {{- if .Values.agentSecret }}
+            - name: PLATFORM_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
+            - {name: PLATFORM_URL, value: "https://{{ .Values.platformHost }}"}
+            - {name: PLATFORM_APP_RUNTIME_URL, value: "http://127.0.0.1:8080"}
+            - {name: PLATFORM_EXTERNAL_ROUTING, value: "true"}
+            {{- end }}
+          volumeMounts:
+            - {name: config, mountPath: /runtime-config, readOnly: true}
+            - {name: state, mountPath: /state}
+            - {name: tmp, mountPath: /tmp}
+          startupProbe:
+            httpGet: {port: 8081, path: /ready}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {port: 8081, path: /ready}
+            periodSeconds: 2
+            failureThreshold: 1
       volumes:
         {{- include "widefleet.volumes" . | nindent 8 }}

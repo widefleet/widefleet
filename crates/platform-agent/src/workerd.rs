@@ -1,7 +1,5 @@
 use crate::storage::{AzureIdentity, FleetStorage};
-use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjectPath};
 use platform_core::{Error, Result, sha256};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
@@ -11,51 +9,6 @@ pub const PACKAGES: &str = "workerd/v1/services/r2/widefleet-packages";
 
 fn invalid(message: &str) -> Error {
     Error::invalid(message.into())
-}
-
-#[derive(Deserialize, Serialize, Clone, PartialEq)]
-pub struct Deployment {
-    pub config: Value,
-    pub loader: String,
-}
-
-impl Deployment {
-    pub async fn stage(
-        store: &dyn ObjectStore,
-        prefix: &str,
-        config: Value,
-        loader: Vec<u8>,
-    ) -> Result<Self> {
-        let digest = sha256(&loader);
-        store
-            .put(
-                &ObjectPath::from(format!("{prefix}/workerd/modules/{digest}")),
-                loader.into(),
-            )
-            .await
-            .map_err(|e| Error::invalid(format!("Storing runtime loader: {e}")))?;
-        Ok(Self {
-            config,
-            loader: digest,
-        })
-    }
-
-    pub async fn install(&self, store: &dyn ObjectStore, prefix: &str, dir: &Path) -> Result<()> {
-        let path = ObjectPath::from(format!("{prefix}/workerd/modules/{}", self.loader));
-        let error = |e| Error::invalid(format!("Loading workerd module: {e}"));
-        let loader = store
-            .get(&path)
-            .await
-            .map_err(error)?
-            .bytes()
-            .await
-            .map_err(error)?;
-        if sha256(&loader) != self.loader {
-            return Err(invalid("Invalid loader checksum"));
-        }
-        tokio::fs::write(dir.join("loader.js"), loader).await?;
-        write_config(dir, &self.config).await
-    }
 }
 
 fn string<'a>(item: &'a Value, field: &str) -> Result<&'a str> {

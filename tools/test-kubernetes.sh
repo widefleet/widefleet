@@ -98,20 +98,18 @@ request "$api/settings" | jq -e '.activation.state == "active"'
 agent=$(request --json '{"name":"kind"}' "$api/agents" | jq -er .token)
 cluster_command create secret generic agent --from-literal=PLATFORM_AGENT_TOKEN="$agent"
 install_chart --set agentSecret=agent
-# Keep the original port-forward. Registering and losing the executor must
-# leave the same control pod serving authenticated management requests.
-cluster_command scale deploy/wf-executor --replicas=0
-cluster_command wait --for=delete pod -l app=wf-executor --timeout=90s
+# The control plane stays available with no serving pods.
+cluster_command scale deploy/wf-runtime --replicas=0
+cluster_command wait --for=delete pod -l app=wf-runtime --timeout=90s
 request --max-time 5 "$api/me" >/dev/null
 cluster_command rollout restart deploy/wf-control
 cluster_command rollout status deploy/wf-control --timeout=90s
 forward_control
 request --max-time 5 "$api/me" >/dev/null
-cluster_command scale deploy/wf-executor --replicas=1
-cluster_command rollout status deploy/wf-executor --timeout=120s
+cluster_command scale deploy/wf-runtime --replicas=2
+cluster_command rollout status deploy/wf-runtime --timeout=120s
 request "$api/settings" | jq -e '.activation.state == "active"'
 app=$(request --json '{"slug":"notes","displayName":"Notes"}' "$api/apps" | jq -er .id)
-session=$(request --json '{"manifest":{}}' "$api/apps/$app/assets-upload-session" | jq -er .id)
 cat >"$scratch/worker.js" <<'JS'
 import { WorkerEntrypoint } from "cloudflare:workers";
 export class UserConnection extends WorkerEntrypoint {
@@ -132,22 +130,27 @@ export default {
   }
 };
 JS
-cat >"$scratch/metadata" <<EOF
+publish() {
+  local session deployment active
+  session=$(request --json '{"manifest":{}}' "$api/apps/$app/assets-upload-session" | jq -er .id)
+  cat >"$scratch/metadata" <<EOF
 {"main_module":"worker.js","entrypoints":["UserConnection"],"compatibility_date":"2026-10-01","compatibility_flags":[],
  "assets":{"upload_session":"$session","binding":"ASSETS"},
  "bindings":[{"type":"d1","name":"DB","database_name":"notes"},
              {"type":"kv_namespace","name":"KV","id":"notes"},
              {"type":"r2_bucket","name":"FILES","bucket_name":"files"}]}
 EOF
-deployment=$(request -X PUT -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')" \
-  -F "metadata=<$scratch/metadata" -F "worker.js=@$scratch/worker.js;type=application/javascript+module" \
-  "$api/apps/$app/worker" | jq -er .id)
-for _ in {1..90}; do
-  active=$(request "$api/apps/$app" | jq -r .activeDeploymentId)
-  if [[ "$active" == "$deployment" ]]; then break; fi
-  sleep 1
-done
-test "$active" = "$deployment"
+  deployment=$(request -X PUT -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')" \
+    -F "metadata=<$scratch/metadata" -F "worker.js=@$scratch/worker.js;type=application/javascript+module" \
+    "$api/apps/$app/worker" | jq -er .id)
+  for _ in {1..90}; do
+    active=$(request "$api/apps/$app" | jq -r .activeDeploymentId)
+    if [[ "$active" == "$deployment" ]]; then break; fi
+    sleep 1
+  done
+  test "$active" = "$deployment"
+}
+publish
 
 # The synthetic owner needs a verified address to use personal connectors.
 cluster_command exec deploy/pg -- psql -U postgres -c \
@@ -159,7 +162,7 @@ node --input-type=module -e '
   console.log(JSON.stringify(await runtimeIdentity()));
 ' >"$scratch/identity"
 cookie=$(jq -er .cookie "$scratch/identity")
-jq .configuration "$scratch/identity" | cluster_command exec -i deploy/wf-executor -- \
+jq .configuration "$scratch/identity" | cluster_command exec -i deploy/wf-runtime -- \
   curl -fsS -X PUT -H "Authorization: Bearer $key" --json @- "http://127.0.0.1:8080/.well-known/widefleet/auth/organizations/widefleet/configuration"
 
 # Probe every replica independently, including the replacement after a hard loss.
@@ -187,57 +190,40 @@ mapfile -t pods < <(replicas)
 writer=${pods[0]}
 probe "$writer" POST
 verify 2
+cluster_command exec "${pods[0]}" -- platform-runtime rekey
 
 # A preview must fit the existing TLS wildcard without changing the Ingress.
 preview=$(request --json "$(jq -nc --arg parent "$app" '{parentId:$parent,slug:"notes-review",displayName:"Review",previewName:"review"}')" "$api/apps")
 test "$(jq -r .hostname <<<"$preview")" = review-notes.apps.example.test
 
-# Exercise an actual loader change and rollback rather than just a Pod restart.
-cluster_command exec deploy/wf-executor -c executor -- cat /opt/widefleet-runtime/release.json >"$scratch/release.json"
-original=$(jq -er .version "$scratch/release.json")
-node --input-type=module - "$scratch/release.json" >"$scratch/next.json" <<'JS'
-import {readFileSync} from "node:fs";
-import {createHash} from "node:crypto";
-const release = JSON.parse(readFileSync(process.argv[2], "utf8"));
-const version = "99.0.1";
-for (const module of release.modules) {
-  module.source = module.source.replaceAll(
-    "runtimeVersion: " + JSON.stringify(release.version),
-    "runtimeVersion: " + JSON.stringify(version),
-  );
-  module.sha256 = createHash("sha256").update(module.source).digest("hex");
-}
-console.log(JSON.stringify({...release, version}));
-JS
+original=$(cluster_command exec deploy/wf-runtime -- cat /opt/widefleet-runtime/release.json | jq -er .version)
 verify_version() {
-  local status
-  for _ in {1..180}; do
-    status=$(request "$api/runtime")
-    case $(jq -r .state <<<"$status") in
-      succeeded) break ;;
-      failed) jq -r .message <<<"$status" >&2; return 1 ;;
-    esac
-    sleep 2
-  done
-  jq -e --arg version "$1" '.state == "succeeded" and .activeVersion == $version' <<<"$status"
-  verify "$2"
   for pod in "${pods[@]}"; do
+    cluster_command exec "$pod" -- test ! -f /var/run/secrets/kubernetes.io/serviceaccount/token
     cluster_command exec "$pod" -- curl -fsS -H "Authorization: Bearer $key" \
       http://127.0.0.1:8080/.well-known/widefleet/runtime | jq -e --arg version "$1" '.runtimeVersion == $version'
   done
+  for _ in {1..60}; do
+    if request "$api/runtime" | jq -e --arg version "$1" '.state == "succeeded" and .activeVersion == $version' >/dev/null; then return; fi
+    sleep 1
+  done
+  return 1
 }
-request -X PUT --json "@$scratch/next.json" "$api/runtime" >/dev/null
-verify_version 99.0.1 2
-# Helm must preserve the executor's revision when scaling the serving Deployment.
-revision() {
-  cluster_command get deploy/wf-runtime -o json | jq -er '.spec.template.metadata.annotations["widefleet.com/deployment"]'
-}
-pinned=$(revision)
+verify_version "$original"
+if [[ -n ${PLATFORM_NEXT_RUNTIME_IMAGE:-} ]]; then
+  install_chart --set agentSecret=agent --set-string images.runtime="$PLATFORM_NEXT_RUNTIME_IMAGE"
+  verify 2
+  next=$(cluster_command exec "${pods[0]}" -- cat /opt/widefleet-runtime/release.json | jq -er .version)
+  test "$next" != "$original"
+  verify_version "$next"
+  echo "// Redeploy on the upgraded runtime" >>"$scratch/worker.js"
+  publish
+  verify 2
+  verify_version "$next"
+fi
 install_chart --set agentSecret=agent --set runtimeReplicas=5
-test "$(revision)" = "$pinned"
-verify_version 99.0.1 5
-request --json "$(jq -nc --arg version "$original" '{version:$version}')" "$api/runtime/rollback" >/dev/null
-verify_version "$original" 5
+verify 5
+verify_version "$original"
 writer=${pods[0]}
 test "$(cluster_command get pods -l app=wf-runtime -o json | jq '[.items[].spec.nodeName] | unique | length')" -gt 1
 cluster_command delete pod "$writer" --force --grace-period=0

@@ -57,7 +57,12 @@ async fn forward(
 
 // Sign-in is configured before the first deployment agent is registered. Keep
 // management available independently of job leases and long-running rollouts.
-pub async fn run(api: Api, installation: super::Installation, mut address: SocketAddr) {
+pub async fn run(
+    api: Api,
+    installation: super::Installation,
+    mut address: SocketAddr,
+    version: String,
+) {
     if address.ip().is_unspecified() {
         address.set_ip(if address.is_ipv4() {
             std::net::Ipv4Addr::LOCALHOST.into()
@@ -77,7 +82,11 @@ pub async fn run(api: Api, installation: super::Installation, mut address: Socke
             replies.join_next().await;
         }
         let poll: Result<Option<Call>> = async {
-            let response = exchange(Method::POST).send().await?.error_for_status()?;
+            let response = exchange(Method::POST)
+                .header("X-Widefleet-Runtime-Version", &version)
+                .send()
+                .await?
+                .error_for_status()?;
             if response.status() == StatusCode::NO_CONTENT {
                 return Ok(None);
             }

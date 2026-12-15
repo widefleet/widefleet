@@ -376,17 +376,12 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       );
 
       const installed = z.string().parse(await pointer.Body?.transformToString());
-      expect(JSON.parse(installed)).toMatchObject({
-        config: {
-          r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: "widefleet-packages" }],
-          kv_namespaces: [
-            { binding: "AUTH_CONFIG", id: "widefleet-auth" },
-            { binding: "USER_PICTURES", id: "widefleet-user-pictures" },
-          ],
-        },
-      });
-
-      for (const id of [db, kv, files]) expect(installed).not.toContain(id);
+      expect(
+        z.strictObject({ migratedFrom: z.string().min(1) }).safeParse(JSON.parse(installed))
+          .success,
+      ).toBe(true);
+      expect(installed).not.toContain("loader");
+      expect(installed).not.toContain("WIDEFLEET_CONTROL_TOKEN");
 
       child = spawn(runtime, args, { env, stdio: "inherit" });
       await ready();

@@ -30,8 +30,6 @@ pub struct Configuration {
     pub runtime_container: String,
     #[arg(skip)]
     pub storage: crate::storage::StorageOptions,
-    #[arg(long, env = "PLATFORM_KUBERNETES_DEPLOYMENT")]
-    pub kubernetes_deployment: Option<String>,
     /// The ingress routes the entire app domain to the public listener.
     #[arg(
         long,

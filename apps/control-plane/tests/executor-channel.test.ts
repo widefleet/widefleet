@@ -9,10 +9,10 @@ const credential = createHash("sha256")
   .update("widefleet-executor:" + key)
   .digest("hex");
 
-const poll = (signal?: AbortSignal, token = credential) =>
+const poll = (signal?: AbortSignal, token = credential, version = "0.8.0") =>
   new Request("http://control/api/v1/agent/management", {
     method: "POST",
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${token}`, "x-widefleet-runtime-version": version },
     signal: signal ?? null,
   });
 
@@ -59,4 +59,21 @@ it("discards disconnected polls, canceled calls and late replies without replay"
   expect(received.path).toBe("/new");
   await exchange(reply(received.id));
   expect(await (await next).json()).toEqual({});
+});
+
+it("keeps replicas waiting independently and reports mixed images during a rollout", async () => {
+  const channel = createExecutorChannel(key);
+  const second = new AbortController();
+  const a = channel.exchange(poll());
+  const b = channel.exchange(poll(second.signal, credential, "0.9.0"));
+  expect(channel.versions()).toEqual(["0.8.0", "0.9.0"]);
+  const pending = channel.dispatch("/sign-in", "GET");
+  const first = call.parse(await (await a).json());
+  expect(channel.versions()).toEqual(["0.8.0", "0.9.0"]);
+  await channel.exchange(reply(first.id));
+  expect((await pending).status).toBe(200);
+  expect(channel.versions()).toEqual(["0.9.0"]);
+  second.abort();
+  expect((await b).status).toBe(204);
+  expect(channel.versions()).toEqual([]);
 });

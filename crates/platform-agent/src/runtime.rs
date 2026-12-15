@@ -67,15 +67,6 @@ pub async fn secrets_keys(store: &dyn ObjectStore, organization_id: &str) -> Res
     Ok(value)
 }
 
-pub fn supports(release: &RuntimeRelease) -> bool {
-    match (release.workerd.as_deref(), release.celld.as_deref()) {
-        (Some(crate::workerd::VERSION), None) => true,
-        // Existing installations can still select their stored JS loader releases.
-        (None, Some("0.6.2" | "0.6.3-widefleet.1" | "0.6.3-widefleet.2")) => true,
-        _ => false,
-    }
-}
-
 pub fn loader(release: &RuntimeRelease) -> Result<&str> {
     let [module] = release.modules.as_slice() else {
         return Err(Error::invalid("Expected one bundled runtime loader".into()));
@@ -96,7 +87,14 @@ pub fn configuration(
     app_domain: Option<&str>,
     app_https_port: u16,
 ) -> Result<Value> {
-    if release.protocol != 3 || release.auth != 1 || !supports(release) {
+    if release.protocol != 3
+        || release.auth != 1
+        || release.workerd.as_deref() != Some(crate::workerd::VERSION)
+        || release.celld.is_some()
+        || release.workflows != Some(1)
+        || release.schedules != Some(1)
+        || release.search != Some(1)
+    {
         return Err(Error::invalid(
             "Unsupported runtime installation protocol or engine version".into(),
         ));
@@ -131,12 +129,12 @@ mod tests {
             auth: 1,
             protocol: 3,
             version: "1.0.0".into(),
-            workerd: None,
-            celld: Some("0.6.3-widefleet.2".into()),
-            workflows: None,
+            workerd: Some(crate::workerd::VERSION.into()),
+            celld: None,
+            workflows: Some(1),
             cloudflare: None,
-            search: None,
-            schedules: None,
+            search: Some(1),
+            schedules: Some(1),
             main: "loader.js".into(),
             modules: vec![],
         };
@@ -153,19 +151,14 @@ mod tests {
             )?;
             assert_eq!(configured["vars"]["WIDEFLEET_WORKLOAD_ISSUER"], issuer);
         }
-        release.celld = Some("0.6.2".into());
-        assert!(super::configuration(&release, "control", "secrets", None, 443).is_ok());
-        release.celld = Some("0.5.0".into());
-        assert!(super::configuration(&release, "control", "secrets", None, 443).is_err());
-        release.celld = Some("0.6.3-widefleet.1".into());
-        assert!(super::configuration(&release, "control", "secrets", None, 443).is_ok());
-        release.celld = Some("0.6.3-widefleet.2".into());
         let unconfigured = super::configuration(&release, "control", "secrets", None, 443)?;
         assert!(
             unconfigured["vars"]
                 .get("WIDEFLEET_WORKLOAD_ISSUER")
                 .is_none()
         );
+        release.workerd = Some("wrong-engine".into());
+        assert!(super::configuration(&release, "control", "secrets", None, 443).is_err());
         Ok(())
     }
 

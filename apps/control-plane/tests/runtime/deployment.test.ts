@@ -454,14 +454,14 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
   const runtimeImage = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "app-platform-runtime:0.1.0";
 
-  const startRuntime = async (peer?: string, deployment = "") => {
+  const startRuntime = async (peer?: string, fixture?: string) => {
     const primary = `platform-execution-${organizationId}`;
     await execute("docker", [
       "run",
       "-d",
       "--name",
       peer ?? primary,
-      ...(peer ? ["--env", `PLATFORM_DEPLOYMENT=${deployment}`] : []),
+      ...(fixture ? ["--volume", `${fixture}:/opt/widefleet-runtime/release.json:ro`] : []),
       "--user=0",
       "--network",
       peer ? network : `container:${primary}-api`,
@@ -548,6 +548,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ).toBe(200),
       { timeout: 45_000 },
     );
+  };
+
+  const replaceRuntime = async (fixture?: string) => {
+    const container = `platform-execution-${organizationId}`;
+    await execute("docker", ["stop", container]);
+    await execute("docker", ["rm", container]);
+    await startRuntime(undefined, fixture);
   };
 
   const publishIdentity = async () => {
@@ -731,26 +738,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       },
     });
 
-  const manageRuntime = async (path: string, body?: z.infer<typeof contract.runtimeRelease>) => {
-    const response = await fetch(`${environment.configuration.PLATFORM_URL}/api/v1${path}`, {
-      method: body ? "PUT" : "GET",
-      headers: managementHeaders,
-      body: body ? JSON.stringify(body) : null,
-    });
-
-    if (!response.ok) throw new Error(await response.text());
-
-    return z.json().parse(await response.json());
-  };
-
   const bundledRuntime = async () =>
     contract.runtimeRelease.parse(
       JSON.parse(
         await readFile(new URL(import.meta.resolve("@platform/app-runtime/release")), "utf8"),
       ),
     );
-
-  const installed = async () => ({ runtime: await bundledRuntime() });
 
   const wrappedRuntime = async (version: string, wrapper: string) => {
     const runtime = await bundledRuntime();
@@ -792,8 +785,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       Key: `organizations/${organizationId}/workerd/current.json`,
     };
 
-    const before = await s3.send(new GetObjectCommand(key));
-    const pointer = await before.Body?.transformToString();
+    // Existing installations can retain a loader pointer. Never execute it.
+    const pointer = JSON.stringify({ loader: "retired", config: {} });
+    await s3.send(new PutObjectCommand({ ...key, Body: pointer }));
     await expect(
       execute("docker", [
         "run",
@@ -833,183 +827,34 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     ).toBe(200);
   }, 120_000);
 
-  it("activates a runtime without apps and rolls it back through the CLI after replacing the executor", async () => {
+  it("uses the bundled release after replacing the runtime even with a stale storage pointer", async () => {
     appDirectory = state;
     const original = await bundledRuntime();
-    await manageRuntime("/runtime", original);
-    await agent();
-    expect(await manageRuntime("/runtime")).toMatchObject({
-      activeVersion: original.version,
-      state: "succeeded",
-    });
-    expect(createdApps).toHaveLength(0);
-    const container = `platform-execution-${organizationId}`;
+    expect(
+      (
+        await fetch(`${environment.configuration.PLATFORM_URL}/api/v1/runtime`, {
+          method: "PUT",
+          headers: managementHeaders,
+          body: JSON.stringify(original),
+        })
+      ).status,
+    ).toBe(409);
 
     const replacement = z
       .object({ agent: contract.agent, token: z.string() })
       .parse(await (await request("/agents", "POST", { name: "Replacement executor" })).json());
 
     agentToken = replacement.token;
-    await execute("docker", ["rm", "-f", container]);
+    // Simulate abrupt loss directly before the next deployment writes auth KV.
+    await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
     await startRuntime();
-    const first = (await execute("docker", ["inspect", "--format", "{{.Id}}", container])).stdout;
-    const version = "0.1.2";
 
-    const next = {
-      ...original,
-      version,
-      modules: original.modules.map((module) => {
-        const source = module.source.replaceAll(
-          `runtimeVersion: ${JSON.stringify(original.version)}`,
-          `runtimeVersion: ${JSON.stringify(version)}`,
-        );
+    const status = await fetch(`${runtimeOrigin}/.well-known/widefleet/runtime`, {
+      headers: { authorization: `Bearer ${runtimeControlToken}` },
+    });
 
-        return { ...module, source, sha256: createHash("sha256").update(source).digest("hex") };
-      }),
-    };
-
-    const peer = `${container}-rollout`;
-
-    const expectVersion = async (version: string) => {
-      await vi.waitFor(
-        async () => {
-          const { stdout } = await execute("docker", [
-            "exec",
-            peer,
-            "curl",
-            "--fail",
-            "--silent",
-            "-H",
-            `Authorization: Bearer ${runtimeControlToken}`,
-            "http://127.0.0.1:8080/.well-known/widefleet/runtime",
-          ]);
-
-          expect(JSON.parse(stdout)).toMatchObject({ runtimeVersion: version });
-        },
-        { timeout: 45_000, interval: 500 },
-      );
-    };
-
-    try {
-      await startRuntime(peer);
-      await expectVersion(original.version);
-      await manageRuntime("/runtime", next);
-      await agent();
-      expect(await manageRuntime("/runtime")).toMatchObject({
-        activeVersion: version,
-        state: "succeeded",
-      });
-      expect((await execute("docker", ["inspect", "--format", "{{.Id}}", container])).stdout).toBe(
-        first,
-      );
-
-      await expectVersion(original.version);
-      // Without a revision annotation, a replacement must boot the committed release.
-      await execute("docker", ["restart", peer]);
-      await expectVersion(version);
-
-      const key = `organizations/${organizationId}/workerd`;
-
-      const snapshot = await s3.send(
-        new GetObjectCommand({
-          Bucket: environment.configuration.S3_BUCKET,
-          Key: `${key}/current.json`,
-        }),
-      );
-
-      const body = await snapshot.Body?.transformToByteArray();
-
-      if (!body) throw new Error("Missing runtime deployment");
-
-      const digest = createHash("sha256").update(body).digest("hex");
-      await s3.send(
-        new PutObjectCommand({
-          Bucket: environment.configuration.S3_BUCKET,
-          Key: `${key}/deployments/${digest}`,
-          Body: body,
-        }),
-      );
-      await execute("docker", ["rm", "-f", peer]);
-      await startRuntime(peer, digest);
-      await expectVersion(version);
-
-      const rollback = contract.runtimeStatus.parse(
-        JSON.parse((await cli("runtime", "rollback", original.version, "--no-wait")).stdout),
-      );
-
-      expect(rollback.state).toBe("queued");
-      await agent();
-      expect(
-        contract.runtimeStatus.parse(JSON.parse((await cli("runtime", "status")).stdout)),
-      ).toMatchObject({ activeVersion: original.version, state: "succeeded" });
-      await execute("docker", ["restart", peer]);
-      await expectVersion(version);
-      await execute("docker", ["rm", "-f", peer]);
-      await startRuntime(peer);
-      await expectVersion(original.version);
-    } finally {
-      await execute("docker", ["rm", "-f", peer]);
-    }
-  }, 180000);
-
-  it("restores a failed runtime update and restarts from the last serving release without the control plane", async () => {
-    const draft = await createApp("runtime-unpublished");
-    const healthy = await createApp("runtime-a-healthy");
-    const app = await createApp("runtime-z-failure");
-    await publish(healthy.id, "healthy");
-    await agent();
-    await publish(app.id, "before");
-    await agent();
-    expect(await appState(app.id, "POST")).toMatchObject({ count: 1 });
-    const current = await installed();
-
-    // Runtime health and the first app pass, but the second app cannot load.
-    // Accepting only the first snapshot would publish a broken execution release.
-    const broken = await wrappedRuntime(
-      "0.1.99",
-      `
-      import runtime from './fixture-original.js';
-      export * from './fixture-original.js';
-      export default { ...runtime, async fetch(request, env, ctx) {
-        if (request.headers.get('x-widefleet-candidate')?.startsWith('${app.id}/'))
-          return new Response('App loading failed', { status: 500 });
-        const response = await runtime.fetch(request, env, ctx);
-        if (new URL(request.url).pathname === '/.well-known/widefleet/runtime' && response.ok)
-          return Response.json({ runtimeVersion: '0.1.99' });
-        return response;
-      } };
-    `,
-    );
-
-    await manageRuntime("/runtime", broken);
-
-    const [activation] = await environment.database.db
-      .select()
-      .from(jobs)
-      .where(and(eq(jobs.organizationId, organizationId), eq(jobs.state, "queued")));
-
-    expect(activation?.appId).toBeNull();
-    expect(activation?.kind).toBe("runtime");
-    await expect(agent()).rejects.toThrow();
-    expect(await appState(healthy.id)).toMatchObject({ version: "healthy" });
-    expect(await appState(app.id)).toMatchObject({ version: "before", count: 1 });
-    await stopServer();
-    await execute("docker", ["restart", `platform-execution-${organizationId}`]);
-    await vi.waitFor(
-      async () => expect(await appState(app.id)).toMatchObject({ version: "before", count: 1 }),
-      { timeout: 45000 },
-    );
-    await startServer();
-    // Deletion must use the serving release, not the failed desired update.
-    await request(`/apps/${app.id}`, "DELETE");
-    await agent();
-    await expect(appRequest(app.id)).rejects.toThrow("404");
-    await manageRuntime("/runtime", current.runtime);
-    await agent();
-    await request(`/apps/${draft.id}`, "DELETE");
-    await agent();
-    await request(`/apps/${healthy.id}`, "DELETE");
-    await agent();
+    expect(await status.json()).toMatchObject({ runtimeVersion: original.version });
+    expect(createdApps).toHaveLength(0);
   }, 120000);
 
   it("adds isolated storage without reloading either node and recovers after losing one node", async () => {
@@ -1508,8 +1353,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ],
     });
 
-    const currentPackages = await installed();
-
     const wrapper = `
       import runtime from './fixture-original.js';
       export * from './fixture-original.js';
@@ -1534,8 +1377,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       } };
     `;
 
-    await manageRuntime("/runtime", await wrappedRuntime("0.1.98", wrapper));
-    await agent();
+    const fixture = join(state, "probe-release.json");
+    await writeFile(fixture, JSON.stringify(await wrappedRuntime("0.1.98", wrapper)));
+    await replaceRuntime(fixture);
 
     const marker = (name: string) =>
       `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/_fixture/${name}`;
@@ -1628,8 +1472,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     const recovered = await agent();
     expect(recovered.stdout + recovered.stderr).not.toContain(publicationMessage);
     expect(await read("/fixture/pending-resource")).toEqual({ staged: null, serving: null });
-    await manageRuntime("/runtime", currentPackages.runtime);
-    await agent();
+    await replaceRuntime();
 
     await cli("delete", app.id, "--yes");
     await agent();
@@ -2703,7 +2546,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       Prefix: `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/workflow-versions/${app.id}/`,
     };
 
-    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(1);
+    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(0);
 
     const operation = async (...args: string[]) => {
       const queued = contract.workflowOperation.parse(
@@ -2794,8 +2637,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     expect(await operation("status", "example", "retained-instance")).toMatchObject({
       status: "paused",
     });
-    await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
-    await startRuntime();
+    await replaceRuntime();
     await operation("resume", "example", "retained-instance");
     await writeFile(
       join(appDirectory, "worker.js"),
@@ -2854,7 +2696,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ?.status,
     ).toBe("failed");
     expect((await appRequest(app.id)).stdout).toBe("new code");
-    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(1);
+    expect((await s3.send(new ListObjectsV2Command(retainedVersions))).KeyCount).toBe(0);
     await cli("delete", app.id, "--yes");
     await execute("docker", ["restart", `platform-execution-${organizationId}`]);
     await agent();
@@ -2891,7 +2733,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     await cli("delete", scheduledApp.id, "--yes");
     await agent();
   }, 180_000);
-  it("does not retain rejected Workflow versions or block runtime rollback", async () => {
+  it("keeps the previous app active after rejecting invalid Workflow code", async () => {
     appDirectory = join(state, "rejected workflow app");
     await mkdir(join(appDirectory, "public"), { recursive: true });
     const app = await createApp("rejected-workflow-app");
@@ -2929,35 +2771,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         )
       ).KeyCount,
     ).toBe(0);
-    const original = await bundledRuntime();
-
-    const previous = await wrappedRuntime(
-      "0.1.97",
-      `
-      import runtime from './fixture-original.js';
-      export * from './fixture-original.js';
-      export default { ...runtime, async fetch(request, env, ctx) {
-        const response = await runtime.fetch(request, env, ctx);
-        if (new URL(request.url).pathname === '/.well-known/widefleet/runtime' && response.ok)
-          return Response.json({ runtimeVersion: '0.1.97' });
-        return response;
-      } };
-    `,
-    );
-
-    delete previous.workflows;
-    await manageRuntime("/runtime", previous);
-    await agent();
-    expect(await manageRuntime("/runtime")).toMatchObject({
-      activeVersion: "0.1.97",
-      state: "succeeded",
-    });
     expect((await appRequest(app.id)).stdout).toBe("plain app");
-    await manageRuntime("/runtime", original);
-    await agent();
     await cli("delete", app.id, "--yes");
-    await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
-    await startRuntime();
+    await replaceRuntime();
     await agent();
     await expect(appRequest(app.id)).rejects.toThrow();
   }, 180_000);

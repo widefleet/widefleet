@@ -1,4 +1,4 @@
-use crate::{config::Configuration, workerd};
+use crate::config::Configuration;
 use platform_core::{
     Error, Result,
     model::{Job, PublishedApp},
@@ -9,34 +9,9 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::sync::{mpsc, oneshot};
-
-pub struct Switch {
-    pub candidate: Option<workerd::Deployment>,
-    pub ready: oneshot::Sender<bool>,
-    pub decision: oneshot::Receiver<bool>,
-    pub finished: oneshot::Sender<()>,
-}
-
-pub struct Trial {
-    decision: oneshot::Sender<bool>,
-    finished: oneshot::Receiver<()>,
-}
-
-impl Trial {
-    pub async fn finish(self, commit: bool) -> Result<()> {
-        self.decision.send(commit).map_err(stopped)?;
-        self.finished.await.map_err(stopped)
-    }
-}
-
-fn stopped<T>(_: T) -> Error {
-    Error::invalid("Runtime supervisor stopped".into())
-}
-
 pub struct Node {
+    token: String,
     organization_id: String,
-    switches: mpsc::Sender<Switch>,
     state: PathBuf,
     client: reqwest::Client,
 }
@@ -51,14 +26,10 @@ fn local_client(socket: PathBuf) -> Result<reqwest::Client> {
 }
 
 impl Node {
-    pub fn new(
-        state: &Path,
-        organization_id: String,
-        switches: mpsc::Sender<Switch>,
-    ) -> Result<Self> {
+    pub fn new(state: &Path, organization_id: String, token: String) -> Result<Self> {
         Ok(Self {
             organization_id,
-            switches,
+            token,
             state: state.into(),
             client: local_client(state.join("management.sock"))?,
         })
@@ -72,15 +43,17 @@ impl Node {
         }
         Ok(())
     }
+
     pub async fn ready(&self) -> Result<()> {
         for _ in 0..60 {
             if self
                 .client
                 .get("http://runtime/.well-known/widefleet/runtime")
+                .bearer_auth(&self.token)
                 .timeout(Duration::from_secs(2))
                 .send()
                 .await
-                .is_ok()
+                .is_ok_and(|response| response.status().is_success())
             {
                 return Ok(());
             }
@@ -89,33 +62,6 @@ impl Node {
         Err(Error::invalid(
             "Runtime management socket unavailable".into(),
         ))
-    }
-
-    async fn command(&self, candidate: Option<workerd::Deployment>) -> Result<Trial> {
-        let (ready, started) = oneshot::channel();
-        let (decision, verdict) = oneshot::channel();
-        let (done, finished) = oneshot::channel();
-        self.switches
-            .send(Switch {
-                candidate,
-                ready,
-                decision: verdict,
-                finished: done,
-            })
-            .await
-            .map_err(stopped)?;
-        if !started.await.map_err(stopped)? {
-            return Err(Error::invalid("Runtime did not start".into()));
-        }
-        Ok(Trial { decision, finished })
-    }
-    pub async fn reload(&self) -> Result<()> {
-        self.command(None).await?;
-        Ok(())
-    }
-
-    pub async fn trial(&self, deployment: &workerd::Deployment) -> Result<Trial> {
-        self.command(Some(deployment.clone())).await
     }
 
     pub async fn query(&self, database: &str, sql: &str) -> Result<Vec<Value>> {
@@ -161,23 +107,7 @@ impl Node {
         }
         Ok(response.json().await?)
     }
-    pub async fn check_runtime(&self, token: &str, version: &str) -> Result<()> {
-        let ready = self
-            .request(
-                self.client
-                    .get("http://runtime/.well-known/widefleet/runtime")
-                    .bearer_auth(token),
-            )
-            .await?;
-        if ready["runtimeVersion"] != version {
-            return Err(Error::invalid(
-                "The requested runtime version is not active".into(),
-            ));
-        }
-        Ok(())
-    }
-
-    pub async fn check_candidate(&self, token: &str, app: &PublishedApp) -> Result<()> {
+    pub async fn check_candidate(&self, app: &PublishedApp) -> Result<()> {
         let ready = self
             .request(
                 self.client
@@ -187,7 +117,7 @@ impl Node {
                         "X-Widefleet-Candidate",
                         format!("{}/{}", app.artifact.app_id, app.version),
                     )
-                    .bearer_auth(token),
+                    .bearer_auth(&self.token),
             )
             .await?;
         if ready.get("version").and_then(Value::as_str) != Some(app.version.to_string().as_str())
@@ -204,12 +134,12 @@ impl Node {
         Ok(())
     }
 
-    pub async fn runtime_request(&self, token: &str, path: &str, request: &Value) -> Result<Value> {
+    pub async fn runtime_request(&self, path: &str, request: &Value) -> Result<Value> {
         let response = self
             .request(
                 self.client
                     .post(format!("http://runtime/.well-known/widefleet/{path}"))
-                    .bearer_auth(token)
+                    .bearer_auth(&self.token)
                     .json(request),
             )
             .await?;
@@ -219,8 +149,8 @@ impl Node {
             .ok_or_else(|| Error::invalid("App runtime returned no result".into()))
     }
 
-    pub async fn workflow_request(&self, job: &Job, token: &str, request: Value) -> Result<Value> {
-        self.app_workflow_request(&job.app_id()?, job.hostname()?, &job.id, token, request)
+    pub async fn workflow_request(&self, job: &Job, request: Value) -> Result<Value> {
+        self.app_workflow_request(&job.app_id()?, job.hostname()?, &job.id, request)
             .await
     }
 
@@ -229,7 +159,6 @@ impl Node {
         app_id: &uuid::Uuid,
         hostname: &str,
         request_id: &uuid::Uuid,
-        token: &str,
         request: Value,
     ) -> Result<Value> {
         let body = value!({ "appId": app_id, "hostname": hostname, "requestId": request_id, "request": request });
@@ -239,7 +168,7 @@ impl Node {
             let response: Value = self
                 .client
                 .post("http://runtime/.well-known/widefleet/workflows")
-                .bearer_auth(token)
+                .bearer_auth(&self.token)
                 .json(&body)
                 .send()
                 .await?
