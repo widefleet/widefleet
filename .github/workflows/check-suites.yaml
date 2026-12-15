@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         # Each suite owns its services and fixed test ports on a separate runner.
-        # Keep Rust and runtime tests together to reuse the CLI and agent binaries.
+        # Keep Rust and runtime tests together to reuse the CLI and runtime binaries.
         suite: [source, integration, cloudflare, packaged-runtime, rust-runtime]
     env:
       PLATFORM_USAGE_REPORTING: "false"
