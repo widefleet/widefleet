@@ -101,6 +101,8 @@ async fn recover(node: &node::Node, configuration: &Configuration, job: &Job) ->
     if let Some(recovery) = execution::recover(configuration, job).await? {
         if recovery.reload {
             node.reload().await?;
+        }
+        if recovery.reload || recovery.schedule.is_some() {
             node.ready().await?;
         }
         // The runtime reads the schedules of the version now serving. Until this
@@ -108,7 +110,6 @@ async fn recover(node: &node::Node, configuration: &Configuration, job: &Job) ->
         if let Some((app_id, hostname)) = recovery.schedule
             && let Some(token) = execution::schedule_control(configuration, job).await?
         {
-            node.ready().await?;
             node.app_workflow_request(
                 &app_id,
                 &hostname,
@@ -225,8 +226,7 @@ async fn execute(
         telemetry,
     )
     .await?;
-    node.ready().await?;
-    let mut trial = if let Some(change) = &prepared.runtime_change {
+    let trial = if let Some(change) = &prepared.runtime_change {
         event(
             api,
             configuration,
@@ -239,9 +239,7 @@ async fn execute(
         None
     };
     let activation = async {
-        if trial.is_some() {
-            node.ready().await?;
-        }
+        node.ready().await?;
         node.check_runtime(&prepared.token, &packages.runtime.version)
             .await?;
         if let Some(secrets) = &packages.app_secrets
@@ -263,9 +261,8 @@ async fn execute(
         execution::commit(configuration, job, &prepared).await
     }
     .await;
-    if let Some(stream) = trial.take() {
+    if let Some(stream) = trial {
         node::finish_trial(stream, activation.is_ok()).await?;
-        node.ready().await?;
     }
     activation?;
     recover(node, configuration, job).await?;
