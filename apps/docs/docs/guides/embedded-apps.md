@@ -1,7 +1,7 @@
 ---
 title: Show apps in Microsoft Teams
 description: Embed published apps in a Teams tab or your own portal so colleagues use them without signing in again.
-lastModified: 2026-12-04
+lastModified: 2026-12-15
 ---
 
 Show your published apps inside a Microsoft Teams tab or another page your
@@ -42,46 +42,76 @@ Teams requests the token for an API exposed by the registration.
 Administrators using the CLI or API set the same list as
 [`embeddingOrigins`](/reference/company-sign-in#embedding-hosts).
 
+## Choose what to embed
+
+To let colleagues search and open apps, embed **Home**. Run
+`widefleet organizations list` and use the organization ID in
+`https://workspace.example.com/organizations/ORGANIZATION_ID/embed`.
+Replace `https://workspace.example.com` with your Widefleet control plane
+origin. Home lists [published apps](/guides/applications#make-the-app-discoverable)
+that the signed-in person can open. Choose **Apps** to return to the search.
+
+Home accepts the same hosts you allowed above. If you configured embedding
+before installing Embedded Home, save the embedding settings again. This
+allows the HTTPS workspace origin to frame the app inside the portal.
+
+Signing in through Home can create
+a Widefleet account and add the person to the organization as a **Member**.
+Existing members keep their roles. The embedded session works only for the
+catalog. Managing apps requires a separate workspace sign-in.
+
+To open one app directly, use its launch URL and the sign-in origin
+`https://auth.apps.example.com`, replacing `apps.example.com` with your app domain.
+
 ## Answer sign-in requests
 
-Show the app's launch URL in a frame. When a colleague needs to sign in,
-Widefleet's sign-in page in that frame asks your page for a token. Register the
-listener before you set the frame's address, and answer with a token from Teams:
+Add an empty `<iframe id="widefleet" title="Apps"></iframe>` to the tab.
+Register the listener before setting the frame address. The example opens a single app.
+Keep both addresses in trusted configuration because the recipient gets
+a Microsoft access token.
 
 ```js
 import { app, authentication } from "@microsoft/teams-js";
 
-// The sign-in host of your apps: auth. followed by your app domain.
-const widefleetSignIn = "https://auth.apps.example.com";
+const frame = document.querySelector("#widefleet");
+const address = "https://ledger.apps.example.com/";
+const recipient = "https://auth.apps.example.com";
 
 await app.initialize();
 
 addEventListener("message", async (event) => {
-  if (event.origin !== widefleetSignIn) return;
-  if (event.data?.type !== "widefleet:host-token-request") return;
+  if (event.origin !== recipient || event.source !== frame.contentWindow) return;
+  if (event.data?.type !== "widefleet:host-token-request" || event.data.version !== 1) return;
 
+  const response = { type: "widefleet:host-token", version: 1 };
   try {
     const token = await authentication.getAuthToken();
-    event.source.postMessage({ type: "widefleet:host-token", version: 1, token }, widefleetSignIn);
+    frame.contentWindow.postMessage({ ...response, token }, recipient);
   } catch {
-    event.source.postMessage(
-      { type: "widefleet:host-token", version: 1, error: "unavailable" },
-      widefleetSignIn,
-    );
+    frame.contentWindow.postMessage({ ...response, error: "unavailable" }, recipient);
   }
 });
 
-document.querySelector("iframe").src = "https://ledger.apps.example.com/";
+frame.src = address;
 ```
 
-Keep the listener active while the frame is shown.
+For Embedded Home, replace the two addresses with the catalog URL and the
+control plane origin. The rest of the listener stays the same.
+
+```js
+const address = "https://workspace.example.com/organizations/ORGANIZATION_ID/embed";
+const recipient = "https://workspace.example.com";
+```
+
+Keep the listener active while the frame is shown. Home may request another
+token when a colleague opens an app.
 
 ## Check the result
 
-1. Open the Teams tab with an account that may open the app. The app appears in
-   the tab without another sign-in.
-2. Open it with an account outside the app's allowed groups. Widefleet shows
-   that the account has no access to the app.
+1. Open the Teams tab with an account that can use a published app. In Home,
+   search for the app and open it. A direct app opens immediately.
+2. Repeat with an account outside the app's allowed groups and individual
+   grants. Home omits the app and a direct link denies access.
 
 Next, [choose who may open each app](/guides/company-sign-in#check-app-access).
 
