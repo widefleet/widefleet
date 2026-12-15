@@ -42,8 +42,7 @@
         {#if !deployed}
           Available after the app's first successful deployment.
         {:else if data.access.canManage}
-          Everyone in the organization finds published apps on Home. Unlisted apps open through
-          their link. App access still decides who can use it.
+          People with access find published apps on Home. Unlisted apps open through their link.
         {:else}
           Only the app's owner and administrators can change this.
         {/if}

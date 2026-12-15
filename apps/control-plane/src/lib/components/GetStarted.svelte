@@ -312,7 +312,7 @@
         "share",
         3,
         "Share it with your team",
-        `Publish your app so everyone in ${organizationName} finds it on Home.`,
+        `Publish your app so people with access in ${organizationName} can find it on Home.`,
         apps.some((entry) => entry.catalogListed),
         share,
       )}
