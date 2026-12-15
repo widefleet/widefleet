@@ -2668,7 +2668,7 @@ test.describe(`app catalog`, () => {
     expect(record.catalogListed).toBe(false);
     await environment.database.db
       .update(apps)
-      .set({ state: "active", activeDeploymentId: crypto.randomUUID() })
+      .set({ state: "active", activeDeploymentId: crypto.randomUUID(), appliedAccessRevision: 0 })
       .where(eq(apps.id, record.id));
 
     const readerContext = await browser.newContext({
@@ -4089,6 +4089,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
         organizationId: "widefleet",
         state: "active",
         catalogListed: true,
+        appliedAccessRevision: 0,
         description: slug === "personal-github" ? "Tracks your repositories." : null,
       });
       await environment.database.db.insert(artifacts).values({
@@ -4141,6 +4142,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
         organizationId: "widefleet",
         state: "active",
         catalogListed: true,
+        appliedAccessRevision: 0,
         activeDeploymentId: crypto.randomUUID(),
         appliedCapabilities: {
           revision: 1,

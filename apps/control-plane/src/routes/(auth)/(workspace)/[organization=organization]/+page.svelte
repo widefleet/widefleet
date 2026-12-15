@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getApps } from "#lib/apps.remote";
-  import { getCatalog, getOwnedApps, setHomeListing } from "#lib/catalog.remote";
+  import { getHomeCatalog, getOwnedApps, setHomeListing } from "#lib/catalog.remote";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { Button, buttonVariants } from "@platform/ui/button";
@@ -38,7 +38,7 @@
   // The published apps are the organization's, so their section carries its name.
   const organizationName = $derived(current.organization.name);
 
-  const catalog = $derived(await getCatalog({ organizationId: workspace.organizationId }));
+  const catalog = $derived(await getHomeCatalog({ organizationId: workspace.organizationId }));
 
   // The running apps the reader owns. Until they publish one, only its link leads to it.
   const owned = $derived(await getOwnedApps({ organizationId: workspace.organizationId }));
@@ -170,7 +170,7 @@
 
     const { catalogListed: _, ...entry } = app;
 
-    const catalogOverride = getCatalog({ organizationId }).withOverride((current) => {
+    const catalogOverride = getHomeCatalog({ organizationId }).withOverride((current) => {
       const others = current.filter((other) => other.id !== app.id);
 
       return listed
@@ -323,7 +323,7 @@
     publish={async (app) => {
       if (await setListing(app, true))
         toast.success("You're all set.", {
-          description: `${app.displayName} is now on Home for everyone in ${organizationName}.`,
+          description: `${app.displayName} is now on Home for people with access in ${organizationName}.`,
         });
     }}
     skip={skipGetStartedSteps}
@@ -365,7 +365,7 @@
               class="text-muted-foreground text-xs/5"
             >
               <p>Unlisted apps open through their link.</p>
-              <p>Publish an app to show it on Home for everyone in {organizationName}.</p>
+              <p>Publish an app to show it on Home for people with access in {organizationName}.</p>
               <p>Either way, app access decides who can open it.</p>
             </Popover.Content>
           </Popover.Root>

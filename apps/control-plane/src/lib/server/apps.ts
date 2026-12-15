@@ -69,7 +69,7 @@ const live = (principal: Pick<Principal, "application">) =>
     isNotNull(apps.activeDeploymentId),
   );
 
-// The apps that the catalog shows to everyone in the organization.
+// The published catalog also supplies connector metadata outside Home.
 const published = (principal: Pick<Principal, "application">) =>
   and(live(principal), eq(apps.catalogListed, true));
 
@@ -560,9 +560,39 @@ export const createAppService = (
 
       return Result.ok(records.map((record) => presentCatalogEntry(record, configuration)));
     }),
+  homeCandidates: (principal: Principal) =>
+    readOnly(database, async (transaction) => {
+      const records = await transaction
+        .select({
+          ...catalogColumns,
+          accessGroups: apps.accessGroups,
+          accessPeople: apps.accessPeople,
+        })
+        .from(apps)
+        .leftJoin(deployments, eq(deployments.id, apps.activeDeploymentId))
+        .leftJoin(artifacts, eq(artifacts.id, deployments.artifactId))
+        .where(
+          and(
+            published(principal),
+            eq(apps.appliedAccessRevision, apps.accessRevision),
+            isNull(apps.accessError),
+          ),
+        )
+        .orderBy(apps.displayName, apps.id);
+
+      return Result.ok(
+        records.map(({ accessGroups, accessPeople, ...record }) => ({
+          entry: presentCatalogEntry(record, configuration),
+          access: {
+            groups: contract.appAccessGroups.parse(accessGroups),
+            people: contract.appAccessPeople.parse(accessPeople),
+          },
+        })),
+      );
+    }),
   /**
    * The running apps the caller owns, newest first, whether the catalog lists them or not.
-   * Home shows the unlisted ones to their owner, who decides when everyone may find them.
+   * Home shows the unlisted ones to their owner, who decides when to publish them.
    * Connectors have their place on My connections instead.
    */
   ownedLiveApps: (principal: Principal) =>
