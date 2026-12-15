@@ -1,12 +1,12 @@
 ---
 title: Runtime logs
 description: Enable app telemetry and query errors with private source maps.
-lastModified: 2026-11-16
+lastModified: 2026-12-15
 ---
 
 Runtime logs stay in your infrastructure.
 
-Widefleet uses ClickHouse as its telemetry store. The starter captures browser and server errors automatically; app authors and coding agents query the same authorized API through `widefleet logs`. The local `./dev` installation starts ClickHouse and the Collector automatically. For an existing installation, use matching CLI, management and agent builds with telemetry support and enable the versioned configuration below.
+Widefleet uses ClickHouse as its telemetry store. The starter captures browser and server errors automatically; app authors and coding agents query the same authorized API through `widefleet logs`. The local `./dev` installation starts ClickHouse and the Collector automatically. For an existing installation, use matching CLI, management and runtime builds with telemetry support and enable the versioned configuration below.
 
 ```mermaid
 flowchart LR
@@ -35,7 +35,7 @@ The original `infra/compose.yaml` include wrapper remains usable without telemet
 
 Prepare `${PLATFORM_DATA_DIRECTORY}/clickhouse` and `${PLATFORM_DATA_DIRECTORY}/otel-queue`. The Collector runs as container UID/GID 10001; that identity must own `otel-queue`. ClickHouse's entrypoint prepares ownership of its data directory. For rootless Docker, set ownership through a temporary container on the same daemon, as in the storage setup in [operations](/self-hosting/installation). Retain both directories across updates and include them in the installation's stopped, consistent backups.
 
-Using the intended private environment file and matching image manifest, pull and start `clickhouse` and `otel-collector`, then recreate management and the agent. No telemetry port is published. Only management connects to the internal telemetry network; app runtimes send OTLP to the management origin over HTTPS. `infra/telemetry/schema.sql` initializes a new ClickHouse data directory. Existing directories need explicitly applied, versioned schema updates; startup initialization does not migrate an existing schema.
+Using the intended private environment file and matching image manifest, pull and start `clickhouse` and `otel-collector`, then recreate management and the runtime. No telemetry port is published. Only management connects to the internal telemetry network; app runtimes send OTLP to the management origin over HTTPS. `infra/telemetry/schema.sql` initializes a new ClickHouse data directory. Existing directories need explicitly applied, versioned schema updates; startup initialization does not migrate an existing schema.
 
 The next app deployment enables telemetry for that app by including its destination in the app snapshot. This does not recreate the shared container. Rotating `BETTER_AUTH_SECRET` rotates app ingestion credentials and requires redeploying existing apps. Disabling the deployment executor does not revoke telemetry for an already published app.
 

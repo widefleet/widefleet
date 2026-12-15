@@ -26,9 +26,12 @@ operator host does not need a local Node.js, pnpm or Rust installation.
 
 ## Install the platform
 
-Follow the [single-host installation guide](/self-hosting/installation)
-for the maintained Compose configuration and commands. Run its commands from a
-checkout of the matching release. It covers:
+Use [Docker Compose](/self-hosting/installation) to try Widefleet on one host or run
+a small installation that can tolerate interruptions during runtime updates.
+Choose [Kubernetes](/self-hosting/kubernetes) to spread app traffic across nodes
+and roll out runtime updates one pod at a time. Both use a single control plane.
+
+Run the Compose commands from a checkout of the matching release. The guide covers
 
 1. Configuring domains, database and storage credentials, persistent data and TLS.
 2. Starting the platform and creating the first administrator.

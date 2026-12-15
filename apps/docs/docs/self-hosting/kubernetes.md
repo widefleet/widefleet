@@ -75,13 +75,15 @@ printf '\nagentSecret: widefleet-agent\n' >> values.yaml
 helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
 ```
 
-The control plane restarts to connect the executor. Verify that the agent checks in, then deploy an app and open its HTTPS URL.
+The control plane restarts to connect the executor. The chart grants the executor permission to patch the `wf-runtime` Deployment and read its rollout status in this namespace. Only the executor container mounts the service account token. Allow it to reach the Kubernetes API.
+
+Verify that the agent checks in, then deploy an app and open its HTTPS URL.
 
 ## Scale and operate
 
 Change `runtimeReplicas` in `values.yaml` and repeat the Helm upgrade. Check placement with `kubectl -n widefleet get pods -l app=wf-runtime -o wide`. Each replica uses local scratch space and shares app data through the fleet bucket.
 
-- **Previews** use another hostname level. For previews of `notes`, add `previewParents: [notes]` under `ingress` and cover `*.notes.apps.example.test` in DNS and the TLS certificate.
-- **Runtime updates** are validated on the executor. Serving replicas apply the published version in turn. A successful publication can precede the last replica switching. Requests can be interrupted during a restart.
+- **Previews** share the app wildcard. For example, the `review` preview of `notes` uses `review-notes.apps.example.test`.
+- **Runtime updates and rollbacks** run on the executor first. After validation it sets the `widefleet.com/deployment` annotation on the runtime pod template. Kubernetes replaces the pods gradually. Widefleet reports success once all requested replicas are available on that revision. Track progress with `kubectl -n widefleet rollout status deployment/wf-runtime`. Leave the annotation under executor control when reconciling manifests.
 - **Startup failures** can be investigated with `kubectl -n widefleet get jobs,pods` and the logs of the failing job or container. For a control token mismatch, restore the original runtime Secret. Generating a new token cannot unlock existing storage.
 - **Backups** must include PostgreSQL, both buckets, the control plane volume and the installation Secrets. The chart retains its control plane claim on uninstall. To reuse it, set `controlPlane.existingClaim` to the retained claim name.

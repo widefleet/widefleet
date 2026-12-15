@@ -71,20 +71,19 @@ Use `pnpm dev` to develop locally with your coding agent. Run `widefleet preview
 ```mermaid
 flowchart LR
     Project["Your app project"] -->|"CLI: build and upload"| Management["Management UI and API"]
-    Agent["Deployment agent"] -->|"Fetch deployment jobs"| Management
-    Agent -->|"Install app versions"| Runtime["App runtime"]
+    Runtime["Runtime with deployment executor"] -->|"Fetch deployment jobs"| Management
     Team["Your team"] -->|"Company SSO"| Runtime
     Runtime --> Data["App databases and files"]
     Runtime --> Systems["Approved systems and app services"]
 ```
 
-Management stores configuration and deployment jobs. The agent installs built code into a shared celld fleet, where apps and previews run as separate Dynamic Workers with their own resources. Published apps keep serving when management or the agent is stopped; the runtime, proxy, identity service and storage must remain available. See the [architecture](docs/architecture.md) for the full deployment and authentication model.
+Management stores configuration and deployment jobs. The executor fetches jobs and installs apps and previews as separate Dynamic Workers in workerd. App requests can continue while management is unavailable if the runtime, proxy, identity service and storage remain available. See the [architecture](docs/architecture.md) for the deployment and authentication model.
 
 ## Self-hosting and current support
 
-The reference installation runs on one Linux x86-64 Docker host. You operate identity configuration, DNS, certificates, backups and upgrades. Follow the [installation guide](https://widefleet.com/docs/self-hosting/installation); use [external services](https://widefleet.com/docs/self-hosting/external-services) for external PostgreSQL, cloud storage and automatic HTTPS.
+Run Widefleet on one Linux x86-64 host with Docker Compose or spread app traffic across nodes with [Kubernetes](https://widefleet.com/docs/self-hosting/kubernetes). You operate identity configuration, DNS, certificates, backups and upgrades. Follow the [installation guide](https://widefleet.com/docs/self-hosting/installation); use [external services](https://widefleet.com/docs/self-hosting/external-services) for external PostgreSQL, cloud storage and automatic HTTPS.
 
-This README describes the current source branch. For an installation, select matching CLI, management and agent releases using each guide's version requirements. See [releases](https://github.com/widefleet/widefleet/releases) and [runtime updates](https://widefleet.com/docs/reference/runtime#versions-and-updates).
+This README describes the current source branch. For an installation, select matching CLI, management and runtime releases using each guide's version requirements. See [releases](https://github.com/widefleet/widefleet/releases) and [runtime updates](https://widefleet.com/docs/reference/runtime#versions-and-updates).
 
 ## Documentation
 

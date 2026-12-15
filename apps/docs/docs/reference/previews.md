@@ -1,7 +1,7 @@
 ---
 title: Previews
 description: Preview names, flags, isolation, DNS and cleanup.
-lastModified: 2026-12-04
+lastModified: 2026-12-15
 ---
 
 Run these commands from an existing app project:
@@ -15,9 +15,9 @@ widefleet preview
 widefleet preview --name review
 ```
 
-On a standard installation, a preview named `review` for `notes.apps.example.com` is available at `review.notes.apps.example.com`. The app is resolved from `name` in `wrangler.jsonc` and the selected platform URL. It must already be registered; a preview never creates or deploys the parent app. Use `--app NAME_OR_UUID` to choose another parent. Previews cannot themselves be preview parents.
+On a standard installation, a preview named `review` for `notes.apps.example.com` is available at `review-notes.apps.example.com`. The app is resolved from `name` in `wrangler.jsonc` and the selected platform URL. It must already be registered; a preview never creates or deploys the parent app. Use `--app NAME_OR_UUID` to choose another parent. Previews cannot themselves be preview parents.
 
-The command builds locally, creates or reuses the preview, uploads the build, waits for activation and prints the server-provided URL. Failed builds do not create previews. A name belonging to an unrelated app, a deleting app or a legacy preview at another hostname is rejected before uploading code.
+The command builds locally, creates or reuses the preview, uploads the build, waits for activation and prints the server-provided URL. Failed builds do not create previews. A name belonging to an unrelated app, a deleting app or an unrelated preview is rejected before uploading code.
 
 ## Names and repeated deployments
 
@@ -69,12 +69,14 @@ Deleting an app also queues deletion of all its previews, including descendants 
 
 ## DNS, HTTPS and upgrades
 
-Update the CLI, control plane, agent and generated edge configuration together before using this command. Existing apps and previews keep their hostnames; the manual `create --parent` workflow remains supported with its existing flat hostname.
+New previews use the same DNS and TLS wildcard as the parent app. For example,
+`*.apps.example.com` covers both `notes.apps.example.com` and
+`review-notes.apps.example.com`.
 
-With the versioned `compose.acme-cloudflare.yaml` overlay, Traefik automatically requests and renews one wildcard certificate per parent app when a nested preview is first deployed. For example, `review.notes.apps.example.com` and `other.notes.apps.example.com` share `*.notes.apps.example.com`. The agent receives `TLS_MODE=cloudflare` and `APP_DOMAIN` through Compose and writes the certificate request into the preview's persistent route. Only Traefik receives the DNS token. Certificate state remains in the existing ACME volume across restarts.
-
-The existing `*.apps.example.com` DNS wildcard can resolve deeper preview names when no closer DNS record overrides it. If there are explicit records at `notes.apps.example.com`, also configure `*.notes.apps.example.com` to reach the same proxy. A TLS wildcard covers only one label: `*.apps.example.com` alone does not cover `review.notes.apps.example.com`.
-
-When using `TLS_MODE=provided`, supply a certificate covering the preview hostname or its parent wildcard as well as the existing app and management hosts. Automatic certificate issuance is available through the Cloudflare ACME overlay. Follow the [versioned DNS and TLS setup](/self-hosting/external-services#automatic-https-with-cloudflare) and the installation's normal deployment process.
-
-Initial certificate issuance is asynchronous. A successful app deployment confirms runtime activation and route publication; HTTPS may remain unavailable until Traefik has issued the first certificate. Check Traefik logs if issuance fails. Nested previews use the same SSO and credential-stripping middleware as regular apps.
+Existing previews keep their URLs. A nested address such as
+`review.notes.apps.example.com` still needs DNS routing to the proxy and a
+certificate covering that address or `*.notes.apps.example.com`. Keep that
+coverage when changing your ingress. For Compose, the
+[Cloudflare ACME overlay](/self-hosting/external-services#automatic-https-with-cloudflare)
+requests the extra wildcard automatically. With `TLS_MODE=provided`, include
+it in the supplied certificate.
