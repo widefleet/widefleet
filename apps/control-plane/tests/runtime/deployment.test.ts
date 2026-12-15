@@ -6,10 +6,10 @@ import { organizationRuntimes, jobs } from "../../src/lib/server/schema.ts";
 import { createHash } from "node:crypto";
 import {
   CreateBucketCommand,
-  DeleteBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   DeleteObjectsCommand,
+  ListBucketsCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -208,6 +208,8 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       forcePathStyle: true,
       credentials: { accessKeyId: "local-tests", secretAccessKey: "local-tests-only" },
     });
+    // Docker publishes the port before RustFS can serve S3 requests.
+    await vi.waitFor(() => s3.send(new ListBucketsCommand({})), { timeout: 30_000, interval: 250 });
     await s3.send(new CreateBucketCommand({ Bucket: bucket }));
 
     const person = environment.users.createUser({
@@ -436,35 +438,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         proxy.close((error) => (error ? reject(error) : resolve())),
       );
 
-    // Remove only app IDs created by this isolated fixture, including partial failures.
     if (organizationId) {
       const name = `platform-execution-${organizationId}`;
       await execute("docker", ["rm", "-f", name, name + "-api"]).catch(() => undefined);
     }
 
-    if (s3) {
-      while (true) {
-        const page = await s3.send(
-          new ListObjectsV2Command({ Bucket: environment.configuration.S3_BUCKET }),
-        );
-
-        const objects = (page.Contents ?? []).flatMap((entry) =>
-          entry.Key ? [{ Key: entry.Key }] : [],
-        );
-
-        if (objects.length === 0) break;
-        await s3.send(
-          new DeleteObjectsCommand({
-            Bucket: environment.configuration.S3_BUCKET,
-            Delete: { Objects: objects },
-          }),
-        );
-      }
-
-      await s3.send(new DeleteBucketCommand({ Bucket: environment.configuration.S3_BUCKET }));
-      s3.destroy();
-    }
-
+    // The isolated RustFS container owns its bucket on tmpfs.
+    s3?.destroy();
     await execute("docker", ["rm", "-f", network]).catch(() => undefined);
     await execute("docker", ["network", "rm", network]).catch(() => undefined);
 
