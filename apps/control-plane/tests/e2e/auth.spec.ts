@@ -2618,6 +2618,95 @@ test("refreshes queued rollbacks and distinguishes pending requests from accepte
 test.describe(`app catalog`, () => {
   test.use({});
 
+  test("opens Embedded Home in a portal and returns from an app to the filtered list", async ({
+    page,
+  }) => {
+    const db = environment.database.db;
+    const [original] = await db.select().from(organizationSettings);
+
+    if (!original) throw new Error("Missing test settings");
+    const portal = "https://portal.example.test";
+    const origin = "https://workspace.example.test";
+    const catalog = origin + "/organizations/widefleet/embed";
+    const app = "https://ledger.apps.localhost/";
+    const signIn = "https://auth.apps.localhost/embedded";
+    const id = crypto.randomUUID();
+
+    await db.update(ssoProvider).set({ domainVerified: true });
+    await db.update(organizationSettings).set({ settings: { embeddingOrigins: [portal] } });
+
+    try {
+      // Serve the built workspace on a synthetic HTTPS origin like the embedding portal.
+      await page.route(origin + "/**", async (route) => {
+        const url = new URL(route.request().url());
+        const response = await page.request.get(url.pathname + url.search);
+        await route.fulfill({ response });
+      });
+      await page.route(portal + "/", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<iframe title="Portal" width="100%" height="600" src="${catalog}"></iframe>
+        <script>addEventListener("message",e=>{
+          if(e.origin==="${origin}" && e.data.type==="widefleet:host-token-request")e.source.postMessage({type:"widefleet:host-token",version:1,token:"fixture"},e.origin)
+        })</script>`,
+        }),
+      );
+      await page.route(catalog + "/catalog", (route) => {
+        if (route.request().method() === "POST") {
+          expect(route.request().postDataJSON()).toEqual({ token: "fixture" });
+
+          return route.fulfill({ status: 204 });
+        }
+
+        return route.fulfill({
+          json: {
+            name: "Example",
+            apps: [
+              {
+                displayName: "Ledger",
+                description: "Sales report",
+                hostname: new URL(app).hostname,
+                id,
+                url: app,
+              },
+            ],
+          },
+        });
+      });
+      await page.route(catalog + "/icons/*", (route) => route.fulfill({ status: 404 }));
+      await page.route(app, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<script>location.replace("${signIn}")</script>`,
+        }),
+      );
+      await page.route(signIn, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<body><script>
+       addEventListener("message",e=>{if(e.origin==="${origin}" && e.data.token==="fixture")document.body.textContent="Signed in"});
+       parent.postMessage({type:"widefleet:host-token-request",version:1},"${origin}");
+      </script></body>`,
+        }),
+      );
+      await page.goto(portal);
+      const frame = page.frameLocator('iframe[title="Portal"]');
+      const search = frame.getByRole("searchbox");
+      await expect(search).toBeVisible();
+      await search.fill("missing");
+      await expect(frame.getByText("No matching apps")).toBeVisible();
+      await search.fill("sales");
+      const card = frame.getByRole("button", { name: "Ledger" });
+      await card.press("Enter");
+      await expect(frame.frameLocator("iframe").getByText("Signed in")).toBeVisible();
+      await frame.getByRole("button", { name: "Apps" }).click();
+      await expect(search).toHaveValue("sales");
+      await expect(card).toBeFocused();
+    } finally {
+      await db.update(organizationSettings).set({ settings: original.settings });
+    }
+  });
+
   test("publishes and withdraws apps for members without granting management access", async ({
     page,
     context,

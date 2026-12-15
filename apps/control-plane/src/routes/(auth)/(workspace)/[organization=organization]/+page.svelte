@@ -5,6 +5,8 @@
   import { goto } from "$app/navigation";
   import { Button, buttonVariants } from "@platform/ui/button";
   import * as DropdownMenu from "@platform/ui/dropdown-menu";
+  import HomeCard from "#shadcn/components/HomeCard.svelte";
+  import { matchesApp } from "#lib/home-catalog";
   import * as Popover from "@platform/ui/popover";
   import { toast } from "@platform/ui/sonner";
   import { failureMessage } from "#lib/sso-setup.svelte";
@@ -84,10 +86,7 @@
   };
 
   // One search covers both sections.
-  const found = (app: { displayName: string; description: string | null; hostname: string }) =>
-    `${app.displayName} ${app.description ?? ""} ${app.hostname}`
-      .toLocaleLowerCase("en")
-      .includes(search.toLocaleLowerCase("en"));
+  const found = (app: (typeof catalog)[number]) => matchesApp(app, search);
 
   const matches = $derived(apps.filter(found));
 
@@ -205,85 +204,67 @@
 
 {#snippet card(app: (typeof catalog)[number], unlistedApp: (typeof owned)[number] | null)}
   {@const used = app.uses.flatMap((id) => connectors.get(id) ?? [])}
-  <li>
-    <div
-      class={[
-        "hover:border-primary/30 hover:bg-muted/30 relative flex h-full flex-col rounded-xl border transition-colors",
-        unlistedApp && "border-dashed",
-      ]}
-    >
-      <div class="flex-1 p-5">
-        <div class="flex items-center gap-3">
-          <span
-            class="bg-primary/5 text-primary grid size-10 shrink-0 place-items-center rounded-xl"
-            ><AppIcon appId={app.id} deploymentId={app.activeDeploymentId} /></span
+  <HomeCard
+    {app}
+    unlisted={!!unlistedApp}
+    icon={app.activeDeploymentId
+      ? workspace.path(`/apps/${app.id}/icon?deployment=${app.activeDeploymentId}`)
+      : null}
+    href={workspace.path(`${managed.has(app.id) ? "" : "/catalog"}/apps/${app.id}`)}
+  >
+    {#snippet options()}
+      {#if !unlistedApp && published.has(app.id)}
+        {@const own = owned.find((entry) => entry.id === app.id)}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            class={buttonVariants({
+              variant: "ghost",
+              size: "icon-sm",
+              class: "text-muted-foreground relative z-10 -my-1 ml-auto",
+            })}
+            aria-label={`Options for ${app.displayName}`}><Ellipsis /></DropdownMenu.Trigger
           >
-          <a
-            href={workspace.path(`${managed.has(app.id) ? "" : "/catalog"}/apps/${app.id}`)}
-            class="min-w-0 text-sm font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-xl"
-            >{app.displayName}</a
-          >
-          {#if !unlistedApp && published.has(app.id)}
-            {@const own = owned.find((entry) => entry.id === app.id)}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger
-                class={buttonVariants({
-                  variant: "ghost",
-                  size: "icon-sm",
-                  class: "text-muted-foreground relative z-10 -my-1 ml-auto",
-                })}
-                aria-label={`Options for ${app.displayName}`}><Ellipsis /></DropdownMenu.Trigger
-              >
-              <DropdownMenu.Content align="end" class="w-44">
-                <DropdownMenu.Item onclick={() => own && setListing(own, false)}
-                  ><EyeOff />Unpublish</DropdownMenu.Item
-                >
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
-          {/if}
-        </div>
-        <p class="text-muted-foreground mt-3 line-clamp-2 text-xs/5 wrap-anywhere">
-          {app.description ?? app.hostname}
-        </p>
-      </div>
-      <!-- Every card ends with the same bar, so the way into the app has a fixed place. -->
-      <div class="flex min-h-12 items-center justify-between gap-3 border-t py-1.5 pr-2 pl-5">
-        {#if unlistedApp}
-          <Button
-            variant="outline"
-            size="sm"
-            class="relative z-10"
-            onclick={() => setListing(unlistedApp, true)}
-            >Publish<span class="sr-only"> {app.displayName}</span></Button
-          >
-        {:else if used.length}
-          <span
-            role="img"
-            aria-label={`Uses ${names.format(used.map((connector) => connector.displayName))}`}
-            class="flex items-center"
-          >
-            {#each used.slice(0, 4) as connector (connector.id)}
-              <!-- The icon is drawn for a larger box, so it is scaled into the circle. -->
-              <span
-                title={connector.displayName}
-                class="bg-background ring-background -ml-1.5 grid size-6 place-items-center overflow-hidden rounded-full border ring-2 first:ml-0"
-                ><span class="scale-[0.6]"
-                  ><AppIcon
-                    appId={connector.id}
-                    deploymentId={connector.activeDeploymentId}
-                  /></span
-                ></span
-              >
-            {/each}
-            {#if used.length > 4}<span class="text-muted-foreground ml-1.5 text-xs"
-                >+{used.length - 4}</span
-              >{/if}
-          </span>
-        {/if}
-        <div class="relative z-10 ml-auto"><OpenApp {app} /></div>
-      </div>
-    </div>
-  </li>
+          <DropdownMenu.Content align="end" class="w-44">
+            <DropdownMenu.Item onclick={() => own && setListing(own, false)}
+              ><EyeOff />Unpublish</DropdownMenu.Item
+            >
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/if}
+    {/snippet}
+    {#snippet footer()}
+      {#if unlistedApp}
+        <Button
+          variant="outline"
+          size="sm"
+          class="relative z-10"
+          onclick={() => setListing(unlistedApp, true)}
+          >Publish<span class="sr-only"> {app.displayName}</span></Button
+        >
+      {:else if used.length}
+        <span
+          role="img"
+          aria-label={`Uses ${names.format(used.map((connector) => connector.displayName))}`}
+          class="flex items-center"
+        >
+          {#each used.slice(0, 4) as connector (connector.id)}
+            <!-- The icon is drawn for a larger box, so it is scaled into the circle. -->
+            <span
+              title={connector.displayName}
+              class="bg-background ring-background -ml-1.5 grid size-6 place-items-center overflow-hidden rounded-full border ring-2 first:ml-0"
+              ><span class="scale-[0.6]"
+                ><AppIcon appId={connector.id} deploymentId={connector.activeDeploymentId} /></span
+              ></span
+            >
+          {/each}
+          {#if used.length > 4}<span class="text-muted-foreground ml-1.5 text-xs"
+              >+{used.length - 4}</span
+            >{/if}
+        </span>
+      {/if}
+      <div class="relative z-10 ml-auto"><OpenApp {app} /></div>
+    {/snippet}
+  </HomeCard>
 {/snippet}
 
 <svelte:head><title>Home · Widefleet</title></svelte:head>
@@ -406,7 +387,7 @@
       {:else if !gettingStarted}
         <EmptyState
           title="No apps to discover yet"
-          description="Apps appear here once their owners publish them. Build the first one with your AI assistant."
+          description="Published apps you can open will appear here."
           >{#snippet icon()}<LayoutGrid />{/snippet}
           <div class="flex flex-wrap justify-center gap-2">
             <Button href={workspace.path("/assistant")}>Connect your AI assistant</Button><Button
