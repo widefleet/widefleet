@@ -835,6 +835,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       );
 
       await expectVersion(original.version);
+
       const key = `organizations/${organizationId}/workerd`;
       const snapshot = await s3.send(
         new GetObjectCommand({
@@ -843,7 +844,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         }),
       );
       const body = await snapshot.Body?.transformToByteArray();
+
       if (!body) throw new Error("Missing runtime deployment");
+
       const digest = createHash("sha256").update(body).digest("hex");
       await s3.send(
         new PutObjectCommand({
