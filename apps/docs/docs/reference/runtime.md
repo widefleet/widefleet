@@ -13,7 +13,12 @@ has its own database, so your test writes stay in the preview.
 When you run `widefleet deploy`, Widefleet checks that the new version loads
 with its configured resources and permissions before sending it traffic.
 If a check fails, the current version keeps serving requests. Use
-[deployment events](/guides/deployments) to find the step that needs attention.
+[deployment events](/guides/deployments#inspect-a-failure) to find the step that needs attention.
+
+If a problem appears after activation, you can [roll back the code](/guides/deployments#roll-back-code).
+For example, rolling back a purchase request form keeps requests submitted with
+the new version. Check that the earlier code can read the current database
+schema before you switch back.
 
 On self-hosted installations, you can deploy code and add D1, KV or R2 bindings
 without restarting the runtime. Replicas share the published version and its

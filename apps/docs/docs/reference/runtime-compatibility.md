@@ -4,9 +4,16 @@ description: Choose APIs for storage, background work and communication between 
 lastModified: 2026-12-16
 ---
 
-Use the same Worker entry module and `wrangler.jsonc` for Widefleet Cloud,
-Docker Compose and Kubernetes. Declare [resources](/reference/configuration#resources)
-in the app project and access them through their binding names in `env`.
+## Can I deploy an existing app?
+
+Widefleet Cloud, Docker Compose and Kubernetes run the same Worker project.
+Check how your app handles a request.
+
+- **Already a Worker?** Point `main` in [`wrangler.jsonc`](/reference/configuration#minimal-app-configuration) to the entry module. Check the bindings below against the services your app uses.
+- **Starts a server with `listen()`?** Adapt the HTTP handler to accept a `Request` and return a `Response`. The [starters](/guides/app-development) show how to do this with SvelteKit or TanStack Start.
+
+For example, a dashboard that saves uploads to local disk can store those files
+in R2. Declare the bucket in your app configuration and use its binding in `env`.
 
 ## Choose an API
 
