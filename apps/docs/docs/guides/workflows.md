@@ -1,19 +1,25 @@
 ---
 title: Workflows
-description: Declare durable background work and manage Workflow instances.
+description: Wait for an approval, run a Workflow on a schedule and restart a failed step without repeating earlier work.
 lastModified: 2026-12-16
 ---
 
-Use a Workflow for work that continues after a request ends, such as a
-purchase request that waits for approval. For recurring work, choose who
-the job runs for.
+A Workflow can wait for an approval after the person who submitted the request
+closes the app. Widefleet saves the completed steps and resumes the run when
+the approval arrives.
 
-- [Run a team report every weekday](#run-a-workflow-on-a-schedule) using the app's own data.
-- [Sort each person's inbox](#give-each-person-their-own-schedule) using their connected account and consent.
+| What starts the work?                          | Use                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| A request in your app                          | [Create an instance](#declare-and-export-a-workflow) and send it an event when someone responds. |
+| A fixed time for the whole app                 | [Declare a schedule](#run-a-workflow-on-a-schedule) in `wrangler.jsonc`.                         |
+| A person enabling automation for their account | [Ask for approval](#give-each-person-their-own-schedule) when the person sets up the schedule.   |
 
 ## Declare and export a Workflow
 
-Add a standard `workflows` entry to the app's Wrangler configuration:
+This example takes a message, waits up to one day for an approval and returns
+the decision with the message. Use an empty project directory and a
+[connected CLI](/getting-started/installation#connect-and-deploy). Save this
+as `wrangler.jsonc`. Choose an unused app name in your organization.
 
 ```jsonc
 {
@@ -25,7 +31,8 @@ Add a standard `workflows` entry to the app's Wrangler configuration:
 }
 ```
 
-The configured main module must export both the ordinary Worker handler and the named Workflow class:
+Save the handler and the exported `Process` class together in `worker.ts`. The
+`class_name` in the configuration must match the export exactly.
 
 ```ts
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
@@ -53,19 +60,44 @@ export default {
 };
 ```
 
-For this standalone example, save the files as `wrangler.jsonc` and `worker.ts`, create the configured asset directory, and deploy from that directory with your ordinary login:
+Create the configured assets directory and deploy. If you already have a
+framework app, keep its existing handler and export the Workflow class from
+the same entry module.
 
 ```sh
 mkdir -p public
 widefleet deploy
+widefleet workflows definitions
 ```
 
-The CLI runs the project's `build` script when package.json defines one, then bundles `worker.ts`. For generated framework Workers, use a main-module wrapper that re-exports the generated default handler and your Workflow classes, and generate the framework Worker in the `build` script. The platform validates every declared Workflow export before activating a deployment. Cross-script Workflow declarations are not supported; each app owns its bindings.
+Look for `process`. The CLI uses this name, while app code uses the `PROCESS`
+binding. A POST to the app starts an instance and returns its ID. To try the
+same flow from the CLI, start a run with a message.
+
+```sh
+printf '%s\n' '{"message":"Example"}' > parameters.json
+widefleet workflows create process --id example-1 --params parameters.json
+widefleet workflows status process example-1
+```
+
+The run waits for an `approval` event. Send the decision to that same instance.
+
+```sh
+printf '%s\n' '{"accepted":true}' > approval.json
+widefleet workflows send-event process example-1 approval --payload approval.json
+widefleet workflows status process example-1
+```
+
+Once the run completes, its output is `{ "message": "Example", "accepted": true }`.
+If the run is still in progress, check `status` again. Use a fresh ID to try
+a second request.
 
 ## Run a Workflow on a schedule
 
-For a weekday report, start by checking which day each run covers. Add this
-class to `worker.ts` alongside `Process`, using the imports from the first example.
+Use a fixed schedule for work that belongs to the app, such as preparing a
+weekday report. Each run starts without a signed-in person. To check the
+timing before adding your report code, add this class to `worker.ts` alongside
+`Process`. It returns the scheduled time in UTC even if the run starts later.
 
 ```ts
 export class Report extends WorkflowEntrypoint {
@@ -76,8 +108,8 @@ export class Report extends WorkflowEntrypoint {
 }
 ```
 
-Keep the existing `PROCESS` binding and add `REPORT` in `wrangler.jsonc`.
-This starts one instance at 07:00 UTC each weekday.
+Replace only the `workflows` field in `wrangler.jsonc`. Keep the other fields
+from the first example. This schedule starts one instance at 07:00 UTC each weekday.
 
 ```jsonc
 {
@@ -102,7 +134,8 @@ widefleet workflows create report --id test-report
 widefleet workflows status report test-report
 ```
 
-A manual run returns its start time. After the next scheduled run, find its
+The manual run verifies the class and returns its start time. To verify the
+schedule itself, wait for the next weekday run and find its
 `scheduled-` ID with `widefleet workflows list report`. Use that ID in place
 of `test-report` to check the scheduled time, for example `2026-12-07T07:00:00.000Z`.
 
@@ -111,9 +144,13 @@ Fixed schedules run without a person. To use a colleague's connected account,
 
 ## Give each person their own schedule
 
-Create a schedule from app code when a person turns an automation on. It works for that
-person: Widefleet asks them first, on their open page of the app or in their AI client, and
-each occurrence starts an instance that uses their connected accounts.
+For an automation that sorts a person's inbox, use their connected account.
+Call `schedule` when they turn on the automation. Widefleet asks for approval
+in their open app or AI client.
+
+This example assumes your app already has a `SORT` Workflow binding named
+`sort`. Use the verified caller's ID so each person can change their schedule
+independently.
 
 ```ts
 const result = await env.SORT.schedule("0 7 * * MON-FRI", {
@@ -139,42 +176,29 @@ widefleet workflows cancel-schedule sort sort-PERSON_ID
 
 ## Manage instances
 
-App code can use `create`, `createBatch`, `get`, `deleteBatch`, and instance `status`, `sendEvent`, `pause`, `resume`, `restart`, `terminate`, and `delete`. Batch methods accept 1–100 entries. Instance IDs are scoped to an app and Workflow name. Creation supports native retention and location options.
+Use the app's **Workflows** page or run the CLI in the project directory.
+To inspect another app, pass `--app NAME_OR_ID`. An instance ID belongs to one
+Workflow in one app. Use the original Workflow name to find older runs.
 
-The CLI resolves `--app NAME_OR_ID` or the current project's name. Create the two JSON payload files used by this example:
+| Goal                                      | Command for the approval example                                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Find runs                                 | `widefleet workflows list process`                                                              |
+| Read one result                           | `widefleet workflows status process example-1`                                                  |
+| Repeat part of a run                      | [Restart from a step](#restart-from-a-step)                                                     |
+| Repeat the whole run on its original code | `widefleet workflows restart process example-1`                                                 |
+| Pause or resume an active run             | `widefleet workflows pause process example-1` or `widefleet workflows resume process example-1` |
+| Stop a run                                | `widefleet workflows terminate process example-1`                                               |
+| Remove a finished run and its result      | `widefleet workflows delete process example-1`                                                  |
 
-```sh
-printf '%s\n' '{"message":"Example"}' > parameters.json
-printf '%s\n' '{"accepted":true}' > approval.json
-```
+Commands return JSON. For the next page, pass `--cursor CURSOR` to `list`.
+With `--no-wait`, follow the queued operation with
+`widefleet workflows operation OPERATION_UUID`.
 
-Create an instance, then approve it:
+In app code, use `create`, `createBatch`, `get` and `deleteBatch` on the binding.
+Batch calls accept 1–100 entries. On each instance, use `status`, `sendEvent`,
+`pause`, `resume`, `restart`, `terminate` or `delete`.
 
-```sh
-widefleet workflows definitions
-widefleet workflows create process --id example-1 --params parameters.json
-widefleet workflows list process
-widefleet workflows status process example-1
-widefleet workflows send-event process example-1 approval --payload approval.json
-widefleet workflows status process example-1
-```
-
-After completion, `status` returns the output `{ "message": "Example", "accepted": true }`. For lifecycle controls, restart the instance so that it waits for a new approval before pausing or terminating it:
-
-```sh
-widefleet workflows restart process example-1
-widefleet workflows pause process example-1
-widefleet workflows resume process example-1
-widefleet workflows terminate process example-1
-widefleet workflows delete process example-1
-```
-
-Commands print JSON. `--no-wait` returns a queued operation; `widefleet workflows operation OPERATION_UUID` retrieves its outcome. `list --cursor CURSOR` requests the next page. Restart without a step selector begins again from the first step on the instance's original code version and may repeat side effects.
-
-You can also manage instances on the app's **Workflows** page. Enter a Workflow
-name from an earlier deployment to manage its existing instances.
-
-HTTP management endpoints are:
+### Management API
 
 | Endpoint under `/api/v1/apps/{appId}` | Purpose                                                        |
 | ------------------------------------- | -------------------------------------------------------------- |
@@ -187,7 +211,9 @@ POST bodies contain a `request` object, for example `{"request":{"action":"creat
 
 ## Restart from a step
 
-Use selective restart to repeat part of an instance while retaining earlier step results. The target must already exist in that instance's execution history. These examples use the Workflow definition and JSON files above; create a separate instance so that it has not been deleted by the lifecycle example:
+If the final step fails after someone has approved a request, you can rerun
+that step and keep the decision. Try it with a new run using the JSON files
+from the [approval example](#declare-and-export-a-workflow).
 
 ```sh
 widefleet workflows create process --id example-restart-1 --params parameters.json
@@ -241,7 +267,7 @@ For HTTP management, send the same selector to `POST /api/v1/apps/{appId}/workfl
 }
 ```
 
-The selected step and subsequent steps in execution history run again, including later steps in parallel branches. Earlier completed results are reused. Restart keeps the original instance input and pinned app code; deploying a fix does not change the code of this instance. Repeated external writes must tolerate repetition. Buffered, unconsumed events are cleared on restart; restarting an event wait requires a fresh event.
+The selected step and subsequent steps in execution history run again, including later steps in parallel branches. Earlier completed results are reused. Restart keeps the original instance input and pinned app code; deploying a fix does not change the code of this instance. Use an idempotency key for external writes that could run again. Buffered, unconsumed events are cleared on restart; restarting an event wait requires a fresh event.
 
 Step options are evaluated again on selective restart. A restarted `sleep` waits its duration again. For `sleepUntil`, an expression such as `Date.now() + 60000` produces a new future deadline. A fixed deadline returned by an earlier retained step remains unchanged and fails if it has expired. Ordinary recovery after a runtime crash retains the already scheduled options and deadlines.
 

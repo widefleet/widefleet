@@ -62,11 +62,9 @@ widefleet migrations apply DB
 
 ## Storage and Workflows
 
-Declare D1, R2 and KV bindings in `wrangler.jsonc` and use their [APIs](https://widefleet.com/docs/reference/runtime-compatibility) through `env`. Keep the same identifiers across deployments to access the same data. Each preview gets its own resources, so you can test changes separately.
+The notes app stores text in D1 and photos in R2. Keep the resource identifiers in `wrangler.jsonc` stable when changing the app. A preview starts with its own data. Rolling back code keeps the notes and photos.
 
-Rolling back code preserves the app's data. Removing a binding leaves the stored data in place.
-
-For recurring work, export a `WorkflowEntrypoint` class from `src/worker.ts` and declare it in `workflows` with `binding`, `name` and `class_name`. For example, add `"schedules": ["0 6 * * MON-FRI"]` to run at 06:00 UTC on weekdays. See [Workflow schedules](https://widefleet.com/docs/guides/workflows#run-a-workflow-on-a-schedule) for examples and run `widefleet workflows --help` for management commands.
+For background work, export your Workflow class alongside the existing handler in `src/worker.ts`. Add it to `workflows` in `wrangler.jsonc` and check the deployed name with `widefleet workflows definitions`. The [Workflow guide](https://widefleet.com/docs/guides/workflows) shows how to wait for approval and how to schedule a run.
 
 ## Network access
 

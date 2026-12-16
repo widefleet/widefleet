@@ -4,8 +4,8 @@ description: App configuration fields, storage bindings and settings managed by 
 lastModified: 2026-12-16
 ---
 
-App projects use `wrangler.jsonc`. Start with the generated starter and use the
-supported fields below. The CLI validates the configuration and rejects unknown fields.
+Edit `wrangler.jsonc` in your app project to choose the entry module, declare
+storage and schedule work. Widefleet validates this file when you deploy.
 
 ## Minimal app configuration
 
@@ -18,15 +18,15 @@ supported fields below. The CLI validates the configuration and rejects unknown 
 }
 ```
 
-| Field                                 | Meaning                                                                                                                                                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                                | App identifier within the selected installation. Use 1–48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. `auth` is reserved.                              |
-| `main`                                | Worker entry module, relative to the configuration file. The CLI runs the project's `build` script and bundles this module.                                                                                |
-| `compatibility_date`                  | Worker compatibility date; see [runtime compatibility](/reference/runtime-compatibility) for supported APIs.                                                                                               |
-| `compatibility_flags`                 | Optional. Supported flags are `nodejs_compat` and `nodejs_als`; dates from `2026-08-04` include Node.js compatibility. See [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility). |
-| `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                                                          |
-| `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                                                      |
-| `secrets.required`                    | Secrets every deployment needs. Set them with `widefleet secret put` or on the app's **Secrets** tab before deploying.                                                                                     |
+| Field                                 | Meaning                                                                                                                                                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                | App identifier within the selected installation. Use 1–48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. `auth` is reserved. |
+| `main`                                | Worker entry module, relative to the configuration file. The CLI runs the project's `build` script and bundles this module.                                                   |
+| `compatibility_date`                  | Selects the Worker compatibility date. Keep the starter value unless your app needs a different date.                                                                         |
+| `compatibility_flags`                 | Optional. Supported flags are `nodejs_compat` and `nodejs_als`; dates from `2026-08-04` include Node.js compatibility.                                                        |
+| `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                             |
+| `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                         |
+| `secrets.required`                    | Secrets every deployment needs. Set them with `widefleet secret put` or on the app's **Secrets** tab before deploying.                                                        |
 
 Service entrypoints come from the Worker module exports; there is no additional
 service declaration in `wrangler.jsonc`. Workflow classes declared in `workflows`
@@ -46,9 +46,14 @@ platform URL to select the installation; see [CLI configuration](/reference/cli-
 | `kv_namespaces` | Key-value bindings with `binding` and `id`.                                                                                             |
 | `workflows`     | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
 
-Resources are scoped to each app or preview. Keep resource identifiers stable to
-preserve access to existing data. Native data remains after a declaration is removed.
-Export Workflow classes from the Worker entry module.
+Use `binding` to access a resource from code, for example `env.DB`.
+Keep the database name, bucket name and KV ID stable across deployments
+to keep using the same data. Removing the declaration removes access from
+the new code. A preview gets separate storage.
+
+For a Workflow, `class_name` must match the export in `main`. Use `name`
+to find its runs in the CLI or on the app's **Workflows** page.
+[See a complete configuration](/guides/workflows#declare-and-export-a-workflow).
 
 ### Dynamic Worker execution limits
 
