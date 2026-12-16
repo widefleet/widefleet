@@ -12,7 +12,6 @@ Management permissions do not bypass the running app's access rules.
 The same rules apply to [MCP clients](/guides/mcp): everyone who may open an app
 can use its published service methods.
 
-Platform 0.4.0 applies these rules to the app's organization.
 Without a company IdP, Widefleet admits verified organization members and supplies no
 company group claims; use an empty group list for that mode. With company SSO, the
 app IdP registration determines who can authenticate. See [published app sign-in](/guides/members#opening-published-apps)
@@ -149,7 +148,20 @@ return `403`.
 
 ## Installation and verification
 
-After changing a group rule, wait for **Active**. Test the app with one account in the group and another outside it.
+After changing a group rule, wait for **Active**. Check both who can enter
+the app and what each person can do inside it.
+
+For example, suppose employees can see only their own purchase requests.
+Use fictional requests and separate browser profiles for these checks.
+
+1. Sign in as an employee in an allowed group. Create a request and copy its URL.
+2. Sign in as another employee in the same group. The app should open, but
+   the first employee's request should stay private even through the direct URL.
+3. Sign in as someone outside every allowed group. Widefleet should deny
+   access to the app.
+
+If step 2 fails, check the app's server-side authorization for that record.
+If step 3 fails, check the allowed groups and [membership updates](#when-membership-changes-take-effect).
 
 If activation fails, check the runtime and proxy logs. Widefleet verifies
 the change through the app URL.

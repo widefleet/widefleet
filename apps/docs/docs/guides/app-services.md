@@ -332,7 +332,7 @@ that owns them.
 
 If a service is unavailable, check the selected organization, the target app's
 deployment history, its exported entrypoint and the connection grant. For
-HTTP errors, run `widefleet logs --app APP`. On Cloudflare, check the
+HTTP errors, run `widefleet logs APP` with the service app’s name or ID. On Cloudflare, check the
 [service execution budget](/reference/configuration#dynamic-worker-execution-limits)
 if a call exceeds its limits.
 

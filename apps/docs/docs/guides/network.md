@@ -1,7 +1,13 @@
 ---
-
 title: Network permissions
-description: "Choose which external destinations each Widefleet app may reach. Choose which HTTPS origins your app can reach from its backend and from the browser. D1, R2, KV and static assets work out of the box. Grant access to external services as you add them.
+description: Choose which HTTPS origins an app can reach from its backend and the browser.
+lastModified: 2026-12-16
+---
+
+Grant access where the request starts. For example, if your server looks up an
+order, allow the API origin on the backend. If the browser loads product images
+directly, allow the image host in the browser. D1, R2, KV and static assets
+work without external permissions.
 
 ## Request origins from your app
 
