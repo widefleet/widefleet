@@ -35,6 +35,8 @@ Most code changes do not need an internal documentation change. Read the relevan
 
 ## Documentation quality
 
+- Write public docs from the reader's perspective. Ask “What is this app creator, administrator or coding agent trying to do, and how will they know it worked?”
+- Show the outcome early with a concrete example or screenshot. Include implementation details only when they help the reader make a decision, complete a step or fix a problem.
 - Separate tutorials, task guides, explanations and reference; link related pages.
 - Start with the goal and prerequisites; end with an observable result and a clear next step.
 - Use plain language and small, complete, runnable examples. Verify examples against the documented version.
