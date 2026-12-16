@@ -73,6 +73,26 @@ Finish image builds before browser tests, and run browser, runtime and edge suit
 
 With `./dev up` running, `RUN_LOCAL_TESTS=1 pnpm exec vitest run apps/control-plane/tests/local/quickstart.test.ts` checks the demo through both browser logins and leaves a synthetic note and photo in the example app.
 
+### Kubernetes replica recovery
+
+To check that a replacement pod can read an app's D1, KV and R2 data, run
+[the Kubernetes test](../tools/test-kubernetes.sh) against a local Kind cluster
+with at least two schedulable Linux x86-64 nodes. Use the images built above,
+Helm, `kubectl` and `jq`. Set `KIND_CLUSTER` to the local cluster name.
+
+```sh
+docker pull postgres:18.1
+docker pull rustfs/rustfs:1.0.1
+kind load docker-image --name "${KIND_CLUSTER:?}" app-platform-control-plane:0.1.0 app-platform-runtime:0.1.0 postgres:18.1 rustfs/rustfs:1.0.1
+PLATFORM_CONTROL_PLANE_IMAGE=app-platform-control-plane:0.1.0 \
+  PLATFORM_RUNTIME_IMAGE=app-platform-runtime:0.1.0 \
+  bash tools/test-kubernetes.sh "$KIND_CLUSTER"
+```
+
+The test checks every replica after scaling from two to five pods, deleting
+one pod and restarting the runtime deployment. It removes its test namespace
+on exit.
+
 ### Workflows
 
 Run the Workflow adapter checks with synthetic data after installing workerd as shown above.
