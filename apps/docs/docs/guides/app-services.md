@@ -4,18 +4,18 @@ description: "Let one Widefleet app call another: publish a service, connect cal
 lastModified: 2026-12-16
 ---
 
-An app can expose exported Worker entrypoints to other apps in its organization.
-It uses the same deployment, resources, networking and logs as any other app.
-Use a headless app when the service does not need browser access.
+Let an orders app check an inventory service without copying the inventory
+API token into the orders app. In this example you deploy `inventory-api`,
+connect it to a caller and check that the caller gets `{"configured":true}`.
+The secret stays in the service.
 
-Publishing requires app creation or collaboration permissions. To connect a caller, you must
-manage that app. The provider and caller must belong to the same organization.
-
-People can also call published services from AI clients through [MCP](/guides/mcp).
+Use two app projects in the same organization. You need permission to deploy
+the service and manage the caller. People can also use published methods
+through [MCP](/guides/mcp) with their own app access.
 
 ## Publish a service
 
-In a Worker project, create `src/worker.ts`:
+In the inventory project, create `src/worker.ts`. This service needs no browser UI.
 
 ````ts
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -119,7 +119,7 @@ after editing comments; rolling back the app also restores its API documentation
 ## Connect a caller
 
 An owner or collaborator of the caller connects it to any API in the organization.
-Run the following from the caller's project:
+Switch to the orders project. If you have not registered it yet, [create the caller first](#activation-and-updates). Then run the following commands.
 
 ```sh
 widefleet connect inventory-api --as INVENTORY --entrypoint Reader
@@ -301,15 +301,16 @@ widefleet connections
 
 ## Secrets
 
-App collaborators manage secrets in the app's **Secrets** tab or through the CLI:
+Open the inventory app’s **Secrets** tab or run the following in its project to replace the token and check activation.
 
 ```sh
-widefleet secret list
 widefleet secret put API_TOKEN --file /secure/path/api-token
-widefleet secret delete API_TOKEN
+widefleet secret list
 ```
 
-Names and activation status are readable; saved values are not. Values contain
+To retire a secret, remove the code that uses it first. Then run `widefleet secret delete API_TOKEN` in the provider project.
+
+You can inspect names and activation status while saved values stay private. Values contain
 1–5000 UTF-8 bytes. Variables and secrets together have a limit of 128 entries;
 `WIDEFLEET_` names are reserved. App code reads secrets asynchronously through
 `env.WIDEFLEET_SECRETS.get(NAME)`. Missing secrets reject the read.
@@ -330,11 +331,15 @@ Use RPC for values such as arrays, dates, maps, sets and byte arrays. Use a
 `fetch()` handler for HTTP bodies. Keep callbacks and live objects inside the app
 that owns them.
 
-If a service is unavailable, check the selected organization, the target app's
-deployment history, its exported entrypoint and the connection grant. For
-HTTP errors, run `widefleet logs APP` with the service app’s name or ID. On Cloudflare, check the
-[service execution budget](/reference/configuration#dynamic-worker-execution-limits)
-if a call exceeds its limits.
+Check the connection from the caller's project. Check the deployment and
+logs on the service that handles the request.
+
+| Symptom                                   | Check                                                                                                                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVENTORY` is missing                    | Run `widefleet connections` in the orders project. Check the binding name and activation state.                                                                                                                  |
+| `Reader` is missing                       | Run `widefleet services` in the same organization. Check that the deployed inventory app exports `Reader`.                                                                                                       |
+| The method fails                          | Check `API_TOKEN` on `inventory-api`. For HTTP failures, inspect `widefleet logs inventory-api --level error`.                                                                                                   |
+| The service cannot reach its upstream API | Check [backend permissions](/guides/network) on the inventory app. On Cloudflare, check the [service execution budget](/reference/configuration#dynamic-worker-execution-limits) if the call exceeds its limits. |
 
 ### Missing API documentation
 

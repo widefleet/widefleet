@@ -22,29 +22,44 @@ List the origins your app needs in `widefleet.jsonc` beside `wrangler.jsonc`:
 }
 ```
 
-The app's owner or an administrator allows them on the app's **Connections** tab
-under **Network permissions**, where **Add origin** allows further ones.
+This file requests access. The app owner or an administrator reviews the
+origins under **Connections → Network permissions**. Use **Add origin** to
+allow a destination directly. You can also grant access from the CLI.
 
 ## CLI
 
-Use one ordinary login with the scopes needed by your work:
+From the app project, sign in with `network:manage` and inspect the current
+permissions. Include the usual platform scopes because `--scope` replaces
+the defaults.
 
 ```sh
 widefleet login --scope platform:read platform:write network:manage
 widefleet network
-widefleet network allow https://api.example.com
-widefleet network deny https://api.example.com
-widefleet network allow https://assets.example.com --browser
-widefleet network show --app inventory
 ```
 
-Select an existing app using `name` from the current `wrangler.jsonc`, or an explicit `--app NAME`. `--config PATH` selects another project file. Without `--scope`, login requests `platform:read platform:write`; explicit scopes replace that default and can be repeated or comma-separated. Identity and refresh scopes are added automatically. The approval page shows the requested scopes. API access requires the signed-in user's current app permissions.
+For the order lookup above, allow the API on the backend. Grant the image
+host separately in the browser.
 
-`allow` and `deny` accept multiple origins and update the selected entries. Repeating an already applied change has no effect. Backend and browser permissions are independent: `--browser` changes the browser list, otherwise the backend list is selected.
+```sh
+widefleet network allow https://api.example.com
+widefleet network allow https://assets.example.com --browser
+widefleet network
+```
 
-Changes wait for activation by default. `--no-wait` returns after saving. `widefleet network` shows `saved` before the first deployment, `pending` during activation, `active` after acknowledgment, or `failed` with the reason. A failed activation returns a nonzero exit status; repeating the change retries it. If another change supersedes a waiting command, it stops with an explicit message. `--json` returns the full state; redirected output is JSON by default. Automation can use the same API token via `PLATFORM_ACCESS_TOKEN`.
+Check for `active`, reload the page and open an order. Verify the order
+details and the product image separately. If the app has not been deployed,
+`saved` means the rules will apply at first deployment.
 
-Only the app owner or an administrator may change network permissions. A token additionally needs `network:manage`; reading requires `platform:read`. These scopes can coexist with deployment permissions in one token.
+To remove a destination, use `widefleet network deny https://api.example.com`.
+Include `--browser` when removing a browser grant. Both commands accept
+multiple origins and leave other grants unchanged.
+
+For another app, use `widefleet network show --app inventory` or select a
+configuration with `--config PATH`. Changes wait for activation unless you
+pass `--no-wait`. Check `widefleet network --json` for `pending` or `failed`
+and the reported reason. After correcting a failure, repeat the change.
+For automation, supply `PLATFORM_ACCESS_TOKEN` with `platform:read` to inspect
+the policy and `network:manage` to change it as an owner or administrator.
 
 ## Destinations and enforcement
 

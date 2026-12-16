@@ -4,12 +4,16 @@ description: Use short-lived app identities to call APIs without storing an API 
 lastModified: 2026-12-16
 ---
 
-Widefleet apps can request a signed token identifying their organization and app.
-An external API verifies that token and decides which data the app may access.
-This works without a signed-in user and without an API key in the app.
+An orders dashboard can identify itself to your data API even when nobody
+has the dashboard open. Widefleet issues a short-lived signed token. Your API
+checks which app sent the request and which orders that app may read.
 
-The receiving API must support RS256 JWT verification and trust your installation's
-workload issuer.
+Use this approach when your API accepts RS256 JWTs and you can configure it
+to trust your Widefleet installation. If the API needs the identity of the
+person using the dashboard, check their permissions separately.
+
+You need two permissions for the example. Allow the dashboard to reach
+`https://data.example.com` and grant its app ID access on the receiving API.
 
 ## Call an API from an app
 
@@ -40,7 +44,7 @@ export default {
 };
 ```
 
-Deploy the app and allow its outbound API origin:
+As the app owner or an administrator, deploy the app and [allow the API origin](/guides/network#cli). The CLI login needs `network:manage` in addition to the deployment scopes.
 
 ```sh
 widefleet deploy
@@ -146,30 +150,27 @@ access. Requesting your API's audience alone gives an app no data permissions.
 - Use the app's identity in HTTP handlers, service methods and Workflows.
   For actions on behalf of a person, check their permissions separately.
 
-- An app stops receiving tokens when its published route is removed or replaced.
-  The runtime also applies its existing organization-availability checks when
-  configured. Already issued tokens remain valid until their five-minute
-  expiry unless the receiving API revokes its grant sooner.
+## Revoke access
 
-To revoke data access, remove the app's grant on the receiving API. To stop new
-token issuance, remove its published route or use the installation's runtime
-suspension controls. These changes take effect when they reach the runtime.
+Remove the app's grant on the receiving API to stop access there immediately.
+Deleting the app stops new tokens once its route is removed. Tokens already
+issued can remain valid until their five-minute expiry.
 
-Token issuance and key discovery remain available during a control-plane outage
-while the app runtime and its storage are healthy. Installation backups must
-preserve runtime storage and its encryption key together; see
-[backup and restore](/self-hosting/installation#whole-installation-backup-and-restore).
+To check the grant, make the same request from the dashboard and from a
+preview with network access but no API grant. The API should return orders
+only for the dashboard. The example handler returns `502` for any upstream
+error, so inspect the receiving API's response when diagnosing a denied grant.
 
 ## Troubleshooting
 
-| Symptom                         | Check                                                                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `WIDEFLEET_IDENTITY` is missing | Upgrade all platform components. Local standalone Wrangler development needs a test binding; it cannot mint deployed app identities. |
-| Token issuance fails            | Check the configured issuer, published app identity, runtime suspension state, and availability of storage and its encryption key.   |
-| Signature or issuer is rejected | Use the workload issuer and its advertised JWKS. The receiving library must support RS256.                                           |
-| Audience is rejected            | Match the API's configured audience exactly in `getToken`.                                                                           |
-| API returns forbidden           | Grant the executing app's ID access on the API; check whether the caller is a preview or a service app.                              |
-| Outbound request is blocked     | Allow the API origin in the app's backend network permissions.                                                                       |
+| Symptom                         | Check                                                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `WIDEFLEET_IDENTITY` is missing | Test on a deployed app or provide a test binding in standalone Wrangler development.                                               |
+| Token issuance fails            | Check the configured issuer, published app identity, runtime suspension state, and availability of storage and its encryption key. |
+| Signature or issuer is rejected | Use the workload issuer and its advertised JWKS. The receiving library must support RS256.                                         |
+| Audience is rejected            | Match the API's configured audience exactly in `getToken`.                                                                         |
+| API returns forbidden           | Grant the executing app's ID access on the API; check whether the caller is a preview or a service app.                            |
+| Outbound request is blocked     | Allow the API origin in the app's backend network permissions.                                                                     |
 
 For a third-party federation service, check that it accepts your workload issuer,
 RS256 signatures and the app identity claims. Use direct verification for APIs you

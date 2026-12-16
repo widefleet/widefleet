@@ -1,29 +1,43 @@
 ---
 title: Previews
-description: Preview names, flags, isolation, DNS and cleanup.
+description: Publish a test version of your app, check what it shares with the main app and remove it after review.
 lastModified: 2026-12-16
 ---
 
-Run these commands from an existing app project:
+A preview lets colleagues try changes at a separate URL. For example, a
+`review` preview of `notes.apps.example.com` opens at `review-notes.apps.example.com`.
+You can save test notes there without changing the main app's notes.
+
+From an existing app project, switch to a work branch and publish it.
 
 ```sh
-# Preview changes on a work branch.
 git switch -c review
 widefleet preview
-
-# Choose a name when source storage is disabled or unavailable.
-widefleet preview --name review
 ```
 
-For an app at `notes.apps.example.com`, the preview opens at `review-notes.apps.example.com`. Widefleet finds the original app using `name` in `wrangler.jsonc` and your selected platform URL. To preview a different registered app, pass `--app NAME_OR_UUID`.
+If you already have a work branch, run only `widefleet preview`. Open the URL
+the CLI prints after activation. Run the command again on the same branch
+to update the preview and keep its data.
 
-The CLI builds locally, creates or updates the preview, waits for activation and prints the URL. If the build fails, fix the error and rerun `widefleet preview`. If a name is taken by another app, choose a different name.
+## What the preview shares
+
+| Setting                            | What to expect                                                                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Who can open it                    | The [original app's access rules](/reference/app-access) apply to all its previews.                                                    |
+| D1, R2 and KV                      | The first deployment starts with empty resources. Apply [migrations](/guides/migrations) to the preview's app ID if it needs a schema. |
+| Plain-text variables and bindings  | The preview uses the configuration from your work branch.                                                                              |
+| Network access and app connections | Configure these on the preview before testing integrations.                                                                            |
+
+Check the preview ID before granting access to external systems. Separate
+preview storage does not isolate writes to an external API you connect.
 
 ## Names and repeated deployments
 
 Explicit names contain 1–48 lowercase letters, digits or internal hyphens. Git branch names are converted to lowercase DNS labels; changed names receive a hash suffix so branches such as `feature/login` and `feature-login` remain distinct. Without source storage, a detached checkout or a project without Git needs an explicit `--name`.
 
-Deploying to the same preview preserves its app ID, data and deployment history.
+The project name in `wrangler.jsonc` selects the original app. To select a different
+app, pass `--app NAME_OR_UUID`. If source storage is off, you can choose a name
+with `widefleet preview --name review`.
 
 When Widefleet saves source code, each preview uses its own work branch in the
 app's repository. The branch also determines the preview name; `--name` cannot
@@ -33,10 +47,6 @@ Switching branches selects that branch's preview. To update an existing preview
 with `widefleet deploy PREVIEW_ID`, check out its branch first. For a CI checkout
 without a local branch, pass `--source-branch BRANCH`.
 See [source code](/guides/source-code) for saving and recovering preview code.
-
-Manage access groups on the original app with `widefleet access set --group GROUP_ID`. Its previews inherit the rule and all later changes automatically. See [app access](/reference/app-access).
-
-Previews start with their own empty D1, R2 and KV resources. Plain-text variables and resource declarations come from the project configuration being deployed. Configure network permissions and app connections separately for the preview's own app ID when needed.
 
 ## Organization addresses
 
@@ -53,16 +63,17 @@ Use the URL printed by the CLI. If the part before `.apps.example.com` exceeds 6
 
 `--config PATH`, `--no-wait` and `--json` have the same meaning as with `widefleet deploy`. JSON output includes the preview's `appId`, deployment status and URL. Build and progress logs go to stderr. With `--no-wait`, the result reports the queued deployment; activation follows asynchronously.
 
+Use the preview's `appId` from `widefleet preview --json`. Check the history
+before removing it.
+
 ```sh
-widefleet preview --json
 widefleet history PREVIEW_UUID
-widefleet delete PREVIEW_UUID --yes
 ```
 
-Deleting a preview keeps the main app and its other previews intact. Deleting the main app removes its previews too. See [app removal](/reference/runtime#app-removal) for data retention.
+When the review is complete, verify the ID belongs to the preview and run
+`widefleet delete PREVIEW_UUID --yes`. Its source branch stays in the app repository if you use source storage. Deleting a preview keeps the main app and its other
+previews intact. Deleting the main app removes its previews too.
 
-## DNS, HTTPS and upgrades
+## DNS and HTTPS
 
-A single wildcard such as `*.apps.example.com` covers the app and its previews.
-
-When moving an installation, keep DNS and certificate coverage for any existing nested addresses such as `review.notes.apps.example.com`. The [Cloudflare ACME overlay](/self-hosting/external-services#automatic-https-with-cloudflare) requests the extra wildcard automatically. For a supplied certificate, include `*.notes.apps.example.com`.
+The same wildcard, such as `*.apps.example.com`, covers the main app and its previews. Keep DNS and certificate coverage for any additional hostnames already in use.

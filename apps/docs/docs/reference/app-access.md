@@ -1,27 +1,33 @@
 ---
 title: App access
-description: Group rules, permissions, activation and the app access API.
+description: Control who can open an app and its previews, verify an access change and check when new memberships take effect.
 lastModified: 2026-12-16
 ---
 
-Open an app in management and choose **Access → App access** to select which company
-groups may open it. App owners and organization administrators can change these
-rules. Management collaborators can inspect them but cannot change them.
-Management permissions do not bypass the running app's access rules.
+An app owner or organization administrator can choose **Access → App access**
+on the original app. Under **Allowed people and groups**, add a person or
+group to limit who can use the app.
 
-The same rules apply to [MCP clients](/guides/mcp): everyone who may open an app
-can use its published service methods.
+| Who you select    | Who can use the app and its previews               |
+| ----------------- | -------------------------------------------------- |
+| Nobody            | Everyone who can sign in to your organization      |
+| Individual people | Those people                                       |
+| Groups            | Members of any selected group                      |
+| People and groups | The named people and members of any selected group |
 
-Without a company IdP, Widefleet admits verified organization members and supplies no
-company group claims; use an empty group list for that mode. With company SSO, the
-app IdP registration determines who can authenticate. See [published app sign-in](/guides/members#opening-published-apps)
-for the sign-in experience and [membership checks](#when-membership-changes-take-effect) for access changes.
+Sign-in is always required. The same rules protect app files and service
+methods, including calls through [MCP](/guides/mcp). Permission to manage
+an app does not give someone access to its data.
 
-Each original app has one group list shared automatically with all its previews.
-A user needs membership in **any one** listed group. An empty
-list allows every user admitted by the organization's sign-in configuration; it never
-enables anonymous access. [Choose who can open it](/guides/applications#choose-who-can-open-it)
-shows how to select groups.
+For example, a Finance group and an individual reviewer can open an expenses
+app. The app still decides which expenses each person may approve.
+
+## People
+
+Search by name or email in the UI, or use `widefleet people search` with a
+search term to find a person's ID. A personal grant identifies the account
+at its sign-in provider. If you change providers, review the named people and
+add their accounts at the new provider.
 
 ## Group IDs
 
@@ -37,45 +43,37 @@ IDs containing commas or control characters are not supported.
 
 ## Previews
 
-Previews inherit the original app's group list and cannot override it, even
-when the preview has a different owner. Changes update existing previews as well
-as newly created ones. The lists start empty for existing apps during upgrade.
-Deleting an original app also requests deletion of all its previews. Their
-existing access rules remain in place until the runtime removes them.
+Change access on the original app. Existing and future previews inherit its
+rules, even if a different person manages the preview. [Preview data and
+network permissions](/reference/previews) are separate.
 
 ## CLI
 
-Use the ordinary platform login to manage access from an app project:
+Run `widefleet access` in the original app project to inspect the current
+rule. From another directory, use `widefleet access show --app inventory`
+with the app name or ID. Use `--config PATH` for a different project file.
+
+**`set` replaces the full list of people and groups.** Include every entry
+you want to keep. For example, to allow Finance and one reviewer, find the
+IDs and substitute them below. Repeat either flag for additional entries.
 
 ```sh
-widefleet access
-widefleet access set --group GROUP_ID --group OTHER_GROUP_ID
-widefleet access show --app inventory
-widefleet access set --all-authenticated
+widefleet groups search "Finance"
+widefleet people search "reviewer@example.com"
 ```
 
-With a connected directory, `widefleet groups search "Finance"` returns group IDs.
-Google groups also work by address, for example
-`widefleet access set --group finance@example.com`.
+```sh
+widefleet access set --group GROUP_ID --person PERSON_ID
+widefleet access
+```
 
-`set` replaces the complete list. Every existing and future preview inherits the
-same rule automatically. An empty command
-is rejected: use `--all-authenticated` to explicitly remove the group restriction
-while retaining sign-in. Group IDs and `--all-authenticated` are mutually exclusive.
+To open the app to everyone in the organization, use
+`widefleet access set --all-authenticated` on its own. This still requires sign-in.
 
-The app is resolved from `name` in `wrangler.jsonc`, or from `--app NAME_OR_UUID`.
-`--config PATH` selects another project file. The CLI reads the current revision
-before writing and reports a concurrent edit instead of retrying an overwrite.
-Writing on a preview is rejected with a reference to its original app.
-
-Changes wait for the app and its published previews to activate. Apps without a
-deployment report `saved` without waiting for publication. `--no-wait` returns
-after saving, while activation continues asynchronously. Failed activation on the app or a
-preview exits nonzero, as does a newer policy superseding the waiting command.
-`show` displays the app's groups, inheritance and each preview's activation status.
-`--json` returns the complete API state; redirected output is JSON by default.
-The default login scopes `platform:read platform:write` are sufficient, subject
-to the same owner or administrator permissions as the management UI.
+The CLI waits for activation on the app and its published previews. Use
+`--no-wait` to return after saving and `widefleet access --json` to check each
+address later. If someone else changed the rule, read it again before submitting
+a replacement. The default CLI scopes are sufficient for owners and administrators.
 
 ## Activation and failures
 
@@ -99,7 +97,7 @@ for individual records and actions in your app. For calls between apps, see
 
 ## When membership changes take effect
 
-An activated app access rule applies to subsequent requests, including requests
+An active app access rule applies to subsequent requests, including requests
 from people already signed in. Established connections continue under their
 earlier authorization.
 
@@ -122,7 +120,7 @@ login may still have earlier permissions until its next check.
 
 If a required provider check fails temporarily, requests needing that check
 receive `503`. The login is retained so the user can retry when the provider
-recovers. A user who no longer matches the app's group rules receives `403`.
+recovers. A user outside the allowed people and groups receives `403`.
 If the provider requires authentication again, browser requests return to
 sign-in.
 
@@ -130,38 +128,29 @@ With company SSO, apps check sign-in and membership directly with your provider,
 
 ## API
 
-`GET /api/v1/apps/{appId}/access` returns desired groups, revision,
-applied revision, activation state, inheritance and preview status. Management
-read authorization is required.
-
-`PATCH /api/v1/apps/{appId}/access` accepts:
+Read `GET /api/v1/apps/{appId}/access` for the current rule, revision,
+inheritance and activation status of each address. Reading requires
+management access. An owner or administrator can send
+`PATCH /api/v1/apps/{appId}/access` on the original app with the revision from
+the read. For example, to replace both lists at revision 3, send this body
+with the IDs from your directory.
 
 ```json
-{ "groups": ["company-group-id"], "revision": 0 }
+{ "groups": ["finance-group-id"], "people": [{ "subject": "reviewer-id" }], "revision": 3 }
 ```
 
-Change rules on the original app. Supply the revision returned by GET;
-concurrent edits return `409` rather than overwriting newer rules. An empty
-`groups` array removes the group restriction. Writes require management write
-authorization and the original app's owner or an administrator. Preview writes
-return `403`.
+Omitting `people` preserves the existing personal grants. An empty `people`
+array clears them. Pass both lists empty to allow all authenticated users.
+A concurrent edit returns `409`. Read the rule again and review the change
+before retrying. Updates on a preview return `403`.
 
-## Installation and verification
+## Verify an access change
 
-After changing a group rule, wait for **Active**. Check both who can enter
-the app and what each person can do inside it.
-
-For example, suppose employees can see only their own purchase requests.
-Use fictional requests and separate browser profiles for these checks.
-
-1. Sign in as an employee in an allowed group. Create a request and copy its URL.
-2. Sign in as another employee in the same group. The app should open, but
-   the first employee's request should stay private even through the direct URL.
-3. Sign in as someone outside every allowed group. Widefleet should deny
-   access to the app.
-
-If step 2 fails, check the app's server-side authorization for that record.
-If step 3 fails, check the allowed groups and [membership updates](#when-membership-changes-take-effect).
+Wait for **Active** on the app and its previews. Use separate browser profiles
+to test an allowed account and one outside both lists. The first should open
+the app. The second should receive `403`. If a person still has access, check
+for an individual grant, membership in another allowed group or a
+[pending membership check](#when-membership-changes-take-effect).
 
 If activation fails, check the runtime and proxy logs. Widefleet verifies
 the change through the app URL.
