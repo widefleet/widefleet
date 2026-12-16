@@ -74,7 +74,13 @@ Enter the code within five minutes. In **Settings → Agents**, register an agen
 docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d --no-deps runtime
 ```
 
-Check **Settings → Agents** for a recent check-in. Open **Connect your AI assistant** or [deploy your first app with the CLI](/guides/deployments). Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` using your app wildcard certificate.
+Refresh **Settings → Agents** and check that **Last seen** shows a recent time.
+
+## Deploy your first app
+
+[Install the CLI and create the starter app](/getting-started/installation#install-the-cli) on your computer. When you reach **Connect and deploy**, use `widefleet login --url https://platform.example.test` with your own `PLATFORM_URL`. Open the deployed app, add a note and upload a photo. Reload the page to verify both are saved.
+
+Your team can deploy from their own computers with a Widefleet account. [Configure company discovery](/self-hosting/company-setup) so colleagues can sign in with their work email. For AI assistants, Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` using your app wildcard certificate.
 
 ## Set up team access
 
