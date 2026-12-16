@@ -189,10 +189,13 @@ another user. Company login cookies and tokens stay outside app code.
 
 Connections authorize the calling app to use the API. Services must additionally
 validate arguments and enforce their own per-user permissions. Calls without an
-authenticated HTTP invocation, such as cron, queues and workflows, have no verified
-user; a service receives `caller: null`. Delegation expires after five minutes and
-further service hops do not extend it. Start a new authenticated request for later
-user actions; do not persist delegation proofs in jobs.
+authenticated HTTP invocation, such as cron, queues and the Workflow schedules you
+declare, have no verified user; a service receives `caller: null`. A
+[Workflow instance a person started](/guides/workflows#work-for-the-person-who-started-it)
+calls services as that person for 24 hours, and so does each instance of
+[a person's own schedule](/guides/workflows#give-each-person-their-own-schedule). Delegation from a request expires after
+five minutes and further service hops do not extend it. Start a new authenticated
+request for later user actions; do not persist delegation proofs in jobs.
 
 Apps with a browser UI can manage provider OAuth on their own HTTPS URL.
 `env.WIDEFLEET_ORIGIN` contains that canonical origin. App cookies are forwarded,
@@ -255,7 +258,10 @@ const result = await env.OFFERS.send(offerId);
 ```
 
 Without an answer, the method is called with the questions cancelled
-(`action: "cancel"`).
+(`action: "cancel"`). In a
+[Workflow instance that works for a person](/guides/workflows#work-for-the-person-who-started-it),
+a question nobody answered returns `{ status: "approval_required" }` to the calling
+app instead.
 
 Widefleet keeps `requestState` private to the service. Answers reach only the same
 method with the same arguments, for the same caller, and accepted content matches
