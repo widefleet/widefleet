@@ -11,18 +11,27 @@ flowchart LR
     USER["App users"] --> PROXY["Traefik or Kubernetes Ingress"]
     PROXY -->|"Serve app"| FLEET
     FLEET -->|"Authenticate"| SSO["App SSO"]
-    FLEET --> STATE[("Fleet storage and node state")]
+    FLEET --> STATE[("Published apps and shared app data")]
 ```
 
 ## Serving apps independently of management
 
-The control plane owns deployment jobs. Runtime replicas open outbound connections to claim jobs and receive management requests. App requests and runtime restarts must work without the control plane or PostgreSQL. The proxy, app SSO and runtime storage remain required.
+A published app must survive a control plane restart. Keep the request path
+independent of the deployment path. Runtime replicas initiate the connection
+to management and claim deployment jobs. App requests go through the proxy
+or ingress to a ready runtime. Compose runs one runtime container.
 
-Each organization has one [execution configuration](../apps/control-plane/src/lib/server/organization-runtime.ts). Self-hosted replicas share [fleet storage](../crates/platform-agent/src/execution.rs) and use the loader from their own image. App jobs must never replace that loader, even during a rolling update. Cloudflare shares one runtime Worker across organizations and records the installation's applied runtime separately.
+A replacement replica needs the organization's [shared storage](../crates/platform-agent/src/execution.rs)
+and sign-in configuration. Company SSO can validate users directly with the
+provider. Widefleet sign-in still needs management for new sessions and
+membership checks. The [restart test](../apps/control-plane/tests/installation/auth-container.test.ts)
+covers the provider path.
 
-App SSO also preserves validated configuration for restart without management. Changes to identity setup must retain this separation; the [SSO restart tests](../apps/control-plane/tests/installation/auth-container.test.ts) exercise it.
-
-Apps run in separate V8 isolates with app-scoped resource bindings. Compose uses one runtime container. Kubernetes distributes requests across ready replicas.
+Keep runtime upgrades separate from app publication. During a rolling update,
+two replicas can serve the same app with different loaders. Each uses the
+loader from its own image. Writing a loader version into shared app state
+would override the rollout. Cloudflare uses one runtime Worker across
+organizations and tracks the installed package separately.
 
 ## Shared authorization, separate identities
 
@@ -32,17 +41,23 @@ Workspace pages name their organization in the URL, and their remote functions r
 
 Management membership and app usage are separate. Signing into a published app must not enroll a management member; management access must not implicitly grant app usage. App access rules also apply to previews through their parent. Keep these boundaries when changing [membership](../apps/control-plane/src/lib/server/organization.ts) or [app access](../apps/control-plane/src/lib/server/app-access.ts); the public [app access reference](https://widefleet.com/docs/reference/app-access) owns the user-facing rules.
 
-Traefik removes client-supplied identity headers and forwards only the identity established by app SSO. App code must not receive login tokens or SSO cookies. Per-app OAuth cookies remain host-scoped. The runtime signs the verified SSO caller for the invoking app, verifies its app and organization at each service boundary, then rebinds it to the target without extending its expiry. AsyncLocalStorage carries this proof per invocation; never store a caller in a worker-global variable or accept a caller object from RPC arguments. The [edge tests](../apps/control-plane/tests/edge/sso.test.ts) verify this boundary across proxy and runtime changes.
+Treat identity headers from the client as untrusted. Only forward the identity verified by app SSO, regardless of which proxy serves the request. App code must not receive login tokens or SSO cookies. Per-app OAuth cookies remain host-scoped. The runtime signs the verified SSO caller for the invoking app, verifies its app and organization at each service boundary, then rebinds it to the target without extending its expiry. AsyncLocalStorage carries this proof per invocation; never store a caller in a worker-global variable or accept a caller object from RPC arguments. The [edge tests](../apps/control-plane/tests/edge/sso.test.ts) verify this boundary across proxy and runtime changes.
 
 Embedded apps cannot use the provider's sign-in page, which refuses to render in frames, or the regular `SameSite=Lax` session. Their embedding page obtains a token from its host, such as Microsoft Teams, and posts it only to the auth host's sign-in page, never to the app frame. The token must be issued to the organization's app sign-in client, so it proves the same identity as a regular sign-in. The resulting session is a separate partitioned cookie: it exists only under the embedding top-level site, expires with the host token and holds no refresh credential, so access is checked again with each new host token. Frame ancestors come from the organization's settings, never from app code. See [embedded sign-in](../packages/auth-proxy/src/embedded.ts).
 
 ## Activation is serialized per organization
 
-Replicas share one activation journal per organization, so the control plane serializes jobs for that organization. Leases fence stale acknowledgments and retries retain their ordering. Changing [job scheduling](../apps/control-plane/src/lib/server/jobs.ts) requires preserving this constraint even when two jobs target different apps.
+Two jobs for different apps can still overwrite the same organization's
+[activation journal](../crates/platform-agent/src/execution.rs). Keep
+[job ordering](../apps/control-plane/src/lib/server/jobs.ts) per organization,
+including retries. The lease prevents a late acknowledgment from a previous
+attempt from completing the current job.
 
-An accepted job records intent, not successful activation. The runtime checks each candidate before switching the serving snapshot.
-
-Activation spans object storage, the running node and routing files; it is not a database transaction. The [activation journal](../crates/platform-agent/src/execution.rs) must remain recoverable through loss of the publishing replica. [App access activation](../crates/platform-agent/src/access.rs) additionally probes the proxy before confirming that a rule revision is active. The [deployment suite](../apps/control-plane/tests/runtime/deployment.test.ts) exercises failure and restart recovery.
+A replica can disappear between checking a new version, publishing it and
+reporting success. Recovery must work on a different replica with only the
+shared state. [App access changes](../crates/platform-agent/src/access.rs)
+also require a check through the app URL before management reports the rule
+as active. See the [deployment tests](../apps/control-plane/tests/runtime/deployment.test.ts).
 
 ## Code versions do not own current policy or data
 

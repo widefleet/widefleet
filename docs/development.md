@@ -45,7 +45,7 @@ With the CLI and the app builder (`pnpm --filter @platform/app-builder build`) b
 
 Vitest exercises PostgreSQL and S3 through real local services. Playwright starts the built Node server and verifies Microsoft login, device authorization and management forms. The browser suite sends the protocol header that a trusted TLS proxy supplies in deployment.
 
-Enable the additional integration suites after building their local binaries and images:
+For image, runtime and edge tests, build the local binaries and both images first. The runtime image also supplies the builder.
 
 ```sh
 bash tools/install-workerd.sh
@@ -53,12 +53,19 @@ pnpm --filter @platform/app-runtime build
 bash tools/cargo.sh build --workspace
 docker build -f infra/runtime/Dockerfile -t app-platform-runtime:0.1.0 .
 docker build -f infra/control-plane/Dockerfile -t app-platform-control-plane:0.1.0 .
-RUN_ENTRA_TESTS=1 RUN_IMAGE_TESTS=1 pnpm exec vitest run --no-file-parallelism
-RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
-RUN_EDGE_TESTS=1 pnpm exec vitest run apps/control-plane/tests/edge/sso.test.ts
 ```
 
-The native runtime command above assumes rootless Docker. With a rootful daemon, run that command with the same host UID as the test runtime (root), as CI does:
+Run the suites separately. The deployment test below uses rootless Docker. For a rootful daemon, use the alternative command below it.
+
+```sh
+PLATFORM_CONTROL_PLANE_IMAGE=app-platform-control-plane:0.1.0 \
+  PLATFORM_RUNTIME_IMAGE=app-platform-runtime:0.1.0 \
+  RUN_ENTRA_TESTS=1 RUN_IMAGE_TESTS=1 pnpm exec vitest run --no-file-parallelism
+RUN_EDGE_TESTS=1 pnpm exec vitest run apps/control-plane/tests/edge/sso.test.ts
+RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
+```
+
+With rootful Docker, match the host UID of the test runtime so it can write its bind-mounted state under `/state`.
 
 ```sh
 sudo env -u SUDO_USER "PATH=$PATH" \
@@ -67,31 +74,9 @@ sudo env -u SUDO_USER "PATH=$PATH" \
   RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
 ```
 
-Otherwise the runtime cannot write the test's bind-mounted state under `/state`. Keep the runtime's dropped capabilities and filesystem protections enabled.
-
 Finish image builds before browser tests, and run browser, runtime and edge suites sequentially. Some share ports; creating or removing Docker networks can also interrupt Chromium requests with `ERR_NETWORK_CHANGED`. The [CI suite configuration](../.github/workflows/check-suites.yaml) is the maintained source for test selection and setup.
 
 With `./dev up` running, `RUN_LOCAL_TESTS=1 pnpm exec vitest run apps/control-plane/tests/local/quickstart.test.ts` checks the demo through both browser logins and leaves a synthetic note and photo in the example app.
-
-### Kubernetes replica recovery
-
-To check that a replacement pod can read an app's D1, KV and R2 data, run
-[the Kubernetes test](../tools/test-kubernetes.sh) against a local Kind cluster
-with at least two schedulable Linux x86-64 nodes. Use the images built above,
-Helm, `kubectl` and `jq`. Set `KIND_CLUSTER` to the local cluster name.
-
-```sh
-docker pull postgres:18.1
-docker pull rustfs/rustfs:1.0.1
-kind load docker-image --name "${KIND_CLUSTER:?}" app-platform-control-plane:0.1.0 app-platform-runtime:0.1.0 postgres:18.1 rustfs/rustfs:1.0.1
-PLATFORM_CONTROL_PLANE_IMAGE=app-platform-control-plane:0.1.0 \
-  PLATFORM_RUNTIME_IMAGE=app-platform-runtime:0.1.0 \
-  bash tools/test-kubernetes.sh "$KIND_CLUSTER"
-```
-
-The test checks every replica after scaling from two to five pods, deleting
-one pod and restarting the runtime deployment. It removes its test namespace
-on exit.
 
 ### Workflows
 

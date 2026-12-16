@@ -1,10 +1,10 @@
 # Container release publishing
 
-Configure Docker Hub and verify images before using the [platform release procedure](cli-releases.md#publish-a-version). The same release publishes two Linux amd64 images:
+Each [platform release](cli-releases.md#publish-a-version) publishes two Linux amd64 images. The builder runs as a separate service using the runtime image.
 
 | Docker Hub repository     | Purpose                                         |
 | ------------------------- | ----------------------------------------------- |
-| `widefleet/runtime`       | workerd runtime, job processing and app builder |
+| `widefleet/runtime`       | Serve apps with workerd and run deployment jobs |
 | `widefleet/control-plane` | Management server, API and initialization tools |
 
 Operators use the [installation guide](https://widefleet.com/docs/self-hosting/installation#pull-the-release-images) to pull and pin the images.
@@ -38,7 +38,7 @@ For cross-registry failures and draft release recovery, use the [shared recovery
 
 ## Local verification
 
-Build both images with unique local tags:
+Run these checks from the repository root after [local setup](development.md#local-verification). Pass both local tags to the tests so they exercise the images you just built.
 
 ```sh
 docker build -f infra/runtime/Dockerfile -t widefleet-runtime:test .
