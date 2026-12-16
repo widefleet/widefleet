@@ -4,4 +4,4 @@ The JavaScript app runtime uses the product version from the root `package.json`
 
 The packaged-image tests extract `release.json` from the runtime image and compare its bytes with the source build and the control-plane image. The platform release attaches this tested package and `release.json.sha256` alongside the CLI downloads and image manifest. Missing artifacts, mismatched versions or different bytes prevent final publication. Retries reuse the tested artifacts.
 
-Runtime activation remains independent of container rollout, subject to the runtime protocol and celld compatibility checks. Operator update and rollback instructions live in the [runtime guide](https://widefleet.com/docs/reference/runtime).
+Cloudflare installs the release package separately. Self-hosted installations run the loader bundled with workerd in the runtime image. Operator update and rollback instructions live in the [runtime guide](https://widefleet.com/docs/reference/runtime).
