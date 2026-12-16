@@ -1,34 +1,82 @@
 ---
 title: Single-host installation
 description: "Install Widefleet on one Linux server with Docker Compose: first start, company SSO, app access, logs, updates, and whole-installation backup and restore."
-lastModified: 2026-12-15
+lastModified: 2026-12-16
 ---
 
-This guide installs Widefleet **0.8.0** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
+Run Widefleet on one Linux x86-64 server with Docker Compose. This setup includes PostgreSQL, RustFS for object storage and Traefik for HTTPS. You can also [use external services or automatic HTTPS](/self-hosting/external-services).
 
-This page describes local PostgreSQL, RustFS and operator-provided certificates. [External services and automatic HTTPS](/self-hosting/external-services) use the same maintained base configuration with selectable service files.
-
-Docker 29.8.1 is the tested host baseline, pinned in CI. Its network address allocation supports the fleet's fixed app addresses; see the [29.x release notes](https://docs.docker.com/engine/release-notes/29/#2904).
+Use Docker Engine 29.8.1 and Docker Compose 2.20 or newer. Choose a [Widefleet release](https://github.com/widefleet/widefleet/releases), check out its Git tag and run the commands from the repository root.
 
 ## Infrastructure and first start
 
 Copy `infra/deployment.env.example` to a private file outside version control. Set the database/storage credentials, `PLATFORM_URL`, `APP_DOMAIN` and the absolute `PLATFORM_DATA_DIRECTORY`. The management hostname must be outside the app domain, for example `platform.example.test` and `*.apps.example.test`. Configure DNS and provide `${PLATFORM_DATA_DIRECTORY}/tls/fullchain.pem` and `privkey.pem`, or select [automatic HTTPS](/self-hosting/external-services#automatic-https-with-cloudflare).
 
-Configure company SSO, directory credentials and browser editability in **Settings**; these are stored in PostgreSQL. Widefleet generates its authentication, app-cookie and encryption keys in the persistent `platform-state` volume. Preserve that volume across deployments.
+Keep the `platform-state` volume with your installation. It holds the keys Widefleet uses for sign-in and encryption.
 
-**Keep first setup accessible only to the installing administrator**, or supply the [bootstrap file](#automated-first-setup) before exposing the installation. The first person who completes the setup form becomes Owner; there is no initial shared password or setup key. Once claimed, this endpoint cannot create another administrator.
+Restrict setup to the installing administrator until you create the owner account. The first person to complete setup becomes the owner. For unattended installations, supply a [bootstrap file](#automated-first-setup) before starting the services.
 
-For interactive first setup, choose a sign-in-code transport before starting the containers:
+Choose how to receive sign-in codes in your private environment file.
 
-- `LOGIN_CODE_DELIVERY=email` is the default. It requires a configured email adapter; the standard self-hosted build does not include a mail service.
-- `LOGIN_CODE_DELIVERY=console` explicitly prints sign-in codes to the control-plane log. The example deployment environment selects this operator mode. Read it with `docker compose ... logs --since=5m control-plane`. Log readers can use the codes, so keep logs private. Console delivery does not prove control of the email inbox. Use email delivery or company SSO for ordinary users.
+- `LOGIN_CODE_DELIVERY=console` is selected in the example. Only administrators should have access to the control plane logs because they contain sign-in codes.
+- `LOGIN_CODE_DELIVERY=email` sends codes through your configured email adapter. Invitations also use this adapter.
 
-This setting controls sign-in codes only. Invitations still require an email adapter. Mail failures never switch delivery to the console. Changing the transport requires recreating the control-plane container and does not revoke existing sessions.
+For team access, use email delivery or company sign-in.
 
-Open `PLATFORM_URL`:
+## Pull the release images
 
-Enter the organization name and create the first administrator with a name and email, then request a sign-in code. Read it from the selected transport and sign in. Codes expire after five minutes and allow three incorrect attempts.
-After sign-in, open **Connect your AI assistant** and copy the prompt to build and publish your first app. Before deploying, [connect an agent](#start-services).
+Download `widefleet-images-VERSION.env` and its `.sha256` file from the [release](https://github.com/widefleet/widefleet/releases) matching your checkout. Save both in the repository root. The filenames use the version without the leading `v`.
+
+```sh
+tag=$(git describe --tags --exact-match --match 'v[0-9]*')
+manifest="widefleet-images-${tag#v}.env"
+sha256sum --check "$manifest.sha256" && cp "$manifest" release-images.env
+```
+
+Check for `OK` before continuing. The manifest pins the control plane and runtime images by digest. Keep it with your deployment configuration.
+
+For [Kubernetes](/self-hosting/kubernetes#install) or [external services](/self-hosting/external-services#select-the-installation), continue in the linked guide. For the single-host setup, pull the images with Compose.
+
+```sh
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml pull
+```
+
+## Start services
+
+Create `objects`, `postgres` and `tls` under `PLATFORM_DATA_DIRECTORY`. Replace `/absolute/data/path` and `/absolute/path/deployment.env` below with your data directory and private environment file. The first command gives RustFS ownership of its data directory, including on rootless Docker.
+
+```sh
+docker run --rm --user 0 \
+  -v /absolute/data/path/objects:/data \
+  debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 \
+  chown 10001:10001 /data
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml ps --all
+```
+
+Look for `initialize` to exit with code 0 and `runtime` and `control-plane` to report healthy. If startup stalls, inspect the service logs.
+
+```sh
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml logs initialize runtime control-plane
+```
+
+## Create the owner account
+
+Open `PLATFORM_URL`. Enter your organization name, your name and your email address and request a sign-in code. For console delivery, read it with the following command.
+
+```sh
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml logs --since=5m control-plane
+```
+
+Enter the code within five minutes. In **Settings → Agents**, register an agent and save its one-time token as `PLATFORM_AGENT_TOKEN` in your private environment file. Apply the token to the runtime to enable deployments.
+
+```sh
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d --no-deps runtime
+```
+
+Check **Settings → Agents** for a recent check-in. Open **Connect your AI assistant** or [deploy your first app with the CLI](/guides/deployments). Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` using your app wildcard certificate.
+
+## Set up team access
 
 Follow [Set up company sign-in](/guides/company-sign-in) for Microsoft Entra,
 Google Workspace or another OpenID Connect provider. It covers registering
@@ -183,71 +231,24 @@ To let apps find colleagues and groups, connect the
 [Google Workspace](/guides/company-sign-in#connect-the-google-workspace-directory)
 directory.
 
-## Pull the release images
-
-Release 0.8.0 provides two public Linux amd64 images on Docker Hub. Pulling them does not require a registry login:
-
-| Image                               | Purpose                                            |
-| ----------------------------------- | -------------------------------------------------- |
-| `docker.io/widefleet/control-plane` | Management UI, API and installation initialization |
-| `docker.io/widefleet/runtime`       | workerd, app sign-in, builder and deployment jobs  |
-
-Both images and the bundled app runtime use version `0.8.0`. Installation pins container images by digest using the release manifest.
-
-Open [release v0.8.0](https://github.com/widefleet/widefleet/releases/tag/v0.8.0) and download `widefleet-images-0.8.0.env` and `widefleet-images-0.8.0.env.sha256` into the repository root. Select the matching configuration and verify the manifest:
-
-```sh
-git checkout v0.8.0
-sha256sum --check widefleet-images-0.8.0.env.sha256
-docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml pull
-```
-
-Keep the image manifest with the private deployment environment and supply both files to Compose. The pull includes the two Widefleet images and the PostgreSQL, RustFS and Traefik dependencies. Compose starts the `runtime` service directly; app sign-in runs inside it.
-
-## Start services
-
-Create the data directory and its `objects`, `postgres` and `tls` subdirectories. Authentication keys, edge configuration, runtime configuration and runtime state use named Docker volumes. Automatic HTTPS adds an `acme` volume. RustFS runs as container UID/GID `10001`; grant that identity ownership of `objects`. With rootless Docker, do this through a temporary container in the same Docker context rather than guessing the host's mapped UID:
-
-```sh
-docker run --rm --user 0 \
-  -v /absolute/data/path/objects:/data \
-  debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 \
-  chown 10001:10001 /data
-docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
-docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml ps --all
-```
-
-Compose starts PostgreSQL and storage, then runs the one-time `initialize` service to prepare storage, the database schema, keys and edge/runtime configuration. The runtime starts after initialization succeeds; management waits for the runtime health check. Expect `initialize` to exit successfully and `runtime` and `control-plane` to become healthy. If startup fails, inspect `docker compose ... logs initialize runtime control-plane`. Open `PLATFORM_URL` and complete [first setup](#infrastructure-and-first-start). Infrastructure changes such as domains or TLS mode require recreating the affected services through Compose.
-
-Sign in to management, register an agent, and set `PLATFORM_AGENT_TOKEN` in your private deployment environment file to the one-time token. Recreate the runtime so it can claim deployment jobs.
-
-```sh
-docker compose --env-file widefleet-images-0.8.0.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d --no-deps runtime
-```
-
-Apps belong to the installation organization. Agent registration authorizes the runtime to claim jobs for that organization. Use the same Docker host, node-state directory, routing directory and storage configuration when replacing the runtime container. A replacement can claim pending or expired jobs without changing apps. The installer manages one runtime node.
-
-Only ports 80 and 443 are published. PostgreSQL, object storage and runtime operator APIs have no host ports. The runtime processes deployment jobs without a Docker socket. Apps run in separate V8 isolates with app-scoped resource bindings inside the shared runtime container. Compose connects it to the private management and edge networks.
-
-The reference installation is designed for trusted company app creators. Its installation-wide storage credentials are available to workerd and remain outside app Worker bindings. The runtime has a read-only root filesystem and a persistent writable node-state directory. No additional platform CPU, memory or request-concurrency limits are imposed.
-
 ## Versions and updates
 
-Use matching 0.8.0 control-plane, CLI and runtime releases. Updating or rolling back the runtime briefly interrupts app requests on a single host. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
+Check the [release notes](https://github.com/widefleet/widefleet/releases) for migration steps. Let active deployments finish and take a [consistent backup](#whole-installation-backup-and-restore). Allow for a brief pause in app traffic while Compose replaces the runtime container.
 
-Before upgrading, let active jobs finish and take a [consistent backup](#whole-installation-backup-and-restore). Check the release notes for migration steps.
-
-If the previous release ran a separate `agent` service, remove that container **before switching checkouts**. Otherwise it can keep claiming jobs with the same token as the new runtime. Use the old release's Compose files, project name, image manifest and private environment. For example, with the default 0.7.24 installation, run the following command.
+If your installation runs a separate `agent` service, remove it **before switching checkouts** so only the new runtime picks up jobs. Use your existing Compose project, environment and image manifest in this command.
 
 ```sh
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent rm -sf agent
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent rm -sf agent
 ```
 
-Keep `PLATFORM_AGENT_TOKEN` for the runtime. The new release no longer needs `DOCKER_SOCKET_FILE` or the agent's state directory. Keep the old state with your backup. For celld installations, stop the old runtime and complete the offline migration in the release notes before starting workerd.
+Keep `PLATFORM_AGENT_TOKEN` in your private environment file. Check out the new release, complete any offline migrations and [pull the release images](#pull-the-release-images). Start the updated services with your existing data directory and volumes.
 
-Use the matching checkout and verified image manifest, then repeat the Compose startup command with your existing private environment and storage. Check the running version with `widefleet runtime status`. To roll back, repeat this procedure with the previous compatible checkout and manifest. See [runtime versions](/reference/runtime#versions-and-updates).
+```sh
+docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
+widefleet runtime status
+```
 
-Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved.
+Use the CLI from the same release. Verify the reported version and open a deployed app. If you need to roll back, check the release notes for storage and database compatibility before restoring your previous checkout and manifest.
 
 ## Management members and app collaboration
 
@@ -281,7 +282,7 @@ App access rules are separate from management permissions. Configure them on the
 
 With [ClickHouse telemetry](/self-hosting/runtime-logs) enabled, `widefleet logs --level error --since 1h --json` queries server and browser failures with private source-map resolution. `widefleet logs --follow` follows incoming telemetry. These commands use current app permissions; ordinary app users do not receive diagnostic access automatically.
 
-App requests and ordinary runtime restarts use persisted routes, app snapshots and runtime storage independently of management. See [activation and recovery](/reference/runtime#activation-and-recovery).
+Published apps keep serving requests during control plane restarts. See [activation and recovery](/reference/runtime#activation-and-recovery) for details.
 
 ## Whole-installation backup and restore
 

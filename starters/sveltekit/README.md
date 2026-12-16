@@ -21,11 +21,11 @@ widefleet deploy
 
 For an agent or noninteractive terminal, use `widefleet login --email employee@example.com` or `widefleet login --domain example.com`. IT must publish the company's TXT record or HTTPS discovery file, or preconfigure the agent's environment. Run `widefleet config show` to inspect the selected URL. An explicit URL supplied by IT remains supported through `widefleet login --url https://platform.example.com`.
 
-The deployment target is the combination of the selected platform and `name` in `wrangler.jsonc`, following Wrangler's account-and-Worker-name model. `widefleet init` derives this name from the project directory. Review it before the first deployment. The first deploy creates the app; later deploys with the same name update it if you have permission. A fresh checkout works with the same configuration and login, without a local app-ID file or linking command. Changing `name` selects another app, and a deleted app is created again if deployed under that name.
+Check `name` in `wrangler.jsonc` before your first deployment. `widefleet init` derives it from the project directory. The first deployment creates the app on your selected platform. Later deployments with the same name update that app.
 
-The platform assigns the shared fleet. Each app keeps its own identity and resources independently of the deployment executor. Run deployment from this directory, or pass `--config /path/to/wrangler.jsonc`. The CLI runs the project's `build` script, bundles the Worker using its own esbuild executable, uploads it and waits for activation. Failures return a nonzero exit status. `--no-wait` returns after queueing the deployment.
+Run `widefleet deploy` from the project directory or pass `--config /path/to/wrangler.jsonc`. The CLI builds your project, uploads it and waits for activation. Use `--no-wait` to return as soon as the deployment is queued.
 
-Explicit `widefleet deploy APP_UUID` remains available for existing scripts and overrides the configured name for that invocation. Use `widefleet apps` to inspect app IDs for history, rollback and administration.
+For scripts that target a specific app, find its ID with `widefleet apps` and run `widefleet deploy APP_UUID`. This overrides the configured name for that deployment.
 
 Login uses an unlocked OS credential store by default. In a headless Unix shell, a CLI build with `--session-file` support can instead store the session in an explicitly selected, unencrypted file:
 
@@ -60,17 +60,17 @@ widefleet migrations apply DB
 
 `DB` is the binding in `wrangler.jsonc`. Applied files are tracked by name; add new files rather than editing applied ones. Each file is transactional; earlier successful files remain applied if a later file fails. Fix the pending file and retry. For a new database, first deploy code that declares the binding and can start without the new schema. Then migrate and deploy code that uses it. Keep changes compatible with the currently serving app; code rollback does not undo schema changes.
 
-## Storage and background handlers
+## Storage and Workflows
 
-Resources are created only when declared in `wrangler.jsonc`. Equal resource names in different apps/previews stay isolated. `d1_databases`, `r2_buckets` and `kv_namespaces` use Wrangler-style configuration. Keep identifiers stable to keep using the same data. Removing a binding does not migrate or erase its native data.
+Declare D1, R2 and KV bindings in `wrangler.jsonc` and use their [APIs](https://widefleet.com/docs/reference/runtime-compatibility) through `env`. Keep the same identifiers across deployments to access the same data. Each preview gets its own resources, so you can test changes separately.
 
-Use the normal D1, R2 and KV APIs from `env`. The dynamic runtime's adapters preserve D1 prepared statements/batches/sessions, R2 metadata/ranges/multipart operations, and KV text/JSON/bytes/metadata/listing. See [runtime compatibility](https://widefleet.com/docs/reference/runtime-compatibility) for supported methods and streaming behavior.
+Rolling back code preserves the app's data. Removing a binding leaves the stored data in place.
 
-For App Workflows, declare `workflows` entries with `binding`, `name` and `class_name`, and export the corresponding `WorkflowEntrypoint` classes from `src/worker.ts`. For work that runs on a schedule, add cron expressions as `schedules` to the entry, such as `"schedules": ["0 6 * * MON-FRI"]`. Each occurrence starts an instance, and `event.schedule` holds the expression and the scheduled time. Times are in UTC; for a local time across daylight saving changes, list both UTC hours, such as `0 5,6 * * MON-FRI`, and end the instance early unless `event.schedule.scheduledTime` is that local time. Name weekdays as in `MON-FRI`: numbered weekdays count from Sunday, so `1-5` is Sunday to Thursday. See [Workflow schedules](https://widefleet.com/docs/guides/workflows#run-a-workflow-on-a-schedule). Use `widefleet workflows --help` for management commands. User-defined Durable Object namespaces remain outside the dynamic app contract.
-
-Apps run as Dynamic Workers on the shared fleet. Code rollback retains current data. Runtime updates are managed separately by the operator. External network access requires an explicit platform grant; the backend and browser have separate lists.
+For recurring work, export a `WorkflowEntrypoint` class from `src/worker.ts` and declare it in `workflows` with `binding`, `name` and `class_name`. For example, add `"schedules": ["0 6 * * MON-FRI"]` to run at 06:00 UTC on weekdays. See [Workflow schedules](https://widefleet.com/docs/guides/workflows#run-a-workflow-on-a-schedule) for examples and run `widefleet workflows --help` for management commands.
 
 ## Network access
+
+Choose which HTTPS origins the backend and browser can reach separately.
 
 After the app exists, an owner or administrator can grant exact HTTPS origins through the normal login and CLI:
 
@@ -125,7 +125,7 @@ The command resolves `name` in `wrangler.jsonc` using read-only access. An expli
 
 `--follow` polls for newly ingested records, including delayed exports, and uses an overlap to avoid losing concurrent writes. Output follows arrival order; timestamps can therefore go backwards. It can backfill additional records from the overlap after the initial history. Stop with Ctrl-C. The browser sender and runtime exporter are bounded and best-effort; successful application requests do not depend on telemetry delivery. A telemetry outage is reported by the CLI rather than shown as an empty result.
 
-App telemetry currently covers HTTP console records and exceptions. RPC and Cron logs and native distributed traces are not available through this channel. Tail delivery has no persistent retry queue.
+Use app logs for HTTP console output and exceptions. For RPC calls, record diagnostics in the HTTP handler that calls the service.
 
 ## Connect to other apps
 

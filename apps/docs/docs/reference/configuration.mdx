@@ -1,7 +1,7 @@
 ---
 title: Configuration
 description: App configuration fields, storage bindings and settings managed by the platform.
-lastModified: 2026-12-14
+lastModified: 2026-12-16
 ---
 
 App projects use `wrangler.jsonc`. Start with the generated starter and use the
@@ -39,64 +39,28 @@ platform URL to select the installation; see [CLI configuration](/reference/cli-
 
 ## Resources
 
-| Configuration    | Resource                                                                                                                                |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `d1_databases`   | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                 |
-| `r2_buckets`     | File storage bindings with `binding` and `bucket_name`.                                                                                 |
-| `kv_namespaces`  | Key-value bindings with `binding` and `id`.                                                                                             |
-| `triggers.crons` | Cloudflare-hosted apps only. Each matching UTC time invokes the Worker’s `scheduled` handler.                                           |
-| `workflows`      | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
+| Configuration   | Resource                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `d1_databases`  | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                 |
+| `r2_buckets`    | File storage bindings with `binding` and `bucket_name`.                                                                                 |
+| `kv_namespaces` | Key-value bindings with `binding` and `id`.                                                                                             |
+| `workflows`     | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
 
 Resources are scoped to each app or preview. Keep resource identifiers stable to
 preserve access to existing data. Native data remains after a declaration is removed.
 Export Workflow classes from the Worker entry module.
 
-For recurring work on both hosting options, use [Workflow schedules](/guides/workflows#run-a-workflow-on-a-schedule).
-
 ### Dynamic Worker execution limits
 
-With Widefleet **0.5.0 or newer**, Cloudflare installation operators can set CPU
-and subrequest budgets in the versioned installation profile, then deploy it
-through their normal deployment process. For example:
+On Cloudflare, administrators can set CPU and subrequest budgets for app requests,
+service calls, Workflow runs and readiness checks in the installation profile.
+These settings apply to new invocations. A Workflow shares its budget across
+the steps in one invocation.
 
-```json
-{
-  "executionLimits": {
-    "http": { "cpuMs": 100, "subRequests": 50 },
-    "service": { "cpuMs": 250, "subRequests": 50 },
-    "cron": { "cpuMs": 1000, "subRequests": 200 },
-    "workflow": { "cpuMs": 5000, "subRequests": 500 },
-    "readiness": { "cpuMs": 100, "subRequests": 10 }
-  }
-}
-```
-
-Choose budgets for your workloads; these values are examples. When configuring
-`executionLimits`, supply all five profiles with a positive integer `cpuMs` and
-a nonnegative integer `subRequests`. Omitting `executionLimits` keeps the
-platform's existing limits.
-
-| Profile     | Applies to                                                                                            |
-| ----------- | ----------------------------------------------------------------------------------------------------- |
-| `http`      | Each app HTTP invocation that executes Worker code.                                                   |
-| `service`   | Each HTTP or RPC invocation through a granted app connection.                                         |
-| `cron`      | Each hosted app's scheduled invocation.                                                               |
-| `workflow`  | A Workflow runner invocation, shared across its steps rather than a lifetime budget for the workflow. |
-| `readiness` | App and Workflow readiness checks.                                                                    |
-
-CPU time measures active computation, excluding time spent waiting for network
-or storage. Cloudflare ends an invocation that exceeds its CPU or subrequest
-budget. Static assets keep their existing limits. These profiles apply to Dynamic
-Worker execution.
-
-Changes apply to new invocations, including cached Workers. Running invocations
-keep their selected budget. These are installation settings; app `wrangler.jsonc`
-files use the operator's limits.
-
-If an invocation exceeds its budget, check its runtime logs, reduce the work per
-call or ask the operator to adjust that profile. See
-[Cloudflare's Dynamic Worker limits](https://developers.cloudflare.com/dynamic-workers/usage/limits/)
-for runtime constraints.
+If your app reaches a limit, check its logs to identify the expensive operation.
+Try a smaller batch or split long tasks into [Workflow steps](/guides/workflows).
+For larger workloads, ask your administrator to review the
+[Dynamic Worker limits](https://developers.cloudflare.com/dynamic-workers/usage/limits/).
 
 ## Database migrations
 

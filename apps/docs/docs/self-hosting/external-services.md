@@ -1,18 +1,16 @@
 ---
 title: External services and HTTPS
 description: "Connect a self-hosted Widefleet installation to external PostgreSQL and object storage such as S3, and set up automatic HTTPS with Cloudflare DNS."
-lastModified: 2026-12-15
+lastModified: 2026-12-16
 ---
 
-Connect Widefleet to existing cloud services using the same maintained Compose configuration as the local PostgreSQL/RustFS installation. Provision the host, cloud databases, object stores, IAM and permanent DNS records before following this guide. Use Linux x86-64, the supported Docker baseline from [operations](/self-hosting/installation), and Docker Compose 2.20.0 or newer.
-
-This guide targets release `v0.4.2` with its matching source checkout and image manifest. See the [operations guide](/self-hosting/installation#pull-the-release-images) for downloading and verifying the release manifest.
+Use Docker Compose with your own PostgreSQL database, object storage or HTTPS setup. Start with the [single-host prerequisites](/self-hosting/installation) and [verify the image manifest](/self-hosting/installation#pull-the-release-images). Prepare your database, buckets, credentials and DNS records for the services you select.
 
 ## Select the installation
 
-Copy `infra/deployment.env.example` to a private file outside Git and fill the authentication, image-independent platform, and selected provider settings. Remove unused placeholder credentials. Secrets belong in this private file or the specified host files, never in checked-in Compose files. Keep running Compose from the repository root.
+Copy `infra/deployment.env.example` to a private file outside Git. Set the hostnames and data directory, then add credentials for the services you select.
 
-`COMPOSE_FILE` in that private env file selects the maintained configurations, separated by `:` on the supported Linux host. Always start with `infra/compose.base.yaml`. Select one storage backend and optionally local PostgreSQL:
+Set `COMPOSE_FILE` in this file. Start with `infra/compose.base.yaml` and separate the entries with `:`. Choose one storage provider and add the optional services you need.
 
 | File                              | Purpose                                                                          |
 | --------------------------------- | -------------------------------------------------------------------------------- |
@@ -20,8 +18,8 @@ Copy `infra/deployment.env.example` to a private file outside Git and fill the a
 | `compose.postgres.yaml`           | Add local PostgreSQL; omit for an external `DATABASE_URL`                        |
 | `compose.s3.yaml`                 | S3 settings for external storage or local RustFS                                 |
 | `compose.rustfs.yaml`             | Add local RustFS; combine with `compose.s3.yaml`                                 |
-| `compose.azure.yaml`              | Native Azure Blob settings, with no local object-store service                   |
-| `compose.gcs.yaml`                | Native GCS settings, with no local object-store service                          |
+| `compose.azure.yaml`              | Connect to Azure Blob Storage                                                    |
+| `compose.gcs.yaml`                | Connect to Google Cloud Storage                                                  |
 | `compose.storage-credential.yaml` | Read-only credential-file mounts for Azure workload identity or GCS              |
 | `compose.database-ca.yaml`        | Read-only PostgreSQL CA-bundle mount                                             |
 | `compose.acme-cloudflare.yaml`    | Automatic HTTPS using Cloudflare DNS validation                                  |
@@ -40,40 +38,32 @@ COMPOSE_FILE=infra/compose.base.yaml:infra/compose.azure.yaml:infra/compose.acme
 # COMPOSE_FILE=infra/compose.base.yaml:infra/compose.postgres.yaml:infra/compose.s3.yaml:infra/compose.rustfs.yaml:infra/compose.acme-cloudflare.yaml
 ```
 
-`infra/compose.yaml` remains the original local-service entry point, implemented as an include of the base, PostgreSQL, S3 and RustFS files. Use the explicit base/file selections above when adding optional configurations; do not layer service overrides over the include wrapper. Explicit `-f` arguments override `COMPOSE_FILE`, so omit them when using this env-file selection.
+Run Compose from the repository root with `release-images.env` and your private file. Replace `/absolute/deployment.env` below with its path. Omit `-f` so Compose reads `COMPOSE_FILE`. Validate with `config --quiet` to keep credentials out of the output.
 
-All commands must receive the same image manifest and private environment. Below, `release-images.env` means the matching downloaded image manifest (or locally built image references); `/absolute/deployment.env` is your private configuration. `docker compose config` can display secrets: use `config --quiet` for validation and keep any full rendering private.
-
-For runtime error history and `widefleet logs`, add `compose.telemetry.yaml` and follow [telemetry setup](/self-hosting/runtime-logs). This requires updated management, CLI and runtime builds, two ClickHouse credentials and persistent telemetry directories. App hooks and runtime export become active through an explicit app redeployment.
+For `widefleet logs`, add `compose.telemetry.yaml` and follow [telemetry setup](/self-hosting/runtime-logs).
 
 ## External PostgreSQL
 
-Provision a PostgreSQL database and a login that owns that database and can create tables, indexes and the migration schema. Management runs the checked-in migrations and idempotently registers the CLI OAuth client; database-owner permissions are sufficient. The reference uses that owner for both initialization and runtime.
+Create a database and use its owner for setup and normal operation. Widefleet creates the tables and indexes on startup. PostgreSQL 18 is the tested baseline.
 
-Use verified TLS explicitly:
+Use a hostname that matches your server certificate and URL-encode special characters in the credentials.
 
 ```dotenv
 DATABASE_URL=postgres://widefleet:URL_ENCODED_PASSWORD@database.example.com:5432/widefleet?sslmode=verify-full
 ```
 
-For Azure, use the actual Flexible Server DNS hostname (for example `example.postgres.database.azure.com`), including when it resolves to a private address. `verify-full` validates both the certificate chain and the hostname. Encode special characters in the username/password. Do not use `sslmode=no-verify` or `NODE_TLS_REJECT_UNAUTHORIZED=0`.
-
-For a provider/private CA that is not in Node's trust store, add `infra/compose.database-ca.yaml` and configure:
+For Azure Flexible Server, use its DNS name even on private networks. If your provider uses a private certificate authority, add `infra/compose.database-ca.yaml` and supply its CA bundle.
 
 ```dotenv
 DATABASE_CA_HOST_FILE=/absolute/secrets/postgres-ca.pem
 DATABASE_URL=postgres://widefleet:URL_ENCODED_PASSWORD@database.example.com:5432/widefleet?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca.pem
 ```
 
-Use the certificate's matching DNS name. Cloud SQL connections to an IP address require a server certificate that can be verified for that IP or a supported DNS name and network path. A Cloud SQL connector/proxy is not bundled. Keep server-side TLS enforcement enabled and allow the host network access to the database. Private networking and firewall rules are operator responsibilities.
-
-The external server must support the SQL in our migrations. PostgreSQL 18 is the tested baseline; verify your provider's version, extensions, privileges and TLS chain during installation acceptance.
-
 ## Object storage
 
-Provision separate artifact and fleet containers/buckets before initialization. Configure the selected provider using [storage backends](/self-hosting/storage). Azure/GCS initialization verifies their existence and access; it does not create cloud resources. S3 initialization retains its existing behavior of creating missing buckets.
+Choose two [storage locations](/self-hosting/storage), one for uploads and one for app data. Grant access to both and configure your provider in the private environment file.
 
-For Azure:
+For **Azure Blob Storage**, set the account and container names.
 
 ```dotenv
 AZURE_STORAGE_ACCOUNT_NAME=examplestorage
@@ -81,24 +71,19 @@ AZURE_STORAGE_CONTAINER=widefleet-artifacts
 FLEET_AZURE_CONTAINER=widefleet-fleets
 ```
 
-Use Azure Workload Identity with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`, or supply an account key in `AZURE_STORAGE_ACCESS_KEY`. Grant blob data access to both containers. The app runtime cannot use a VM managed identity directly.
+Use Azure workload identity with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`, or supply an account key in `AZURE_STORAGE_ACCESS_KEY`.
 
-For GCS, set `GCS_BUCKET` and `FLEET_GCS_BUCKET`. An attached VM service account is the default. Give it the required object and bucket-metadata permissions. GCS external-account / Workload Identity Federation credential files remain unsupported by the pinned fleet clients.
+For **Google Cloud Storage**, set `GCS_BUCKET` and `FLEET_GCS_BUCKET`. Grant your attached or file-based service account access to objects and bucket metadata.
 
-For file credentials, add `compose.storage-credential.yaml` and set `FLEET_CREDENTIAL_HOST_FILE` to the actual absolute path on the Docker host. Set the provider's container path to `/run/widefleet/storage-credential`:
+For **external S3**, set `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `FLEET_S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Set `FLEET_RUNTIME_S3_ENDPOINT` if the runtime uses a different endpoint.
 
-- GCS: `GOOGLE_APPLICATION_CREDENTIALS=/run/widefleet/storage-credential`.
-- Azure workload identity: `AZURE_FEDERATED_TOKEN_FILE=/run/widefleet/storage-credential`, plus `AZURE_CLIENT_ID` and `AZURE_TENANT_ID`.
-
-The file must exist and be readable by the management container's `node` user and the runtime user. Check mapped IDs for rootless Docker. Mounts are read-only and fail if the host path is absent. Compose mounts the credential file into initialization, management and runtime services. Preserve the inode during token refresh; atomic file replacement requires recreating affected containers, as described in [storage backends](/self-hosting/storage).
-
-For external S3, set `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `FLEET_S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. `FLEET_RUNTIME_S3_ENDPOINT` is only needed if the runtime container uses a different endpoint. Omit `compose.rustfs.yaml`. The local RustFS service shares the private management network with the runtime.
+For file credentials, add `infra/compose.storage-credential.yaml`. Set `FLEET_CREDENTIAL_HOST_FILE` to the absolute path on the host. Make it readable by the control plane and runtime. Use `/run/widefleet/storage-credential` as the value of `AZURE_FEDERATED_TOKEN_FILE` or `GOOGLE_APPLICATION_CREDENTIALS` inside the containers.
 
 ## Automatic HTTPS with Cloudflare
 
-Set up two DNS records pointing to the host's static public IP: `platform.example.com` and `*.apps.example.com`. Use `PLATFORM_URL=https://platform.example.com` and `APP_DOMAIN=apps.example.com`. The two Entra callback URLs are shown during [first setup](/self-hosting/installation#infrastructure-and-first-start); they do not change when adding apps. Management must be outside `APP_DOMAIN`. App SSO uses `auth.apps.example.com`, already covered by the wildcard.
+Point `platform.example.com` and `*.apps.example.com` at the host's public IP. Set `PLATFORM_URL=https://platform.example.com` and `APP_DOMAIN=apps.example.com`. The wildcard covers apps, previews and app sign-in.
 
-Use Cloudflare **DNS only** for the direct Traefik setup. Cloudflare supports deeper wildcard DNS records on all plans. Its normal Universal SSL coverage for `example.com` does not cover `app.apps.example.com` when proxying; an orange-cloud deployment needs suitable edge certificates as well as origin TLS. See [wildcard DNS](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/) and [Universal SSL limits](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/).
+Choose **DNS only** in Cloudflare to serve HTTPS directly through Traefik. If you also use the Cloudflare proxy, [check certificate coverage](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/) for names such as `notes.apps.example.com`.
 
 Create a Cloudflare API token with **Zone / Zone / Read** and **Zone / DNS / Edit**, scoped only to the zone(s) containing management and app hostnames. Store the token alone in a private host file, readable by Traefik's container user; keep the token out of Compose command arguments. The ACME configuration mounts it only into Traefik through `CF_DNS_API_TOKEN_FILE`. See the [Cloudflare DNS provider](https://go-acme.github.io/lego/dns/cloudflare/).
 
@@ -108,32 +93,24 @@ ACME_EMAIL=operator@example.com
 ACME_ENVIRONMENT=staging
 ```
 
-Add `compose.acme-cloudflare.yaml` and start the selected services. Management generates the edge configuration at startup. Issuance uses DNS-01; Traefik creates and removes temporary `_acme-challenge` TXT records through its configured provider. Permanent DNS routing records remain operator-managed through the versioned DNS configuration/deployment process. Starting Traefik in this mode performs external certificate/DNS operations; rendering the configuration itself does not contact Cloudflare.
+Add `infra/compose.acme-cloudflare.yaml` and [start the services](#start-and-verify). Traefik creates temporary DNS records for certificate validation. Check the proxy logs for successful issuance with the staging authority. Then set `ACME_ENVIRONMENT=production`, recreate the control plane and recreate the proxy before signing in.
 
-Check issuance using the staging CA first. Its certificates are intentionally not trusted by browsers, the CLI or the agent. Do not weaken their TLS verification to finish a staging installation. After checking issuance logs, set `ACME_ENVIRONMENT=production`, recreate management to render the static configuration, then recreate Traefik before starting normal clients. The default when the variable is omitted is `production`.
+Traefik renews the certificates automatically. Include the `acme` volume in your encrypted backups. It holds the private keys and certificates for both environments.
 
-Traefik requests certificates for management and `*.APP_DOMAIN` together. The wildcard covers apps and new [previews](/reference/previews#dns-https-and-upgrades). Traefik also requests a parent wildcard for existing nested previews through its built-in [ACME resolver](https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/).
-
-The persistent named volume `acme` holds separate `staging.json` and `production.json` files with ACME account keys and certificates. Traefik owns renewal and creates its files with mode `0600`. Back up this volume encrypted, keep it out of Git, and do not share one account file between simultaneously running Traefik instances. Monitor proxy logs and certificate expiration; failed renewals need operator attention.
-
-Omit the ACME file to use existing certificates. Place `fullchain.pem` and `privkey.pem` under `${PLATFORM_DATA_DIRECTORY}/tls`. The certificate must cover management, the app wildcard and any nested preview hosts or their parent wildcards. Its chain must be trusted by clients. Recreate Traefik after replacing supplied certificate files. A Cloudflare Origin CA certificate is suitable only behind its proxy, not for direct browser/CLI connections.
+To use your own certificates, omit the ACME file. Put `fullchain.pem` and `privkey.pem` under `PLATFORM_DATA_DIRECTORY/tls`. Cover the management hostname, app wildcard and [existing preview addresses](/reference/previews#dns-https-and-upgrades). Recreate the proxy when you replace these files.
 
 ## Start and verify
 
-For upgrades, first follow [Versions and updates](/self-hosting/installation#versions-and-updates). If the old release ran a separate agent, remove it from the old checkout using your existing `COMPOSE_FILE` selection.
+For upgrades, follow [Versions and updates](/self-hosting/installation#versions-and-updates) with your existing `COMPOSE_FILE` selection. Omit `-f infra/compose.yaml` from those commands so Compose uses the files specified in your environment.
 
-```sh
-docker compose --env-file release-images.env --env-file /absolute/deployment.env --profile agent rm -sf agent
-```
-
-Create the host data directory and its `tls` subdirectory. Widefleet uses named volumes for keys, generated edge/runtime configuration, runtime state and optional ACME state. For local services, also prepare the PostgreSQL/RustFS paths and ownership from [operations](/self-hosting/installation). Place external credential/CA/token files before starting their consumers.
+Create the host data directory and its `tls` subdirectory. For local services, also [prepare the PostgreSQL and RustFS directories](/self-hosting/installation#start-services). Check that any credential, CA and token files are in place.
 
 ```sh
 docker compose --env-file release-images.env --env-file /absolute/deployment.env pull
 docker compose --env-file release-images.env --env-file /absolute/deployment.env config --quiet
 ```
 
-Ensure external services are reachable, then start management and the proxy. Compose starts any selected local PostgreSQL/RustFS services, runs `initialize`, starts the runtime and waits for its health check before starting management:
+Start Widefleet and check the status of the services you selected.
 
 ```sh
 docker compose --env-file release-images.env --env-file /absolute/deployment.env up -d control-plane proxy
@@ -146,6 +123,6 @@ Complete the staging/production certificate check if using ACME. Then verify `ht
 docker compose --env-file release-images.env --env-file /absolute/deployment.env up -d --no-deps runtime
 ```
 
-Acceptance: log in with the CLI, deploy an app, complete app SSO, write/read D1 and R2 data, and repeat those reads after a normal runtime restart. Check that selected external services are used and that PostgreSQL/RustFS containers are absent when not selected. Only ports 80/443 are public. The `initialize` service prepares storage and the database schema before the runtime starts; deployment verifies app data access.
+[Deploy an app](/guides/deployments), open its URL and sign in. To verify storage, save a record or upload a file and read it back.
 
-Restart Traefik after infrastructure changes to TLS mode or ACME environment. Keep generated app routes and ACME account state in their named volumes. Product SSO settings are managed through the UI/API, independently of these deployment settings. See [first setup and recovery](/self-hosting/installation).
+When changing TLS mode or ACME settings, restart Traefik and keep its route and ACME volumes. Manage [company sign-in](/guides/company-sign-in) in Widefleet Settings.

@@ -77,13 +77,11 @@ flowchart LR
     Runtime --> Systems["Approved systems and app services"]
 ```
 
-Management stores configuration and deployment jobs. Runtime replicas fetch jobs and install apps and previews as separate Dynamic Workers in workerd. App requests can continue while management is unavailable if the runtime, proxy, identity service and storage remain available. See the [architecture](docs/architecture.md) for the deployment and authentication model.
+Use the management UI, CLI or API to deploy apps and manage access. Each app and preview runs in its own Worker with its own data. Your team signs in with a company account and uses the app directly through the runtime. See the [architecture](docs/architecture.md) for details.
 
-## Self-hosting and current support
+## Self-hosting
 
-Run Widefleet on one Linux x86-64 host with Docker Compose or spread app traffic across nodes with [Kubernetes](https://widefleet.com/docs/self-hosting/kubernetes). You operate identity configuration, DNS, certificates, backups and upgrades. Follow the [installation guide](https://widefleet.com/docs/self-hosting/installation); use [external services](https://widefleet.com/docs/self-hosting/external-services) for external PostgreSQL, cloud storage and automatic HTTPS.
-
-This README describes the current source branch. For an installation, select matching CLI, management and runtime releases using each guide's version requirements. See [releases](https://github.com/widefleet/widefleet/releases) and [runtime updates](https://widefleet.com/docs/reference/runtime#versions-and-updates).
+Start on one Linux server with [Docker Compose](https://widefleet.com/docs/self-hosting/installation) or use [Kubernetes](https://widefleet.com/docs/self-hosting/kubernetes) to spread app traffic across nodes. You can [connect your own PostgreSQL database and object storage](https://widefleet.com/docs/self-hosting/external-services).
 
 ## Documentation
 

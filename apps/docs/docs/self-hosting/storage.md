@@ -4,15 +4,12 @@ description: "Configure storage for a self-hosted Widefleet installation: S3-com
 lastModified: 2026-12-16
 ---
 
-The control plane and app runtime support S3-compatible storage, Azure Blob Storage and Google Cloud Storage. S3 remains the default when the provider variables are omitted. The default Compose installation uses RustFS. Maintained [Compose service selections](/self-hosting/external-services) connect the same installation to existing external S3, Azure Blob or GCS resources. See [initialization and existing data](#initialization-and-existing-data) when changing storage.
+Docker Compose includes RustFS. To use your own storage, choose [an external service](/self-hosting/external-services) and prepare two buckets or containers.
 
-| Backend              | Control plane            | Fleet runtime                  |
-| -------------------- | ------------------------ | ------------------------------ |
-| S3 / RustFS          | AWS S3 SDK               | Native `s3://` through workerd |
-| Azure Blob           | Azure Blob SDK           | Native `az://` through workerd |
-| Google Cloud Storage | Google Cloud Storage SDK | Native `gs://` through workerd |
+- **App files** hold uploaded code, assets and private source maps.
+- **Runtime storage** holds published apps and their D1, KV and R2 data. All replicas share this storage. Each app has its own resources, even when two apps use the same binding name.
 
-The control plane stores uploaded modules and assets under `apps/<app-id>/`. The runtime publishes app snapshots to a separate fleet bucket or container, where workerd also persists D1, KV and R2 data. Runtime state uses `organizations/<organization-id>/` independently of agent registration. App-owned resource identities include the app UUID, so equal resource names in two apps stay separate. PostgreSQL and local runtime state still require their own storage.
+Use the same provider for both locations in Compose. Include both locations in your [installation backup](/self-hosting/installation#whole-installation-backup-and-restore).
 
 ## Control plane configuration
 
@@ -30,35 +27,27 @@ Azure supports the public Azure cloud. Authentication uses exactly one of:
 - Managed identity, with optional `AZURE_CLIENT_ID` to select a user-assigned identity.
 - Workload identity, with all three of `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`.
 
-Account keys cannot be combined with identity settings. The SDK uses the selected identity directly; it does not fall back to a developer's Azure CLI login. SAS URLs, arbitrary Blob endpoints and sovereign Azure authorities are outside this configuration contract.
-
-GCS uses Application Default Credentials (ADC). For a portable file-based configuration, supply a service-account JSON file through `GOOGLE_APPLICATION_CREDENTIALS`. Without an explicit file, ADC resolves in each process's environment, including an attached VM service account where available. Ensure the control plane and runtime have their intended identities. The current Rust clients do not support every ADC credential-file type; external-account / Workload Identity Federation files are not a supported fleet configuration.
+For Google Cloud Storage, use Application Default Credentials. Supply a service account JSON file in `GOOGLE_APPLICATION_CREDENTIALS` or attach a service account to the VM.
 
 ## Agent and runtime configuration
 
-Set `FLEET_STORAGE_PROVIDER` independently to `s3`, `azure` or `gcs`; it also defaults to `s3`.
+Compose supplies these settings to the runtime from the [selected storage configuration](/self-hosting/external-services#object-storage). For a custom deployment, set `FLEET_STORAGE_PROVIDER` to `s3`, `azure` or `gcs`. The default is `s3`.
 
-| Provider | Required settings                                                                                       | Optional settings                       |
-| -------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `s3`     | Existing `FLEET_S3_ENDPOINT`, `FLEET_S3_BUCKET`, `FLEET_S3_ACCESS_KEY_ID`, `FLEET_S3_SECRET_ACCESS_KEY` | `FLEET_S3_REGION` (default `us-east-1`) |
-| `azure`  | `AZURE_STORAGE_ACCOUNT_NAME`, `FLEET_AZURE_CONTAINER`                                                   | Workload identity or account key        |
-| `gcs`    | `FLEET_GCS_BUCKET`                                                                                      | `GOOGLE_APPLICATION_CREDENTIALS`        |
+| Provider | Required settings                                                                              | Optional settings                       |
+| -------- | ---------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `s3`     | `FLEET_S3_ENDPOINT`, `FLEET_S3_BUCKET`, `FLEET_S3_ACCESS_KEY_ID`, `FLEET_S3_SECRET_ACCESS_KEY` | `FLEET_S3_REGION` (default `us-east-1`) |
+| `azure`  | `AZURE_STORAGE_ACCOUNT_NAME`, `FLEET_AZURE_CONTAINER`                                          | Workload identity or account key        |
+| `gcs`    | `FLEET_GCS_BUCKET`                                                                             | `GOOGLE_APPLICATION_CREDENTIALS`        |
 
-All replicas use the same fleet storage settings. Leave settings for other providers unset. For Azure, use workload identity or an account key. VM managed identity alone cannot authenticate workerd.
+For Azure runtime storage, choose workload identity or an account key even if the control plane uses VM managed identity. For an attached Google Cloud service account, give both services access to the metadata endpoint.
 
-When authentication uses `AZURE_FEDERATED_TOKEN_FILE` or `GOOGLE_APPLICATION_CREDENTIALS`, also set `FLEET_CREDENTIAL_HOST_FILE` to the absolute path of that same file on the Docker host. The Compose credential overlay mounts the host file read-only at `/run/widefleet/storage-credential` in the shared runtime and the services that need storage access. The file is not copied into an artifact or Docker image. Credential refresh must preserve the mounted file's inode; replacing the host file atomically requires recreating the affected containers. Container recreation for credential rotation is an operator procedure, not automated here.
-
-For an attached Google Cloud service account, allow both management and the runtime to reach the metadata endpoint. App bindings use separate resource IDs within the shared fleet.
+If you use `AZURE_FEDERATED_TOKEN_FILE` or `GOOGLE_APPLICATION_CREDENTIALS`, set `FLEET_CREDENTIAL_HOST_FILE` to the absolute path on the Docker host. The Compose credential overlay mounts the file at `/run/widefleet/storage-credential`. Recreate the affected containers when you replace the file.
 
 ## Initialization and existing data
 
-Artifact uploads are create-only. Writing an existing key preserves its original bytes. The runtime image supplies the loader and workerd executable.
+Give the control plane access to both locations for setup. Compose can create missing S3 buckets with the appropriate permissions. For Azure and Google Cloud, create both containers or buckets before starting Compose.
 
-The Compose `initialize` service creates missing S3 buckets. In Azure/GCS mode it only checks existing artifact and fleet containers/buckets; missing resources are an error. It does not create storage accounts, cloud buckets, identities or IAM bindings. This tool expects matching artifact/fleet providers and access to both locations using the control plane's credentials. The fleet name comes from `FLEET_AZURE_CONTAINER` or `FLEET_GCS_BUCKET`.
-
-Keep the same provider, endpoint, account and bucket when replacing the runtime. Changing those settings does not move your data.
-
-Object versions, snapshots, soft-deleted objects and retention policies are managed by the storage operator. App deletion removes routes, app snapshots, artifact files and declared R2 objects. D1 and KV data may remain in shared storage. Do not delete live storage files manually. Provider-retained historical versions also remain governed by the storage provider. Cloud replication and soft deletion do not replace a coordinated backup of PostgreSQL, fleet storage and local runtime state.
+When replacing a runtime, keep its provider, endpoint, account and storage names. To move data to a new location, transfer the data before changing these settings. Review [app removal](/reference/runtime#app-removal) when setting retention rules for object versions and backups.
 
 ## Re-encrypt runtime storage
 

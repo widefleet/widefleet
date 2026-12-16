@@ -1,18 +1,12 @@
 ---
 title: Authenticate apps to external APIs
 description: Use short-lived app identities to call APIs without storing an API key in each app.
-lastModified: 2026-12-14
+lastModified: 2026-12-16
 ---
 
 Widefleet apps can request a signed token identifying their organization and app.
 An external API verifies that token and decides which data the app may access.
 This works without a signed-in user and without an API key in the app.
-
-Use matching Widefleet **0.7.2 or newer** releases for the platform, deployment
-tools, native agent and app runtime. For an existing installation,
-[update the installation components](/self-hosting/installation#versions-and-updates)
-and [activate the matching app runtime](/reference/runtime#versions-and-updates).
-Run `widefleet runtime status` to check the selected and active versions.
 
 The receiving API must support RS256 JWT verification and trust your installation's
 workload issuer.
@@ -149,9 +143,9 @@ access. Requesting your API's audience alone gives an app no data permissions.
   [app services](/guides/app-services).
 - Previews have independent app IDs and need their own API grants. A parent's
   permissions do not authorize its previews.
-- Tokens contain no user identity or user permissions. They work in HTTP, service,
-  hosted Cron and Workflow code. User-specific access requires a separate check by
-  the app or service.
+- Use the app's identity in HTTP handlers, service methods and Workflows.
+  For actions on behalf of a person, check their permissions separately.
+
 - An app stops receiving tokens when its published route is removed or replaced.
   The runtime also applies its existing organization-availability checks when
   configured. Already issued tokens remain valid until their five-minute
