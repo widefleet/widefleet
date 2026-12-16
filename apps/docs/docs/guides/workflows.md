@@ -1,7 +1,7 @@
 ---
 title: Workflows
 description: Declare durable background work and manage Workflow instances.
-lastModified: 2026-12-04
+lastModified: 2026-12-16
 ---
 
 ## Declare and export a Workflow
@@ -72,10 +72,10 @@ Add `schedules` to start an instance at fixed times, here at 07:00 UTC on weekda
 }
 ```
 
-Schedules use [Cloudflare's cron syntax](https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions)
-in UTC. Name weekdays, as in `MON-FRI`. Each instance receives its scheduled time in
-`event.schedule.scheduledTime` and appears in `widefleet workflows list report` with an ID
-such as `scheduled-20261207T0700Z-3f2a9c1b`.
+Schedules run in UTC. The five fields specify minute, hour, day of the month,
+month and weekday. Use weekday names such as `MON-FRI`. Read the scheduled time
+from `event.schedule.scheduledTime`. Run `widefleet workflows list report` to see
+each instance with an ID such as `scheduled-20261207T0700Z-3f2a9c1b`.
 
 These instances run without a person. To work with a person's connected accounts on a
 schedule, [give each person their own schedule](#give-each-person-their-own-schedule).
@@ -142,7 +142,8 @@ widefleet workflows delete process example-1
 
 Commands print JSON. `--no-wait` returns a queued operation; `widefleet workflows operation OPERATION_UUID` retrieves its outcome. `list --cursor CURSOR` requests the next page. Restart without a step selector begins again from the first step on the instance's original code version and may repeat side effects.
 
-The app detail page exposes the same operations. Requests remain visibly pending until the fleet agent confirms their outcome. Workflow names from earlier deployments can still be entered to manage their existing instances.
+You can also manage instances on the app's **Workflows** page. Enter a Workflow
+name from an earlier deployment to manage its existing instances.
 
 HTTP management endpoints are:
 
@@ -156,8 +157,6 @@ HTTP management endpoints are:
 POST bodies contain a `request` object, for example `{"request":{"action":"create","workflow":"process","id":"example-1","params":{"message":"Example"}}}`. Supply a UUID `Idempotency-Key` header. All endpoints require management access to the app. Management payloads are JSON and bounded to 64 KiB; app-side bindings retain native structured-clone values. Management renders non-JSON outputs with `$type` tags (for example `BigInt`, `Map`, and binary values); repeated object references use `$ref` indices. Listings return instance summaries; use `status` for the output.
 
 ## Restart from a step
-
-Selective restart requires CLI and control plane 0.3.2 or newer and app runtime 0.2.2 or newer. Existing fleets retain their selected runtime when the control plane is upgraded; an administrator must [update the app runtime](/reference/runtime) with `widefleet runtime update 0.2.2`. Confirm the active version with `widefleet runtime status` before using selective restart.
 
 Use selective restart to repeat part of an instance while retaining earlier step results. The target must already exist in that instance's execution history. These examples use the Workflow definition and JSON files above; create a separate instance so that it has not been deleted by the lifecycle example:
 
@@ -198,7 +197,7 @@ widefleet workflows send-event process example-restart-1 approval --payload appr
 widefleet workflows status process example-restart-1
 ```
 
-In the app's **Workflows** section, choose **Restart from a step**, enter the instance ID and step name, and select the occurrence and type. The request remains pending until the agent confirms it.
+In the app's **Workflows** section, choose **Restart from a step**, enter the instance ID and step name, and select the occurrence and type. Check the instance status to follow the new run.
 
 For HTTP management, send the same selector to `POST /api/v1/apps/{appId}/workflows` with the authorization and `Idempotency-Key` header described above:
 
@@ -221,22 +220,30 @@ If the target is missing, the request fails without resetting the instance. Chec
 
 ## Persistence and permissions
 
-A trusted native Workflow drives the app coroutine through a scoped RPC session. App code and callbacks execute inside a separate Dynamic Worker with the existing storage facades, app connection grants, telemetry and egress policy. celld owns retries, durable step results, event buffering and timers.
+Widefleet saves completed step results. When an instance resumes, it reuses
+those results and continues with the remaining work. Give parallel steps
+distinct names so Widefleet can match them on replay.
 
-Native checkpoints record command identities, their batch order and which parallel result was delivered next. Replay matches each step by its name, type and occurrence count, holding early commands until their recorded turn. Committed callback results reconstruct the app coroutine without re-executing committed callbacks. Step names and occurrence counts exposed to app callbacks retain their original values. Parallel branches whose registration order can vary must use distinct step names; repeated uses of the same name and type must retain their order across replay. Side effects outside steps can repeat during replay; side effects inside an uncommitted or retried step must also tolerate repetition.
+Each instance runs the app version it started with. Deployments and rollbacks
+apply to new instances. Resumed instances use the current network permissions,
+app connections and secrets.
 
-Each instance pins its immutable app version. Redeployment and rollback affect new instances. Existing instances keep their code and declared storage resources, even if a later deployment removes the Workflow or storage declaration. The current network policy and still-granted app connections are selected when a Workflow session is reconstructed.
-
-The agent retains resource declarations from Workflow-bearing app versions until the app is deleted. App deletion gates new creation, deletes the app's native Workflow instances, and then removes published files and resources through the existing removal process. Instance metadata can outlive the native engine's result retention and appear as `expired` in listings. Deleting an expired instance removes its catalog entry and releases its ID for reuse. Runtime limits, including native value-size bounds, still apply; internal checkpoint and start envelopes consume part of those bounds.
-
-Management request IDs have durable receipts. A retry returns the recorded result. If a process dies after recording intent but before recording the native operation's outcome, the retry reports an unknown outcome and does not repeat the mutation. Inspect the instance before submitting a new request ID, especially for events and restarts.
+When you retry a management request, reuse its `Idempotency-Key`. If the
+outcome is unknown, check the instance before sending another event or
+restart request. Delete an expired instance to reuse its ID.
 
 ## Supported step API and limits
 
-Supported operations are `step.do`, `step.sleep`, `step.sleepUntil` and `step.waitForEvent`, including parallel branches, repeated step names, native static-delay retry policies, callback attempt context and `NonRetryableError`. `sleepUntil` requires a future deadline when scheduled, as in celld. Do not nest step calls inside a `step.do` callback.
+| Method              | When to use it                                                          |
+| ------------------- | ----------------------------------------------------------------------- |
+| `step.do`           | Call a service, write data or perform other work that may need a retry. |
+| `step.sleep`        | Wait for a duration, such as the interval between reminders.            |
+| `step.sleepUntil`   | Wait until a specific time in the future.                               |
+| `step.waitForEvent` | Resume when a person or service supplies an event.                      |
 
-Short global `setTimeout` waits and `fetch` calls (including response body methods such as `json()` and `text()`) can run between steps while another branch waits for an event. They repeat on replay. Command delivery has a 60-second timeout; use durable steps for longer work. Put other asynchronous I/O, such as direct app service calls, Node APIs and manual stream reads, inside `step.do`, and use `step.sleep` for durable delays.
+Keep steps at the top level of `run`. Code between steps can run again when
+the instance resumes. For an external write, use an idempotency key so that
+retrying the step has the same effect as running it once.
 
-Function-valued retry delays, step rollback handlers and rollback-on-termination are not supported. Unsupported options are rejected. Workflow facets and cross-app bindings are not part of this interface.
-
-Cloudflare's `@cloudflare/dynamic-workflows` helper cannot directly supply this transport on celld 0.6.2: dynamic Workflow entrypoint lookup and native step-object transport are unavailable. The platform preserves the supported app API with its own transport.
+Set a retry limit and delay for temporary failures. For errors that need
+a change to the input, throw `NonRetryableError`.
