@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-12-04
+lastModified: 2026-12-16
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -42,7 +42,7 @@ Previews inherit the original app's group list and cannot override it, even
 when the preview has a different owner. Changes update existing previews as well
 as newly created ones. The lists start empty for existing apps during upgrade.
 Deleting an original app also requests deletion of all its previews. Their
-existing access rules remain in place until the deployment agent removes them.
+existing access rules remain in place until the runtime removes them.
 
 ## CLI
 
@@ -80,25 +80,23 @@ to the same owner or administrator permissions as the management UI.
 
 ## Activation and failures
 
-Saving changes stores the desired rules and queues agent work. **Saved · applies from the first deployment**
-means that the rules will be used on the first deployment. **Activation pending**
-means that a published app is waiting for its new rules. **Active** means that the
-agent has confirmed the active runtime revision. The parent page also displays each
-preview's activation status. Use **Refresh status** to refresh it.
+Check the status on the original app and each preview. Use **Refresh status**
+to see the latest result.
 
-Rules are applied independently to each hostname, not atomically across all
-previews. If a job fails or management is unreachable, the last installed rules
-remain in effect. An unconfirmed change may already have reached the runtime;
-check the reported error and save the same rules again to reconcile it. Code
-deployments and rollbacks always use the current access rules rather than rules
-from the old code artifact. Removing all groups is also an explicit, revisioned
-change.
+| Status                                        | What it means                                                   |
+| --------------------------------------------- | --------------------------------------------------------------- |
+| **Saved · applies from the first deployment** | Widefleet will apply these rules when you first deploy the app. |
+| **Activation pending**                        | Widefleet is applying the rules to this address.                |
+| **Active**                                    | The runtime has confirmed the rules for this address.           |
 
-The shared runtime checks the groups before forwarding requests to app code or
-static assets. User-supplied identity headers are removed, and SSO cookies
-and tokens do not reach the app. Internal Cron, Queue and app service invocations
-continue to use their existing capability boundaries; they are not browser SSO
-requests. Resource-level permissions inside an app remain the app's responsibility.
+If activation fails, check the reported error and save the rules again. Each
+preview updates independently. Code deployments and rollbacks keep the current
+access rules.
+
+Widefleet checks access before serving app pages and static files. It filters
+identity headers and keeps SSO cookies and tokens private. Check permissions
+for individual records and actions in your app. For calls between apps, see
+[app services](/guides/app-services#user-identity).
 
 ## When membership changes take effect
 
@@ -129,10 +127,7 @@ recovers. A user who no longer matches the app's group rules receives `403`.
 If the provider requires authentication again, browser requests return to
 sign-in.
 
-With company SSO, app sign-in and membership checks contact the provider directly.
-A control-plane outage does not prevent those checks. With Widefleet sign-in,
-new logins and membership checks need the control plane; previously checked
-access remains usable only until the provider token expires.
+With company SSO, apps check sign-in and membership directly with your provider, including during control plane restarts. With Widefleet sign-in, the control plane handles new logins and membership checks. Previously verified access stays valid until the provider token expires.
 
 ## API
 
@@ -154,8 +149,11 @@ return `403`.
 
 ## Installation and verification
 
-Use matching control-plane, agent and runtime images from the [installation guide](/self-hosting/installation). The standard Compose topology includes app authentication in the shared runtime.
+After changing a group rule, wait for **Active**. Test the app with one account in the group and another outside it.
 
-For a custom topology, configure the agent's `PLATFORM_APP_RUNTIME_URL` (default `http://runtime:8080/`) and `PLATFORM_PROXY_URL` (default `https://app-platform-proxy:8443`) as private origins reachable by the relevant services. Preserve the runtime control-key mount from the Compose configuration.
+If activation fails, check the runtime and proxy logs. Widefleet verifies
+the change through the app URL.
 
-After changing a group rule, wait for **Active** and verify access with an allowed and a disallowed account. If activation fails, check agent, runtime and proxy logs before retrying.
+- With Compose, set `PLATFORM_PROXY_URL` on the runtime if the private proxy uses
+  an address other than `https://app-platform-proxy:8443`.
+- With Kubernetes, check that each runtime pod can reach the app's HTTPS hostname.
