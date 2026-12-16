@@ -4,6 +4,13 @@ description: Declare durable background work and manage Workflow instances.
 lastModified: 2026-12-16
 ---
 
+Use a Workflow for work that continues after a request ends, such as a
+purchase request that waits for approval. For recurring work, choose who
+the job runs for.
+
+- [Run a team report every weekday](#run-a-workflow-on-a-schedule) using the app's own data.
+- [Sort each person's inbox](#give-each-person-their-own-schedule) using their connected account and consent.
+
 ## Declare and export a Workflow
 
 Add a standard `workflows` entry to the app's Wrangler configuration:
@@ -57,11 +64,25 @@ The CLI runs the project's `build` script when package.json defines one, then bu
 
 ## Run a Workflow on a schedule
 
-Add `schedules` to start an instance at fixed times, here at 07:00 UTC on weekdays:
+For a weekday report, start by checking which day each run covers. Add this
+class to `worker.ts` alongside `Process`, using the imports from the first example.
+
+```ts
+export class Report extends WorkflowEntrypoint {
+  async run(event: WorkflowEvent<unknown>, step: WorkflowStep) {
+    const time = event.schedule?.scheduledTime ?? event.timestamp.getTime();
+    return step.do("report date", async () => new Date(time).toISOString());
+  }
+}
+```
+
+Keep the existing `PROCESS` binding and add `REPORT` in `wrangler.jsonc`.
+This starts one instance at 07:00 UTC each weekday.
 
 ```jsonc
 {
   "workflows": [
+    { "binding": "PROCESS", "name": "process", "class_name": "Process" },
     {
       "binding": "REPORT",
       "name": "report",
@@ -73,12 +94,20 @@ Add `schedules` to start an instance at fixed times, here at 07:00 UTC on weekda
 ```
 
 Schedules run in UTC. The five fields specify minute, hour, day of the month,
-month and weekday. Use weekday names such as `MON-FRI`. Read the scheduled time
-from `event.schedule.scheduledTime`. Run `widefleet workflows list report` to see
-each instance with an ID such as `scheduled-20261207T0700Z-3f2a9c1b`.
+month and weekday. Deploy the app and try the report immediately.
 
-These instances run without a person. To work with a person's connected accounts on a
-schedule, [give each person their own schedule](#give-each-person-their-own-schedule).
+```sh
+widefleet deploy
+widefleet workflows create report --id test-report
+widefleet workflows status report test-report
+```
+
+A manual run returns its start time. After the next scheduled run, find its
+`scheduled-` ID with `widefleet workflows list report`. Use that ID in place
+of `test-report` to check the scheduled time, for example `2026-12-07T07:00:00.000Z`.
+
+Fixed schedules run without a person. To use a colleague's connected account,
+[give them a personal schedule](#give-each-person-their-own-schedule).
 
 ## Give each person their own schedule
 
