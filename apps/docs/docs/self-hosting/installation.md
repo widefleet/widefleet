@@ -35,7 +35,7 @@ sha256sum --check "$manifest.sha256" && cp "$manifest" release-images.env
 
 Check for `OK` before continuing. The manifest pins the control plane and runtime images by digest. Keep it with your deployment configuration.
 
-For [Kubernetes](/self-hosting/kubernetes#install) or [external services](/self-hosting/external-services#select-the-installation), continue in the linked guide. For the single-host setup, pull the images with Compose.
+For [external services](/self-hosting/external-services#select-the-installation), continue in the linked guide. For the single-host setup, pull the images with Compose.
 
 ```sh
 docker compose --env-file release-images.env --env-file /absolute/path/deployment.env -f infra/compose.yaml pull

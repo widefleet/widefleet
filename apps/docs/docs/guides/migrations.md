@@ -1,12 +1,12 @@
 ---
 title: Database migrations
 description: "Run D1 database migrations for Widefleet apps with explicit CLI commands, write the SQL by hand or with Drizzle, and retry safely after a failure."
-lastModified: 2026-12-16
+lastModified: 2026-10-12
 ---
 
-Write SQL yourself or generate it with an ORM such as Drizzle. You choose when to apply migrations independently of app deployments.
+Widefleet runs SQL migrations through explicit CLI commands. Write SQL yourself or generate it with an ORM such as Drizzle. `widefleet deploy` does not apply migrations.
 
-For a new database, deploy the D1 binding first, apply the migrations, then deploy the code that uses the new schema. Keep each migration compatible with the version serving traffic during the update.
+The app must already have a successfully deployed D1 binding and its fleet must be running. For a new database, first deploy a version declaring the binding that can start without the new schema. Then apply migrations and deploy the code that uses the schema. For an existing database, keep migrations compatible with the currently serving code until the next deploy completes.
 
 ## Commands
 
@@ -19,11 +19,11 @@ widefleet migrations apply DB
 
 `DB` selects a binding or an unambiguous `database_name` in `wrangler.jsonc`. `--config PATH` selects another configuration; paths inside it are relative to that file. `--app NAME_OR_UUID` selects an existing app, including an isolated preview. The local database identity must match the selected app's deployed binding. An app owner, granted creator or administrator can run migrations with `platform:write`; reading operation status also requires `platform:read`.
 
-Both commands print each local file's applied or pending status. `--json` emits one operation result; redirected stdout also uses JSON. Progress and the operation ID go to stderr. Failures exit nonzero. `list` reads the D1 schema and history without creating a migration table or applying SQL.
+Both commands wait for the agent and print each local file's applied or pending status. `--json` emits one operation result; redirected stdout also uses JSON. Progress and the operation ID go to stderr. Failures exit nonzero. `list` reads the D1 schema and history without creating a migration table or applying SQL.
 
 ## File configuration
 
-By default, Widefleet reads `migrations/*.sql` and records names in `d1_migrations`. The history table records `id`, `name` and `applied_at`.
+By default, Widefleet reads `migrations/*.sql` and records names in `d1_migrations`. The table has the same `id`, `name` and `applied_at` columns as celld/Wrangler migration history.
 
 ```jsonc
 {
@@ -67,11 +67,13 @@ Widefleet discovers files such as `drizzle/20261008120000_add_notes/migration.sq
 
 ## Failure and retry behavior
 
-Widefleet applies each file and its history entry in one transaction. If a file fails, that file rolls back and the run stops. Earlier files stay applied.
+Migration requests are stored as immutable, SHA-256-addressed JSON artifacts in the existing app artifact storage. Each job stores only the artifact's checksum and byte size, not SQL. The control plane finishes the upload before queuing the job. The agent downloads the artifact through the same authenticated, lease-scoped mechanism as app modules and checks its size and checksum before executing any SQL. Identical requests reuse the stored content. Artifacts belong to the app and are removed by the existing app-deletion cleanup.
 
-Run `widefleet migrations list DB` to see which files are pending. Correct the failed file and run `widefleet migrations apply DB` again. The same steps work after an interrupted run.
+The agent processes migration jobs in the same ordered fleet queue as deployments. Each file and its history row execute in one celld D1 transaction. If a file fails, its schema changes, data changes and history row roll back; earlier successful files remain applied and later files are not attempted. Correct the pending file and run `apply` again. A lost management acknowledgment can be retried using the D1 history without executing committed files again.
 
-Widefleet identifies applied files by name. Keep their names and paths stable, and add a new file for each change. When switching migration tools, reconcile the database history first. Drizzle's `__drizzle_migrations` uses a different format.
+On a heartbeat failure or graceful interruption, the agent waits for the current SQL command to finish and starts no further SQL before reporting failure. That file may have committed; retrying checks its history before deciding whether to execute it again.
+
+Applied migrations are identified by name, not by content checksum. Do not edit or rename an applied file, move it into another subdirectory, or switch history tables: these actions do not represent a new, safe migration. Add a new file for subsequent changes. The history table is reserved for the migration runner. If a database was already migrated by another runner, reconcile its history before switching; Drizzle's `__drizzle_migrations` is a different history format.
 
 ## Management API
 

@@ -48,17 +48,17 @@ Vitest exercises PostgreSQL and S3 through real local services. Playwright start
 Enable the additional integration suites after building their local binaries and images:
 
 ```sh
-bash tools/install-workerd.sh
-pnpm --filter @platform/app-runtime build
+bash tools/install-celld.sh
 bash tools/cargo.sh build --workspace
 docker build -f infra/runtime/Dockerfile -t app-platform-runtime:0.1.0 .
+docker build -f infra/agent/Dockerfile -t app-platform-agent:0.1.0 .
 docker build -f infra/control-plane/Dockerfile -t app-platform-control-plane:0.1.0 .
 RUN_ENTRA_TESTS=1 RUN_IMAGE_TESTS=1 pnpm exec vitest run --no-file-parallelism
 RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
 RUN_EDGE_TESTS=1 pnpm exec vitest run apps/control-plane/tests/edge/sso.test.ts
 ```
 
-The native runtime command above assumes rootless Docker. With a rootful daemon, run that command with the same host UID as the test runtime (root), as CI does:
+The native runtime command above assumes rootless Docker. With a rootful daemon, run that command with the same host UID as the packaged agent/runtime (root), as CI does:
 
 ```sh
 sudo env -u SUDO_USER "PATH=$PATH" \
@@ -67,7 +67,7 @@ sudo env -u SUDO_USER "PATH=$PATH" \
   RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
 ```
 
-Otherwise the runtime cannot write the test's bind-mounted state under `/state`. Keep the runtime's dropped capabilities and filesystem protections enabled.
+Otherwise the runtime cannot write the test agent's bind-mounted state and reports `Permission denied` for `/state/node`. Keep the runtime's dropped capabilities and filesystem protections enabled.
 
 Finish image builds before browser tests, and run browser, runtime and edge suites sequentially. Some share ports; creating or removing Docker networks can also interrupt Chromium requests with `ERR_NETWORK_CHANGED`. The [CI suite configuration](../.github/workflows/check-suites.yaml) is the maintained source for test selection and setup.
 
@@ -75,7 +75,7 @@ With `./dev up` running, `RUN_LOCAL_TESTS=1 pnpm exec vitest run apps/control-pl
 
 ### Workflows
 
-Run the Workflow adapter checks with synthetic data after installing workerd as shown above.
+After the integration setup above has installed celld, run the Workflow adapter checks with synthetic data:
 
 ```sh
 pnpm --filter @platform/app-runtime build
@@ -89,8 +89,7 @@ RUN_DYNAMIC_TESTS=1 pnpm exec vitest run \
 ```sh
 docker compose -f infra/test/compose.yaml up -d --wait
 docker compose -f infra/test/telemetry.yaml up -d --wait
-bash tools/install-workerd.sh
-pnpm --filter @platform/app-runtime build
+bash tools/install-celld.sh
 RUN_TELEMETRY_TESTS=1 pnpm exec vitest run apps/control-plane/tests/telemetry.integration.test.ts
 RUN_CAPTURE_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/error-capture.test.ts
 ```

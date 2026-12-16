@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-16
+lastModified: 2026-12-04
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
@@ -187,15 +187,12 @@ The trusted runtime verifies the caller at each app boundary;
 request headers, method arguments and changes to the caller object cannot select
 another user. Company login cookies and tokens stay outside app code.
 
-A connection authorizes the calling app. Validate arguments and check the
-person's permissions in each service method. When a call has no verified
-person, such as a [fixed Workflow schedule](/guides/workflows#run-a-workflow-on-a-schedule),
-the service receives `caller: null`. Use a
-[personal schedule](/guides/workflows#give-each-person-their-own-schedule) for
-tasks that need a person's connected account.
-
-Delegation lasts five minutes across all service calls in a chain. Start a new
-authenticated request for later user actions.
+Connections authorize the calling app to use the API. Services must additionally
+validate arguments and enforce their own per-user permissions. Calls without an
+authenticated HTTP invocation, such as cron, queues and workflows, have no verified
+user; a service receives `caller: null`. Delegation expires after five minutes and
+further service hops do not extend it. Start a new authenticated request for later
+user actions; do not persist delegation proofs in jobs.
 
 Apps with a browser UI can manage provider OAuth on their own HTTPS URL.
 `env.WIDEFLEET_ORIGIN` contains that canonical origin. App cookies are forwarded,
@@ -326,15 +323,17 @@ while retaining their pinned code version.
 
 ## Runtime limits and troubleshooting
 
-Use RPC for values such as arrays, dates, maps, sets and byte arrays. Use a
-`fetch()` handler for HTTP bodies. Keep callbacks and live objects inside the app
-that owns them.
+RPC supports transferable data values, including arrays, dates, maps, sets and
+byte arrays. Callbacks, returned RPC objects and custom-RPC streams are outside
+the shared contract. Use a `fetch()` handler for HTTP bodies; native buffering
+and log coverage differ as described in [runtime compatibility](/reference/runtime-compatibility).
+Dynamic apps cannot declare Durable Objects.
 
-If a service is unavailable, check the selected organization, the target app's
-deployment history, its exported entrypoint and the connection grant. For
-HTTP errors, run `widefleet logs --app APP`. On Cloudflare, check the
-[service execution budget](/reference/configuration#dynamic-worker-execution-limits)
-if a call exceeds its limits.
+Use ordinary `widefleet logs --app APP` and app deployment history for service
+errors. An unavailable service can indicate a removed deployment, a missing
+entrypoint or organization suspension. Confirm the target is deployed, the grant
+is active and the selected organization is correct. Hosted service calls use the
+operator's [`service` execution budget](/reference/configuration#dynamic-worker-execution-limits).
 
 ### Missing API documentation
 
