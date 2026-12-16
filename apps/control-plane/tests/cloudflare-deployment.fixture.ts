@@ -4,7 +4,6 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import { installationOrganizationId } from "../src/lib/organization.ts";
-import { loadBundledRuntime } from "../src/lib/server/bundled-runtime.ts";
 import { deploymentCommand } from "../src/lib/server/deployment-execution.ts";
 import type { Database } from "../src/lib/server/database.ts";
 import { saveRuntime } from "../src/lib/server/runtime-releases.ts";
@@ -19,7 +18,13 @@ export const recordInstallationRuntime = async (
 ) =>
   (
     await transact(database, async (transaction) => {
-      const reference = await saveRuntime(transaction, storage, await loadBundledRuntime());
+      const release = await import("@platform/app-runtime/release", { with: { type: "json" } });
+
+      const reference = await saveRuntime(
+        transaction,
+        storage,
+        contract.runtimeRelease.parse(release.default),
+      );
 
       await transaction
         .update(organizationRuntimes)

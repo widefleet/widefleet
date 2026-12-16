@@ -1,4 +1,3 @@
-use bollard::models::{Mount, MountType};
 use clap::{Args, ValueEnum};
 use object_store::{
     ObjectStore, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder, gcp::GoogleCloudStorageBuilder,
@@ -9,8 +8,6 @@ use std::{
     sync::Arc,
 };
 use uuid::Uuid;
-
-const RUNTIME_CREDENTIAL: &str = "/run/widefleet/storage-credential";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum Provider {
@@ -26,8 +23,6 @@ pub struct StorageOptions {
     pub storage_provider: Provider,
     #[arg(long, env = "FLEET_S3_ENDPOINT")]
     pub fleet_endpoint: Option<String>,
-    #[arg(long, env = "FLEET_RUNTIME_S3_ENDPOINT")]
-    pub runtime_endpoint: Option<String>,
     #[arg(long, env = "FLEET_S3_BUCKET")]
     pub fleet_bucket: Option<String>,
     #[arg(long, env = "FLEET_S3_REGION")]
@@ -52,15 +47,6 @@ pub struct StorageOptions {
     pub gcs_bucket: Option<String>,
     #[arg(long, env = "GOOGLE_APPLICATION_CREDENTIALS")]
     pub google_credentials: Option<PathBuf>,
-    /// Docker-host path of the credential file, mounted read-only into app runtimes.
-    #[arg(long, env = "FLEET_CREDENTIAL_HOST_FILE")]
-    pub credential_host_file: Option<PathBuf>,
-}
-
-#[derive(Clone)]
-pub struct CredentialFile {
-    local: PathBuf,
-    host: PathBuf,
 }
 
 #[derive(Clone)]
@@ -70,7 +56,7 @@ pub enum AzureIdentity {
     Workload {
         client_id: String,
         tenant_id: String,
-        token: CredentialFile,
+        token: PathBuf,
     },
 }
 
@@ -78,7 +64,7 @@ pub enum AzureIdentity {
 pub enum FleetStorage {
     S3 {
         endpoint: String,
-        runtime_endpoint: String,
+
         bucket: String,
         region: String,
         access_key: String,
@@ -91,7 +77,7 @@ pub enum FleetStorage {
     },
     Gcs {
         bucket: String,
-        credentials: Option<CredentialFile>,
+        credentials: Option<PathBuf>,
     },
 }
 
@@ -125,15 +111,8 @@ fn name(value: &Option<String>, label: &str) -> Result<String> {
     }
     Ok(value)
 }
-fn credential_file(local: &Path, host: &Option<PathBuf>) -> Result<CredentialFile> {
-    let host = host.as_ref().ok_or_else(|| {
-        invalid("FLEET_CREDENTIAL_HOST_FILE is required when fleet authentication uses a file")
-    })?;
-    if !local.is_absolute()
-        || !host.is_absolute()
-        || local.to_str().is_none()
-        || host.to_str().is_none()
-    {
+fn credential_file(local: &Path) -> Result<PathBuf> {
+    if !local.is_absolute() || local.to_str().is_none() {
         return Err(invalid(
             "Fleet credential paths must be absolute UTF-8 paths",
         ));
@@ -144,16 +123,12 @@ fn credential_file(local: &Path, host: &Option<PathBuf>) -> Result<CredentialFil
         ));
     }
     std::fs::File::open(local)?;
-    Ok(CredentialFile {
-        local: local.into(),
-        host: host.clone(),
-    })
+    Ok(local.into())
 }
 
 impl StorageOptions {
     pub fn resolve(&self) -> Result<FleetStorage> {
         let s3_present = self.fleet_endpoint.is_some()
-            || self.runtime_endpoint.is_some()
             || self.fleet_bucket.is_some()
             || self.fleet_region.is_some()
             || self.fleet_access_key.is_some()
@@ -173,22 +148,10 @@ impl StorageOptions {
                 "Fleet storage contains settings for an unselected provider",
             ));
         }
-        if self.credential_host_file.is_some()
-            && self.azure_token_file.is_none()
-            && self.google_credentials.is_none()
-        {
-            return Err(invalid(
-                "FLEET_CREDENTIAL_HOST_FILE requires an Azure or Google credential file",
-            ));
-        }
         match self.storage_provider {
             Provider::S3 => {
                 let endpoint = required(&self.fleet_endpoint, "FLEET_S3_ENDPOINT")?;
                 Ok(FleetStorage::S3 {
-                    runtime_endpoint: self
-                        .runtime_endpoint
-                        .clone()
-                        .unwrap_or_else(|| endpoint.clone()),
                     endpoint,
                     bucket: name(&self.fleet_bucket, "FLEET_S3_BUCKET")?,
                     region: self
@@ -237,14 +200,13 @@ impl StorageOptions {
                     AzureIdentity::Workload {
                         client_id: required(&self.azure_client_id, "AZURE_CLIENT_ID")?,
                         tenant_id: required(&self.azure_tenant_id, "AZURE_TENANT_ID")?,
-                        token: credential_file(
-                            self.azure_token_file.as_ref().ok_or_else(|| {
+                        token: credential_file(self.azure_token_file.as_ref().ok_or_else(
+                            || {
                                 invalid(
                                     "AZURE_FEDERATED_TOKEN_FILE is required for workload identity",
                                 )
-                            })?,
-                            &self.credential_host_file,
-                        )?,
+                            },
+                        )?)?,
                     }
                 } else {
                     AzureIdentity::Managed(self.azure_client_id.clone())
@@ -260,7 +222,7 @@ impl StorageOptions {
                 credentials: self
                     .google_credentials
                     .as_ref()
-                    .map(|file| credential_file(file, &self.credential_host_file))
+                    .map(|file| credential_file(file))
                     .transpose()?,
             }),
         }
@@ -268,30 +230,6 @@ impl StorageOptions {
 }
 
 impl FleetStorage {
-    pub fn verify_runtime(
-        &self,
-        organization_id: &str,
-        arguments: &[String],
-        environment: &[String],
-    ) -> Result<()> {
-        for expected in self.arguments(organization_id, true).as_chunks::<2>().0 {
-            if !arguments.windows(2).any(|actual| actual == expected) {
-                return Err(invalid(
-                    "The existing app uses different fleet storage; migrate its data and runtime explicitly before changing storage configuration",
-                ));
-            }
-        }
-        if let Self::Azure { account, .. } = self
-            && !environment.contains(&format!("AZURE_STORAGE_ACCOUNT_NAME={account}"))
-        {
-            return Err(invalid(
-                "The existing app uses a different Azure storage account; an explicit storage migration is required",
-            ));
-        }
-
-        Ok(())
-    }
-
     pub fn bucket_url(&self, organization_id: &str) -> String {
         let (scheme, bucket) = match self {
             Self::S3 { bucket, .. } => ("s3", bucket),
@@ -300,51 +238,8 @@ impl FleetStorage {
         };
         format!("{scheme}://{bucket}/organizations/{organization_id}")
     }
-    pub fn arguments(&self, organization_id: &str, runtime: bool) -> Vec<String> {
-        let mut args = vec!["--bucket".into(), self.bucket_url(organization_id)];
-        if let Self::S3 {
-            endpoint,
-            runtime_endpoint,
-            region,
-            ..
-        } = self
-        {
-            args.extend([
-                "--endpoint".into(),
-                if runtime { runtime_endpoint } else { endpoint }.clone(),
-                "--region".into(),
-                region.clone(),
-            ]);
-        }
-        args
-    }
-    fn credential_file(&self) -> Option<&CredentialFile> {
-        match self {
-            Self::Azure {
-                identity: AzureIdentity::Workload { token, .. },
-                ..
-            } => Some(token),
-            Self::Gcs { credentials, .. } => credentials.as_ref(),
-            _ => None,
-        }
-    }
-    pub fn credential_mount(&self) -> Option<Mount> {
-        self.credential_file().map(|file| Mount {
-            typ: Some(MountType::BIND),
-            source: Some(file.host.to_string_lossy().into()),
-            target: Some(RUNTIME_CREDENTIAL.into()),
-            read_only: Some(true),
-            ..Default::default()
-        })
-    }
-    pub fn environment(&self, runtime: bool) -> Vec<(String, String)> {
-        let path = |file: &CredentialFile| {
-            if runtime {
-                RUNTIME_CREDENTIAL.into()
-            } else {
-                file.local.to_string_lossy().into_owned()
-            }
-        };
+    pub fn environment(&self) -> Vec<(String, String)> {
+        let path = |file: &Path| file.to_string_lossy().into_owned();
         match self {
             Self::S3 {
                 access_key,
@@ -428,7 +323,7 @@ impl FleetStorage {
                         builder = builder
                             .with_client_id(client_id)
                             .with_tenant_id(tenant_id)
-                            .with_federated_token_file(token.local.to_string_lossy())
+                            .with_federated_token_file(token.to_string_lossy())
                     }
                 }
                 Arc::new(builder.build().map_err(storage_error)?)
@@ -439,7 +334,7 @@ impl FleetStorage {
             } => {
                 let mut builder = GoogleCloudStorageBuilder::new().with_bucket_name(bucket);
                 if let Some(file) = credentials {
-                    builder = builder.with_application_credentials(file.local.to_string_lossy());
+                    builder = builder.with_application_credentials(file.to_string_lossy());
                 }
                 Arc::new(builder.build().map_err(storage_error)?)
             }

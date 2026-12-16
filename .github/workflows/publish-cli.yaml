@@ -77,11 +77,11 @@ jobs:
         uses: actions/cache/restore@v5.1.0
         with:
           path: ${{ env.RELEASE_CARGO_CACHE }}
-          key: release-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/agent/Dockerfile', 'tools/build-release-binaries.sh', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ hashFiles('crates/**') }}
+          key: release-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/runtime/Dockerfile', 'tools/build-release-binaries.sh', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ hashFiles('crates/**') }}
           restore-keys: |
-            release-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/agent/Dockerfile', 'tools/build-release-binaries.sh', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
-            release-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/agent/Dockerfile', 'tools/build-release-binaries.sh', 'rust-toolchain.toml') }}-
-      - name: Compile the agent and CLI in the pinned release toolchain
+            release-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/runtime/Dockerfile', 'tools/build-release-binaries.sh', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
+            release-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/runtime/Dockerfile', 'tools/build-release-binaries.sh', 'rust-toolchain.toml') }}-
+      - name: Compile the runtime and CLI in the pinned release toolchain
         run: bash tools/build-release-binaries.sh
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -125,7 +125,7 @@ jobs:
           pnpm check
           pnpm package:cli --binary "$RELEASE_BINARIES/source/target/release/widefleet" --output "$RUNNER_TEMP/cli"
           mkdir -p target/debug
-          cp "$RELEASE_BINARIES/source/target/release/"{widefleet,platform-agent} target/debug/
+          cp "$RELEASE_BINARIES/source/target/release/"widefleet target/debug/
       - name: Verify npm package selection and the generated app
         run: RUN_CLI_PACKAGE_TESTS=1 CLI_PACKAGE_DIR="$RUNNER_TEMP/cli" pnpm test:cli-package
       - name: Prepare the packaged CLI deployment test

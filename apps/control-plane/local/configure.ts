@@ -8,8 +8,6 @@ await chown("/telemetry-queue", 10001, 10001);
 
 await mkdir("/data/routes", { recursive: true });
 
-await mkdir("/data/agent", { recursive: true });
-
 const configuration = edgeInfrastructure.parse({
   PLATFORM_URL: "https://platform.localhost:25453",
   APP_DOMAIN: "apps.localhost",
@@ -20,6 +18,8 @@ const configuration = edgeInfrastructure.parse({
 const routes = edgeRoutes(configuration);
 
 routes.tls.certificates = [];
+
+routes.http.services["app-sso"].loadBalancer.servers = [{ url: "http://127.0.0.1:8080" }];
 
 routes.http.routers.management.rule = "Host(`localhost`) || Host(`widefleet-local-proxy`)";
 

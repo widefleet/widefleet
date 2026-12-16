@@ -405,5 +405,4 @@ pub struct RuntimePackages {
     pub service_documentation: Option<PublishedServiceDocumentation>,
     #[serde(default, rename = "appSkills", skip_serializing_if = "Option::is_none")]
     pub app_skills: Option<PublishedAppSkills>,
-    pub runtime: RuntimeRelease,
 }

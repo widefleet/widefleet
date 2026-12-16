@@ -28,7 +28,7 @@ case "$*" in
   *"--entrypoint cat "*) cat "$FIXTURE/runtime.json" ;;
   *"--entrypoint node "*) cat "$FIXTURE/control-plane.json" ;;
   *"--entrypoint widefleet "*) echo 'widefleet 0.4.1' ;;
-  *" --version") echo 'platform-agent 0.4.1' ;;
+  *" --version") echo 'platform-runtime 0.4.1' ;;
   "compose "*) ;;
   *) exit 1 ;;
 esac

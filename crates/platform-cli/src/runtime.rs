@@ -19,15 +19,15 @@ pub struct Options {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Show the selected and active runtime versions and the latest update result.
+    /// Show the active runtime versions and deployment status.
     Status,
-    /// Download and activate the runtime from a published Widefleet release.
+    /// Cloudflare only. Download and activate a published runtime package.
     Update {
         version: String,
         #[arg(long)]
         no_wait: bool,
     },
-    /// Activate a previously installed version without downloading it again.
+    /// Cloudflare only. Activate a previously installed runtime package.
     Rollback {
         version: String,
         #[arg(long)]

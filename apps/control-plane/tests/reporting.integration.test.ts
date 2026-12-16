@@ -209,6 +209,16 @@ describe("Installation reporting with synthetic PostHog transport", () => {
       const preview = await reporter.preview(owner);
       expect(preview.properties.runtime_versions).toHaveLength(20);
       expect(preview.properties.runtime_versions_capped).toBe(false);
+
+      const local = createReporting(
+        environment.configuration,
+        environment.database.db,
+        transport,
+        async () => ["2.0.0"],
+      );
+
+      expect((await local.preview(owner)).properties.runtime_versions).toEqual(["2.0.0"]);
+      await local.close();
     } finally {
       await environment.database.db.delete(organizationRuntimes).where(
         inArray(

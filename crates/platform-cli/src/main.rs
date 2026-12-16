@@ -102,7 +102,7 @@ enum Command {
     Groups(groups::Options),
     /// Configure the selected organization (owner or administrator access required).
     Settings(settings::Options),
-    /// Update the application runtime independently of the deployment agent.
+    /// Inspect app runtime versions or manage Cloudflare runtime releases.
     Runtime(runtime::Options),
     /// Query browser/server runtime logs, with source maps and optional follow.
     Logs(logs::Options),

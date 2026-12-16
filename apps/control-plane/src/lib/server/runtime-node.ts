@@ -1,12 +1,11 @@
 import { userConnectionControlPath } from "@platform/contracts";
-import { runtimeManagementRequest } from "./runtime-management-node.ts";
+import { runtimeManagementRequest, runtimeVersions } from "./runtime-management-node.ts";
 import { getRequestEvent } from "$app/server";
 import { sveltekitCookies } from "better-auth/svelte-kit";
 import { initializeRuntime } from "./runtime-initialization.ts";
 import { createReporting } from "./reporting.ts";
 import { createRuntime, type Runtime } from "./runtime-services.ts";
 import { httpAppBuilder } from "./app-builder.ts";
-import { loadBundledRuntime } from "./bundled-runtime.ts";
 import { createStorage } from "./storage.ts";
 import { createProductAnalytics } from "./analytics.ts";
 import { analyticsEnvironmentSchema } from "../analytics-config.ts";
@@ -20,7 +19,8 @@ const startRuntime = async () => {
 
   const storage = createStorage(configuration);
 
-  const reporting = createReporting(configuration, database.db);
+  const versions = () => runtimeVersions(configuration);
+  const reporting = createReporting(configuration, database.db, fetch, versions);
 
   reporting.start();
   process.once("uncaughtException", (error) => {
@@ -56,7 +56,7 @@ const startRuntime = async () => {
         signal,
       ),
     authCookies: sveltekitCookies(getRequestEvent),
-    bundledRuntime: loadBundledRuntime,
+    runtimeVersions: versions,
   };
 
   if (configuration.PLATFORM_APP_BUILDER_URL)

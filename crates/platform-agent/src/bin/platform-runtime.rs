@@ -1,11 +1,17 @@
 use clap::Parser;
-use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjectPath};
+use object_store::{ObjectStore, ObjectStoreExt, PutMode, path::Path as ObjectPath};
 use platform_agent::{runtime, storage::StorageOptions, workerd};
 use platform_core::{Error, Result, model::RuntimeRelease};
 use serde::Deserialize;
-use serde_json::json;
-use std::{os::unix::process::CommandExt, path::PathBuf};
 
+use std::{path::PathBuf, time::Duration};
+use tokio::{
+    process::Child,
+    signal::unix::{SignalKind, signal},
+};
+
+#[path = "platform-runtime/management.rs"]
+mod management;
 #[path = "platform-runtime/migrate.rs"]
 mod migrate;
 
@@ -13,9 +19,12 @@ mod migrate;
 enum Action {
     /// Import a stopped celld installation from the configured object store.
     Migrate,
+    /// Seal stored values again using the running runtime’s active key.
+    Rekey,
 }
 
 #[derive(Parser)]
+#[command(name = "platform-runtime", version)]
 struct Options {
     #[command(subcommand)]
     command: Option<Action>,
@@ -37,8 +46,17 @@ struct Options {
     state: PathBuf,
     #[arg(long, default_value = "0.0.0.0:8080")]
     listen: std::net::SocketAddr,
-    #[arg(long, default_value = "127.0.0.1:8081")]
+    /// Expose apps without the management endpoints or candidate header.
+    #[arg(long, env = "PLATFORM_PUBLIC_LISTEN")]
+    public_listen: Option<std::net::SocketAddr>,
+    #[arg(long, env = "PLATFORM_CLUSTER_ADDR", default_value = "127.0.0.1:8081")]
     cluster_addr: std::net::SocketAddr,
+    /// Private address peers use when the bind address is not directly reachable.
+    #[arg(long, env = "PLATFORM_CLUSTER_ADVERTISE")]
+    cluster_advertise: Option<std::net::SocketAddr>,
+    /// Private control plane service reachable from the runtime.
+    #[arg(long, env = "PLATFORM_CONTROL_PLANE_URL")]
+    control_plane_url: Option<String>,
     #[arg(long, env = "APP_DOMAIN")]
     app_domain: Option<String>,
     #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
@@ -47,7 +65,7 @@ struct Options {
     storage: StorageOptions,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Installation {
     organization_id: String,
@@ -62,36 +80,63 @@ async fn read(store: &dyn ObjectStore, path: String) -> Result<Option<Vec<u8>>> 
     }
 }
 
+// Another node may finish bootstrap after our first read.
+async fn initialize(store: &dyn ObjectStore, key: String, value: Vec<u8>) -> Result<Vec<u8>> {
+    match store
+        .put_opts(
+            &ObjectPath::from(key.as_str()),
+            value.into(),
+            PutMode::Create.into(),
+        )
+        .await
+    {
+        Ok(_) | Err(object_store::Error::AlreadyExists { .. }) => {}
+        Err(error) => return Err(storage_error(error)),
+    }
+    read(store, key)
+        .await?
+        .ok_or_else(|| Error::invalid("Runtime storage disappeared during bootstrap".into()))
+}
+
 fn storage_error(error: object_store::Error) -> Error {
     Error::invalid(format!("Runtime storage operation failed: {error}"))
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut options = Options::parse();
+    let options = Options::parse();
     let installation: Installation =
         serde_json::from_slice(&tokio::fs::read(&options.configuration).await?)?;
     if installation.control_token.len() < 32 {
         return Err(Error::invalid("Invalid runtime control token".into()));
     }
-    // Credentials are already mounted in this container; only the agent needs
-    // a second, Docker-host path when mounting files in other containers.
-    options.storage.credential_host_file = options
-        .storage
-        .azure_token_file
-        .clone()
-        .or(options.storage.google_credentials.clone());
+    if matches!(options.command, Some(Action::Rekey)) {
+        println!(
+            "{}",
+            platform_agent::rekey_storage(
+                &options.state,
+                installation.organization_id,
+                installation.control_token
+            )
+            .await?
+        );
+        return Ok(());
+    }
     let storage = options.storage.resolve()?;
     let store = storage.object_store()?;
     let prefix = format!("organizations/{}", installation.organization_id);
-    let current = format!("{prefix}/{}", workerd::CURRENT);
-    let installed = read(store.as_ref(), current.clone()).await?;
+    let embedded = std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty());
     let migrating = options.command.is_some();
-    if migrating && installed.is_some() {
+    // Existing workerd installations may have a full deployment here. Only its
+    // presence matters for the celld cutover. The image always supplies the code.
+    let migrated = read(store.as_ref(), format!("{prefix}/{}", workerd::CURRENT))
+        .await?
+        .is_some();
+    if migrating && migrated {
         return Err(Error::invalid("A workerd deployment already exists".into()));
     }
     if !migrating
-        && installed.is_none()
+        && !migrated
         && read(store.as_ref(), format!("{prefix}/deploy/current.json"))
             .await?
             .is_some()
@@ -99,101 +144,198 @@ async fn main() -> Result<()> {
         return Err(Error::invalid("Existing celld storage. Stop the old runtime and run platform-runtime migrate before starting workerd".into()));
     }
     let key = format!("{prefix}/control-token");
-    match read(store.as_ref(), key.clone()).await? {
-        Some(value) if value != installation.control_token.as_bytes() => {
-            return Err(Error::invalid(
-                "Runtime control token does not match installed storage".into(),
-            ));
-        }
-        Some(_) => {}
+    let token = match read(store.as_ref(), key.clone()).await? {
+        Some(value) => value,
         None if migrating => return Err(Error::invalid("Missing celld control token".into())),
         None => {
-            store
-                .put(
-                    &ObjectPath::from(key),
-                    installation.control_token.clone().into(),
-                )
-                .await
-                .map_err(storage_error)?;
+            initialize(
+                store.as_ref(),
+                key,
+                installation.control_token.as_bytes().to_vec(),
+            )
+            .await?
         }
+    };
+    if token != installation.control_token.as_bytes() {
+        return Err(Error::invalid(
+            "Runtime control token does not match installed storage".into(),
+        ));
     }
 
-    let deployment: workerd::Deployment = if let Some(bytes) = installed {
-        serde_json::from_slice(&bytes)?
-    } else {
-        let release: RuntimeRelease =
-            serde_json::from_slice(&tokio::fs::read(&options.release).await?)?;
-        if migrating && release.workerd.is_none() {
-            return Err(Error::invalid(
-                "Migration requires the bundled workerd loader".into(),
-            ));
-        }
-        if migrating
-            && read(store.as_ref(), format!("{prefix}/app-secrets-keyring.json"))
-                .await?
-                .is_none()
-        {
-            return Err(Error::invalid("Missing celld app secret keyring".into()));
-        }
-        let secrets_keys =
-            runtime::secrets_keys(store.as_ref(), &installation.organization_id).await?;
-        let config = runtime::configuration(
-            &release,
-            &installation.control_token,
-            &secrets_keys,
-            options.app_domain.as_deref(),
-            options.app_https_port,
-        )?;
-        let loader = runtime::loader(&release)?;
-        if migrating {
-            return migrate::run(
-                &options,
-                &installation,
-                &storage,
-                store.as_ref(),
-                config,
-                loader,
-            )
-            .await;
-        }
-        let deployment =
-            workerd::Deployment::stage(store.as_ref(), &prefix, config, loader.as_bytes().to_vec())
-                .await?;
-        store
-            .put(
-                &ObjectPath::from(current),
-                serde_json::to_vec(&deployment)?.into(),
-            )
-            .await
-            .map_err(storage_error)?;
-        deployment
-    };
-    tokio::fs::create_dir_all(options.state.join("disk")).await?;
-    deployment
-        .install(store.as_ref(), &prefix, &options.state)
-        .await?;
-    let socket = options.state.join("operator.sock");
-    if socket.try_exists()? {
-        tokio::fs::remove_file(socket).await?;
+    let release: RuntimeRelease =
+        serde_json::from_slice(&tokio::fs::read(&options.release).await?)?;
+    if migrating
+        && read(store.as_ref(), format!("{prefix}/app-secrets-keyring.json"))
+            .await?
+            .is_none()
+    {
+        return Err(Error::invalid("Missing celld app secret keyring".into()));
     }
-    let arguments = storage.arguments(&installation.organization_id, false);
-    tokio::fs::write(
-        options.state.join("runtime.json"),
-        serde_json::to_vec(&json!({
-            "organizationId": installation.organization_id, "arguments": arguments,
-            "azureAccount": std::env::var("AZURE_STORAGE_ACCOUNT_NAME").ok(),
-        }))?,
-    )
-    .await?;
-    let error = workerd::server(
+    let secrets_keys = runtime::secrets_keys(store.as_ref(), &installation.organization_id).await?;
+    let config = runtime::configuration(
+        &release,
+        &installation.control_token,
+        &secrets_keys,
+        options.app_domain.as_deref(),
+        options.app_https_port,
+    )?;
+    let loader = runtime::loader(&release)?;
+    if migrating {
+        return migrate::run(&options, &installation, &storage, store.as_ref(), config).await;
+    }
+    tokio::fs::create_dir_all(options.state.join("disk")).await?;
+    tokio::fs::write(options.state.join("loader.js"), loader).await?;
+    workerd::write_config(&options.state, &config).await?;
+    let runtime_version = release.version;
+    drop(release.modules);
+    let version = tokio::process::Command::new(&options.workerd)
+        .arg("--version")
+        .env_remove("PLATFORM_AGENT_TOKEN")
+        .output()
+        .await?;
+    let actual = String::from_utf8_lossy(&version.stdout);
+    if !version.status.success()
+        || actual.lines().next() != Some(format!("workerd {}", workerd::VERSION).as_str())
+    {
+        return Err(Error::invalid(format!(
+            "Installed runtime requires workerd {}, but reported {}",
+            workerd::VERSION,
+            actual.trim()
+        )));
+    }
+    let mut server = workerd::server(
         &options.workerd,
         &options.state,
         &storage,
         &installation.organization_id,
         &installation.control_token,
-    )?
-    .arg(format!("--cluster-addr={}", options.cluster_addr))
-    .arg(format!("--socket-addr=http={}", options.listen))
-    .exec();
-    Err(error.into())
+    )?;
+    if let Some(address) = options.cluster_advertise {
+        server.arg(format!("--cluster-advertise={address}"));
+    }
+    let public = options
+        .public_listen
+        .map(|address| address.to_string())
+        .unwrap_or_else(|| format!("unix:{}", options.state.join("public.sock").display()));
+    server
+        .arg(format!("--socket-addr=public={public}"))
+        .arg(format!("--cluster-addr={}", options.cluster_addr))
+        .arg(format!("--socket-addr=http={}", options.listen))
+        .arg(format!(
+            "--socket-addr=management=unix:{}",
+            options.state.join("management.sock").display()
+        ));
+    let mut server = tokio::process::Command::from(server);
+    server.kill_on_drop(true);
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    for file in ["operator.sock", "management.sock", "public.sock"] {
+        let socket = options.state.join(file);
+        if socket.try_exists()? {
+            tokio::fs::remove_file(socket).await?;
+        }
+    }
+    let mut child = server.spawn()?;
+    let mut address = options.cluster_addr;
+    if address.port() != 0 {
+        if address.ip().is_unspecified() {
+            address.set_ip(if address.is_ipv4() {
+                std::net::Ipv4Addr::LOCALHOST.into()
+            } else {
+                std::net::Ipv6Addr::LOCALHOST.into()
+            });
+        }
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()?;
+        let ready = async {
+            loop {
+                if client
+                    .get(format!("http://{address}/ready"))
+                    .send()
+                    .await
+                    .is_ok_and(|r| r.status().is_success())
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        };
+        tokio::select! {
+            status = child.wait()=>return Err(Error::invalid(format!("workerd failed to start: {}",status?))),
+            _ = tokio::time::sleep(Duration::from_secs(60))=>return Err(Error::invalid("workerd readiness timed out".into())),
+            () = ready => {}
+        }
+    }
+    let control = options
+        .control_plane_url
+        .as_deref()
+        .map(platform_core::http::Api::internal)
+        .transpose()?;
+    let agent = async {
+        if embedded {
+            let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
+                .map_err(|error| Error::invalid(error.to_string()))?;
+            config.runtime_state = options.state.clone();
+            config.state = options.state.join("agent");
+            config.storage = options.storage.clone();
+            platform_agent::agent(
+                config,
+                installation.organization_id.clone(),
+                installation.control_token.clone(),
+                control.clone(),
+            )
+            .await
+        } else {
+            std::future::pending().await
+        }
+    };
+    tokio::pin!(agent);
+    if let Some(api) = &control {
+        tokio::spawn(management::run(
+            api.clone(),
+            installation.clone(),
+            platform_agent::management_client(&options.state)?,
+            runtime_version,
+        ));
+    }
+    tokio::select! {
+        _ = term.recv() => {},
+        _ = interrupt.recv() => {},
+        result = &mut agent => {
+            stop(&mut child).await?;
+            return result;
+        },
+        status = child.wait() => return Err(Error::invalid(format!("workerd exited unexpectedly: {}",status?))),
+    }
+    stop(&mut child).await
+}
+
+async fn stop(child: &mut Child) -> Result<()> {
+    if let Some(pid) = child
+        .id()
+        .and_then(|id| rustix::process::Pid::from_raw(id as i32))
+    {
+        rustix::process::kill_process(pid, rustix::process::Signal::TERM)
+            .map_err(std::io::Error::from)?;
+    }
+    child.wait().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_late_bootstrap_uses_the_winning_nodes_value() -> Result<()> {
+        let store = object_store::memory::InMemory::new();
+        let key = "control-token";
+        let first = initialize(&store, key.into(), b"first".to_vec()).await?;
+        let late = initialize(&store, key.into(), b"other".to_vec()).await?;
+        assert_eq!(first, b"first");
+        assert_eq!(late, first);
+        Ok(())
+    }
 }

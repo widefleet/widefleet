@@ -491,8 +491,7 @@ const provisionApp = async (
             }),
           );
 
-        // A suffixed execution shares one wildcard domain for apps and named previews.
-        hostname = `${previewName}${execution.appHostnameSuffix === null ? "." : "-"}${parent.value.hostname}`;
+        hostname = `${previewName}-${parent.value.hostname}`;
       }
     }
 

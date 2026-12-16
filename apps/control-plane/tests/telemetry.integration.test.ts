@@ -224,7 +224,7 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
           environment.auth,
         ),
         jobs: createJobService(environment.database.db, storage, environment.encryption),
-        releases: createRuntimeReleaseService(environment.database.db, storage),
+        releases: createRuntimeReleaseService(undefined, async () => ["0.8.0"]),
         uploads: createUploadService(environment.database.db, storage, configuration),
         builds: createBuildService(environment.database.db),
         templates: createTemplateInstalls(

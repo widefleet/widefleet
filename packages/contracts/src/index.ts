@@ -713,7 +713,6 @@ export const capabilityPath = appPath.extend({
 });
 
 export const runtimePackages = z.strictObject({
-  runtime: runtimeRelease,
   appSecrets: appSecretPreparation.optional(),
   serviceDocumentation: z
     .strictObject({
