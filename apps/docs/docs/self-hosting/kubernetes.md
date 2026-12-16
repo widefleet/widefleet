@@ -4,9 +4,13 @@ description: Install Widefleet with Helm, deploy your first app and scale app tr
 lastModified: 2026-12-16
 ---
 
-Use Helm to run Widefleet on your Kubernetes cluster. The chart starts two runtime
-pods that serve the same apps and share their data. You can add replicas as
-traffic grows and update the runtime one pod at a time.
+Install Widefleet once on your Kubernetes cluster. Teams can then publish and
+update internal apps with their Widefleet accounts, without Kubernetes access
+or a Helm release for each app.
+
+The chart starts two runtime pods that serve the same apps and share their
+data. You can add replicas as traffic grows and update the runtime one pod
+at a time.
 
 ## Prepare the cluster
 
@@ -93,8 +97,17 @@ printf '\nagentSecret: widefleet-agent\n' >> values.yaml
 helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
 ```
 
-Check **Settings → Agents** for a recent check-in. [Deploy an app](/guides/deployments)
-and open the URL printed by the CLI. The wildcard certificate also covers
+Refresh **Settings → Agents** and check for a recent **Last seen** time.
+
+## Verify the first deployment
+
+Ask a team member to [install the CLI and create the starter app](/getting-started/installation#install-the-cli).
+At **Connect and deploy**, have them sign in with `widefleet login --url https://platform.example.test`
+using your management hostname. They can now run `pnpm check` and `widefleet deploy`
+from the project directory.
+
+Open the printed app URL, sign in and save a note with a photo. Reload the page
+to check that both are there. The same wildcard certificate covers
 [previews](/reference/previews), such as `review-notes.apps.example.test`.
 
 ## Scale and operate
@@ -109,9 +122,12 @@ helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
 kubectl -n widefleet get pods -l app=wf-runtime -o wide
 ```
 
-New pods serve the apps you already deployed. You can scale app traffic
-independently of the control plane. During a control plane restart, the
-runtime keeps serving [published apps](/reference/runtime#activation-and-recovery).
+Check the **READY** and **NODE** columns, then reopen the starter app. Your
+note and photo should still be there without redeploying the app.
+
+`runtimeReplicas` scales app traffic. The control plane and builder each run
+in one pod. During a control plane restart, the runtime keeps serving
+[published apps](/reference/runtime#activation-and-recovery).
 
 ### Update the runtime
 
