@@ -123,6 +123,6 @@ Complete the staging/production certificate check if using ACME. Then verify `ht
 docker compose --env-file release-images.env --env-file /absolute/deployment.env up -d --no-deps runtime
 ```
 
-[Deploy an app](/guides/deployments), open its URL and sign in. To verify storage, save a record or upload a file and read it back.
+Check **Last seen** in **Settings → Agents**. Then [deploy the starter app](/self-hosting/installation#deploy-your-first-app) to verify database and file storage.
 
 When changing TLS mode or ACME settings, restart Traefik and keep its route and ACME volumes. Manage [company sign-in](/guides/company-sign-in) in Widefleet Settings.
