@@ -69,6 +69,7 @@ env:
 
 {{- define "widefleet.controlMounts" -}}
 volumeMounts:
+  - {name: database-ca, mountPath: /etc/widefleet/database, readOnly: true}
   - {name: platform, mountPath: /var/lib/widefleet}
   - {name: config, mountPath: /var/lib/widefleet/runtime, readOnly: true}
   {{- if .Values.bootstrapSecret }}

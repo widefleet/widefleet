@@ -58,6 +58,12 @@ spec:
             items:
               - {key: installation.json, path: installation.json}
               - {key: control-token, path: control-token}
+        - name: database-ca
+          secret:
+            secretName: {{ .Values.credentialsSecret }}
+            optional: true
+            items:
+              - {key: postgres-ca.pem, path: postgres-ca.pem}
         - name: platform
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-control" .Release.Name) .Values.controlPlane.existingClaim }}
