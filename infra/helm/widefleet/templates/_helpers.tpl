@@ -7,16 +7,39 @@ seccompProfile: {type: RuntimeDefault}
 {{- end -}}
 
 {{- define "widefleet.storage" -}}
+{{- $storage := .values.storage -}}
+{{- if not (has $storage.provider (list "s3" "azure" "gcs")) -}}
+{{- fail "Set storage.provider to s3, azure or gcs" -}}
+{{- end -}}
+{{- if and (ne $storage.provider "s3") (not $storage.serviceAccountName) -}}
+{{- fail "Set storage.serviceAccountName for Azure or GCS" -}}
+{{- end -}}
+{{- $bucket := get (dict "s3" "S3_BUCKET" "azure" "AZURE_CONTAINER" "gcs" "GCS_BUCKET") $storage.provider -}}
+- name: FLEET_STORAGE_PROVIDER
+  value: {{ $storage.provider | quote }}
+- name: FLEET_{{ $bucket }}
+  value: {{ required "Set storage.fleets" $storage.fleets | quote }}
+{{- if not .prefix }}
+- name: ARTIFACT_STORAGE_PROVIDER
+  value: {{ $storage.provider | quote }}
+- name: {{ if eq $storage.provider "azure" }}AZURE_STORAGE_CONTAINER{{ else }}{{ $bucket }}{{ end }}
+  value: {{ required "Set storage.artifacts" $storage.artifacts | quote }}
+{{- end }}
+{{- if eq $storage.provider "azure" }}
+- name: AZURE_STORAGE_ACCOUNT_NAME
+  value: {{ required "Set storage.azureAccount" $storage.azureAccount | quote }}
+{{- else if eq $storage.provider "s3" }}
 - name: {{ .prefix }}S3_ENDPOINT
-  value: {{ required "Set storage.endpoint" .values.storage.endpoint | quote }}
+  value: {{ required "Set storage.endpoint" $storage.endpoint | quote }}
 - name: {{ .prefix }}S3_REGION
-  value: {{ .values.storage.region | quote }}
-- name: FLEET_S3_BUCKET
-  value: {{ .values.storage.fleets | quote }}
+  value: {{ $storage.region | quote }}
+{{- if not $storage.serviceAccountName }}
 {{- range $key := list "S3_ACCESS_KEY_ID" "S3_SECRET_ACCESS_KEY" }}
 - name: {{ $.prefix }}{{ $key }}
   valueFrom:
     secretKeyRef: {name: {{ $.values.credentialsSecret }}, key: {{ $key }}}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end -}}
 
@@ -33,8 +56,6 @@ env:
     value: {{ required "Set appDomain" .Values.appDomain | quote }}
   - name: PLATFORM_APP_BUILDER_URL
     value: http://{{ .Release.Name }}-builder:8080
-  - name: S3_BUCKET
-    value: {{ .Values.storage.artifacts | quote }}
   {{- include "widefleet.storage" (dict "values" .Values "prefix" "") | nindent 2 }}
   {{- if .Values.bootstrapSecret }}
   - name: PLATFORM_BOOTSTRAP_FILE

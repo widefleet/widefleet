@@ -8,8 +8,16 @@ metadata:
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
   template:
+    {{- if eq .Values.storage.provider "azure" }}
+    metadata:
+      labels:
+        azure.workload.identity/use: "true"
+    {{- end }}
     spec:
       restartPolicy: Never
+      {{- with .Values.storage.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       automountServiceAccountToken: false
       securityContext:
         {{- include "widefleet.security" . | nindent 8 }}

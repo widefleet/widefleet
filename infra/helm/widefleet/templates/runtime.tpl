@@ -10,8 +10,15 @@ spec:
     matchLabels: {app: {{ .Release.Name }}-runtime}
   template:
     metadata:
-      labels: {app: {{ .Release.Name }}-runtime}
+      labels:
+        app: {{ .Release.Name }}-runtime
+        {{- if eq .Values.storage.provider "azure" }}
+        azure.workload.identity/use: "true"
+        {{- end }}
     spec:
+      {{- with .Values.storage.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
       securityContext:
