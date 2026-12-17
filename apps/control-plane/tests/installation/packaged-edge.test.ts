@@ -31,10 +31,10 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")(
       ]);
 
       const routes = z
-        .object({ http: z.object({ services: z.object({ "app-sso": z.unknown() }) }) })
+        .object({ http: z.object({ services: z.object({ apps: z.unknown() }) }) })
         .parse(JSON.parse(result.stdout));
 
-      expect(routes.http.services["app-sso"]).toBeDefined();
+      expect(routes.http.services.apps).toBeDefined();
     }, 30_000);
   },
 );

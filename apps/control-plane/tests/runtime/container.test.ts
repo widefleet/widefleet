@@ -112,10 +112,13 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
 
       const configuration = z.unknown().parse(JSON.parse(rendered.stdout));
       expect(configuration).toHaveProperty(
-        "routes.http.services.app-sso.loadBalancer.servers.0.url",
-        "http://runtime:8080",
+        "routes.http.services.apps.loadBalancer.servers.0.url",
+        "http://runtime:8082",
       );
-      expect(configuration).toHaveProperty("proxy.providers.file.directory", "/config/routes");
+      expect(configuration).toHaveProperty(
+        "proxy.providers.file.filename",
+        "/config/routes/platform.yaml",
+      );
       expect(configuration).not.toHaveProperty("proxy.certificatesResolvers");
 
       // Only this fixture's randomly named database is reset.
@@ -273,7 +276,6 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
         "--env",
         `PLATFORM_AGENT_TOKEN=${registration.token}`,
-        "--env=PLATFORM_ROUTING_DIRECTORY=/state/routes",
         "--env=PLATFORM_USAGE_REPORTING=false",
         "--env=PLATFORM_CRASH_REPORTING=false",
         "--volume",

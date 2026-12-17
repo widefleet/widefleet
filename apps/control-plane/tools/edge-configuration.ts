@@ -1,8 +1,5 @@
 import { z } from "zod";
 
-export const publicAppRequest =
-  "!PathPrefix(`/.well-known/widefleet/`) && !HeaderRegexp(`X-Widefleet-Candidate`, `.*`)";
-
 const hostname = z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/);
 
 export const edgeInfrastructure = z
@@ -31,7 +28,7 @@ export const traefikConfiguration = (configuration: z.infer<typeof edgeInfrastru
       },
       websecure: { address: ":8443" },
     },
-    providers: { file: { directory: "/config/routes", watch: true } },
+    providers: { file: { filename: "/config/routes/platform.yaml", watch: true } },
   };
 
   if (configuration.TLS_MODE === "provided") return common;
@@ -61,14 +58,14 @@ export const edgeRoutes = (configuration: z.infer<typeof edgeInfrastructure>) =>
     throw new Error("PLATFORM_URL must be an HTTPS origin without a trailing slash");
   }
 
-  if (
-    platform.hostname === configuration.APP_DOMAIN ||
-    platform.hostname.endsWith(`.${configuration.APP_DOMAIN}`)
-  ) {
-    throw new Error("The management hostname must be outside APP_DOMAIN to isolate login cookies");
-  }
+  const domain = configuration.APP_DOMAIN;
 
-  const domainPattern = configuration.APP_DOMAIN.replaceAll(".", "\\.");
+  if (platform.hostname === `auth.${domain}` || platform.hostname === `mcp.${domain}`)
+    throw new Error("PLATFORM_URL must not use the sign-in or MCP hostname");
+
+  const wildcard = `*.${domain}`;
+  const covered = platform.hostname.split(".").slice(1).join(".") === domain;
+  const domainPattern = domain.replaceAll(".", "\\.");
 
   return {
     tls: {
@@ -84,34 +81,29 @@ export const edgeRoutes = (configuration: z.infer<typeof edgeInfrastructure>) =>
           rule: `Host(\`${platform.hostname}\`)`,
           entryPoints: ["websecure"],
           service: "management",
-          // Request one certificate for management and the entire app namespace.
-          // Nested preview routers request an additional wildcard for their parent app.
+          priority: 2,
           tls:
             configuration.TLS_MODE === "cloudflare"
               ? {
                   certResolver: "letsencrypt",
-                  domains: [{ main: platform.hostname, sans: [`*.${configuration.APP_DOMAIN}`] }],
+                  domains: [
+                    covered ? { main: wildcard } : { main: platform.hostname, sans: [wildcard] },
+                  ],
                 }
               : {},
         },
-        "app-sso": {
-          rule: `(Host(\`auth.${configuration.APP_DOMAIN}\`) || (HostRegexp(\`^[a-z0-9-]+\\.([a-z0-9-]+\\.)?${domainPattern}$\`) && PathPrefix(\`/oauth2/\`))) && ${publicAppRequest}`,
-          priority: 10000,
+        apps: {
+          // Existing previews can have a second label below APP_DOMAIN.
+          rule: `HostRegexp(\`^[a-z0-9-]+\\.([a-z0-9-]+\\.)?${domainPattern}$\`)`,
+          priority: 1,
           entryPoints: ["websecure"],
-          service: "app-sso",
-          tls: {},
-        },
-        mcp: {
-          rule: `Host(\`mcp.${configuration.APP_DOMAIN}\`) && ${publicAppRequest}`,
-          priority: 10000,
-          entryPoints: ["websecure"],
-          service: "app-sso",
+          service: "apps",
           tls: {},
         },
       },
       services: {
         management: { loadBalancer: { servers: [{ url: "http://control-plane:3000" }] } },
-        "app-sso": { loadBalancer: { servers: [{ url: "http://runtime:8080" }] } },
+        apps: { loadBalancer: { servers: [{ url: "http://runtime:8082" }] } },
       },
     },
   };

@@ -58,7 +58,7 @@ services:
     command:
       - --entrypoints.management.address=:25450
       - --entrypoints.websecure.address=:25453
-      - --providers.file.directory=/routes
+      - --providers.file.filename=/routes/platform.yaml
       - --providers.file.watch=true
     ports:
       - 127.0.0.1:25450:25450
@@ -108,6 +108,7 @@ services:
     image: app-platform-runtime:0.1.0
     depends_on: [storage]
     network_mode: service:proxy
+    command: ["--listen=127.0.0.1:8080"]
     # The local tools create private configuration as container root.
     user: "0:0"
     environment:
@@ -115,8 +116,7 @@ services:
       PLATFORM_URL: http://localhost:25450
       PLATFORM_USAGE_REPORTING: "false"
       PLATFORM_CRASH_REPORTING: "false"
-      PLATFORM_ROUTING_DIRECTORY: /routes
-      PLATFORM_RUNTIME_CONTAINER: 127.0.0.1
+      PLATFORM_PUBLIC_LISTEN: 127.0.0.1:8082
       PLATFORM_RUNTIME_PLATFORM_URL: http://widefleet-local-proxy:25450
       APP_DOMAIN: apps.localhost
       APP_HTTPS_PORT: "25453"
@@ -127,7 +127,6 @@ services:
     volumes:
       - ${WIDEFLEET_LOCAL_DATA}/platform/auth:/runtime-config:ro
       - runtime:/state
-      - ${WIDEFLEET_LOCAL_DATA}/routes:/routes
     healthcheck:
       test: [CMD, curl, --fail, --silent, http://127.0.0.1:8081/ready]
       interval: 1s

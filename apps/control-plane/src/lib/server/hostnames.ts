@@ -3,6 +3,7 @@ import { z } from "zod";
 import { apps } from "./schema.ts";
 import { InvalidOperation } from "./errors.ts";
 import type { Configuration } from "./config.ts";
+import type { DatabaseExecutor } from "./database.ts";
 import type { Transaction } from "./transactions.ts";
 
 export const requireAvailableHostname = async (
@@ -33,7 +34,11 @@ export const requireAvailableHostname = async (
     sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["hostname", hostname])}, 0))`,
   );
 
-  const [app] = await transaction
+  await requireUnusedHostname(transaction, hostname);
+};
+
+export const requireUnusedHostname = async (database: DatabaseExecutor, hostname: string) => {
+  const [app] = await database
     .select({ id: apps.id })
     .from(apps)
     .where(and(eq(apps.hostname, hostname), isNull(apps.removedAt)))

@@ -188,9 +188,10 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         expect(Boolean(control.depends_on["postgres"])).toBe(database === "local");
         expect(Boolean(services["storage"])).toBe(storage === "rustfs");
         expect(Boolean(services["initialize"]?.depends_on["storage"])).toBe(storage === "rustfs");
-        expect(runtime.environment["PLATFORM_RUNTIME_CONTAINER"]).toBe("app-platform-runtime");
+        expect(runtime.environment["PLATFORM_PUBLIC_LISTEN"]).toBe("0.0.0.0:8082");
+        expect(runtime.volumes.some((mount) => mount.target === "/config")).toBe(false);
         expect(configuration.TLS_MODE).toBe(tls);
-        expect(runtime.environment["TLS_MODE"] ?? "provided").toBe(tls);
+        expect(runtime.environment).not.toHaveProperty("TLS_MODE");
         expect(runtime.environment["APP_DOMAIN"]).toBe(configuration.APP_DOMAIN);
         expect(services["proxy"]?.volumes.some((mount) => mount.target === "/acme")).toBe(
           tls === "cloudflare",

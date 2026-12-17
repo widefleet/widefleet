@@ -11,6 +11,7 @@ import { initializeBootstrap } from "./bootstrap.ts";
 import { createAuthentication, registerCli } from "./auth.ts";
 import { readConfiguration, type Configuration } from "./config.ts";
 import { createDatabase } from "./database.ts";
+import { requireUnusedHostname } from "./hostnames.ts";
 import { initializeEdge } from "./edge.ts";
 import {
   installationKeys,
@@ -41,11 +42,16 @@ export const prepareInstallation = async (
 ) => {
   const keys = await installationKeys(input);
   const configuration = { ...input, BETTER_AUTH_SECRET: keys.authentication };
-  await initializeEdge(configuration);
   const database = createDatabase(configuration);
 
   try {
     await migrate(database.db, { migrationsFolder });
+    const hostname = new URL(configuration.PLATFORM_URL).hostname;
+
+    if (hostname.endsWith(`.${configuration.APP_DOMAIN}`))
+      await requireUnusedHostname(database.db, hostname);
+
+    await initializeEdge(configuration);
     await initializeOrganization(database.db);
 
     const execution = await database.db.transaction(async (transaction) => {

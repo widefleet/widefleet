@@ -8,7 +8,7 @@ import { createCertificates } from "../installation/certificates.ts";
 import {
   edgeInfrastructure,
   edgeRoutes,
-  publicAppRequest,
+  traefikConfiguration,
 } from "../../tools/edge-configuration.ts";
 
 describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")(
@@ -32,40 +32,35 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")(
           "--eval",
           'import {createServer} from "node:http"; createServer((request,response)=>{response.setHeader("set-cookie","management-cookie=preserved");response.end(JSON.stringify({headers:request.headers}));}).listen(4183,"0.0.0.0");',
         );
-        const certificates = await createCertificates(fixture.directory);
 
-        const routes = edgeRoutes(
-          edgeInfrastructure.parse({
-            PLATFORM_URL: "https://platform.example.test",
-            APP_DOMAIN: "apps.example.test",
-          }),
-        );
+        const certificates = await createCertificates(fixture.directory, [
+          "*.notes.apps.example.test",
+        ]);
 
-        routes.http.services["app-sso"].loadBalancer.servers = [
-          { url: `http://${fixture.name}:8080` },
-        ];
+        const configuration = edgeInfrastructure.parse({
+          PLATFORM_URL: "https://portal.apps.example.test",
+          APP_DOMAIN: "apps.example.test",
+        });
+
+        const routes = edgeRoutes(configuration);
+        routes.http.services.apps.loadBalancer.servers = [{ url: `http://${fixture.name}:8082` }];
         routes.http.services.management.loadBalancer.servers = [
           { url: `http://${fixture.name}:4183` },
         ];
 
-        const combined = {
-          ...routes,
-          http: {
-            ...routes.http,
-            routers: {
-              ...routes.http.routers,
-              app: {
-                rule: `Host(\`notes.apps.example.test\`) && ${publicAppRequest}`,
-                entryPoints: ["websecure"],
-                service: "app-sso",
-                tls: {},
+        await mkdir(join(fixture.directory, "routes"));
+        await writeFile(join(fixture.directory, "routes/platform.yaml"), JSON.stringify(routes));
+        // An upgrade can leave old per-app routers in the persistent volume.
+        await writeFile(
+          join(fixture.directory, "routes/platform-app-old.yaml"),
+          JSON.stringify({
+            http: {
+              routers: {
+                old: { rule: "Host(`notes.apps.example.test`)", service: "noop@internal", tls: {} },
               },
             },
-          },
-        };
-
-        await mkdir(join(fixture.directory, "routes"));
-        await writeFile(join(fixture.directory, "routes/platform.yaml"), JSON.stringify(combined));
+          }),
+        );
         await docker(
           "run",
           "-d",
@@ -75,14 +70,14 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")(
           "--publish",
           "127.0.0.1::8443",
           "--volume",
-          `${fixture.directory}/routes:/routes:ro`,
+          `${fixture.directory}/routes:/config/routes:ro`,
           "--volume",
           `${certificates.certificate}:/tls/fullchain.pem:ro`,
           "--volume",
           `${certificates.key}:/tls/privkey.pem:ro`,
           "traefik:v3.7.13@sha256:24841fe2de7304c149343d877d2923b4c8800a38ba015dea9174c23b20e344a0",
           "--entrypoints.websecure.address=:8443",
-          "--providers.file.directory=/routes",
+          `--providers.file.filename=${traefikConfiguration(configuration).providers.file.filename}`,
           "--providers.file.watch=true",
         );
 
@@ -128,6 +123,11 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")(
           async () => expect((await request("notes.apps.example.test")).status).toBe(401),
           { timeout: 10_000 },
         );
+
+        expect((await request("missing.apps.example.test")).status).toBe(404);
+        expect((await request("portal.apps.example.test", {}, "/oauth2/test")).status).toBe(200);
+        await fixture.route([], 1, "review.notes.apps.example.test");
+        expect((await request("review.notes.apps.example.test")).status).toBe(401);
 
         const discovery = await request(
           "mcp.apps.example.test",
@@ -206,7 +206,7 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")(
           ).status,
         ).toBe(403);
 
-        const management = await request("platform.example.test", {
+        const management = await request("portal.apps.example.test", {
           cookie: "management=preserved",
         });
 
