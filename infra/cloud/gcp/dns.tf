@@ -9,10 +9,8 @@ data "google_dns_managed_zone" "zone" {
 }
 
 locals {
-  host    = "${var.name}.${trimsuffix(data.google_dns_managed_zone.zone.dns_name, ".")}"
-  apps    = "apps.${local.host}"
-  domains = { control = local.host, runtime = local.apps }
-  hosts   = { control = local.host, runtime = "*.${local.apps}" }
+  host  = "apps.${trimsuffix(data.google_dns_managed_zone.zone.dns_name, ".")}"
+  hosts = { control = local.host, runtime = "*.${local.host}" }
 }
 
 resource "google_compute_global_address" "gateway" {
@@ -30,18 +28,16 @@ resource "google_dns_record_set" "gateway" {
 }
 
 resource "google_certificate_manager_dns_authorization" "host" {
-  for_each = local.domains
-  name     = "${var.name}-${each.key}"
-  domain   = each.value
+  name   = var.name
+  domain = local.host
 }
 
 resource "google_dns_record_set" "proof" {
-  for_each     = google_certificate_manager_dns_authorization.host
   managed_zone = data.google_dns_managed_zone.zone.name
-  name         = each.value.dns_resource_record[0].name
-  type         = each.value.dns_resource_record[0].type
+  name         = google_certificate_manager_dns_authorization.host.dns_resource_record[0].name
+  type         = google_certificate_manager_dns_authorization.host.dns_resource_record[0].type
   ttl          = 300
-  rrdatas      = [each.value.dns_resource_record[0].data]
+  rrdatas      = [google_certificate_manager_dns_authorization.host.dns_resource_record[0].data]
 }
 
 resource "google_certificate_manager_certificate" "https" {
@@ -49,7 +45,7 @@ resource "google_certificate_manager_certificate" "https" {
   name       = var.name
   managed {
     domains            = values(local.hosts)
-    dns_authorizations = [for auth in google_certificate_manager_dns_authorization.host : auth.id]
+    dns_authorizations = [google_certificate_manager_dns_authorization.host.id]
   }
 }
 

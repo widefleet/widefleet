@@ -72,7 +72,7 @@ resource "helm_release" "wf" {
       runtime      = "docker.io/widefleet/runtime:${local.version}"
     }
     platformHost    = local.host
-    appDomain       = local.apps
+    appDomain       = local.host
     agentSecret     = "widefleet-agent"
     bootstrapSecret = "widefleet-bootstrap"
     ingress         = { enabled = false }
