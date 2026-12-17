@@ -1,6 +1,9 @@
 use clap::{Args, ValueEnum};
 use object_store::{
-    ObjectStore, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder, gcp::GoogleCloudStorageBuilder,
+    ObjectStore,
+    aws::{AmazonS3Builder, AmazonS3ConfigKey},
+    azure::MicrosoftAzureBuilder,
+    gcp::GoogleCloudStorageBuilder,
 };
 use platform_core::{Error, Result};
 use std::{
@@ -31,6 +34,10 @@ pub struct StorageOptions {
     pub fleet_access_key: Option<String>,
     #[arg(long, env = "FLEET_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
     pub fleet_secret_key: Option<String>,
+    #[arg(long, env = "AWS_CONTAINER_CREDENTIALS_FULL_URI")]
+    pub aws_credentials_uri: Option<String>,
+    #[arg(long, env = "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE")]
+    pub aws_token_file: Option<PathBuf>,
     #[arg(long, env = "FLEET_AZURE_CONTAINER")]
     pub azure_container: Option<String>,
     #[arg(long, env = "AZURE_STORAGE_ACCOUNT_NAME")]
@@ -50,6 +57,18 @@ pub struct StorageOptions {
 }
 
 #[derive(Clone)]
+pub enum S3Identity {
+    Keys {
+        access_key: String,
+        secret_key: String,
+    },
+    Pod {
+        uri: String,
+        token: PathBuf,
+    },
+}
+
+#[derive(Clone)]
 pub enum AzureIdentity {
     Key(String),
     Managed(Option<String>),
@@ -64,11 +83,9 @@ pub enum AzureIdentity {
 pub enum FleetStorage {
     S3 {
         endpoint: String,
-
         bucket: String,
         region: String,
-        access_key: String,
-        secret_key: String,
+        identity: S3Identity,
     },
     Azure {
         account: String,
@@ -151,6 +168,24 @@ impl StorageOptions {
         match self.storage_provider {
             Provider::S3 => {
                 let endpoint = required(&self.fleet_endpoint, "FLEET_S3_ENDPOINT")?;
+                let identity = if self.fleet_access_key.is_some() || self.fleet_secret_key.is_some()
+                {
+                    S3Identity::Keys {
+                        access_key: required(&self.fleet_access_key, "FLEET_S3_ACCESS_KEY_ID")?,
+                        secret_key: required(&self.fleet_secret_key, "FLEET_S3_SECRET_ACCESS_KEY")?,
+                    }
+                } else {
+                    let token = self.aws_token_file.as_ref().ok_or_else(|| {
+                        invalid("Configure S3 keys or EKS Pod Identity for fleet storage")
+                    })?;
+                    S3Identity::Pod {
+                        uri: required(
+                            &self.aws_credentials_uri,
+                            "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+                        )?,
+                        token: credential_file(token)?,
+                    }
+                };
                 Ok(FleetStorage::S3 {
                     endpoint,
                     bucket: name(&self.fleet_bucket, "FLEET_S3_BUCKET")?,
@@ -158,8 +193,7 @@ impl StorageOptions {
                         .fleet_region
                         .clone()
                         .unwrap_or_else(|| "us-east-1".into()),
-                    access_key: required(&self.fleet_access_key, "FLEET_S3_ACCESS_KEY_ID")?,
-                    secret_key: required(&self.fleet_secret_key, "FLEET_S3_SECRET_ACCESS_KEY")?,
+                    identity,
                 })
             }
             Provider::Azure => {
@@ -241,14 +275,19 @@ impl FleetStorage {
     pub fn environment(&self) -> Vec<(String, String)> {
         let path = |file: &Path| file.to_string_lossy().into_owned();
         match self {
-            Self::S3 {
-                access_key,
-                secret_key,
-                ..
-            } => vec![
-                ("AWS_ACCESS_KEY_ID".into(), access_key.clone()),
-                ("AWS_SECRET_ACCESS_KEY".into(), secret_key.clone()),
-            ],
+            Self::S3 { identity, .. } => match identity {
+                S3Identity::Keys {
+                    access_key,
+                    secret_key,
+                } => vec![
+                    ("AWS_ACCESS_KEY_ID".into(), access_key.clone()),
+                    ("AWS_SECRET_ACCESS_KEY".into(), secret_key.clone()),
+                ],
+                S3Identity::Pod { uri, token } => vec![
+                    ("AWS_CONTAINER_CREDENTIALS_FULL_URI".into(), uri.clone()),
+                    ("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE".into(), path(token)),
+                ],
+            },
             Self::Azure {
                 account, identity, ..
             } => {
@@ -286,20 +325,29 @@ impl FleetStorage {
                 endpoint,
                 bucket,
                 region,
-                access_key,
-                secret_key,
-                ..
-            } => Arc::new(
-                AmazonS3Builder::new()
+                identity,
+            } => {
+                let builder = AmazonS3Builder::new()
                     .with_bucket_name(bucket)
                     .with_endpoint(endpoint)
                     .with_region(region)
-                    .with_access_key_id(access_key)
-                    .with_secret_access_key(secret_key)
-                    .with_allow_http(endpoint.starts_with("http://"))
-                    .build()
-                    .map_err(storage_error)?,
-            ),
+                    .with_allow_http(endpoint.starts_with("http://"));
+                let builder = match identity {
+                    S3Identity::Keys {
+                        access_key,
+                        secret_key,
+                    } => builder
+                        .with_access_key_id(access_key)
+                        .with_secret_access_key(secret_key),
+                    S3Identity::Pod { uri, token } => builder
+                        .with_config(AmazonS3ConfigKey::ContainerCredentialsFullUri, uri)
+                        .with_config(
+                            AmazonS3ConfigKey::ContainerAuthorizationTokenFile,
+                            token.to_string_lossy(),
+                        ),
+                };
+                Arc::new(builder.build().map_err(storage_error)?)
+            }
             Self::Azure {
                 account,
                 container,
