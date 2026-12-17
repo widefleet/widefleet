@@ -1,10 +1,4 @@
 param location string = resourceGroup().location
-@description('Public Azure DNS zone in this resource group.')
-param dnsZone string
-@description('Existing vault in this resource group with Azure RBAC enabled.')
-param vaultName string
-@description('Certificate covering widefleet.<zone> and *.apps.widefleet.<zone>.')
-param certificateName string
 param ownerEmail string
 @secure()
 @minLength(16)
@@ -12,7 +6,6 @@ param databasePassword string
 
 var version = loadJsonContent('../../../package.json', '$.version')
 var prefix = 'wf${uniqueString(resourceGroup().id)}'
-var host = 'widefleet.${dnsZone}'
 var nodeSubnet = resourceId('Microsoft.Network/virtualNetworks/subnets', prefix, 'nodes')
 
 resource network 'Microsoft.Network/virtualNetworks@2024-05-01' = {
@@ -118,7 +111,7 @@ resource networkRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource aks 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
+resource aks 'Microsoft.ContainerService/managedClusters@2026-06-02-preview' = {
   name: prefix
   location: location
   identity: {
@@ -150,15 +143,10 @@ resource aks 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
     }
     oidcIssuerProfile: { enabled: true }
     securityProfile: { workloadIdentity: { enabled: true } }
-    addonProfiles: {
-      azureKeyvaultSecretsProvider: {
-        enabled: true
-        config: { enableSecretRotation: 'true' }
-      }
-    }
     ingressProfile: {
       gatewayAPI: { installation: 'Standard' }
       webAppRouting: {
+        defaultDomain: { enabled: true }
         enabled: true
         nginx: { defaultIngressControllerType: 'None' }
         gatewayAPIImplementations: { appRoutingIstio: { mode: 'Enabled' } }
@@ -168,52 +156,29 @@ resource aks 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
   dependsOn: [networkRole]
 }
 
-var accounts = ['widefleet-storage', 'widefleet-tls']
-resource identities 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = [
-  for account in accounts: {
-    name: '${prefix}-${account}'
-    location: location
+resource storageIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${prefix}-widefleet-storage'
+  location: location
+}
+resource credentials 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = {
+  parent: storageIdentity
+  name: 'widefleet'
+  properties: {
+    audiences: ['api://AzureADTokenExchange']
+    issuer: aks.properties.oidcIssuerProfile.issuerURL
+    subject: 'system:serviceaccount:widefleet:widefleet-storage'
   }
-]
-resource credentials 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = [
-  for (account, i) in accounts: {
-    parent: identities[i]
-    name: 'widefleet'
-    properties: {
-      audiences: ['api://AzureADTokenExchange']
-      issuer: aks.properties.oidcIssuerProfile.issuerURL
-      subject: 'system:serviceaccount:widefleet:${account}'
-    }
-  }
-]
+}
 
 resource blobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: storage::blobs::container
-  name: guid(storage.id, identities[0].id)
+  name: guid(storage.id, storageIdentity.id)
   properties: {
     principalType: 'ServicePrincipal'
-    principalId: identities[0].properties.principalId
+    principalId: storageIdentity.properties.principalId
     roleDefinitionId: subscriptionResourceId(
       'Microsoft.Authorization/roleDefinitions',
       'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
-    )
-  }
-}
-
-resource vault 'Microsoft.KeyVault/vaults@2023-07-01' existing = { name: vaultName }
-resource certificate 'Microsoft.KeyVault/vaults/secrets@2023-07-01' existing = {
-  parent: vault
-  name: certificateName
-}
-resource certificateRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  scope: certificate
-  name: guid(certificate.id, identities[1].id)
-  properties: {
-    principalType: 'ServicePrincipal'
-    principalId: identities[1].properties.principalId
-    roleDefinitionId: subscriptionResourceId(
-      'Microsoft.Authorization/roleDefinitions',
-      '4633458b-17de-408a-b874-0445c86b69e6'
     )
   }
 }
@@ -253,13 +218,10 @@ resource install 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
       { name: 'GROUP', value: resourceGroup().name }
       { name: 'CLUSTER', value: aks.name }
       { name: 'VERSION', value: version }
-      { name: 'PLATFORM_HOST', value: host }
       { name: 'OWNER_EMAIL', value: ownerEmail }
-      { name: 'STORAGE_CLIENT_ID', value: identities[0].properties.clientId }
+      { name: 'STORAGE_CLIENT_ID', value: storageIdentity.properties.clientId }
       { name: 'AZURE_ACCOUNT', value: storage.name }
       { name: 'STORAGE_NAME', value: storage::blobs::container.name }
-      { name: 'TLS_CLIENT_ID', value: identities[1].properties.clientId }
-      { name: 'CERT_URI', value: '${vault.properties.vaultUri}certificates/${certificateName}' }
       {
         name: 'DATABASE_URL'
         secureValue: 'postgres://widefleet:${uriComponent(databasePassword)}@${postgres.properties.fullyQualifiedDomainName}:5432/${database.name}?sslmode=verify-full'
@@ -267,19 +229,7 @@ resource install 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
     ]
     scriptContent: loadTextContent('launch.sh')
   }
-  dependsOn: [credentials, blobRole, certificateRole, installerRole]
+  dependsOn: [credentials, blobRole, installerRole]
 }
 
-resource zone 'Microsoft.Network/dnsZones@2018-05-01' existing = { name: dnsZone }
-resource records 'Microsoft.Network/dnsZones/A@2018-05-01' = [
-  for record in ['widefleet', '*.apps.widefleet']: {
-    name: record
-    parent: zone
-    properties: {
-      TTL: 300
-      ARecords: [{ ipv4Address: install.properties.outputs.ip }]
-    }
-  }
-]
-
-output platformUrl string = 'https://${host}'
+output platformUrl string = install.properties.outputs.platformUrl
