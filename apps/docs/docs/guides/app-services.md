@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-04
+lastModified: 2026-12-10
 ---
 
 An app can expose exported Worker entrypoints to other apps in its organization.
@@ -115,6 +115,58 @@ widefleet services describe inventory-api --entrypoint Reader --method status
 
 The command accepts an app slug or UUID and reads the active deployment. Redeploy
 after editing comments; rolling back the app also restores its API documentation.
+
+## Publish skills for agents
+
+Method documentation explains each method on its own. A skill explains a task that
+uses several methods together, such as which method to call first and which fields
+to trust. When agents search for a task, search returns the matching skills next to the
+methods, so agents can read them before they call the app. An app can also hold only
+skills, such as the steps of a task across other apps; its access settings decide who
+reads them.
+
+Put the skills in the app's static assets under `.well-known/agent-skills/`, with one
+folder per skill. In a SvelteKit app this is `static/.well-known/agent-skills/`; in a
+TanStack Start app or a template, `public/.well-known/agent-skills/`:
+
+```text
+static/.well-known/agent-skills/
+  find-stock/
+    SKILL.md
+    references/
+      warehouses.md
+```
+
+An app needs a static assets directory to hold skills.
+
+`SKILL.md` starts with the skill's name, which matches its folder, and a description
+that says when to use it. Agents find the skill by the words of this description:
+
+```md
+---
+name: find-stock
+description: Find which warehouse has an item in stock and how many are reserved.
+---
+
+1. Call `Reader.findItems` with the item name or SKU.
+2. Pick the item whose `sku` matches exactly; names repeat across suppliers.
+3. Read `available`, not `onHand`: reserved units are already promised to orders.
+
+Warehouses use the codes in [references/warehouses.md](references/warehouses.md).
+```
+
+Other text files in the folder are references that the skill links to. An app
+publishes up to 16 skills with up to 32 files each. A file holds up to 256 KiB, and all
+skills of an app together up to 1 MiB.
+
+`widefleet deploy` publishes the skills with the app and reports a skill that does not
+follow this format. After deploying,
+the app's **API** tab lists the skills for its owner, collaborators and administrators,
+and `widefleet services describe inventory-api` returns them with their files. Rolling
+back the app restores the skills of that version.
+
+Agents of people who may use the app find its skills through
+[MCP](/guides/mcp#use-app-services).
 
 ## Connect a caller
 
