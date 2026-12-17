@@ -1,7 +1,7 @@
 ---
-title: External services and HTTPS
-description: "Connect a self-hosted Widefleet installation to external PostgreSQL and object storage such as S3, and set up automatic HTTPS with Cloudflare DNS."
-lastModified: 2026-12-16
+title: Docker Compose options
+description: Use managed PostgreSQL and object storage, set up automatic HTTPS with Cloudflare DNS or create the owner account automatically with Docker Compose.
+lastModified: 2026-12-17
 ---
 
 Keep the services you already operate and let Compose run the rest. For example,
@@ -32,9 +32,9 @@ each file with its `infra/` path, separated by `:`. Choose one storage provider.
 | File                              | Purpose                                                                          |
 | --------------------------------- | -------------------------------------------------------------------------------- |
 | `compose.base.yaml`               | Management, shared runtime with app sign-in, Traefik, builder and initialization |
-| `compose.postgres.yaml`           | Add local PostgreSQL; omit for an external `DATABASE_URL`                        |
+| `compose.postgres.yaml`           | Run PostgreSQL locally                                                           |
 | `compose.s3.yaml`                 | S3 settings for external storage or local RustFS                                 |
-| `compose.rustfs.yaml`             | Add local RustFS; combine with `compose.s3.yaml`                                 |
+| `compose.rustfs.yaml`             | Run RustFS locally alongside `compose.s3.yaml`                                   |
 | `compose.azure.yaml`              | Connect to Azure Blob Storage                                                    |
 | `compose.gcs.yaml`                | Connect to Google Cloud Storage                                                  |
 | `compose.storage-credential.yaml` | Read-only credential-file mounts for Azure workload identity or GCS              |
@@ -46,7 +46,7 @@ For app logs, follow the [logging setup](/self-hosting/runtime-logs#installation
 
 ## External PostgreSQL
 
-Create a database and use its owner for setup and normal operation. Widefleet creates the tables and indexes on startup. PostgreSQL 18 is the tested baseline.
+Create a PostgreSQL 18 database and use its owner for setup and normal operation. Widefleet creates the tables and indexes on startup.
 
 Use a hostname that matches your server certificate and URL-encode special characters in the credentials.
 
@@ -80,7 +80,7 @@ For separate buckets, set `S3_BUCKET` for deployment files and `FLEET_S3_BUCKET`
 for runtime data. Grant the credentials access to both. Set `FLEET_RUNTIME_S3_ENDPOINT`
 if the runtime reaches the same storage through a different URL.
 
-For **Azure Blob Storage**, set the account and container names.
+For **Azure Blob Storage**, create the containers first, then set the account and container names.
 
 ```dotenv
 AZURE_STORAGE_ACCOUNT_NAME=examplestorage
@@ -90,19 +90,23 @@ FLEET_AZURE_CONTAINER=widefleet-fleets
 
 Use Azure workload identity with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`, or supply an account key in `AZURE_STORAGE_ACCESS_KEY`.
 
-For **Google Cloud Storage**, set `GCS_BUCKET` and `FLEET_GCS_BUCKET`. Grant your attached or file-based service account access to objects and bucket metadata.
-
-For provider settings and key rotation, see [storage backends](/self-hosting/storage).
+For **Google Cloud Storage**, create the buckets and set `GCS_BUCKET` and `FLEET_GCS_BUCKET`. Grant your attached or file-based service account access to objects and bucket metadata.
 
 For file credentials, add `infra/compose.storage-credential.yaml`. Set `FLEET_CREDENTIAL_HOST_FILE` to the absolute path on the host. Make it readable by the control plane and runtime. Use `/run/widefleet/storage-credential` as the value of `AZURE_FEDERATED_TOKEN_FILE` or `GOOGLE_APPLICATION_CREDENTIALS` inside the containers.
 
+See [storage backends](/self-hosting/storage) for provider-specific settings.
+
 ## Automatic HTTPS with Cloudflare
 
-Point `platform.example.com` and `*.apps.example.com` at the host's public IP. Set `PLATFORM_URL=https://platform.example.com` and `APP_DOMAIN=apps.example.com`. The wildcard covers apps, previews and app sign-in.
+### Before you start Compose
 
 Choose **DNS only** in Cloudflare to serve HTTPS directly through Traefik. If you also use the Cloudflare proxy, [check certificate coverage](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/) for names such as `notes.apps.example.com`.
 
-Create a Cloudflare API token with **Zone / Zone / Read** and **Zone / DNS / Edit**, scoped only to the zone(s) containing management and app hostnames. Store the token alone in a private host file, readable by Traefik's container user; keep the token out of Compose command arguments. The ACME configuration mounts it only into Traefik through `CF_DNS_API_TOKEN_FILE`. See the [Cloudflare DNS provider](https://go-acme.github.io/lego/dns/cloudflare/).
+Create a [Cloudflare API token](https://go-acme.github.io/lego/dns/cloudflare/)
+with **Zone / Zone / Read** and **Zone / DNS / Edit** for the zones containing
+the management and app hostnames. Store only the token in a private file
+readable by Traefik's container user. Add `infra/compose.acme-cloudflare.yaml`
+to your selection and set these values in `$WF_ENV`.
 
 ```dotenv
 CLOUDFLARE_DNS_TOKEN_FILE=/absolute/secrets/cloudflare-dns-token
@@ -110,8 +114,19 @@ ACME_EMAIL=operator@example.com
 ACME_ENVIRONMENT=staging
 ```
 
-Add `infra/compose.acme-cloudflare.yaml` and [start the services](#start-and-verify). Traefik creates temporary DNS records for certificate validation. Check the proxy logs for successful issuance with the staging authority. Then set `ACME_ENVIRONMENT=production` in `$WF_ENV` and run the following commands
-before signing in.
+[Start the services](/self-hosting/installation#pull-the-release-images)
+with staging enabled before requesting a production certificate.
+
+### Activate the certificate
+
+Check the proxy logs for the staging certificate.
+
+```sh
+docker compose --env-file release-images.env --env-file "$WF_ENV" logs --since=15m proxy
+```
+
+Resolve any DNS validation errors first. Once staging succeeds, set
+`ACME_ENVIRONMENT=production` in `$WF_ENV` and recreate the proxy.
 
 ```sh
 docker compose --env-file release-images.env --env-file "$WF_ENV" up -d control-plane
@@ -120,7 +135,48 @@ docker compose --env-file release-images.env --env-file "$WF_ENV" up -d --force-
 
 Traefik renews the certificates automatically. Include the `acme` volume in your encrypted backups. It holds the private keys and certificates for both environments.
 
-To use your own certificates, omit the ACME file. Put `fullchain.pem` and `privkey.pem` under `PLATFORM_DATA_DIRECTORY/tls`. Cover the management hostname, app wildcard and any existing preview addresses. Recreate the proxy when you replace these files.
+Open your management URL and check that the browser trusts the certificate.
+Continue with [owner sign-in](/self-hosting/installation#create-the-owner-account).
+
+## Automated first setup
+
+To create the owner without the setup form, save a private JSON file
+readable by the control-plane container. Replace the example owner details.
+
+```json
+{
+  "owner": {
+    "name": "IT Administrator",
+    "email": "admin@example.com",
+    "organizationName": "Example Company"
+  }
+}
+```
+
+Save this override as `infra/compose.bootstrap.yaml` and append `:infra/compose.bootstrap.yaml` to `COMPOSE_FILE`. Create the private JSON file before starting Compose.
+
+```yaml
+services:
+  control-plane:
+    environment:
+      PLATFORM_BOOTSTRAP_FILE: /run/widefleet/bootstrap.json
+    volumes:
+      - /absolute/private/bootstrap.json:/run/widefleet/bootstrap.json:ro
+```
+
+Start Compose and sign in with the owner's email address. If setup fails,
+keep the file mounted, fix the reported error and start again. Once setup
+succeeds you can remove the override and file. For later changes, use
+[company sign-in settings](/reference/company-sign-in#export-and-apply-settings).
+
+## Company sign-in
+
+Check which accounts your provider admits before enabling
+[company sign-in](/guides/company-sign-in). The Compose defaults trust the
+provider without DNS verification (`PLATFORM_SSO_TRUST_PROVIDER=true`).
+Keep `PLATFORM_SSO_ALLOW_EMAIL_ACCOUNT_LINKING=false` unless the provider
+can verify ownership of every email address it supplies, including guest
+addresses. Enabling it lets a matching email link an existing account.
 
 ## Start and verify
 
