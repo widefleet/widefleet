@@ -95,7 +95,7 @@ to see the latest result.
 | **Activation pending**                        | Widefleet is applying the rules to this address.                |
 | **Active**                                    | The runtime has confirmed the rules for this address.           |
 
-If activation fails, check the reported error and save the rules again. For a self-hosted app, check that the runtime can reach the app URL.
+If activation fails, check the reported error and save the rules again.
 Each preview updates independently. Code deployments and rollbacks keep the current
 access rules.
 
