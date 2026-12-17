@@ -140,7 +140,7 @@ Resources:
         SubnetIds: [!Ref NodesA, !Ref NodesB]
   Bucket:
     Type: AWS::S3::Bucket
-    DeletionPolicy: RetainExceptOnCreate
+    DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
       PublicAccessBlockConfiguration:
@@ -282,13 +282,20 @@ Resources:
         Type: NO_SOURCE
         BuildSpec: |
           version: 0.2
+          env: {shell: bash}
           phases:
             build:
               commands:
                 - |
                   set -eo pipefail
-                  curl -fsSL --retry 3 "https://github.com/widefleet/widefleet/archive/refs/tags/v$VERSION.tar.gz" | tar xz --strip-components=1
-                  bash infra/cloud/aws/install.sh
+                  if [[ $OPERATION == Delete ]]; then
+                    # Rollback must also work if the requested release could not be downloaded.
+                    aws eks update-kubeconfig --name "$CLUSTER"
+                    kubectl delete ingress wf -n widefleet --ignore-not-found --timeout=10m
+                  else
+                    curl -fsSL --retry 3 "https://github.com/widefleet/widefleet/archive/refs/tags/v$VERSION.tar.gz" | tar xz --strip-components=1
+                    bash infra/cloud/aws/install.sh
+                  fi
               finally:
                 - |
                   python3 - <<'PY'

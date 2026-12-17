@@ -2,10 +2,6 @@
 set -euo pipefail
 source infra/cloud/client-tools.sh
 aws eks update-kubeconfig --name "$CLUSTER"
-if [[ $OPERATION == Delete ]]; then
-  kubectl delete ingress wf -n widefleet --ignore-not-found --timeout=10m
-  exit
-fi
 kubectl apply -f - <<YAML
 apiVersion: v1
 kind: ConfigMap
