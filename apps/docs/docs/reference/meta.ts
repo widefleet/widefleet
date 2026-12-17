@@ -10,6 +10,7 @@ export default defineMeta({
     "social-sign-in",
     "company-sign-in",
     "configuration",
+    "workflows",
     "api",
     "app-access",
     "previews",
