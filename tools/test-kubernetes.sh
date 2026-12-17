@@ -106,6 +106,8 @@ request "$api/agents" | jq -e 'length == 1 and .[0].enabled'
 cluster_command scale deploy/wf-runtime --replicas=0
 cluster_command wait --for=delete pod -l app=wf-runtime --timeout=90s
 request --max-time 5 "$api/me" >/dev/null
+# Existing installations can have a token-only Secret.
+cluster_command patch secret widefleet-agent --type=json -p='[{"op":"remove","path":"/data/token-sha256"}]'
 cluster_command rollout restart deploy/wf-control
 cluster_command rollout status deploy/wf-control --timeout=90s
 forward_control
