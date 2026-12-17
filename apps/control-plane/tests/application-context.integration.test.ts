@@ -304,6 +304,32 @@ describe("Mandatory application context", () => {
     expect((await network.view(first.principal, created.id)).unwrap().canManage).toBe(true);
   });
 
+  it("reserves the management hostname for both apps and previews without banning the slug", async () => {
+    const shared = createAppService(environment.database.db, {
+      ...environment.configuration,
+      PLATFORM_URL: "https://review-notes-first.apps.localhost:9443",
+    });
+
+    const input = { slug: "review-notes", displayName: "Review", parentId: null };
+
+    expect(await shared.create(first.principal, input)).toMatchObject({
+      error: { code: "CONFLICT" },
+    });
+    const parent = (await shared.create(first.principal, { ...input, slug: "notes" })).unwrap();
+
+    expect(
+      await shared.create(first.principal, {
+        ...input,
+        slug: "notes-preview",
+        parentId: parent.id,
+        previewName: "review",
+      }),
+    ).toMatchObject({ error: { code: "CONFLICT" } });
+    expect((await shared.create(second.principal, input)).unwrap().hostname).toBe(
+      "review-notes-second.apps.localhost",
+    );
+  });
+
   it("keeps named previews in the same flat namespace and rejects occupied hostnames", async () => {
     const input = { slug: "notes", displayName: "Notes", parentId: null };
     const parent = (await service.create(first.principal, input)).unwrap();
