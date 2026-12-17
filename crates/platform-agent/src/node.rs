@@ -128,7 +128,7 @@ impl Node {
                 .send()
                 .await?
                 .status();
-            if status.is_success() {
+            if status == reqwest::StatusCode::NO_CONTENT {
                 return Ok(());
             }
             if status != reqwest::StatusCode::SERVICE_UNAVAILABLE

@@ -46,7 +46,7 @@ Apps share celld configuration, so jobs are serialized per organization, not per
 
 An accepted job records intent, not successful activation. The agent prepares and checks candidate snapshots before switching serving state. Runtime changes can affect every published app, including one whose activation has not yet been acknowledged to management. Keep the previous usable state available until those checks pass.
 
-Activation spans object storage, the running node and routing files; it is not a database transaction. The [activation journal](../crates/platform-agent/src/execution.rs) must remain recoverable through agent or runtime interruption. [App access activation](../crates/platform-agent/src/access.rs) additionally probes the proxy before confirming that a rule revision is active. The [deployment suite](../apps/control-plane/tests/runtime/deployment.test.ts) exercises failure and restart recovery.
+Activation spans object storage, the running node and routing files; it is not a database transaction. The [activation journal](../crates/platform-agent/src/execution.rs) must remain recoverable through agent or runtime interruption. An access rule can already apply if a later deployment step fails. The [deployment suite](../apps/control-plane/tests/runtime/deployment.test.ts) exercises failure and restart recovery.
 
 ## Code versions do not own current policy or data
 

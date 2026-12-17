@@ -117,7 +117,6 @@ services:
       PLATFORM_CRASH_REPORTING: "false"
       PLATFORM_ROUTING_DIRECTORY: /routes
       PLATFORM_RUNTIME_CONTAINER: 127.0.0.1
-      PLATFORM_PROXY_URL: https://127.0.0.1:25453
       PLATFORM_RUNTIME_PLATFORM_URL: http://widefleet-local-proxy:25450
       APP_DOMAIN: apps.localhost
       APP_HTTPS_PORT: "25453"
