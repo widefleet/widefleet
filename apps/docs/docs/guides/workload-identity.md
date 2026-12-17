@@ -1,7 +1,7 @@
 ---
 title: Authenticate apps to external APIs
 description: Use short-lived app identities to call APIs without storing an API key in each app.
-lastModified: 2026-12-16
+lastModified: 2026-12-17
 ---
 
 An orders dashboard can identify itself to your data API even when nobody
@@ -163,14 +163,13 @@ error, so inspect the receiving API's response when diagnosing a denied grant.
 
 ## Troubleshooting
 
-| Symptom                         | Check                                                                                                                              |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `WIDEFLEET_IDENTITY` is missing | Test on a deployed app or provide a test binding in standalone Wrangler development.                                               |
-| Token issuance fails            | Check the configured issuer, published app identity, runtime suspension state, and availability of storage and its encryption key. |
-| Signature or issuer is rejected | Use the workload issuer and its advertised JWKS. The receiving library must support RS256.                                         |
-| Audience is rejected            | Match the API's configured audience exactly in `getToken`.                                                                         |
-| API returns forbidden           | Grant the executing app's ID access on the API; check whether the caller is a preview or a service app.                            |
-| Outbound request is blocked     | Allow the API origin in the app's backend network permissions.                                                                     |
+| Symptom                         | Check                                                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `WIDEFLEET_IDENTITY` is missing | Test on a deployed app or provide a test binding in standalone Wrangler development.                    |
+| Signature or issuer is rejected | Use the workload issuer and its advertised JWKS. The receiving library must support RS256.              |
+| Audience is rejected            | Match the API's configured audience exactly in `getToken`.                                              |
+| API returns forbidden           | Grant the executing app's ID access on the API; check whether the caller is a preview or a service app. |
+| Outbound request is blocked     | Allow the API origin in the app's backend network permissions.                                          |
 
 For a third-party federation service, check that it accepts your workload issuer,
 RS256 signatures and the app identity claims. Use direct verification for APIs you

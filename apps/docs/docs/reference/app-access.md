@@ -1,26 +1,35 @@
 ---
 title: App access
-description: Control who can open an app and its previews, verify an access change and check when new memberships take effect.
-lastModified: 2026-12-16
+description: Choose who can open an app and its previews, check what AI assistants can read and verify when membership changes take effect.
+lastModified: 2026-12-17
 ---
 
-An app owner or organization administrator can choose **Access → App access**
-on the original app. Under **Allowed people and groups**, add a person or
-group to limit who can use the app.
+**By default, everyone who can sign in to your organization can open a new app.**
+To share an expenses app with Finance and one reviewer, the app owner or an
+organization administrator selects both under **Access → App access → Allowed
+people and groups** on the original app.
 
-| Who you select    | Who can use the app and its previews               |
+| Who you select    | Who can open the app and its previews              |
 | ----------------- | -------------------------------------------------- |
-| Nobody            | Everyone who can sign in to your organization      |
 | Individual people | Those people                                       |
 | Groups            | Members of any selected group                      |
 | People and groups | The named people and members of any selected group |
+| Clear the list    | Everyone who can sign in to your organization      |
 
-Sign-in is always required. The same rules protect app files and service
-methods, including calls through [MCP](/guides/mcp). Permission to manage
-an app does not give someone access to its data.
+Sign-in is required for pages, files and service calls. Permission to manage
+an app does not by itself let someone open it.
 
-For example, a Finance group and an individual reviewer can open an expenses
-app. The app still decides which expenses each person may approve.
+## What can an AI assistant read?
+
+When you call a service through [MCP](/guides/mcp#use-app-services), Widefleet
+checks your app access and tells the service who you are. **The app decides
+which records you can read.** For example, two reviewers can open the same
+expenses app and each see only the claims assigned to them.
+
+To enforce that rule, [check the reviewer in the app](/guides/app-services#check-access-to-a-record)
+for each request. Use the same check for the web page and the service method.
+A service can also [ask you to confirm an action](/guides/app-services#ask-the-user-before-continuing)
+before it approves a claim. Only you can answer that prompt.
 
 ## People
 
@@ -86,14 +95,9 @@ to see the latest result.
 | **Activation pending**                        | Widefleet is applying the rules to this address.                |
 | **Active**                                    | The runtime has confirmed the rules for this address.           |
 
-If activation fails, check the reported error and save the rules again. Each
-preview updates independently. Code deployments and rollbacks keep the current
+If activation fails, check the reported error and save the rules again. For a self-hosted app, check that the runtime can reach the app URL.
+Each preview updates independently. Code deployments and rollbacks keep the current
 access rules.
-
-Widefleet checks access before serving app pages and static files. It filters
-identity headers and keeps SSO cookies and tokens private. Check permissions
-for individual records and actions in your app. For calls between apps, see
-[app services](/guides/app-services#user-identity).
 
 ## When membership changes take effect
 
@@ -101,10 +105,9 @@ An active app access rule applies to subsequent requests, including requests
 from people already signed in. Established connections continue under their
 earlier authorization.
 
-Changes to a person's directory membership take effect at the next automatic
-membership check. The first app request after the provider's access token or
-ID token expires triggers that check; the earlier expiry applies. The seven-day
-app session does not mean that permissions are kept for seven days.
+Directory membership is checked on the first request after the access token
+or ID token expires, whichever comes first. This happens during an active
+app session.
 
 | Sign-in method                | Membership checked                                                  | Check interval                                           |
 | ----------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------- |
@@ -115,16 +118,13 @@ app session does not mean that permissions are kept for seven days.
 
 Company providers control their token lifetimes and how quickly directory
 changes become visible. Allow for both when checking access removal. To verify
-new sign-in behavior immediately, use a fresh browser profile; an existing app
-login may still have earlier permissions until its next check.
+new sign-in behavior immediately, use a fresh browser profile.
 
 If a required provider check fails temporarily, requests needing that check
 receive `503`. The login is retained so the user can retry when the provider
 recovers. A user outside the allowed people and groups receives `403`.
 If the provider requires authentication again, browser requests return to
 sign-in.
-
-With company SSO, apps check sign-in and membership directly with your provider, including during control plane restarts. With Widefleet sign-in, the control plane handles new logins and membership checks. Previously verified access stays valid until the provider token expires.
 
 ## API
 
@@ -147,14 +147,14 @@ before retrying. Updates on a preview return `403`.
 ## Verify an access change
 
 Wait for **Active** on the app and its previews. Use separate browser profiles
-to test an allowed account and one outside both lists. The first should open
-the app. The second should receive `403`. If a person still has access, check
-for an individual grant, membership in another allowed group or a
-[pending membership check](#when-membership-changes-take-effect).
+and test accounts to check both the app and its data.
 
-If activation fails, check the runtime and proxy logs. Widefleet verifies
-the change through the app URL.
+1. Sign in as a member of Finance. Open the app and the preview.
+2. Sign in as the individual reviewer. Both addresses should open even if the
+   reviewer is outside Finance.
+3. Sign in as someone outside both lists. Opening either URL should return
+   `403`. If it opens, check for another allowed group, a personal grant or a
+   [pending membership check](#when-membership-changes-take-effect).
 
-- With Compose, set `PLATFORM_PROXY_URL` on the runtime if the private proxy uses
-  an address other than `https://app-platform-proxy:8443`.
-- With Kubernetes, check that each runtime pod can reach the app's HTTPS hostname.
+For an app with private records, also [test the same record as two reviewers](/guides/app-services#check-access-to-a-record)
+in the browser and through MCP.

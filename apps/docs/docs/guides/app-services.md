@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-16
+lastModified: 2026-12-17
 ---
 
 Let an orders app check an inventory service without copying the inventory
@@ -162,33 +162,18 @@ requests to an external system. Each app keeps its own D1, R2 and KV resources.
 
 ## User identity
 
-A request authenticated through company sign-in supplies `ctx.props.caller` to
-the app's HTTP handler. App bindings carry that identity automatically across
-RPC and `fetch()` calls, including calls through another service app:
-
-```ts
-import { WorkerEntrypoint } from "cloudflare:workers";
-
-export class Profile extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps> {
-  whoAmI() {
-    const caller = this.ctx.props.caller;
-    if (!caller) throw new Error("A signed-in user is required");
-    return { id: caller.id, name: caller.name };
-  }
-}
-```
+When a person uses your app in the browser or through [MCP](/guides/mcp),
+read their verified identity from `ctx.props.caller` in a handler or
+`this.ctx.props.caller` in a service method. Apps calling each other through
+RPC or `fetch()` pass that identity along.
 
 `caller.id` identifies the person, with the same ID as on the app's pages and in
 the directory. A call through another app's binding also carries that app in
 `ctx.props.callerApp`, with its `id` and `origin`, for example to count usage per
 app.
 
-The trusted runtime verifies the caller at each app boundary;
-request headers, method arguments and changes to the caller object cannot select
-another user. Company login cookies and tokens stay outside app code.
-
-A connection authorizes the calling app. Validate arguments and check the
-person's permissions in each service method. When a call has no verified
+Use the verified caller for permission checks. A user ID supplied in a header
+or method argument is just input. When a call has no verified
 person, such as a [fixed Workflow schedule](/guides/workflows#run-a-workflow-on-a-schedule),
 the service receives `caller: null`. Use a
 [personal schedule](/guides/workflows#give-each-person-their-own-schedule) for
@@ -207,6 +192,37 @@ arrives without `Origin` and `Sec-Fetch-*` headers, so a check that a form's
 
 Find ready-made integrations in [App templates](/guides/app-templates), then
 connect the deployed app using the same flow.
+
+## Check access to a record
+
+Suppose two reviewers can [open the expenses app](/reference/app-access).
+A reviewer should be able to look up a claim by ID only if it is assigned to
+them. Store the assigned reviewer's [directory ID](/guides/app-services#user-identity) as `reviewer_id`. For a D1
+binding named `DB` and a table `claims(id, reviewer_id, amount_cents)`, check
+both IDs in the query.
+
+```ts
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+export class Claims extends WorkerEntrypoint<{ DB: D1Database }, WidefleetProps> {
+  /** Return an expense assigned to the signed-in reviewer. */
+  async getClaim(id: string) {
+    const caller = this.ctx.props.caller;
+    if (!caller) throw new Error("Sign in to view an expense");
+    return this.env.DB.prepare(
+      "SELECT id, amount_cents FROM claims WHERE id = ? AND reviewer_id = ?",
+    )
+      .bind(id, caller.id)
+      .first<{ id: string; amount_cents: number }>();
+  }
+}
+```
+
+Use the same query when someone opens a claim by URL. To test it, assign a
+sample claim to one reviewer. As that person, open the claim and ask your AI
+assistant to call `Claims.getClaim` with its ID. Both should show the same amount.
+Repeat with a second reviewer who can open the app. The page should hide the
+claim and the method should return `null`, just as it would for an unknown ID.
 
 ## Ask the user before continuing
 
