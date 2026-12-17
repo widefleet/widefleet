@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
 description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -60,7 +60,7 @@ contact your administrator if Google blocks the request.
 
 Permission to manage an app does not automatically let you use it. If access is
 denied, check that you chose the correct work account, then ask the app owner
-whether you belong to an allowed group. If the app is temporarily unavailable
+to allow you or a group you belong to. If the app is temporarily unavailable
 because sign-in cannot be checked, try again later. Contact your administrator
 if the problem continues.
 
