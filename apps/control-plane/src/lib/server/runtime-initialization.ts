@@ -22,7 +22,7 @@ import { initializeInstallation, readInstallation } from "./installation-store.t
 import { initializeOrganization } from "./organization.ts";
 import { createSettingsService } from "./settings.ts";
 import { installationRuntime } from "./organization-runtime.ts";
-import { agents } from "./schema.ts";
+import { registerAgent } from "./agents.ts";
 import { z } from "zod";
 
 const readBootstrap = async (configuration: Configuration) => {
@@ -38,8 +38,9 @@ export const prepareInstallation = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
 ) => {
-  const keys = await installationKeys(input);
-  const configuration = { ...input, BETTER_AUTH_SECRET: keys.authentication };
+  const { PLATFORM_AGENT_TOKEN: agentToken, ...settings } = input;
+  const keys = await installationKeys(settings);
+  const configuration = { ...settings, BETTER_AUTH_SECRET: keys.authentication };
   await initializeEdge(configuration);
   const database = createDatabase(configuration);
 
@@ -51,13 +52,13 @@ export const prepareInstallation = async (
       const created = await initializeInstallation(transaction);
       const runtime = await installationRuntime(transaction);
 
-      if (created && runtime.executor === "agent" && input.PLATFORM_INITIAL_AGENT_TOKEN_HASH) {
-        await transaction.insert(agents).values({
-          id: crypto.randomUUID(),
-          organizationId: runtime.organizationId,
-          name: "Kubernetes",
-          tokenHash: input.PLATFORM_INITIAL_AGENT_TOKEN_HASH,
-        });
+      if (created && runtime.executor === "agent" && agentToken) {
+        if (!/^agent_[A-Za-z0-9_-]{43,}$/.test(agentToken))
+          throw new Error(
+            "PLATFORM_AGENT_TOKEN must start with agent_ followed by at least 43 URL-safe characters",
+          );
+
+        await registerAgent(transaction, runtime.organizationId, "App runtime", agentToken);
       }
 
       return runtime;

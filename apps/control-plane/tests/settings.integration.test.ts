@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import {
   initializeRuntime,
@@ -945,9 +946,9 @@ it("registers the initial agent once and respects revocation before owner setup"
   const database = environment.database.db;
   const migrations = fileURLToPath(new URL("../migrations", import.meta.url));
 
-  const start = async (hash: string) => {
+  const start = async (token: string) => {
     const prepared = await prepareInstallation(
-      { ...environment.configuration, PLATFORM_INITIAL_AGENT_TOKEN_HASH: hash },
+      { ...environment.configuration, PLATFORM_AGENT_TOKEN: token },
       migrations,
     );
 
@@ -955,14 +956,20 @@ it("registers the initial agent once and respects revocation before owner setup"
   };
 
   try {
+    const token = `agent_${"ab".repeat(32)}`;
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+
+    await start(token);
+    expect(await database.select().from(agents)).toHaveLength(0);
+
     await database.delete(installation);
-    const tokenHash = "ab".repeat(32);
-    await start(tokenHash);
+    await expect(start("agent_")).rejects.toThrow("PLATFORM_AGENT_TOKEN");
+    await start(token);
     expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: true }]);
 
     await database.update(agents).set({ enabled: false });
-    await start(tokenHash);
-    await start("cd".repeat(32));
+    await start(token);
+    await start(`agent_${"cd".repeat(32)}`);
     expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: false }]);
   } finally {
     await environment.close();

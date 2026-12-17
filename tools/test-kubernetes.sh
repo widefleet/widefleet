@@ -34,11 +34,8 @@ cluster_command create secret generic widefleet-credentials \
 key=$(openssl rand -hex 32)
 cluster_command create secret generic widefleet-runtime --from-literal=control-token="$key" \
   --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
-agent="agent_$(openssl rand -hex 32)"
 cluster_command create secret generic widefleet-agent \
-  --from-literal=PLATFORM_AGENT_TOKEN="$agent" \
-  --from-literal=token-sha256="$(printf '%s' "$agent" | openssl dgst -sha256 -r | cut -d ' ' -f1)"
-unset agent
+  --from-literal=PLATFORM_AGENT_TOKEN="agent_$(openssl rand -hex 32)"
 cluster_command create secret generic fixture \
   --from-literal=bootstrap.json='{"owner":{"email":"owner@example.test","name":"Test Owner"}}'
 cat >"$scratch/values.yaml" <<EOF
@@ -106,8 +103,6 @@ request "$api/agents" | jq -e 'length == 1 and .[0].enabled'
 cluster_command scale deploy/wf-runtime --replicas=0
 cluster_command wait --for=delete pod -l app=wf-runtime --timeout=90s
 request --max-time 5 "$api/me" >/dev/null
-# Existing installations can have a token-only Secret.
-cluster_command patch secret widefleet-agent --type=json -p='[{"op":"remove","path":"/data/token-sha256"}]'
 cluster_command rollout restart deploy/wf-control
 cluster_command rollout status deploy/wf-control --timeout=90s
 forward_control

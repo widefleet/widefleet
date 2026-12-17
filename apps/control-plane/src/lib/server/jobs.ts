@@ -5,7 +5,7 @@ import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, gt, inArray, lt, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { createHash } from "node:crypto";
+import { agentTokenHash } from "./agents.ts";
 import { z } from "zod";
 import type { Database } from "./database.ts";
 import { enqueueAppRemoval } from "./apps.ts";
@@ -68,12 +68,7 @@ export const createJobService = (
       const [agent] = await transaction
         .select({ id: agents.id })
         .from(agents)
-        .where(
-          and(
-            eq(agents.tokenHash, createHash("sha256").update(token).digest("hex")),
-            eq(agents.enabled, true),
-          ),
-        );
+        .where(and(eq(agents.tokenHash, agentTokenHash(token)), eq(agents.enabled, true)));
 
       if (!agent)
         return Result.err(

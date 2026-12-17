@@ -49,9 +49,9 @@ env:
 {{- define "widefleet.control" -}}
 {{ include "widefleet.controlImage" . }}
   {{- if .Values.agentSecret }}
-  - name: PLATFORM_INITIAL_AGENT_TOKEN_HASH
+  - name: PLATFORM_AGENT_TOKEN
     valueFrom:
-      secretKeyRef: {name: {{ .Values.agentSecret }}, key: token-sha256, optional: true}
+      secretKeyRef: {name: {{ .Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
   {{- end }}
 volumeMounts:
   - {name: platform, mountPath: /var/lib/widefleet}

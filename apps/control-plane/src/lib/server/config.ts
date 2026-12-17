@@ -110,10 +110,6 @@ export const runtimeConfigurationSchema = z.object({
   ACME_EMAIL: z.email().optional(),
   ACME_ENVIRONMENT: z.enum(["production", "staging"]).default("production"),
   PLATFORM_BOOTSTRAP_FILE: z.string().min(1).optional(),
-  PLATFORM_INITIAL_AGENT_TOKEN_HASH: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
   // Parsed by the secret encryption service, so errors never repeat key material.
   PLATFORM_ENCRYPTION_KEYS: z
     .string()
@@ -131,7 +127,9 @@ export const runtimeConfigurationSchema = z.object({
   LOGIN_CODE_DELIVERY: z.enum(["email", "console"]).default("email"),
 });
 
-export const configurationSchema = runtimeConfigurationSchema.and(artifactStorageSchema);
+export const configurationSchema = runtimeConfigurationSchema
+  .extend({ PLATFORM_AGENT_TOKEN: z.string().optional() })
+  .and(artifactStorageSchema);
 
 export const readConfiguration = () => configurationSchema.parse(process.env);
 

@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import type { z } from "zod";
-import type { Database } from "./database.ts";
+import type { Database, DatabaseExecutor } from "./database.ts";
 import { InvalidOperation } from "./errors.ts";
 import type { Principal } from "./identity.ts";
 import { agents } from "./schema.ts";
@@ -17,6 +17,24 @@ const presentAgent = (record: typeof agents.$inferSelect) =>
     enabled: record.enabled,
     lastSeenAt: record.lastSeenAt?.toISOString() ?? null,
   });
+
+export const agentTokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export const registerAgent = async (
+  database: DatabaseExecutor,
+  organizationId: string,
+  name: string,
+  token: string,
+) => {
+  const [record] = await database
+    .insert(agents)
+    .values({ id: crypto.randomUUID(), name, organizationId, tokenHash: agentTokenHash(token) })
+    .returning();
+
+  if (!record) throw new Error("Agent insert returned no row");
+
+  return record;
+};
 
 export const createAgentService = (database: Database) => ({
   list: (principal: Principal) =>
@@ -62,17 +80,7 @@ export const createAgentService = (database: Database) => ({
 
       const token = `agent_${randomBytes(32).toString("base64url")}`;
 
-      const [record] = await transaction
-        .insert(agents)
-        .values({
-          id: crypto.randomUUID(),
-          name: input.name,
-          organizationId: execution.organizationId,
-          tokenHash: createHash("sha256").update(token).digest("hex"),
-        })
-        .returning();
-
-      if (!record) throw new Error("Agent insert returned no row");
+      const record = await registerAgent(transaction, execution.organizationId, input.name, token);
 
       return Result.ok({ agent: presentAgent(record), token });
     }),
