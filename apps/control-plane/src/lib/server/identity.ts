@@ -1,7 +1,7 @@
 import { companySignInLimit, companySsoAvailableSql, type SignIn } from "./sso-policy.ts";
 import { buildSignIn, isBuildToken } from "./build-tokens.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
-import { verifyAccessToken } from "./access-token.ts";
+import { accessTokenVerifier } from "./access-token.ts";
 import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
 import { createCompanyAdmission, mcpAccount, type CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
@@ -59,6 +59,8 @@ export const createIdentityService = (
   companySettings?: Pick<CliLoginSettings, "resolve">,
   observation?: Observation,
 ) => {
+  const verifyToken = accessTokenVerifier(auth, configuration);
+
   const memberships = (signIn: SignIn) =>
     Result.tryPromise({
       try: async () => {
@@ -303,7 +305,7 @@ export const createIdentityService = (
         const verified = yield* Result.await(
           Result.tryPromise({
             try: async () => {
-              return verifyAccessToken(bearer, await auth.api.getJwks(), configuration);
+              return verifyToken(bearer);
             },
             catch: () =>
               new AuthenticationFailed({

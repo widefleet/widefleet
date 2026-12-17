@@ -1,5 +1,6 @@
 import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
 import { eq } from "drizzle-orm";
+import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { apiResource, cliClientId } from "../src/lib/server/auth-options.ts";
@@ -168,6 +169,58 @@ describe("OAuth device authorization against PostgreSQL", () => {
         });
     },
   );
+
+  it("rejects a DPoP-bound access token presented as a bearer token", async () => {
+    const device = await start("platform:read");
+    const session = await login();
+    const headers = new Headers(session.headers);
+    headers.set("origin", environment.configuration.PLATFORM_URL);
+    expect((await claim(device.user_code, headers)).status).toBe(200);
+    expect((await decide("approve", device.user_code, headers)).status).toBe(200);
+
+    // A client that offers a proof receives a token bound to its key.
+    const key = await generateKeyPair("ES256");
+    const proof = await new SignJWT({
+      htm: "POST",
+      htu: `${environment.configuration.PLATFORM_URL}/api/auth/oauth2/token`,
+      jti: crypto.randomUUID(),
+    })
+      .setProtectedHeader({ alg: "ES256", typ: "dpop+jwt", jwk: await exportJWK(key.publicKey) })
+      .setIssuedAt()
+      .sign(key.privateKey);
+
+    const exchanged = await request(
+      "/oauth2/token",
+      new URLSearchParams({
+        client_id: cliClientId,
+        grant_type: DEVICE_CODE_GRANT_TYPE,
+        device_code: device.device_code,
+      }),
+      new Headers({ dpop: proof }),
+    );
+
+    expect(exchanged.status).toBe(200);
+    const tokens = tokensResponse.partial({ refresh_token: true }).parse(await exchanged.json());
+    expect(decodeJwt(tokens.access_token)).toMatchObject({ cnf: { jkt: expect.any(String) } });
+
+    const identity = createIdentityService(
+      environment.auth,
+      environment.database.db,
+      environment.configuration,
+    );
+
+    // Whoever holds only the token has no proof of the key, so the API must refuse it.
+    const result = await identity.authenticate(
+      new Request(`${apiResource(environment.configuration)}/me`, {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      }),
+      "platform:read",
+    );
+
+    expect(result).toMatchObject({
+      error: { code: "UNAUTHORIZED", message: "Invalid or expired access token" },
+    });
+  });
 
   it.each([
     "platform:read platform:write",

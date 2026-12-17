@@ -1,4 +1,4 @@
-import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
+import { oauthProviderResourceClient } from "@better-auth/oauth-provider/resource-client";
 import { z } from "zod";
 import { apiResource } from "./auth-options.ts";
 import { readAuthenticationReference } from "./authentication-context.ts";
@@ -13,23 +13,35 @@ const claims = z.object({
   jti: z.string().optional(),
 });
 
-export const verifyAccessToken = async (
-  token: string,
-  keys: JSONWebKeySet,
+/**
+ * Verifies the API's access tokens with the authorization server's own verifier, which
+ * reads this installation's signing keys in-process. A token bound to a DPoP key is
+ * rejected here, since a bearer request carries no proof of that key.
+ */
+export const accessTokenVerifier = (
+  auth: NonNullable<Parameters<typeof oauthProviderResourceClient>[0]>,
   configuration: Configuration,
 ) => {
-  const { payload } = await jwtVerify(token, createLocalJWKSet(keys), {
-    issuer: `${configuration.PLATFORM_URL}/api/auth`,
-    audience: apiResource(configuration),
-    algorithms: ["EdDSA"],
-    requiredClaims: ["exp", "iat", "sub", "scope"],
-  });
+  const resource = oauthProviderResourceClient(auth).getActions();
 
-  const verified = claims.parse(payload);
+  return async (token: string) => {
+    const payload = await resource.verifyBearerToken(token, {
+      verifyOptions: {
+        issuer: `${configuration.PLATFORM_URL}/api/auth`,
+        audience: apiResource(configuration),
+        algorithms: ["EdDSA"],
+        requiredClaims: ["exp", "iat", "sub", "scope"],
+      },
+    });
 
-  const authority = readAuthenticationReference(verified.sub, verified.reference_id);
+    const verified = claims.parse(payload);
 
-  if (!authority) throw new Error("Invalid sign-in context; sign in again");
+    const authority = readAuthenticationReference(verified.sub, verified.reference_id);
 
-  return { ...verified, authority };
+    if (!authority) throw new Error("Invalid sign-in context; sign in again");
+
+    return { ...verified, authority };
+  };
 };
+
+export type VerifiedAccessToken = Awaited<ReturnType<ReturnType<typeof accessTokenVerifier>>>;

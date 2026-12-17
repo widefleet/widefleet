@@ -1,11 +1,10 @@
 import { companySignInLimit, companySsoAvailableSql, operatorTrustedSso } from "./sso-policy.ts";
 import { createHash } from "node:crypto";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
-import type { JSONWebKeySet } from "jose";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { companyDomains, identityUrl } from "@platform/contracts";
-import { verifyAccessToken } from "./access-token.ts";
+import type { VerifiedAccessToken } from "./access-token.ts";
 import { organizationSettings } from "./schema.ts";
 import { invitation, ssoProvider, user } from "./auth-schema.ts";
 import type { OrganizationAccess } from "./application-context.ts";
@@ -36,7 +35,7 @@ export const pluginAuthentication = (
   database: DatabaseExecutor,
   configuration: Configuration,
   encryption: SecretEncryption,
-  keys: () => Promise<JSONWebKeySet>,
+  verifyToken: (token: string) => Promise<VerifiedAccessToken>,
   access: OrganizationAccess = { filterOrganizations: async () => [installationOrganizationId] },
   allowUser?: (userId: string) => Promise<boolean>,
 ) =>
@@ -52,7 +51,7 @@ export const pluginAuthentication = (
       if (!authorization.startsWith("Bearer ")) throw new APIError("UNAUTHORIZED");
       const token = authorization.slice(7);
 
-      const credential = await verifyAccessToken(token, await keys(), configuration).catch(() => {
+      const credential = await verifyToken(token).catch(() => {
         throw new APIError("UNAUTHORIZED", { message: "Invalid or expired access token" });
       });
 
