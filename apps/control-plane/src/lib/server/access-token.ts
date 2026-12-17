@@ -1,4 +1,5 @@
 import { oauthProviderResourceClient } from "@better-auth/oauth-provider/resource-client";
+import { isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { apiResource } from "./auth-options.ts";
 import { readAuthenticationReference } from "./authentication-context.ts";
@@ -13,6 +14,9 @@ const claims = z.object({
   jti: z.string().optional(),
 });
 
+/** The token itself is unusable; failures to read the signing keys are thrown as they are. */
+export class InvalidAccessToken extends Error {}
+
 /**
  * Verifies the API's access tokens with the authorization server's own verifier, which
  * reads this installation's signing keys in-process. A token bound to a DPoP key is
@@ -25,22 +29,30 @@ export const accessTokenVerifier = (
   const resource = oauthProviderResourceClient(auth).getActions();
 
   return async (token: string) => {
-    const payload = await resource.verifyBearerToken(token, {
-      verifyOptions: {
-        issuer: `${configuration.PLATFORM_URL}/api/auth`,
-        audience: apiResource(configuration),
-        algorithms: ["EdDSA"],
-        requiredClaims: ["exp", "iat", "sub", "scope"],
-      },
-    });
+    const payload = await resource
+      .verifyBearerToken(token, {
+        verifyOptions: {
+          issuer: `${configuration.PLATFORM_URL}/api/auth`,
+          audience: apiResource(configuration),
+          algorithms: ["EdDSA"],
+          requiredClaims: ["exp", "iat", "sub", "scope"],
+        },
+      })
+      .catch((cause: unknown) => {
+        if (isAPIError(cause) && cause.status === "UNAUTHORIZED")
+          throw new InvalidAccessToken(cause.message, { cause });
+        throw cause;
+      });
 
-    const verified = claims.parse(payload);
+    const verified = claims.safeParse(payload);
 
-    const authority = readAuthenticationReference(verified.sub, verified.reference_id);
+    if (!verified.success) throw new InvalidAccessToken("Invalid access token claims");
 
-    if (!authority) throw new Error("Invalid sign-in context; sign in again");
+    const authority = readAuthenticationReference(verified.data.sub, verified.data.reference_id);
 
-    return { ...verified, authority };
+    if (!authority) throw new InvalidAccessToken("Invalid sign-in context; sign in again");
+
+    return { ...verified.data, authority };
   };
 };
 

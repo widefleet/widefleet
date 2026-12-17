@@ -1,7 +1,7 @@
 import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
 import { eq } from "drizzle-orm";
 import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { apiResource, cliClientId } from "../src/lib/server/auth-options.ts";
 import { registerCli } from "../src/lib/server/auth.ts";
@@ -87,6 +87,49 @@ describe("OAuth device authorization against PostgreSQL", () => {
       }),
     );
   };
+
+  // Runs first: the verifier keeps the signing keys once it has read them.
+  it("reports unreadable signing keys as an outage, not an invalid token", async () => {
+    const device = await start("platform:read");
+    const session = await login();
+    const headers = new Headers(session.headers);
+    headers.set("origin", environment.configuration.PLATFORM_URL);
+    expect((await claim(device.user_code, headers)).status).toBe(200);
+    expect((await decide("approve", device.user_code, headers)).status).toBe(200);
+
+    const exchanged = await request(
+      "/oauth2/token",
+      new URLSearchParams({
+        client_id: cliClientId,
+        grant_type: DEVICE_CODE_GRANT_TYPE,
+        device_code: device.device_code,
+      }),
+    );
+
+    expect(exchanged.status).toBe(200);
+    const tokens = tokensResponse.partial({ refresh_token: true }).parse(await exchanged.json());
+
+    const identity = createIdentityService(
+      environment.auth,
+      environment.database.db,
+      environment.configuration,
+    );
+
+    const authenticate = () =>
+      identity.authenticate(
+        new Request(`${apiResource(environment.configuration)}/me`, {
+          headers: { authorization: `Bearer ${tokens.access_token}` },
+        }),
+        "platform:read",
+      );
+
+    const { adapter } = await environment.auth.$context;
+    const read = vi.spyOn(adapter, "findMany").mockRejectedValueOnce(new Error("connection lost"));
+
+    expect(await authenticate()).toMatchObject({ error: { _tag: "DatabaseUnavailable" } });
+    read.mockRestore();
+    expect((await authenticate()).isOk()).toBe(true);
+  });
 
   it("updates the existing installation client to advertise new scopes without creating another login", async () => {
     await environment.database.db

@@ -4,7 +4,7 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/a
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { companyDomains, identityUrl } from "@platform/contracts";
-import type { VerifiedAccessToken } from "./access-token.ts";
+import { InvalidAccessToken, type VerifiedAccessToken } from "./access-token.ts";
 import { organizationSettings } from "./schema.ts";
 import { invitation, ssoProvider, user } from "./auth-schema.ts";
 import type { OrganizationAccess } from "./application-context.ts";
@@ -51,8 +51,10 @@ export const pluginAuthentication = (
       if (!authorization.startsWith("Bearer ")) throw new APIError("UNAUTHORIZED");
       const token = authorization.slice(7);
 
-      const credential = await verifyToken(token).catch(() => {
-        throw new APIError("UNAUTHORIZED", { message: "Invalid or expired access token" });
+      const credential = await verifyToken(token).catch((cause: unknown) => {
+        if (cause instanceof InvalidAccessToken)
+          throw new APIError("UNAUTHORIZED", { message: "Invalid or expired access token" });
+        throw cause;
       });
 
       if (!credential.scope.split(" ").includes("platform:write"))

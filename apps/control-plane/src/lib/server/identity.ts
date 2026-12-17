@@ -1,7 +1,7 @@
 import { companySignInLimit, companySsoAvailableSql, type SignIn } from "./sso-policy.ts";
 import { buildSignIn, isBuildToken } from "./build-tokens.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
-import { accessTokenVerifier } from "./access-token.ts";
+import { accessTokenVerifier, InvalidAccessToken } from "./access-token.ts";
 import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
 import { createCompanyAdmission, mcpAccount, type CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
@@ -304,14 +304,14 @@ export const createIdentityService = (
 
         const verified = yield* Result.await(
           Result.tryPromise({
-            try: async () => {
-              return verifyToken(bearer);
-            },
-            catch: () =>
-              new AuthenticationFailed({
-                code: "UNAUTHORIZED",
-                message: "Invalid or expired access token",
-              }),
+            try: () => verifyToken(bearer),
+            catch: (cause) =>
+              cause instanceof InvalidAccessToken
+                ? new AuthenticationFailed({
+                    code: "UNAUTHORIZED",
+                    message: "Invalid or expired access token",
+                  })
+                : new DatabaseUnavailable({ message: "Could not read the signing keys", cause }),
           }),
         );
 
