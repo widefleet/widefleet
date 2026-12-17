@@ -33,6 +33,7 @@ Check out the Git tag of your [Widefleet release](https://github.com/widefleet/w
 Run the commands from the repository root in the same shell. Choose a new
 private file outside the checkout for your settings. These commands create
 the file and generate the token Widefleet uses to register the app runtime.
+If the file already exists, the commands leave it unchanged.
 
 ```sh
 export WF_ENV="$HOME/widefleet.env"
@@ -122,7 +123,8 @@ docker compose --env-file release-images.env --env-file "$WF_ENV" logs --since=5
 ```
 
 Enter the code within five minutes to sign in as the owner. In **Settings → Agents**,
-check that **App runtime** shows a recent **Last seen** time.
+check that **App runtime** shows a recent **Last seen** time. If the agent is
+missing or disabled, [reconnect the runtime](/self-hosting/maintenance#reconnect-the-runtime).
 
 ## Deploy your first app
 

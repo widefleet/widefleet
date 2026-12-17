@@ -90,6 +90,21 @@ docker compose --env-file release-images.env --env-file "$WF_ENV" exec control-p
 Check `activeKeyVersion` and the counts in `keyVersions`. Keep every key that a stored value or backup still needs.
 Restore the database together with its keyring.
 
+## Reconnect the runtime
+
+If the deployment agent is missing, disabled or its token is lost, open
+**Settings → Agents** and select **Register deployment agent**. Give it a new
+name and set `PLATFORM_AGENT_TOKEN` in `$WF_ENV` to the token you receive.
+
+Restart just the runtime to pick up the new token. Apps pause briefly.
+
+```sh
+docker compose --env-file release-images.env --env-file "$WF_ENV" up -d --no-deps runtime
+```
+
+Refresh **Settings → Agents**. When the new agent shows a recent **Last seen**
+time, disable the old registration if it is still active.
+
 ## Check service logs
 
 Choose the log that matches the problem.

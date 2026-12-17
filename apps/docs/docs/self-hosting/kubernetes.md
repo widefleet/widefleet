@@ -51,12 +51,17 @@ kubectl -n widefleet create secret generic widefleet-runtime \
   --from-literal=control-token="$key" \
   --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
 unset key
+```
 
+### Create the agent Secret
+
+Widefleet registers one deployment agent for all runtime pods on first start.
+
+```sh
 kubectl -n widefleet create secret generic widefleet-agent \
   --from-literal=PLATFORM_AGENT_TOKEN="agent_$(openssl rand -hex 32)"
 ```
 
-Widefleet registers one deployment agent for all runtime pods on first start.
 Keep the `widefleet-runtime` and `widefleet-agent` Secrets for upgrades and restores.
 
 ### Configure the Helm release
@@ -179,30 +184,31 @@ Helm retains the control plane volume claim on uninstall. To reuse it, set
 | Symptom                                      | What to check                                                                                                                   |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Runtime pods share a node                    | Check how many nodes can schedule these pods. Inspect pending pods with `kubectl -n widefleet describe pods -l app=wf-runtime`. |
+| A pod shows `CreateContainerConfigError`     | Run `kubectl -n widefleet describe pod POD_NAME` and check **Events** for a missing Secret.                                     |
 | A pod or setup job fails to start            | Run `kubectl -n widefleet get jobs,pods` and inspect the logs of the affected job or container.                                 |
 | Deployments stay queued                      | Check **Last seen** in **Settings → Agents**. [Reconnect the runtime pods](#reconnect-the-runtime-pods) if needed.              |
 | The runtime reports a control token mismatch | Restore the original `widefleet-runtime` Secret for the storage you are using.                                                  |
 
 ### Reconnect the runtime pods
 
-If **Last seen** is out of date, check the runtime logs with
-`kubectl -n widefleet logs -l app=wf-runtime --prefix`.
+- **Missing Secret.** Restore `widefleet-agent` from backup or [create it again](#create-the-agent-secret) so the pods can start. A fresh installation registers the token automatically. An existing installation needs a replacement agent if you generated a new token.
+- **Missing Helm setting.** Add `agentSecret: widefleet-agent` to `values.yaml` and [apply the Helm release](#start-widefleet) before registering a replacement.
+- **Stale Last seen time.** Check `kubectl -n widefleet logs -l app=wf-runtime --prefix` for `Invalid or disabled agent credentials`.
 
-If the logs show `Invalid or disabled agent credentials` or the agent is
-missing, go to **Settings → Agents**. Select **Register deployment agent**
-and give the new agent a distinct name.
-Copy its token into the shell variable `PLATFORM_AGENT_TOKEN`.
+To register a replacement, open **Settings → Agents** and select
+**Register deployment agent**. Give the agent a new name and copy its token
+into the shell variable `PLATFORM_AGENT_TOKEN`.
+
+Update the existing Secret and restart only the runtime pods.
 
 ```sh
-kubectl -n widefleet create secret generic widefleet-agent-new \
-  --from-literal=PLATFORM_AGENT_TOKEN="${PLATFORM_AGENT_TOKEN:?}"
+kubectl -n widefleet patch secret widefleet-agent --type=merge --patch-file=/dev/stdin <<EOF
+stringData:
+  PLATFORM_AGENT_TOKEN: "${PLATFORM_AGENT_TOKEN:?}"
+EOF
 unset PLATFORM_AGENT_TOKEN
-```
-
-Set `agentSecret: widefleet-agent-new` in `values.yaml` and apply the change.
-
-```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+kubectl -n widefleet rollout restart deployment/wf-runtime
+kubectl -n widefleet rollout status deployment/wf-runtime
 ```
 
 Refresh **Settings → Agents**. Once the new agent shows a recent **Last seen**
