@@ -484,8 +484,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "--env",
             "TLS_MODE=cloudflare",
             "--env",
-            `PLATFORM_PROXY_URL=https://${edgeName}:8443`,
-            "--env",
             "PLATFORM_RUNTIME_PLATFORM_URL=http://telemetry.invalid",
             "--env",
             "PLATFORM_USAGE_REPORTING=false",
@@ -996,6 +994,11 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         interval: 500,
       });
       await verify(first.id, first.slug, peer);
+
+      // Reuse the same session on the peer immediately after the primary revokes access.
+      await request(`/apps/${first.id}/access`, "PATCH", { revision: 0, groups: ["engineering"] });
+      await agent();
+      expect(await ingress("/")).toMatch(/:403$/);
 
       for (const { id } of apps) {
         await request(`/apps/${id}`, "DELETE");
@@ -2345,9 +2348,48 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       },
     ]);
   }, 180_000);
-  it("confirms access through the real proxy before selecting new code", async () => {
-    const app = await createApp("runtime-app-access");
+  it("rejects unconfirmed access writes before switching app versions", async () => {
+    const app = await createApp("unconfirmed-access");
     const first = await publish(app.id, "one");
+    await agent();
+
+    const fixture = join(state, "unconfirmed-access.json");
+
+    const runtime = await wrappedRuntime(
+      "0.1.99",
+      `
+      import runtime from './fixture-original.js';
+      export * from './fixture-original.js';
+      export default { ...runtime, fetch(request, env, ctx) {
+        if (request.method === 'PUT' && new URL(request.url).pathname.startsWith('/.well-known/widefleet/auth/apps/'))
+          return new Response(null, { status: 202 });
+        return runtime.fetch(request, env, ctx);
+      } };
+    `,
+    );
+
+    await writeFile(fixture, JSON.stringify(runtime));
+    await replaceRuntime(fixture);
+
+    try {
+      await publish(app.id, "two");
+      await expect(agent()).rejects.toThrow("Auth proxy configuration failed (HTTP 202");
+      expect(await appState(app.id)).toMatchObject({ version: "one" });
+      expect(await (await request(`/apps/${app.id}`, "GET")).json()).toMatchObject({
+        activeDeploymentId: first.id,
+      });
+    } finally {
+      await replaceRuntime();
+    }
+
+    await request(`/apps/${app.id}`, "DELETE");
+    await agent();
+  }, 120_000);
+
+  it("deploys code and applies access rules while Traefik is offline", async () => {
+    appDirectory = state;
+    const app = await createApp("runtime-app-access");
+    await publish(app.id, "one");
     await agent();
 
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
@@ -2369,11 +2411,29 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         "--providers.file.directory=/routes",
         "--providers.file.watch=true",
       ]);
-      const published = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      const edge = { proxy: `https://${published}` };
-      let origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
       browser = await chromium.launch();
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
+
+      const edgeOrigin = async (hostname: string) => {
+        const published = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
+        const url = new URL(`https://${published}`);
+        url.hostname = hostname;
+        // Traefik loads the routes asynchronously, independently of job completion.
+        await vi.waitFor(
+          async () => {
+            const response = await context.request.get(url.origin, {
+              maxRedirects: 0,
+              headers: { host: hostname },
+            });
+
+            expect(response.status()).toBe(401);
+          },
+          { timeout: 10_000 },
+        );
+
+        return url.origin;
+      };
+
       const path = `/apps/${app.id}/access`;
       expect(
         JSON.parse(
@@ -2389,11 +2449,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         revision: 1,
         appliedRevision: 1,
       });
-      expect(
-        (
-          await context.request.get(origin, { maxRedirects: 0, headers: { host: app.hostname } })
-        ).status(),
-      ).toBe(401);
+      const origin = await edgeOrigin(app.hostname);
 
       const allowed = await context.request.get(origin, {
         headers: { host: app.hostname, cookie: identity.cookie },
@@ -2412,7 +2468,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       const preview = await createApp("runtime-access-review", app.id, "review");
       await publish(preview.id, "preview");
       await agent();
-      let previewOrigin = `https://${preview.hostname}:${new URL(origin).port}`;
+      const previewOrigin = await edgeOrigin(preview.hostname);
       expect(
         (
           await context.request.get(previewOrigin, {
@@ -2429,19 +2485,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ).toBe(403);
 
       await execute("docker", ["stop", edgeName]);
-      await publish(app.id, "two");
-      await expect(agent()).rejects.toThrow(
-        /The auth proxy has not confirmed.*error sending request/s,
-      );
-      expect(await appState(app.id)).toMatchObject({ version: "one" });
-      expect(await (await request(`/apps/${app.id}`, "GET")).json()).toMatchObject({
-        activeDeploymentId: first.id,
-      });
-      await execute("docker", ["start", edgeName]);
-      const restarted = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      edge.proxy = `https://${restarted}`;
-      origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
-      previewOrigin = `https://${preview.hostname}:${new URL(origin).port}`;
       const second = await publish(app.id, "two");
       await agent();
       expect(await appState(app.id)).toMatchObject({ version: "two" });
@@ -2457,33 +2500,18 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         groups: [],
         previews: [{ appId: preview.id, groups: [], state: "active", revision: 2 }],
       });
-      expect(
-        (
-          await context.request.get(`${origin}/note.txt`, {
-            headers: { host: app.hostname, cookie: z.string().parse(identity.otherCookie) },
-          })
-        ).status(),
-      ).toBe(200);
-      expect(
-        (
-          await context.request.get(previewOrigin, {
-            headers: { host: preview.hostname, cookie: z.string().parse(identity.otherCookie) },
-          })
-        ).status(),
-      ).toBe(200);
-      expect(
-        (
-          await context.request.get(origin, { maxRedirects: 0, headers: { host: app.hostname } })
-        ).status(),
-      ).toBe(401);
-      expect(
-        (
-          await context.request.get(previewOrigin, {
-            maxRedirects: 0,
-            headers: { host: preview.hostname },
-          })
-        ).status(),
-      ).toBe(401);
+      await execute("docker", ["start", edgeName]);
+
+      for (const { hostname } of [app, preview]) {
+        const url = await edgeOrigin(hostname);
+
+        const response = await context.request.get(`${url}/note.txt`, {
+          headers: { host: hostname, cookie: z.string().parse(identity.otherCookie) },
+        });
+
+        expect(response.status()).toBe(200);
+      }
+
       await request(`/apps/${preview.id}`, "DELETE");
       await agent();
       await request(`/apps/${app.id}`, "DELETE");

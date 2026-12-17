@@ -44,21 +44,12 @@ pub struct Configuration {
         required_unless_present = "external_routing"
     )]
     pub routing_directory: Option<PathBuf>,
-    /// Private Traefik HTTPS origin reachable from fleet containers for access-rule verification.
-    #[arg(
-        long,
-        env = "PLATFORM_PROXY_URL",
-        default_value = "https://app-platform-proxy:8443"
-    )]
-    pub proxy_url: String,
     /// Match the certificate mode configured for Traefik.
     #[arg(long, env = "TLS_MODE", default_value = "provided")]
     pub tls_mode: TlsMode,
     /// App namespace used to request preview wildcard certificates.
     #[arg(long, env = "APP_DOMAIN", required_if_eq("tls_mode", "cloudflare"))]
     pub app_domain: Option<String>,
-    #[arg(long, env = "APP_HTTPS_PORT", default_value_t = 443)]
-    pub app_https_port: u16,
     #[arg(long, env = "PLATFORM_AGENT_POLL_SECONDS", default_value_t = 3)]
     pub poll_seconds: u64,
 }
