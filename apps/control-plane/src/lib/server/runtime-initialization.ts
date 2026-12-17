@@ -12,6 +12,7 @@ import { createAuthentication, registerCli } from "./auth.ts";
 import { readConfiguration, type Configuration } from "./config.ts";
 import { createDatabase } from "./database.ts";
 import { requireUnusedHostname } from "./hostnames.ts";
+import { platformHostname } from "../../../tools/edge-configuration.ts";
 import { initializeEdge } from "./edge.ts";
 import {
   installationKeys,
@@ -40,13 +41,13 @@ export const prepareInstallation = async (
   migrationsFolder = resolve("migrations"),
   initialAgent?: { token: string | undefined },
 ) => {
+  const hostname = platformHostname(input);
   const keys = await installationKeys(input);
   const configuration = { ...input, BETTER_AUTH_SECRET: keys.authentication };
   const database = createDatabase(configuration);
 
   try {
     await migrate(database.db, { migrationsFolder });
-    const hostname = new URL(configuration.PLATFORM_URL).hostname;
 
     if (hostname.endsWith(`.${configuration.APP_DOMAIN}`))
       await requireUnusedHostname(database.db, hostname);

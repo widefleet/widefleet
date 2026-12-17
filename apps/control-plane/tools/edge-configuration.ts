@@ -51,7 +51,9 @@ export const traefikConfiguration = (configuration: z.infer<typeof edgeInfrastru
   };
 };
 
-export const edgeRoutes = (configuration: z.infer<typeof edgeInfrastructure>) => {
+export const platformHostname = (
+  configuration: Pick<z.infer<typeof edgeInfrastructure>, "PLATFORM_URL" | "APP_DOMAIN">,
+) => {
   const platform = new URL(configuration.PLATFORM_URL);
 
   if (platform.origin !== configuration.PLATFORM_URL) {
@@ -63,8 +65,14 @@ export const edgeRoutes = (configuration: z.infer<typeof edgeInfrastructure>) =>
   if (platform.hostname === `auth.${domain}` || platform.hostname === `mcp.${domain}`)
     throw new Error("PLATFORM_URL must not use the sign-in or MCP hostname");
 
+  return platform.hostname;
+};
+
+export const edgeRoutes = (configuration: z.infer<typeof edgeInfrastructure>) => {
+  const domain = configuration.APP_DOMAIN;
+  const host = platformHostname(configuration);
   const wildcard = `*.${domain}`;
-  const covered = platform.hostname.split(".").slice(1).join(".") === domain;
+  const covered = host.split(".").slice(1).join(".") === domain;
   const domainPattern = domain.replaceAll(".", "\\.");
 
   return {
@@ -78,7 +86,7 @@ export const edgeRoutes = (configuration: z.infer<typeof edgeInfrastructure>) =>
     http: {
       routers: {
         management: {
-          rule: `Host(\`${platform.hostname}\`)`,
+          rule: `Host(\`${host}\`)`,
           entryPoints: ["websecure"],
           service: "management",
           priority: 2,
@@ -86,9 +94,7 @@ export const edgeRoutes = (configuration: z.infer<typeof edgeInfrastructure>) =>
             configuration.TLS_MODE === "cloudflare"
               ? {
                   certResolver: "letsencrypt",
-                  domains: [
-                    covered ? { main: wildcard } : { main: platform.hostname, sans: [wildcard] },
-                  ],
+                  domains: [covered ? { main: wildcard } : { main: host, sans: [wildcard] }],
                 }
               : {},
         },

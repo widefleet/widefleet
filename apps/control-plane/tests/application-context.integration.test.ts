@@ -306,6 +306,15 @@ describe("Mandatory application context", () => {
     expect((await network.view(first.principal, created.id)).unwrap().canManage).toBe(true);
   });
 
+  it.each(["auth", "mcp"])("reserves the %s host even without Traefik", async (name) => {
+    await expect(
+      prepareInstallation({
+        ...environment.configuration,
+        PLATFORM_URL: `https://${name}.${environment.configuration.APP_DOMAIN}`,
+      }),
+    ).rejects.toThrow("sign-in or MCP");
+  });
+
   it("rejects moving the portal onto an existing app during setup", async () => {
     const app = (
       await service.create(first.principal, {
