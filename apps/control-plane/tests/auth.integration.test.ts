@@ -21,6 +21,8 @@ const tokensResponse = z.object({
   expires_in: z.number(),
 });
 
+const boundToken = z.object({ cnf: z.object({ jkt: z.string().min(1) }) });
+
 describe("OAuth device authorization against PostgreSQL", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
 
@@ -180,6 +182,7 @@ describe("OAuth device authorization against PostgreSQL", () => {
 
     // A client that offers a proof receives a token bound to its key.
     const key = await generateKeyPair("ES256");
+
     const proof = await new SignJWT({
       htm: "POST",
       htu: `${environment.configuration.PLATFORM_URL}/api/auth/oauth2/token`,
@@ -201,7 +204,7 @@ describe("OAuth device authorization against PostgreSQL", () => {
 
     expect(exchanged.status).toBe(200);
     const tokens = tokensResponse.partial({ refresh_token: true }).parse(await exchanged.json());
-    expect(decodeJwt(tokens.access_token)).toMatchObject({ cnf: { jkt: expect.any(String) } });
+    expect(boundToken.safeParse(decodeJwt(tokens.access_token)).success).toBe(true);
 
     const identity = createIdentityService(
       environment.auth,
