@@ -85,6 +85,7 @@ export const authenticationOptions = (
     image ? new URL(image, configuration.PLATFORM_URL).href : undefined;
 
   const providers = socialProviders(configuration);
+  const https = configuration.PLATFORM_URL.startsWith("https://");
 
   if (publicSignup && (!sendEmail || configuration.LOGIN_CODE_DELIVERY !== "email"))
     throw new Error("Public signup requires email delivery");
@@ -299,7 +300,10 @@ export const authenticationOptions = (
           ? { generateId: () => crypto.randomUUID(), validateSchema }
           : { generateId: () => crypto.randomUUID() },
       ipAddress: { ipAddressHeaders: ipAddressHeaders ?? ["x-forwarded-for"] },
-      cookiePrefix: "platform",
+      // Better Auth would prepend __Secure- to __Host-, disabling the browser's host check.
+      cookiePrefix: https ? "__Host-platform" : "platform",
+      useSecureCookies: false,
+      defaultCookieAttributes: { secure: https },
       crossSubDomainCookies: { enabled: false },
       // Keep browser protection enabled in integration tests too; Better Auth's
       // test-environment defaults otherwise skip these checks.
