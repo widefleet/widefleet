@@ -6,6 +6,7 @@ export default defineMeta({
   pages: [
     "index",
     "installation",
+    "kubernetes",
     "company-setup",
     "external-services",
     "maintenance",
