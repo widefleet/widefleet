@@ -15,7 +15,7 @@ done
 sha256sum -c "$manifest.sha256"
 control=$(sed -nE 's|^PLATFORM_CONTROL_PLANE_IMAGE=(docker.io/widefleet/control-plane@sha256:[0-9a-f]{64})$|\1|p' "$manifest")
 runtime=$(sed -nE 's|^PLATFORM_RUNTIME_IMAGE=(docker.io/widefleet/runtime@sha256:[0-9a-f]{64})$|\1|p' "$manifest")
-: "${control:?}" "${runtime:?}" "${OWNER_EMAIL:?}" "${PLATFORM_HOST:?}" "${STORAGE_NAME:?}" "${DATABASE_URL:?}"
+: "${control:?}" "${runtime:?}" "${OWNER_EMAIL:?}" "${PLATFORM_HOST:?}" "${APP_DOMAIN:?}" "${STORAGE_NAME:?}" "${DATABASE_URL:?}"
 wf() { kubectl -n widefleet "$@"; }
 kubectl create namespace widefleet --dry-run=client -o yaml | kubectl apply -f -
 wf create serviceaccount widefleet-storage --dry-run=client -o yaml | wf apply -f -
@@ -52,7 +52,7 @@ fi
 
 helm upgrade --install wf "$root/infra/helm/widefleet" --namespace widefleet --wait --timeout 20m \
   --set-string "images.controlPlane=$control,images.runtime=$runtime" \
-  --set-string "platformHost=$PLATFORM_HOST,appDomain=apps.$PLATFORM_HOST" \
+  --set-string "platformHost=$PLATFORM_HOST,appDomain=$APP_DOMAIN" \
   --set-string "storage.artifacts=$STORAGE_NAME,storage.fleets=$STORAGE_NAME" "${storage[@]}" \
   --set-string 'bootstrapSecret=widefleet-bootstrap,agentSecret=widefleet-agent' \
   --set-string controlPlane.env.LOGIN_CODE_DELIVERY=console --set ingress.enabled=false
