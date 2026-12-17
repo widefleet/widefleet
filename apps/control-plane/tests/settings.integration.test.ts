@@ -946,11 +946,8 @@ it("registers the initial agent once and respects revocation before owner setup"
   const database = environment.database.db;
   const migrations = fileURLToPath(new URL("../migrations", import.meta.url));
 
-  const start = async (token: string) => {
-    const prepared = await prepareInstallation(
-      { ...environment.configuration, PLATFORM_AGENT_TOKEN: token },
-      migrations,
-    );
+  const start = async (token: string | undefined) => {
+    const prepared = await prepareInstallation(environment.configuration, migrations, { token });
 
     await prepared.database.close();
   };
@@ -963,11 +960,13 @@ it("registers the initial agent once and respects revocation before owner setup"
     expect(await database.select().from(agents)).toHaveLength(0);
 
     await database.delete(installation);
+    await expect(start(undefined)).rejects.toThrow("PLATFORM_AGENT_TOKEN");
     await expect(start("agent_")).rejects.toThrow("PLATFORM_AGENT_TOKEN");
     await start(token);
     expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: true }]);
 
     await database.update(agents).set({ enabled: false });
+    await start(undefined);
     await start(token);
     await start(`agent_${"cd".repeat(32)}`);
     expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: false }]);

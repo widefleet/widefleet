@@ -34,8 +34,11 @@ cluster_command create secret generic widefleet-credentials \
 key=$(openssl rand -hex 32)
 cluster_command create secret generic widefleet-runtime --from-literal=control-token="$key" \
   --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
-cluster_command create secret generic widefleet-agent \
-  --from-literal=PLATFORM_AGENT_TOKEN="agent_$(openssl rand -hex 32)"
+agent_token="agent_$(openssl rand -hex 32)"
+create_agent_secret() {
+  cluster_command create secret generic widefleet-agent --from-literal=PLATFORM_AGENT_TOKEN="$agent_token"
+}
+create_agent_secret
 cluster_command create secret generic fixture \
   --from-literal=bootstrap.json='{"owner":{"email":"owner@example.test","name":"Test Owner"}}'
 cat >"$scratch/values.yaml" <<EOF
@@ -62,6 +65,7 @@ install_chart() {
   helm upgrade --install wf "$chart" -n "$namespace" --wait -f "$scratch/values.yaml" "$@"
 }
 install_chart
+cluster_command exec deploy/wf-control -c control -- sh -ec 'test -z "${PLATFORM_AGENT_TOKEN+x}"'
 # Sign a disposable owner session with the installation's own authentication service.
 token=$(cluster_command exec -i deploy/wf-control -c control -- node --input-type=module <<'JS'
 import { prepareInstallation } from "./src/lib/server/runtime-initialization.ts";
@@ -99,14 +103,16 @@ request() {
 forward_control
 request "$api/settings" | jq -e '.activation.state == "active"'
 request "$api/agents" | jq -e 'length == 1 and .[0].enabled'
-# The control plane stays available with no serving pods.
+# Management stays available when both the runtime and its agent Secret are missing.
 cluster_command scale deploy/wf-runtime --replicas=0
 cluster_command wait --for=delete pod -l app=wf-runtime --timeout=90s
 request --max-time 5 "$api/me" >/dev/null
+cluster_command delete secret widefleet-agent
 cluster_command rollout restart deploy/wf-control
 cluster_command rollout status deploy/wf-control --timeout=90s
 forward_control
 request --max-time 5 "$api/me" >/dev/null
+create_agent_secret
 cluster_command scale deploy/wf-runtime --replicas=2
 cluster_command rollout status deploy/wf-runtime --timeout=120s
 request "$api/settings" | jq -e '.activation.state == "active"'

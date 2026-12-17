@@ -127,9 +127,7 @@ export const runtimeConfigurationSchema = z.object({
   LOGIN_CODE_DELIVERY: z.enum(["email", "console"]).default("email"),
 });
 
-export const configurationSchema = runtimeConfigurationSchema
-  .extend({ PLATFORM_AGENT_TOKEN: z.string().optional() })
-  .and(artifactStorageSchema);
+export const configurationSchema = runtimeConfigurationSchema.and(artifactStorageSchema);
 
 export const readConfiguration = () => configurationSchema.parse(process.env);
 

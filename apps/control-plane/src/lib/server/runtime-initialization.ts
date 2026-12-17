@@ -37,10 +37,10 @@ const readBootstrap = async (configuration: Configuration) => {
 export const prepareInstallation = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
+  initialAgent?: { token: string | undefined },
 ) => {
-  const { PLATFORM_AGENT_TOKEN: agentToken, ...settings } = input;
-  const keys = await installationKeys(settings);
-  const configuration = { ...settings, BETTER_AUTH_SECRET: keys.authentication };
+  const keys = await installationKeys(input);
+  const configuration = { ...input, BETTER_AUTH_SECRET: keys.authentication };
   await initializeEdge(configuration);
   const database = createDatabase(configuration);
 
@@ -52,13 +52,17 @@ export const prepareInstallation = async (
       const created = await initializeInstallation(transaction);
       const runtime = await installationRuntime(transaction);
 
-      if (created && runtime.executor === "agent" && agentToken) {
-        if (!/^agent_[A-Za-z0-9_-]{43,}$/.test(agentToken))
+      if (created && runtime.executor === "agent" && initialAgent) {
+        const { token } = initialAgent;
+
+        if (!token) throw new Error("Missing PLATFORM_AGENT_TOKEN for initial registration");
+
+        if (!/^agent_[A-Za-z0-9_-]{43,}$/.test(token))
           throw new Error(
             "PLATFORM_AGENT_TOKEN must start with agent_ followed by at least 43 URL-safe characters",
           );
 
-        await registerAgent(transaction, runtime.organizationId, "App runtime", agentToken);
+        await registerAgent(transaction, runtime.organizationId, "App runtime", token);
       }
 
       return runtime;
