@@ -6,12 +6,11 @@ param vaultName string
 @description('Certificate covering widefleet.<zone> and *.apps.widefleet.<zone>.')
 param certificateName string
 param ownerEmail string
-@description('Widefleet release number without a leading v.')
-param version string
 @secure()
 @minLength(16)
 param databasePassword string
 
+var version = loadJsonContent('../../../package.json', '$.version')
 var prefix = 'wf${uniqueString(resourceGroup().id)}'
 var host = 'widefleet.${dnsZone}'
 var nodeSubnet = resourceId('Microsoft.Network/virtualNetworks/subnets', prefix, 'nodes')

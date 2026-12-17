@@ -7,7 +7,7 @@ cli=${CLI_RELEASE_DIRECTORY:?}
 images=${RELEASE_IMAGES:?}
 runtime=${RELEASE_RUNTIME:?}
 
-assets=("$cli/widefleet-$VERSION.tgz")
+assets=("$cli/widefleet-$VERSION.tgz" "$cli/azuredeploy.json")
 for platform in linux-x64-gnu darwin-arm64 darwin-x64 win32-x64-msvc; do
   assets+=("$cli/widefleet-$platform-$VERSION.tgz")
 done
