@@ -51,10 +51,16 @@ kubectl -n widefleet create secret generic widefleet-runtime \
   --from-literal=control-token="$key" \
   --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
 unset key
+
+agent="agent_$(openssl rand -hex 32)"
+kubectl -n widefleet create secret generic widefleet-agent \
+  --from-literal=PLATFORM_AGENT_TOKEN="$agent" \
+  --from-literal=token-sha256="$(printf '%s' "$agent" | openssl dgst -sha256 -r | cut -d ' ' -f1)"
+unset agent
 ```
 
-Keep the `widefleet-runtime` Secret with this installation. Use the same
-Secret when you update the chart or restore the data.
+Widefleet registers one deployment agent for all runtime pods on first start.
+Keep the `widefleet-runtime` and `widefleet-agent` Secrets for upgrades and restores.
 
 ### Configure the Helm release
 
@@ -73,6 +79,7 @@ images:
   runtime: "<PLATFORM_RUNTIME_IMAGE>"
 platformHost: platform.example.test
 appDomain: apps.example.test
+agentSecret: widefleet-agent
 ingress:
   tlsSecret: widefleet-tls
 storage:
@@ -103,27 +110,8 @@ log. Limit log access to administrators.
 kubectl -n widefleet logs deploy/wf-control -c control --since=5m
 ```
 
-Enter the code to finish setup.
-
-## Enable deployments
-
-Register one agent in **Settings → Agents**. All runtime pods use this registration,
-including replicas you add later. Copy the token into `PLATFORM_AGENT_TOKEN` in your shell.
-
-```sh
-kubectl -n widefleet create secret generic widefleet-agent \
-  --from-literal=PLATFORM_AGENT_TOKEN="${PLATFORM_AGENT_TOKEN:?}"
-unset PLATFORM_AGENT_TOKEN
-```
-
-Add `agentSecret: widefleet-agent` at the top level of `values.yaml` and
-keep the setting for future upgrades.
-
-```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
-```
-
-Refresh **Settings → Agents** and check for a recent **Last seen** time.
+Enter the code to finish setup. In **Settings → Agents**, check that
+**Kubernetes** has a recent **Last seen** time.
 
 ## Verify the first deployment
 
