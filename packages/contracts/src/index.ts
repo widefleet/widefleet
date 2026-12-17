@@ -591,6 +591,8 @@ export const appSecretContext = (appId: string, name: string) => JSON.stringify(
  * as `base` and opens those in `set`, each sealed to its app secret key for
  * `appSecretContext`. Names in neither are not part of the revision. The
  * sender therefore needs no values, only the names the runtime already holds.
+ * A change of a revision to itself that keeps every name confirms that the
+ * runtime still holds them.
  */
 export const appSecretChange = z
   .strictObject({
@@ -601,7 +603,7 @@ export const appSecretChange = z
     // A sealed value of the largest size stays below 8 KB.
     set: z.record(appSecretName, z.string().min(1).max(10_000)),
   })
-  .refine((change) => change.revision > change.base, "The revision must follow its base")
+  .refine((change) => change.revision >= change.base, "The revision cannot precede its base")
   .refine(
     (change) => change.keep.every((name) => !Object.hasOwn(change.set, name)),
     "A secret is either kept or set",

@@ -2944,6 +2944,18 @@ export default { async fetch(request, env, ctx) {
       expect(reduced.status, await reduced.text()).toBe(200);
       expect(await stored(42)).toEqual({ ADDED: "synthetic-added" });
 
+      // A revision that keeps all of its own names confirms that the runtime holds them.
+      const confirmed = await request("/secret-changes", {
+        appId: targetId,
+        base: 42,
+        revision: 42,
+        keep: ["ADDED"],
+        set: {},
+      });
+
+      expect(confirmed.status, await confirmed.text()).toBe(200);
+      expect(await stored(42)).toEqual({ ADDED: "synthetic-added" });
+
       // Without kept names the runtime needs no base, as for an app's first secrets.
       const first = await request("/secret-changes", {
         appId: targetId,
