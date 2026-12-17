@@ -1,7 +1,15 @@
-import { compactDecrypt, decodeProtectedHeader } from "jose";
+import { sealFor } from "@platform/contracts/keyring";
+import { compactDecrypt, decodeProtectedHeader, importJWK } from "jose";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { testKeyring } from "../fixtures/keyring.ts";
-import { decryptText, encryptText, sealedUnderActiveVersion } from "./secrets.ts";
+import {
+  decryptText,
+  encryptText,
+  receiveText,
+  recipientKey,
+  sealedUnderActiveVersion,
+} from "./secrets.ts";
 
 const encoder = new TextEncoder();
 
@@ -97,5 +105,101 @@ describe("runtime sealing", () => {
     await expect(decryptText(keyring(["two", 2]), "app-secrets", "scope", sealed)).rejects.toThrow(
       "The sealed value names an unknown key version or purpose",
     );
+  });
+});
+
+describe("values sealed to the runtime's public key", () => {
+  const environment = { WIDEFLEET_SECRETS_KEYS: testKeyring() };
+
+  it("opens what a sender without keys sealed, only for the same context and purpose", async () => {
+    const key = await recipientKey(environment, "app-secret-delivery");
+    const sealed = await sealFor(key, "first", encoder.encode("value"));
+
+    expect(decodeProtectedHeader(sealed)).toMatchObject({
+      alg: "ECDH-ES",
+      enc: "A256GCM",
+      kid: "test:app-secret-delivery",
+      ctx: "first",
+    });
+    expect(await receiveText(environment, "app-secret-delivery", "first", sealed)).toBe("value");
+    await expect(receiveText(environment, "app-secret-delivery", "second", sealed)).rejects.toThrow(
+      "The sealed value belongs to another context",
+    );
+    await expect(receiveText(environment, "app-secrets", "first", sealed)).rejects.toThrow(
+      "The sealed value names an unknown key version or purpose",
+    );
+  });
+
+  it("gives the sender nothing that opens the value", async () => {
+    const key = await recipientKey(environment, "app-secret-delivery");
+    const sealed = await sealFor(key, "scope", encoder.encode("value"));
+
+    expect(Object.keys(key).sort()).toEqual(["crv", "kid", "kty", "x"]);
+    await expect(compactDecrypt(sealed, await importJWK(key, "ECDH-ES"))).rejects.toThrow();
+    // The runtime's symmetric keys do not open it either.
+    await expect(
+      decryptText(environment, "app-secret-delivery", "scope", sealed),
+    ).rejects.toThrow();
+  });
+
+  it("derives one stable key pair for each purpose and key version", async () => {
+    // The expected public key, derived here independently of the runtime's implementation.
+    const expectedKey = async (purpose: string) => {
+      const seed = await crypto.subtle.deriveBits(
+        {
+          name: "HKDF",
+          hash: "SHA-256",
+          salt: new Uint8Array(32),
+          info: encoder.encode(`widefleet runtime ${purpose} x25519 v1`),
+        },
+        await crypto.subtle.importKey("raw", new Uint8Array(32).fill(0xab), "HKDF", false, [
+          "deriveBits",
+        ]),
+        256,
+      );
+
+      const framing = [
+        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04,
+        0x20,
+      ];
+
+      return z
+        .object({ x: z.string() })
+        .parse(
+          await crypto.subtle.exportKey(
+            "jwk",
+            await crypto.subtle.importKey(
+              "pkcs8",
+              new Uint8Array([...framing, ...new Uint8Array(seed)]),
+              "X25519",
+              true,
+              ["deriveBits"],
+            ),
+          ),
+        ).x;
+    };
+
+    const delivery = await recipientKey(environment, "app-secret-delivery");
+
+    expect(delivery.x).toBe(await expectedKey("app-secret-delivery"));
+    expect(await recipientKey(environment, "app-secret-delivery")).toEqual(delivery);
+    expect((await recipientKey(environment, "app-keys")).x).not.toBe(delivery.x);
+    expect((await recipientKey(keyring(["test", 1]), "app-secret-delivery")).x).not.toBe(
+      delivery.x,
+    );
+  });
+
+  it("opens a value sealed to an earlier key version and publishes the active one", async () => {
+    const earlier = await recipientKey(keyring(["one", 1]), "app-secret-delivery");
+    const sealed = await sealFor(earlier, "scope", encoder.encode("value"));
+    const rotated = keyring(["two", 2], ["one", 1]);
+
+    expect(await receiveText(rotated, "app-secret-delivery", "scope", sealed)).toBe("value");
+    expect((await recipientKey(rotated, "app-secret-delivery")).kid).toBe(
+      "two:app-secret-delivery",
+    );
+    await expect(
+      receiveText(keyring(["two", 2]), "app-secret-delivery", "scope", sealed),
+    ).rejects.toThrow("The sealed value names an unknown key version or purpose");
   });
 });

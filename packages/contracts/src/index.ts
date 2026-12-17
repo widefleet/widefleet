@@ -582,6 +582,37 @@ export const appSecretPreparation = z.strictObject({
   values: z.record(appSecretName, appSecretValue),
 });
 
+/** What a value sealed for an app's secret names, so it opens for no other app or secret. */
+export const appSecretContext = (appId: string, name: string) => JSON.stringify([appId, name]);
+
+/**
+ * The secrets of a new revision, whose values only the runtime can open. The
+ * runtime takes the values of the names in `keep` from the revision it holds
+ * as `base` and opens those in `set`, each sealed to its app secret key for
+ * `appSecretContext`. Names in neither are not part of the revision. The
+ * sender therefore needs no values, only the names the runtime already holds.
+ */
+export const appSecretChange = z
+  .strictObject({
+    appId: identifier,
+    base: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+    keep: z.array(appSecretName),
+    // A sealed value of the largest size stays below 8 KB.
+    set: z.record(appSecretName, z.string().min(1).max(10_000)),
+  })
+  .refine((change) => change.revision > change.base, "The revision must follow its base")
+  .refine(
+    (change) => change.keep.every((name) => !Object.hasOwn(change.set, name)),
+    "A secret is either kept or set",
+  );
+
+/** The secrets an app has after a change, as the runtime confirms them. */
+export const appSecretChangeResult = z.strictObject({
+  revision: z.number().int().positive(),
+  names: z.array(appSecretName),
+});
+
 export const appSecretStatus = z.strictObject({
   names: z.array(appSecretName),
   /** The secrets the latest deployment's version requires, set or not. */

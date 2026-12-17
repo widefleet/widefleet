@@ -14,6 +14,9 @@ import { createHash } from "node:crypto";
 import { build } from "esbuild";
 import {
   publishedApp,
+  appSecretChange,
+  appSecretChangeResult,
+  appSecretContext,
   appSecretPreparation,
   appAccessSnapshot,
   serviceDocumentation,
@@ -33,7 +36,7 @@ import { z } from "zod";
 import { rekeyRuntime } from "../src/lib/server/runtime-rekey.ts";
 import type { TestHarness } from "wrangler";
 import { executionProfiles, executionRecorder } from "./cloudflare/execution-limits.fixture.ts";
-import { createSealing, parseKeyring } from "@platform/contracts/keyring";
+import { createSealing, parseKeyring, recipientKey, sealFor } from "@platform/contracts/keyring";
 import { keySet, keyVersion } from "./keyring.fixture.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -51,6 +54,9 @@ const analyticsBatch = z.object({ batch: z.array(analyticsEvent) });
 const sourceId = crypto.randomUUID();
 
 const targetId = crypto.randomUUID();
+
+// The key version the runtime seals with.
+const activeKey = keyVersion("test", Buffer.alloc(32, 0xab).toString("base64url"));
 
 // A key version the runtime keeps for reading only; the rewrite moves its values to the active one.
 const earlierKey = keyVersion("earlier", Buffer.alloc(32, 0xcd).toString("base64url"));
@@ -233,6 +239,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["cloudflare", "wo
             skills?: z.input<typeof appSkills> | undefined;
           }
         | z.infer<typeof appSecretPreparation>
+        | z.infer<typeof appSecretChange>
         | { key: string }
         | { identity: { appId: string; organizationId: string; hostname: string } }
         | { availability: "blocked" | "clear" | "unavailable" }
@@ -492,6 +499,8 @@ export default { async fetch(request, env, ctx) {
     }
     if(url.pathname === '/availability') { const {availability}=await request.json(); await env.AUTH_CONFIG.put('organizations/widefleet/http-availability',availability==='unavailable' ? 'invalid' : JSON.stringify({blocked:availability==='blocked'})); return Response.json(true); }
     if(url.pathname === '/secrets') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/app-secrets',request));
+    if(url.pathname === '/secret-changes') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/app-secret-changes',request));
+    if(url.pathname === '/runtime-status') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/runtime'));
     if(url.pathname.startsWith('/mcp-connections')) return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/auth/mcp/connections'+url.pathname.slice('/mcp-connections'.length),request));
     if(url.pathname === '/rekey') return ctx.exports.RuntimeManagement({props:{}}).fetch(new Request('https://runtime.internal/.well-known/widefleet/rekey',request));
     if(url.pathname === '/put-stored') { const {key,value}=await request.json(); await env.WIDEFLEET_PACKAGES.put(key,value); return Response.json(true); }
@@ -526,10 +535,7 @@ export default { async fetch(request, env, ctx) {
         WIDEFLEET_EXECUTION_LIMITS: JSON.stringify(executionProfiles),
         WIDEFLEET_HTTP_AVAILABILITY: "kv",
         WIDEFLEET_CONTROL_TOKEN: token,
-        WIDEFLEET_SECRETS_KEYS: keySet(
-          keyVersion("test", Buffer.alloc(32, 0xab).toString("base64url")),
-          earlierKey,
-        ),
+        WIDEFLEET_SECRETS_KEYS: keySet(activeKey, earlierKey),
         WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
         WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
         WIDEFLEET_MCP_HOSTNAMES: JSON.stringify({ "widefleet-mcp.example.org": "widefleet" }),
@@ -2857,6 +2863,128 @@ export default { async fetch(request, env, ctx) {
         secret: "synthetic-restored",
       });
       expect(await (await request("/stored")).text()).not.toContain("fingerprint");
+    });
+    // The sender holds only the runtime's public key, as a control plane that cannot read the
+    // values it forwards.
+    it("builds a revision from a sealed change to the revision it holds", async () => {
+      const prepared = await request("/secrets", {
+        appId: targetId,
+        revision: 40,
+        values: { TOKEN: "synthetic-forty", OTHER: "synthetic-other" },
+      });
+
+      expect(prepared.status, await prepared.text()).toBe(200);
+
+      const { appSecretKey } = z
+        .object({ appSecretKey: recipientKey })
+        .parse(await (await request("/runtime-status")).json());
+
+      const sealed = (name: string, value: string) =>
+        sealFor(appSecretKey, appSecretContext(targetId, name), new TextEncoder().encode(value));
+
+      const sealing = createSealing(parseKeyring(keySet(activeKey, earlierKey), "test"), "runtime");
+
+      /** The values the runtime stores for a revision, or `null` when it stores none. */
+      const stored = async (revision: number) => {
+        const path = `app-secrets/${targetId}/${revision}.json`;
+
+        for (const value of z.array(z.string()).parse(await (await request("/stored")).json())) {
+          const { ciphertext } = z.object({ ciphertext: z.string() }).parse(JSON.parse(value));
+
+          if (decodeProtectedHeader(ciphertext)["ctx"] === path)
+            return z
+              .record(z.string(), z.string())
+              .parse(
+                JSON.parse(
+                  new TextDecoder().decode(await sealing.open("app-secrets", path, ciphertext)),
+                ),
+              );
+        }
+
+        return null;
+      };
+
+      const change = {
+        appId: targetId,
+        base: 40,
+        revision: 41,
+        keep: ["TOKEN"],
+        set: {
+          OTHER: await sealed("OTHER", "synthetic-changed"),
+          ADDED: await sealed("ADDED", "synthetic-added"),
+        },
+      };
+
+      // A change that is delivered again yields the same revision.
+      for (const _attempt of [1, 2]) {
+        const response = await request("/secret-changes", change);
+
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(
+          z.object({ result: appSecretChangeResult }).parse(await response.json()).result,
+        ).toEqual({ revision: 41, names: ["ADDED", "OTHER", "TOKEN"] });
+      }
+
+      expect(await stored(41)).toEqual({
+        TOKEN: "synthetic-forty",
+        OTHER: "synthetic-changed",
+        ADDED: "synthetic-added",
+      });
+      expect(await stored(40)).toEqual({ TOKEN: "synthetic-forty", OTHER: "synthetic-other" });
+
+      // Names that a change neither keeps nor sets are not part of its revision.
+      const reduced = await request("/secret-changes", {
+        appId: targetId,
+        base: 41,
+        revision: 42,
+        keep: ["ADDED"],
+        set: {},
+      });
+
+      expect(reduced.status, await reduced.text()).toBe(200);
+      expect(await stored(42)).toEqual({ ADDED: "synthetic-added" });
+
+      // Without kept names the runtime needs no base, as for an app's first secrets.
+      const first = await request("/secret-changes", {
+        appId: targetId,
+        base: 77,
+        revision: 78,
+        keep: [],
+        set: { FIRST: await sealed("FIRST", "synthetic-first") },
+      });
+
+      expect(first.status, await first.text()).toBe(200);
+      expect(await stored(78)).toEqual({ FIRST: "synthetic-first" });
+
+      for (const [base, name] of [
+        [79, "FIRST"],
+        [42, "TOKEN"],
+      ] as const) {
+        const missing = await request("/secret-changes", {
+          appId: targetId,
+          base,
+          revision: 80,
+          keep: [name],
+          set: {},
+        });
+
+        expect(missing.status).toBe(409);
+        expect(await missing.json()).toEqual({
+          error: `The runtime does not hold the app secret ${name} of the base revision`,
+        });
+      }
+
+      const moved = await request("/secret-changes", {
+        appId: targetId,
+        base: 42,
+        revision: 80,
+        keep: [],
+        set: { TOKEN: await sealed("ADDED", "synthetic-moved") },
+      });
+
+      expect(moved.status).toBe(400);
+      expect(await moved.json()).toEqual({ error: "The sealed value belongs to another context" });
+      expect(await stored(80)).toBeNull();
     });
     it("rewrites stored values under the active key version through the management endpoint", async () => {
       const path = `app-secrets/${targetId}/90.json`;
