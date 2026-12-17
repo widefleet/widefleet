@@ -619,7 +619,14 @@ export const createApi = (runtime: Runtime) => {
       .route({ method: "GET", path: "/apps/{appId}/workflows" })
       .meta({ mcp: { name: "workflows", summary: "List an app's workflows." } })
       .input(contract.appPath)
-      .output(z.array(contract.workerBinding))
+      .output(
+        z.array(
+          contract.workflowBinding.extend({
+            graph: z.array(contract.workflowGraphNode).optional(),
+            graphPartial: z.literal(true).optional(),
+          }),
+        ),
+      )
       .handler(async ({ context, input }) =>
         unwrap(await runtime.workflows.definitions(context.principal, input.appId)),
       ),
@@ -2069,13 +2076,15 @@ export const createApi = (runtime: Runtime) => {
       if (upload[2] === "worker") {
         const key = idempotencyKey(request);
 
-        const { metadata, documentation, modules } = unwrap(
+        const { metadata, documentation, modules, graphs } = unwrap(
           await parseWorkerUpload(request, contract.workerMetadata),
         );
 
         return Response.json(
           unwrap(
-            await runtime.uploads.publish(principal, appId, metadata, documentation, modules, key),
+            await runtime.uploads.publish(principal, appId, metadata, documentation, modules, key, {
+              graphs,
+            }),
           ),
         );
       }

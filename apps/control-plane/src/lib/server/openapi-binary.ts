@@ -27,7 +27,7 @@ const workerRequestBody = (metadata: string) => ({
 });
 
 const workerUploadDescription =
-  "Use one metadata field containing JSON and one file part per module, named after that module. Source maps are private artifacts referenced by metadata.debug.source_maps, never public assets or runtime modules. Up to 32 runtime modules and 500 source maps, 20 MiB per file, 64 KiB of UTF-8 metadata and 100 MiB per request.";
+  "Use one metadata field containing JSON and one file part per module, named after that module. Optionally include __widefleet_workflow_graphs as a format-1 JSON file up to 128 KiB for the declared workflow classes. Source maps are private artifacts referenced by metadata.debug.source_maps, never public assets or runtime modules. Up to 32 runtime modules and 500 source maps, 20 MiB per file, 64 KiB of UTF-8 metadata and 100 MiB per request.";
 
 export const binaryPaths = {
   "/apps/{appId}/icon": {

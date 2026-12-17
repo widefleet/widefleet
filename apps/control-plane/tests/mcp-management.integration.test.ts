@@ -145,9 +145,13 @@ describe("Widefleet management through MCP", () => {
     expect(remove?.remarks).toContain("confirm");
     expect(entrypoint?.methods.find((method) => method.name === "apps")?.remarks).toBe("");
 
-    // A list of a union is one list of either variant.
     const workflows = entrypoint?.methods.find((method) => method.name === "workflows");
-    expect(workflows?.signatures[0]?.returns.type).toMatch(/^\(\{.*\}\)\[\]$/su);
+    const definitions = workflows?.signatures[0]?.returns.type;
+
+    expect(definitions).toMatch(/^\{.*type: "workflow";.*\}\[\]$/su);
+    expect(definitions).not.toContain("plain_text");
+    // A graph is a list of either steps or branches.
+    expect(definitions).toMatch(/graph\?: \(\{.*\} \| \{.*\}\)\[\];/su);
   });
 
   it("calls routes as the person behind the MCP authorization", async () => {

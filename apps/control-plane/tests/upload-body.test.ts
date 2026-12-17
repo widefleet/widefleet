@@ -80,6 +80,54 @@ describe("App multipart upload", () => {
     expect((await read(request(body))).isErr()).toBe(true);
   });
 
+  it("validates optional versioned workflow graphs before storing them", async () => {
+    const body = form();
+
+    const file = (graph: { format: number; workflows: object[] }) =>
+      new Blob([JSON.stringify(graph)], { type: "application/json" });
+
+    const graphs = {
+      format: 1,
+      workflows: [
+        { class_name: "Example", nodes: [{ kind: "do", name: "build" }], partial: false },
+      ],
+    };
+
+    body.set(contract.workflowGraphPart, file(graphs), "graphs.json");
+    const result = (await read(request(body))).unwrap();
+    expect(result.graphs).toEqual(graphs);
+    expect(result.modules).toHaveLength(1);
+    body.append(contract.workflowGraphPart, file(graphs), "again.json");
+    expect((await read(request(body))).isErr()).toBe(true);
+    let deep: contract.WorkflowNode = { kind: "do", name: "test" };
+
+    for (let i = 0; i < 80; i++)
+      deep = {
+        kind: "branch",
+        paths: [
+          { label: "if", nodes: [deep] },
+          { label: "else", nodes: [] },
+        ],
+      };
+
+    for (const invalid of [
+      { ...graphs, format: 2 },
+      { ...graphs, workflows: [...graphs.workflows, ...graphs.workflows] },
+      ...[
+        deep,
+        { kind: "do", name: "ok", source: "private" },
+        { kind: "do", name: "ok", namePrefix: "conflicting" },
+        { kind: "unknown", name: "oops" },
+      ].map((item) => ({
+        format: 1,
+        workflows: [{ class_name: "Example", nodes: [item], partial: false }],
+      })),
+    ]) {
+      body.set(contract.workflowGraphPart, file(invalid), "graphs.json");
+      expect((await read(request(body))).isErr()).toBe(true);
+    }
+  });
+
   it("rejects JSON bodies, repeated or oversized metadata and non-file modules", async () => {
     expect(
       (

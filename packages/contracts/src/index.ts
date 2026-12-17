@@ -41,6 +41,8 @@ export * from "./migrations.ts";
 
 export * from "./workflows.ts";
 
+export * from "./workflow-graphs.ts";
+
 export * from "./cron.ts";
 
 export * from "./network.ts";
@@ -339,6 +341,7 @@ export const uploadSession = z.strictObject({
   url: z.url(),
   expiresAt: z.iso.datetime(),
   missing: z.array(assetHash),
+  workflowGraphFormat: z.literal(1).optional(),
 });
 
 export const bindingName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
@@ -356,14 +359,16 @@ export const requiredSecrets = z
   .max(appEnvironmentMaxBindings)
   .refine((names) => new Set(names).size === names.length, "Required secrets must be unique");
 
+export const workflowBinding = z.strictObject({
+  type: z.literal("workflow"),
+  name: bindingName,
+  workflow_name: workflowName,
+  class_name: bindingName,
+  schedules: workflowSchedules.optional(),
+});
+
 export const workerBinding = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("workflow"),
-    name: bindingName,
-    workflow_name: workflowName,
-    class_name: bindingName,
-    schedules: workflowSchedules.optional(),
-  }),
+  workflowBinding,
   z.strictObject({
     type: z.literal("plain_text"),
     name: bindingName,

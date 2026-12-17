@@ -3,6 +3,9 @@ import {
   serviceDocumentation,
   serviceDocumentationMaxBytes,
   serviceDocumentationPart,
+  workflowGraphPart,
+  workflowGraphMaxBytes,
+  workflowGraphs,
 } from "@platform/contracts";
 import { Result } from "better-result";
 import { z } from "zod";
@@ -119,10 +122,29 @@ export const parseWorkerUpload = <T>(request: Request, metadataSchema: z.ZodType
           ? serviceDocumentation.parse(JSON.parse(await documentationPart.text()))
           : null;
 
+        const graphParts = form.getAll(workflowGraphPart);
+        const graphPart = graphParts[0];
+
+        if (
+          graphParts.length > 1 ||
+          (graphPart !== undefined &&
+            (!(graphPart instanceof File) || graphPart.size > workflowGraphMaxBytes))
+        )
+          throw new Error("Invalid workflow graph file");
+
+        const graphs = graphPart
+          ? workflowGraphs.parse(JSON.parse(await graphPart.text()))
+          : undefined;
+
         const modules: WorkerModule[] = [];
 
         for (const [name, part] of form.entries()) {
-          if (name === "metadata" || name === serviceDocumentationPart) continue;
+          if (
+            name === "metadata" ||
+            name === serviceDocumentationPart ||
+            name === workflowGraphPart
+          )
+            continue;
 
           if (!(part instanceof File)) throw new Error("Worker modules must be file parts");
 
@@ -141,7 +163,7 @@ export const parseWorkerUpload = <T>(request: Request, metadataSchema: z.ZodType
         if (modules.filter((module) => module.type === "sourcemap").length > 500)
           throw new Error("Too many source maps");
 
-        return { metadata, documentation, modules };
+        return { metadata, documentation, modules, graphs };
       },
       catch: () =>
         new InvalidOperation({ code: "BAD_REQUEST", message: "Invalid worker multipart upload" }),
