@@ -25,8 +25,7 @@ you plan to install. Run the commands from the repository root.
 | DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names |
 
 Replace the example hosts with your own. The ingress controller must preserve
-the `Host` header and set `X-Forwarded-Proto` to `https`. Runtime pods need to
-reach the app URLs to verify changes to app access.
+the `Host` header and set `X-Forwarded-Proto` to `https`.
 
 Check `kubectl config current-context` before creating resources. Restrict
 access to setup until you create the owner account.

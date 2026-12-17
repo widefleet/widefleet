@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-12-04
+lastModified: 2026-12-17
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -152,10 +152,12 @@ concurrent edits return `409` rather than overwriting newer rules. An empty
 authorization and the original app's owner or an administrator. Preview writes
 return `403`.
 
-## Installation and verification
+## Verify an access change
 
-Use matching control-plane, agent and runtime images from the [installation guide](/self-hosting/installation). The standard Compose topology includes app authentication in the shared runtime.
+For a restricted app, wait for **Active** on the app and each preview. Use
+separate browser profiles to open each address with two company accounts.
+An account on the access list should see the app. An account with no direct
+or group access should receive `403`.
 
-For a custom topology, configure the agent's `PLATFORM_APP_RUNTIME_URL` (default `http://runtime:8080/`) and `PLATFORM_PROXY_URL` (default `https://app-platform-proxy:8443`) as private origins reachable by the relevant services. Preserve the runtime control-key mount from the Compose configuration.
-
-After changing a group rule, wait for **Active** and verify access with an allowed and a disallowed account. If activation fails, check agent, runtime and proxy logs before retrying.
+If neither account can reach the sign-in page on a self-hosted installation,
+check the app's DNS record, HTTPS certificate and proxy route.
