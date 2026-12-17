@@ -8,8 +8,27 @@ import { z } from "zod";
 
 const execute = promisify(execFile);
 
-describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () => {
+describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow CLI", () => {
   const appId = "00000000-0000-4000-8000-000000000001";
+
+  const definitions = [
+    {
+      type: "workflow",
+      name: "EXAMPLE",
+      workflow_name: "example",
+      class_name: "Example",
+      graphPartial: true,
+      graph: [
+        {
+          kind: "branch",
+          paths: [
+            { label: "try", nodes: [{ kind: "do", name: "build" }] },
+            { label: "catch", nodes: [{ kind: "do", name: "record-failure" }] },
+          ],
+        },
+      ],
+    },
+  ];
 
   const requests: {
     method: string;
@@ -38,7 +57,9 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () 
       });
       response.setHeader("content-type", "application/json");
 
-      if (
+      if (request.method === "GET" && request.url === `/api/v1/apps/${appId}/workflows`) {
+        response.end(JSON.stringify(definitions));
+      } else if (
         request.method === "POST" &&
         (request.url === `/api/v1/apps/${appId}/workflows` ||
           request.url === `/api/v1/apps/${appId}/workflows/query`)
@@ -97,6 +118,13 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow restart CLI", () 
     );
 
   const cli = (...args: string[]) => workflows("restart", "example", "run-1", ...args);
+
+  it("shows the deployed graph without querying instances", async () => {
+    const result = await workflows("definitions");
+
+    expect(JSON.parse(result.stdout)).toEqual(definitions);
+    expect(requests).toHaveLength(1);
+  });
 
   it("submits the selected name, occurrence and type and waits for confirmation", async () => {
     const result = await cli(

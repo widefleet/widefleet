@@ -180,6 +180,7 @@ export const artifacts = pgTable("artifact", {
   modules: jsonb().notNull(),
   // A summary of the API documentation kept in artifact storage, or null without any.
   documentation: jsonb(),
+  workflowGraphs: jsonb("workflow_graphs"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

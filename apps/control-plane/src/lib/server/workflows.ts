@@ -33,18 +33,33 @@ export const createWorkflowService = (database: Database, execution?: HostedExec
 
       const [active] = access.value.activeDeploymentId
         ? await transaction
-            .select({ metadata: artifacts.metadata })
+            .select({ metadata: artifacts.metadata, graphs: artifacts.workflowGraphs })
             .from(deployments)
             .innerJoin(artifacts, eq(artifacts.id, deployments.artifactId))
-            .where(eq(deployments.id, access.value.activeDeploymentId))
+            .where(
+              and(eq(deployments.id, access.value.activeDeploymentId), eq(artifacts.appId, appId)),
+            )
         : [];
 
+      if (!active) return Result.ok([]);
+
+      const metadata = contract.workerMetadata.parse(active.metadata);
+      const definitions = metadata.bindings.filter((binding) => binding.type === "workflow");
+
+      if (!definitions.length) return Result.ok([]);
+
+      const diagrams = contract.workflowGraphs.safeParse(active.graphs).data?.workflows;
+
       return Result.ok(
-        active
-          ? contract.workerMetadata
-              .parse(active.metadata)
-              .bindings.filter((binding) => binding.type === "workflow")
-          : [],
+        definitions.map((definition) => {
+          const diagram = diagrams?.find((item) => item.class_name === definition.class_name);
+
+          return {
+            ...definition,
+            ...(diagram && { graph: diagram.nodes }),
+            ...(diagram?.partial && { graphPartial: true as const }),
+          };
+        }),
       );
     }),
   create: async (

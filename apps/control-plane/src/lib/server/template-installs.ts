@@ -327,6 +327,7 @@ export const createTemplateInstalls = (
         crypto.randomUUID(),
         {
           firstDeployment: true,
+          graphs: built.workflowGraphs,
           ...(required.length > 0 && { secrets: await secrets.encrypt(installed, input.secrets) }),
         },
       );

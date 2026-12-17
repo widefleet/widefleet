@@ -81,6 +81,7 @@ export const createUploadService = (
           id,
           expiresAt: expiresAt.toISOString(),
           missing: [...missing],
+          workflowGraphFormat: 1 as const,
           url: appUrl(record.hostname, configuration.APP_HTTPS_PORT),
         });
       }),
@@ -136,6 +137,7 @@ export const createUploadService = (
     requestId: string,
     options: {
       firstDeployment?: boolean;
+      graphs?: z.infer<typeof contract.workflowGraphs> | undefined;
       /** Encrypted secrets saved before this deployment, as a template install provides them. */
       secrets?: Readonly<Record<string, string>>;
     } = {},
@@ -229,6 +231,19 @@ export const createUploadService = (
         );
 
         const storedModules = yield* prepareModules(metadata.main_module, modules, metadata.debug);
+
+        const classes = new Set(
+          metadata.bindings
+            .filter((binding) => binding.type === "workflow")
+            .map((binding) => binding.class_name),
+        );
+
+        if (options.graphs?.workflows.some((item) => !classes.has(item.class_name)))
+          return yield* new InvalidOperation({
+            code: "BAD_REQUEST",
+            message: "A graph references an undeclared workflow class",
+          });
+
         const documented = documentation?.entrypoints.map((entry) => entry.name) ?? [];
 
         if (
@@ -296,6 +311,7 @@ export const createUploadService = (
           if (
             !isDeepStrictEqual(existing.metadata, metadata) ||
             !isDeepStrictEqual(existing.documentation, encoded?.summary ?? null) ||
+            !isDeepStrictEqual(existing.workflowGraphs, options.graphs ?? null) ||
             !isDeepStrictEqual(existing.modules, storedModules)
           ) {
             return yield* new InvalidOperation({
@@ -322,6 +338,7 @@ export const createUploadService = (
           manifest: session.manifest,
           modules: storedModules,
           documentation: encoded?.summary ?? null,
+          workflowGraphs: options.graphs ?? null,
         });
 
         return enqueueDeployment(transaction, record, artifactId, requestId, {
