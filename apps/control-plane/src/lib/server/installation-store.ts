@@ -10,13 +10,15 @@ import { observe, type Observation } from "./observation.ts";
 
 export const installationId = "widefleet";
 
-export const initializeInstallation = async (database: Database) => {
-  await database
+export const initializeInstallation = async (database: DatabaseExecutor) => {
+  const [created] = await database
     .insert(installation)
     .values({
       id: installationId,
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ id: installation.id });
+
   await database
     .insert(organizationSettings)
     .values({
@@ -24,6 +26,8 @@ export const initializeInstallation = async (database: Database) => {
       settings: installationSettings.parse({}),
     })
     .onConflictDoNothing();
+
+  return Boolean(created);
 };
 
 export const readOrganizationSettings = async (

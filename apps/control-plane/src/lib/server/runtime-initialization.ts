@@ -22,6 +22,7 @@ import { initializeInstallation, readInstallation } from "./installation-store.t
 import { initializeOrganization } from "./organization.ts";
 import { createSettingsService } from "./settings.ts";
 import { installationRuntime } from "./organization-runtime.ts";
+import { agents } from "./schema.ts";
 import { z } from "zod";
 
 const readBootstrap = async (configuration: Configuration) => {
@@ -45,9 +46,23 @@ export const prepareInstallation = async (
   try {
     await migrate(database.db, { migrationsFolder });
     await initializeOrganization(database.db);
-    await initializeInstallation(database.db);
 
-    const execution = await database.db.transaction(installationRuntime);
+    const execution = await database.db.transaction(async (transaction) => {
+      const created = await initializeInstallation(transaction);
+      const runtime = await installationRuntime(transaction);
+
+      if (created && runtime.executor === "agent" && input.PLATFORM_INITIAL_AGENT_TOKEN_HASH) {
+        await transaction.insert(agents).values({
+          id: crypto.randomUUID(),
+          organizationId: runtime.organizationId,
+          name: "Kubernetes",
+          tokenHash: input.PLATFORM_INITIAL_AGENT_TOKEN_HASH,
+        });
+      }
+
+      return runtime;
+    });
+
     const path = join(configuration.PLATFORM_RUNTIME_DIRECTORY, "installation.json");
     const existing = await readOptionalFile(path);
 

@@ -34,6 +34,11 @@ cluster_command create secret generic widefleet-credentials \
 key=$(openssl rand -hex 32)
 cluster_command create secret generic widefleet-runtime --from-literal=control-token="$key" \
   --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
+agent="agent_$(openssl rand -hex 32)"
+cluster_command create secret generic widefleet-agent \
+  --from-literal=PLATFORM_AGENT_TOKEN="$agent" \
+  --from-literal=token-sha256="$(printf '%s' "$agent" | openssl dgst -sha256 -r | cut -d ' ' -f1)"
+unset agent
 cluster_command create secret generic fixture \
   --from-literal=bootstrap.json='{"owner":{"email":"owner@example.test","name":"Test Owner"}}'
 cat >"$scratch/values.yaml" <<EOF
@@ -43,6 +48,7 @@ images:
 platformHost: platform.example.test
 appDomain: apps.example.test
 bootstrapSecret: fixture
+agentSecret: widefleet-agent
 storage:
   endpoint: http://storage:9000
 ingress:
@@ -95,9 +101,7 @@ request() {
 }
 forward_control
 request "$api/settings" | jq -e '.activation.state == "active"'
-agent=$(request --json '{"name":"kind"}' "$api/agents" | jq -er .token)
-cluster_command create secret generic agent --from-literal=PLATFORM_AGENT_TOKEN="$agent"
-install_chart --set agentSecret=agent
+request "$api/agents" | jq -e 'length == 1 and .[0].enabled'
 # The control plane stays available with no serving pods.
 cluster_command scale deploy/wf-runtime --replicas=0
 cluster_command wait --for=delete pod -l app=wf-runtime --timeout=90s
@@ -211,7 +215,7 @@ verify_version() {
 }
 verify_version "$original"
 if [[ -n ${PLATFORM_NEXT_RUNTIME_IMAGE:-} ]]; then
-  install_chart --set agentSecret=agent --set-string images.runtime="$PLATFORM_NEXT_RUNTIME_IMAGE"
+  install_chart --set-string images.runtime="$PLATFORM_NEXT_RUNTIME_IMAGE"
   verify 2
   next=$(cluster_command exec "${pods[0]}" -- cat /opt/widefleet-runtime/release.json | jq -er .version)
   test "$next" != "$original"
@@ -221,7 +225,7 @@ if [[ -n ${PLATFORM_NEXT_RUNTIME_IMAGE:-} ]]; then
   verify 2
   verify_version "$next"
 fi
-install_chart --set agentSecret=agent --set runtimeReplicas=5
+install_chart --set runtimeReplicas=5
 verify 5
 verify_version "$original"
 writer=${pods[0]}

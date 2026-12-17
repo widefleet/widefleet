@@ -110,6 +110,10 @@ export const runtimeConfigurationSchema = z.object({
   ACME_EMAIL: z.email().optional(),
   ACME_ENVIRONMENT: z.enum(["production", "staging"]).default("production"),
   PLATFORM_BOOTSTRAP_FILE: z.string().min(1).optional(),
+  PLATFORM_INITIAL_AGENT_TOKEN_HASH: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   // Parsed by the secret encryption service, so errors never repeat key material.
   PLATFORM_ENCRYPTION_KEYS: z
     .string()
