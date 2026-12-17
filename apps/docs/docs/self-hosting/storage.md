@@ -20,8 +20,9 @@ photos in R2 stay in place.
 [Docker Compose](/self-hosting/installation) includes RustFS and creates the
 buckets on your server. To use your own service, follow
 [External services](/self-hosting/external-services#object-storage).
-The [Helm chart](/self-hosting/kubernetes#configure-the-helm-release) uses
-S3-compatible storage shared by all runtime pods.
+On [Kubernetes](/self-hosting/kubernetes), choose S3-compatible storage with
+access keys or [use a service account](#use-a-kubernetes-service-account)
+to access Amazon S3, Azure Blob Storage or Google Cloud Storage.
 
 For a new S3 installation, set both names to the same dedicated bucket or use
 two buckets to manage backups separately. Both configurations use the same
@@ -34,7 +35,79 @@ without moving the data. Include all locations in a consistent
 [Compose backup](/self-hosting/installation#whole-installation-backup-and-restore)
 or [Kubernetes backup](/self-hosting/kubernetes#back-up-your-installation).
 
+## Use a Kubernetes service account
+
+On EKS, AKS and GKE, Widefleet can use your cluster's identity provider to
+access storage. You can add runtime pods without copying or rotating storage
+keys yourself.
+
+Create a dedicated bucket or container. In the namespace you prepared for
+Widefleet, create a service account before running Helm.
+
+```sh
+kubectl -n widefleet create serviceaccount widefleet-storage
+```
+
+Use the matching `storage` block in `values.yaml`. Replace the example names
+with your own. Grant access only to the bucket or container you use. If you
+use separate locations for deployment files and app data, grant access to both.
+
+### Amazon S3 on EKS
+
+[Associate an IAM role with the service account](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html)
+using EKS Pod Identity. Allow `s3:ListBucket` on the bucket and `s3:GetObject`,
+`s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its objects.
+Use the bucket's region in `region` and `endpoint`.
+
+```yaml
+storage:
+  provider: s3
+  serviceAccountName: widefleet-storage
+  region: eu-central-1
+  endpoint: https://s3.eu-central-1.amazonaws.com
+  artifacts: example-widefleet
+  fleets: example-widefleet
+```
+
+### Azure Blob Storage on AKS
+
+[Connect the service account to a managed identity](https://learn.microsoft.com/en-us/azure/aks/workload-identity-deploy-cluster)
+using Microsoft Entra Workload ID. Grant that identity **Storage Blob Data
+Contributor** on the container. Set `azureAccount` to the storage account name.
+
+```yaml
+storage:
+  provider: azure
+  serviceAccountName: widefleet-storage
+  azureAccount: examplecompany
+  artifacts: widefleet
+  fleets: widefleet
+```
+
+### Cloud Storage on GKE
+
+[Set up Workload Identity Federation for GKE](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/workload-identity).
+Grant the service account **Storage Object User** on the bucket and
+`storage.buckets.get` so Widefleet can verify the bucket during installation.
+
+```yaml
+storage:
+  provider: gcs
+  serviceAccountName: widefleet-storage
+  artifacts: example-widefleet
+  fleets: example-widefleet
+```
+
+### Verify storage access
+
+[Start Widefleet](/self-hosting/kubernetes#start-widefleet) and
+[deploy your first app](/self-hosting/kubernetes#verify-the-first-deployment).
+If Helm reports a storage job failure, check `kubectl -n widefleet logs job/wf-storage`
+and verify the names and access grants for both storage locations.
+
 ## Control plane configuration
+
+The following environment settings are for Compose and custom deployments. Helm sets the storage variables from `values.yaml`.
 
 Compose sets `ARTIFACT_STORAGE_PROVIDER` and `FLEET_STORAGE_PROVIDER` from the files you select. Use the same provider for both. For Azure and Google Cloud, create the containers or buckets first.
 
