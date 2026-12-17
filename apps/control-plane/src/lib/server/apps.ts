@@ -495,7 +495,7 @@ const provisionApp = async (
       }
     }
 
-    await requireAvailableHostname(transaction, hostname, configuration.APP_DOMAIN);
+    await requireAvailableHostname(transaction, hostname, configuration);
 
     const [record] = await transaction
       .insert(apps)
