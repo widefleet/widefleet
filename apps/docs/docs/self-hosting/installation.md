@@ -1,290 +1,176 @@
 ---
-title: Single-host installation
-description: "Install Widefleet on one Linux server with Docker Compose: first start, company SSO, app access, logs, updates, and whole-installation backup and restore."
-lastModified: 2026-12-04
+title: Install Widefleet with Docker Compose
+description: Run Widefleet on one Linux server, publish your first app and give colleagues access through company sign-in.
+lastModified: 2026-12-17
 ---
 
-This guide installs Widefleet **0.7.24** using the reference Compose deployment. Use Linux x86-64, Docker Engine 29.8.1, Docker Compose 2.20.0 or newer (including v5), and a checkout of the matching release. Published images contain the required runtime and setup tools; the operator host needs no Node, pnpm or Rust installation. The operator owns DNS, certificates, identity-provider registrations, backups and upgrades. Commands below change the selected installation; choose its environment file deliberately.
+Your colleagues can publish apps from their own computers without server
+access. Set up Widefleet on one Linux server, then invite a colleague to open
+a notes app and check that it saves photos.
 
-This page describes local PostgreSQL, RustFS and operator-provided certificates. [External services and automatic HTTPS](/self-hosting/external-services) use the same maintained base configuration with selectable service files.
-
-Docker 29.8.1 is the tested host baseline, pinned in CI. Its network address allocation supports the fleet's fixed app addresses; see the [29.x release notes](https://docs.docker.com/engine/release-notes/29/#2904).
+For a trial on your laptop, use the [local quickstart](/getting-started/quickstart).
+Already running Widefleet? [Update your installation](/self-hosting/maintenance#update-widefleet).
 
 ## Infrastructure and first start
 
-Copy `infra/deployment.env.example` to a private file outside version control. Set the database/storage credentials, `PLATFORM_URL`, `APP_DOMAIN` and the absolute `PLATFORM_DATA_DIRECTORY`. The management hostname must be outside the app domain, for example `platform.example.test` and `*.apps.example.test`. Configure DNS and provide `${PLATFORM_DATA_DIRECTORY}/tls/fullchain.pem` and `privkey.pem`, or select [automatic HTTPS](/self-hosting/external-services#automatic-https-with-cloudflare).
+Use a Linux x86-64 host with Docker Engine 29.8.1 and Docker Compose 2.20 or
+newer. Point two DNS records at the host and make ports 80 and 443 available
+to Traefik. Keep the site private during setup. The first person to complete setup
+becomes the owner.
 
-Configure company SSO, directory credentials and browser editability in **Settings**; these are stored in PostgreSQL. Widefleet generates its authentication, app-cookie and encryption keys in the persistent `platform-state` volume. Preserve that volume across deployments.
+| DNS record              | Use                                                               |
+| ----------------------- | ----------------------------------------------------------------- |
+| `platform.example.test` | Sign in and manage Widefleet                                      |
+| `*.apps.example.test`   | Open apps and previews, sign in to apps and connect AI assistants |
 
-**Keep first setup accessible only to the installing administrator**, or supply the [bootstrap file](#automated-first-setup) before exposing the installation. The first person who completes the setup form becomes Owner; there is no initial shared password or setup key. Once claimed, this endpoint cannot create another administrator.
+Use your own domain throughout. Keep the management hostname outside the
+app domain. Prepare a certificate covering both names or use
+[automatic HTTPS](/self-hosting/external-services#automatic-https-with-cloudflare).
 
-For interactive first setup, choose a sign-in-code transport before starting the containers:
+## Configure Docker Compose
 
-- `LOGIN_CODE_DELIVERY=email` is the default. It requires a configured email adapter; the standard self-hosted build does not include a mail service.
-- `LOGIN_CODE_DELIVERY=console` explicitly prints sign-in codes to the control-plane log. The example deployment environment selects this operator mode. Read it with `docker compose ... logs --since=5m control-plane`. Log readers can use the codes, so keep logs private. Console delivery does not prove control of the email inbox. Use email delivery or company SSO for ordinary users.
-
-This setting controls sign-in codes only. Invitations still require an email adapter. Mail failures never switch delivery to the console. Changing the transport requires recreating the control-plane container and does not revoke existing sessions.
-
-Open `PLATFORM_URL`:
-
-Enter the organization name and create the first administrator with a name and email, then request a sign-in code. Read it from the selected transport and sign in. Codes expire after five minutes and allow three incorrect attempts.
-After sign-in, open **Connect your AI assistant** and copy the prompt to build and publish your first app. Before deploying, [connect an agent](#start-services).
-
-Follow [Set up company sign-in](/guides/company-sign-in) for Microsoft Entra,
-Google Workspace or another OpenID Connect provider. It covers registering
-both redirect URIs, connecting groups, verifying your domain and testing
-administrator access before activation.
-
-Open a published app with an allowed and a disallowed test account, as
-described in the guide, before sharing it with colleagues.
-
-The standard installation has one organization. Colleagues join through invitations or company SSO.
-
-Customer administrators can change their own SSO and directory settings without restarting the platform.
-
-Company sign-in automatically enrolls users admitted by the organization's provider as Members who can create apps, including external guests. Restrict the shared IdP registration to the intended users. Existing memberships keep their roles, and pending invitations retain their acceptance flow. Without company SSO, customers join through invitations. Apps enforce their own access rules and business permissions using the verified user and group context.
-
-By default, `PLATFORM_SSO_TRUST_PROVIDER=true` trusts the installation's configured
-provider without DNS verification. `PLATFORM_SSO_ALLOW_EMAIL_ACCOUNT_LINKING=true`
-also lets it link existing accounts by matching email, for every address it
-supplies, including guests.
-
-Existing accounts with a matching email in the verified company domain are linked automatically, retaining their membership and role. External guests admitted by the provider can join, but a different email domain does not establish trusted linking to an existing account. See [company sign-in settings](/reference/company-sign-in) for CLI configuration and provider replacement.
-
-Display names with non-ASCII characters can arrive empty in app code; the user's
-ID is always available for authorization.
-
-If sign-in returns `429`, wait for the delay in the `X-Retry-After` header before retrying.
-Users behind a shared proxy share an IP-based request limit.
-
-### Automated first setup
-
-Mount a JSON file read-only into the control-plane container and set `PLATFORM_BOOTSTRAP_FILE` to its container path. The file must be readable by the container user. Keep it and its parent directory protected on the host.
-
-```json
-{
-  "owner": {
-    "name": "IT Administrator",
-    "email": "admin@example.com",
-    "organizationName": "Example Company"
-  },
-  "settings": {
-    "externallyManaged": false,
-    "directory": null,
-    "sso": {
-      "providerId": "company-widefleet",
-      "appIdentityType": "entra",
-      "domain": "example.com",
-      "issuer": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0",
-      "oidcConfig": {
-        "clientId": "COMPANY_CLIENT_ID",
-        "clientSecret": "COMPANY_CLIENT_SECRET"
-      }
-    }
-  }
-}
-```
-
-`owner.organizationName` optionally names the installation organization. `settings` is optional. SSO credentials belong to the native provider configuration; directory credentials, when used, accept a `clientSecret` string. Both are encrypted before storage. A Compose override can mount the bootstrap file; it must not mount the host Docker socket into management.
-
-For example, add this override to the selected Compose files (the source paths must already exist):
-
-```yaml
-services:
-  control-plane:
-    environment:
-      PLATFORM_BOOTSTRAP_FILE: /run/widefleet/bootstrap.json
-    volumes:
-      - /absolute/private/bootstrap.json:/run/widefleet/bootstrap.json:ro
-```
-
-The bootstrap file initializes the administrator and the optional settings once. If initialization fails after creating the administrator, the next start resumes with that account. Keep the file mounted, correct the reported configuration or provider failure, and restart until initialization succeeds. After successful initialization, the file is ignored and can be removed; later UI/API changes survive restarts. Use an email-code login or a recovery link to complete DNS verification and test the company login.
-
-### UI, API and CLI configuration
+Check out the Git tag of your [Widefleet release](https://github.com/widefleet/widefleet/releases).
+Run the commands from the repository root in the same shell. Choose a new
+private file outside the checkout for your settings.
 
 ```sh
-widefleet settings get
-widefleet settings export > settings.json
-widefleet settings plan --file settings.json
-widefleet settings apply --file settings.json
-# Only when the plan reports a restart:
-widefleet settings apply --file settings.json --acknowledge-restart
-widefleet settings external-management true
-widefleet settings external-management false
+export WF_ENV="$HOME/widefleet.env"
+test ! -e "$WF_ENV" && install -m 600 infra/deployment.env.example "$WF_ENV"
 ```
 
-The CLI and external integrations use `GET/PUT /api/v1/settings`, `POST /api/v1/settings/plan` and `PUT /api/v1/settings/external-management`. Administrator permission is required for UI, API and CLI changes. Exports omit the SSO secret; leaving it out of an update preserves the saved value. Set `sso.oidcConfig.clientSecret` to replace it. Directory exports omit `clientSecret`; leaving it out of an update preserves the selected organization's saved secret. Stored secret values are never returned.
+Edit `$WF_ENV`. Set `PLATFORM_URL` to your management URL including `https://`,
+`APP_DOMAIN` to the app domain without `*.` and `PLATFORM_DATA_DIRECTORY` to
+an absolute path on the server. The examples use `/srv/app-platform`.
 
-External management makes the settings UI read-only; API/CLI writes and app management remain available. An administrator can turn browser editing back on.
+By default, `COMPOSE_FILE=infra/compose.yaml` includes PostgreSQL and RustFS.
+Run `openssl rand -hex 32` twice. Use one value for `POSTGRES_PASSWORD` and
+the other for `S3_SECRET_ACCESS_KEY`.
 
-Settings are validated before saving. The shared runtime applies app sign-in configuration
-without restarting. Activation status describes the published app sign-in configuration.
-With email-code sign-in enabled, it can be active while company-domain verification is
-pending because apps still use Widefleet sign-in. Check DNS verification and SSO enforcement
-separately under company sign-in. If
-publication fails, correct the runtime connection and save again.
+To bring your own database or bucket, [choose your services](/self-hosting/external-services#select-the-installation)
+and set their credentials instead.
 
-The app runtime keeps the published authentication configuration and validates company
-logins directly with the IdP. Company app sign-in does not contact the control plane or its
-PostgreSQL database. Protect and back up the runtime state containing those credentials.
-
-### Secrets and administrator recovery
-
-Entered provider secrets are encrypted in PostgreSQL with a keyring. Widefleet
-creates it as `encryption.keys` in `platform-state`. To manage it yourself, set
-`PLATFORM_ENCRYPTION_KEYS` in the deployment environment to a JWK Set, active key
-first, including every key from `encryption.keys`:
-
-```json
-{ "keys": [{ "kty": "oct", "kid": "2026-12", "k": "BASE64URL_32_BYTES" }] }
-```
-
-Generate a key with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`. To rotate,
-put a new key first in `PLATFORM_ENCRYPTION_KEYS`, keep the previous ones, recreate
-the control plane and re-encrypt:
-
-```sh
-docker compose ... up -d control-plane
-docker compose ... exec control-plane node tools/secret-encryption.ts reencrypt
-```
-
-The output shows the new key as `activeKeyVersion` and how many values each key
-version holds in `keyVersions`. Remove an old key once no stored value or backup
-needs it; a key from `platform-state/encryption.keys` goes once that file is removed.
-Restore the database together with its keyring.
-
-Enter and replace provider secrets through Settings or the settings API/CLI. The one-time bootstrap accepts initial values too. Saving applies the change directly.
-
-If company SSO is broken, run on the selected installation's host:
-
-```sh
-docker compose ... exec control-plane node tools/recover.ts admin@example.com
-```
-
-The command requires an existing Owner or Admin and prints a one-use link. It opens a fixed ten-minute administrator session; it does not create a permanent login credential. The token travels in the URL fragment, not a request URL. Recovery sessions cannot authorize a CLI credential. Correct the settings, link a replacement company account if needed, and verify company sign-in. No mail service is needed.
-
-### App group claims
-
-To set up company groups for app access, follow the
-[Microsoft Entra](/guides/company-sign-in#microsoft-entra) or
-[Google Workspace](/guides/company-sign-in#google-workspace) instructions.
-They include the required permissions and a test with allowed and disallowed accounts.
-
-### Generic OIDC
-
-Follow [Set up another OpenID Connect provider](/guides/company-sign-in#another-openid-connect-provider).
-The [provider requirements](/reference/company-sign-in#openid-connect-requirements)
-cover the configuration needed to keep users signed in and update their groups.
-
-### Optional directory connection
-
-To let apps find colleagues and groups, connect the
-[Entra](/guides/company-sign-in#connect-the-entra-directory) or
-[Google Workspace](/guides/company-sign-in#connect-the-google-workspace-directory)
-directory.
+Keep `LOGIN_CODE_DELIVERY=console` for the first sign-in if only administrators
+can read the logs. With a configured email adapter, set it to `email` instead.
+For unattended setup, [supply the owner account](/self-hosting/external-services#automated-first-setup) before starting.
 
 ## Pull the release images
 
-Release 0.7.24 provides three public Linux amd64 images on Docker Hub. Pulling them does not require a registry login:
-
-| Image                               | Purpose                                                |
-| ----------------------------------- | ------------------------------------------------------ |
-| `docker.io/widefleet/control-plane` | Management UI, API and installation initialization     |
-| `docker.io/widefleet/agent`         | Deployment agent and matching celld publish executable |
-| `docker.io/widefleet/runtime`       | Shared celld runtime, including app sign-in            |
-
-All three images and the bundled app runtime use version `0.7.24`. Installation pins container images by digest using the release manifest.
-
-Open [release v0.7.24](https://github.com/widefleet/widefleet/releases/tag/v0.7.24) and download `widefleet-images-0.7.24.env` and `widefleet-images-0.7.24.env.sha256` into the repository root. Select the matching configuration and verify the manifest:
+Download `widefleet-images-VERSION.env` and its `.sha256` file from the [release](https://github.com/widefleet/widefleet/releases) matching your checkout. Save both in the repository root. The filenames use the version without the leading `v`.
 
 ```sh
-git checkout v0.7.24
-sha256sum --check widefleet-images-0.7.24.env.sha256
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent pull
+tag=$(git describe --tags --exact-match --match 'v[0-9]*')
+manifest="widefleet-images-${tag#v}.env"
+sha256sum --check "$manifest.sha256" && cp "$manifest" release-images.env
 ```
 
-Keep the image manifest with the private deployment environment and supply both files to Compose. The pull includes the three Widefleet images and the PostgreSQL, RustFS and Traefik dependencies. Compose starts the `runtime` service directly; app sign-in runs inside it.
+Check for `OK` before continuing. The manifest pins the control plane and runtime images by digest. Keep it with your deployment configuration.
 
 ## Start services
 
-Create the data directory and its `objects`, `agent`, `postgres` and `tls` subdirectories. Authentication keys, edge configuration, runtime configuration and runtime state use named Docker volumes. Automatic HTTPS adds an `acme` volume. RustFS runs as container UID/GID `10001`; grant that identity ownership of `objects`. With rootless Docker, do this through a temporary container in the same Docker context rather than guessing the host's mapped UID:
+Create the data directories under `PLATFORM_DATA_DIRECTORY`. Include
+`postgres` for local PostgreSQL and `objects` for local RustFS.
+
+```sh
+install -d /srv/app-platform/tls /srv/app-platform/postgres /srv/app-platform/objects
+```
+
+For your own certificate, put `fullchain.pem` and `privkey.pem` in `tls`.
+If you use RustFS, give it access to the objects directory.
 
 ```sh
 docker run --rm --user 0 \
-  -v /absolute/data/path/objects:/data \
+  -v /srv/app-platform/objects:/data \
   debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 \
   chown 10001:10001 /data
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml up -d control-plane proxy
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml ps --all
 ```
 
-Compose starts PostgreSQL and storage, then runs the one-time `initialize` service to prepare storage, the database schema, keys and edge/runtime configuration. The runtime starts after initialization succeeds; management waits for the runtime health check. Expect `initialize` to exit successfully and `runtime` and `control-plane` to become healthy. If startup fails, inspect `docker compose ... logs initialize runtime control-plane`. Open `PLATFORM_URL` and complete [first setup](#infrastructure-and-first-start). Infrastructure changes such as domains or TLS mode require recreating the affected services through Compose.
-
-Sign in to management, register an agent, and copy its one-time token into `PLATFORM_AGENT_TOKEN`. Start it with:
+Compose reads `COMPOSE_FILE` from your private environment file. Check the
+list of services before starting them. For example, an external database
+means the list should omit `postgres`.
 
 ```sh
-docker compose --env-file widefleet-images-0.7.24.env --env-file /absolute/path/deployment.env -f infra/compose.yaml --profile agent up -d agent
+docker compose --env-file release-images.env --env-file "$WF_ENV" config --services
 ```
 
-Apps belong to the installation organization. Agent registration authorizes an executor for that organization while preserving app and storage identities. Use the same Docker host, node-state directory, routing directory and storage configuration when replacing an executor. A replacement can claim pending or expired jobs without changing apps. The installer manages one runtime node.
+Once the list matches your selection, pull and start the services.
 
-Only ports 80 and 443 are published. PostgreSQL, object storage and runtime operator APIs have no host ports. The agent's Docker socket grants host-level control and is available only to the agent. Apps run in separate V8 isolates with app-scoped resource bindings inside the shared runtime container. Compose connects it to the private management and edge networks.
+```sh
+docker compose --env-file release-images.env --env-file "$WF_ENV" pull
+docker compose --env-file release-images.env --env-file "$WF_ENV" up -d control-plane proxy
+docker compose --env-file release-images.env --env-file "$WF_ENV" ps --all
+```
 
-The reference installation is designed for trusted company app creators. Its installation-wide storage credentials are passed to celld, not to app Worker bindings. The runtime has a read-only root filesystem and a persistent writable node-state directory. No additional platform CPU, memory or request-concurrency limits are imposed.
+Look for `initialize` to exit with code 0 and `runtime`, `builder` and
+`control-plane` to report healthy. For automatic HTTPS, finish
+[certificate setup](/self-hosting/external-services#activate-the-certificate)
+before signing in. If startup stalls, check [service logs](/self-hosting/maintenance#check-service-logs).
 
-## Versions and updates
+## Create the owner account
 
-Use matching 0.7.24 control-plane, agent, CLI and app runtime releases. The native runtime is celld 0.6.3-widefleet.2. Keep the matching source checkout and image manifest with every backup; restoring older images alone does not reverse database or storage changes.
+Open `PLATFORM_URL`. Enter your organization name, your name and your email
+address. If you [created the owner automatically](/self-hosting/external-services#automated-first-setup),
+use that email address to sign in. Request a sign-in code. For console delivery,
+read it with the following command.
 
-Check the selected and active versions with `widefleet runtime status`. Use the [runtime commands](/reference/runtime#versions-and-updates) to update or roll back with an administrator login. Updating container images and activating a runtime remain separate actions.
+```sh
+docker compose --env-file release-images.env --env-file "$WF_ENV" logs --since=5m control-plane
+```
 
-Widefleet serves [MCP](/guides/mcp) at `mcp.APP_DOMAIN` through the existing app wildcard DNS and certificate. The app name `mcp` is reserved.
+Enter the code within five minutes to sign in as the owner.
 
-## Management members and app collaboration
+## Enable deployments
 
-Widefleet provisions one installation organization automatically. No organization selection is required in the browser or CLI.
+In **Settings → Agents**, register an agent. Copy its one-time token into
+`PLATFORM_AGENT_TOKEN` in `$WF_ENV`. Apply the token to the runtime.
 
-| Role   | Permissions                                                                   |
-| ------ | ----------------------------------------------------------------------------- |
-| Member | Create apps; manage owned apps and apps explicitly shared with them           |
-| Admin  | Manage all apps, deployment agents and member roles, except Owner assignments |
-| Owner  | Admin permissions plus appointing and changing Owners                         |
+```sh
+docker compose --env-file release-images.env --env-file "$WF_ENV" up -d --no-deps runtime
+```
 
-After the first verified management sign-in, the person appears under **Members**. Owners and admins can search by name or email and change their role there. Role changes apply to existing browser and CLI sessions on their next API request. At least one Owner must remain. Only Owners can change Owner assignments.
+Refresh **Settings → Agents** and check that **Last seen** shows a recent time.
 
-On an app's **Access** tab, **Management access** lets you search members by name or email and grant or revoke app collaboration. A collaborator can deploy, roll back and delete that app; only its owner or an organization administrator can change its grants. Organization administrators retain access independently of individual grants. The CLI's existing `grant` and `revoke` commands remain compatible.
+## Deploy your first app
 
-The first administrator is created by setup or the bootstrap file. Subsequent company sign-ins create Members. Role changes persist across restarts. Published apps have separate [access rules](/reference/app-access).
+On your computer, [install the CLI and create a starter project](/getting-started/installation#install-the-cli).
+At **Connect and deploy**, run these commands from the project directory
+with your management URL.
 
-## App access
+```sh
+widefleet login --url https://platform.example.test
+pnpm check
+widefleet deploy
+```
 
-App owners and administrators publish apps on **Home**, where members find them.
+Open the app URL from the deployment, sign in and save a note with a photo.
+Reload the page. Seeing the note and photo again verifies that the app can
+read its database and private file storage.
 
-The CLI offers the same operations as JSON: `widefleet catalog list`, `widefleet catalog publish APP_UUID` and `widefleet catalog unpublish APP_UUID`. The corresponding authenticated API endpoints are `GET /api/v1/catalog` and `PUT /api/v1/apps/{appId}/catalog` with `{ "listed": true }` or `{ "listed": false }`. Publication requires the app owner or an administrator through every interface.
+## Set up team access
 
-The shared runtime handles app sign-in using the organization's published configuration. It removes client-supplied identity headers and forwards verified identity to the app; authentication cookies and tokens do not reach app code. The SvelteKit starter exposes the verified identity as `locals.user`.
+[Invite a colleague](/guides/members#invite-and-manage-members) and
+[share the app](/guides/applications#choose-who-can-open-it). Ask them to
+sign in from their own computer and open the note.
 
-App access rules are separate from management permissions. Configure them on the app's **Access** tab. Follow [sharing an app](/guides/applications) to choose who can open it and verify access. The [app access reference](/reference/app-access) covers rule activation and membership checks.
+For a wider rollout, [connect your identity provider](/guides/company-sign-in).
+Everyone your provider admits, including guests, can join as a Member and
+create apps. [Review who can sign in](/self-hosting/external-services#company-sign-in)
+and [set up discovery](/self-hosting/company-setup) so colleagues and AI
+assistants can find your installation.
 
-## Logs and recovery
+## After installation
 
-`docker compose ... logs agent` reports job progress. The management UI and `widefleet events` show persisted deployment events. `docker compose ... logs runtime` shows the shared runtime. Keep logs private; user code may log application data.
+### Whole-installation backup and restore
 
-With [ClickHouse telemetry](/self-hosting/runtime-logs) enabled, `widefleet logs --level error --since 1h --json` queries server and browser failures with private source-map resolution. `widefleet logs --follow` follows incoming telemetry. These commands use current app permissions; ordinary app users do not receive diagnostic access automatically.
+Before people start using the app for work, [back up the installation](/self-hosting/maintenance#back-up-and-restore).
+Test the restore by opening the note and its photo on a private host.
 
-App requests and ordinary runtime restarts use persisted routes, runtime artifacts and runtime storage independently of management and the executor. Rejected activation restores the serving deployment. An interrupted activation is recovered by the next executor before new work; allow that recovery before deliberately restarting a node with an unfinished update. See [activation and recovery](/reference/runtime#activation-and-recovery).
+### Versions and updates
 
-## Whole-installation backup and restore
+Use the [Compose update steps](/self-hosting/maintenance#update-widefleet)
+to install a new version with your existing settings and data.
 
-Use an operator-managed, encrypted backup outside this host. Back up a **stopped, consistent installation**, not selected D1 object prefixes. Capture the environment/secrets, pinned image digests, repository revision, PostgreSQL directory, complete object-store directory, runtime state directories, proxy routes and TLS material together.
+### Secrets and administrator recovery
 
-1. Stop incoming traffic at the proxy, stop new deploy submissions and wait for active deployment jobs to finish. Record the organization ID, active runtime version and deployed app versions.
-2. Stop the agent and control plane. Stop the `runtime` service gracefully, allowing its configured 45-second shutdown period. If enabled, stop the OpenTelemetry Collector and ClickHouse; then stop PostgreSQL and RustFS.
-3. Archive the complete `PLATFORM_DATA_DIRECTORY` and the `platform-state`, `edge-config`, `runtime-config`, `runtime-state` and optional `acme` volumes, preserving ownership and permissions. Include the Compose project name and overrides, private environment, image manifest and any externally supplied encryption keyring or infrastructure secrets. The database and its keyring must be restored together. With external object storage, back up the complete bucket too; it holds the runtime's keyring for app secrets. Do not run `docker compose down --volumes`.
-4. Copy the encrypted archive off-host. Start the control plane through Compose, which starts its storage, initialization and runtime dependencies. Start any telemetry services and the agent, then the proxy. Verify an existing database record and its associated file.
-
-To restore on the existing host, stop the same services, restore the complete matching snapshot and environment, and restart with the recorded source and image versions. Do not mix database, object-store or runtime-state snapshots. Do not copy live PostgreSQL data files.
-
-On a replacement host, restore the same absolute data path, Compose project name, named volumes and ownership before starting services. Restore the saved agent credential in the private environment. Start management and its dependencies, then telemetry and the agent. Restrict proxy access to the restore operator while checking sign-in, `widefleet runtime status`, an existing app, a database record and the corresponding private file. The restored runtime state and routes retain the installed deployments. Enable general access after these checks pass. Never run the old and restored runtime against the same storage simultaneously.
-
-Before relying on the backup, complete a restore drill using the installation's actual storage and backup target.
+[Recover administrator access](/self-hosting/maintenance#recover-administrator-access)
+if a sign-in change locks you out. For planned key changes, follow
+[Rotate encryption keys](/self-hosting/maintenance#rotate-encryption-keys).
