@@ -34,7 +34,7 @@ spec:
 YAML
 password=$(aws secretsmanager get-secret-value --secret-id "$PASSWORD_ARN" --query SecretString --output text)
 DATABASE_URL="postgres://widefleet:$password@$PGHOST:5432/widefleet?sslmode=verify-full&sslrootcert=/etc/widefleet/database/postgres-ca.pem" \
-  PROVIDER=s3 bash infra/cloud/install.sh
+  APP_DOMAIN="$PLATFORM_HOST" PROVIDER=s3 bash infra/cloud/install.sh
 kubectl apply -f - <<YAML
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -54,7 +54,7 @@ spec:
           - path: /
             pathType: Prefix
             backend: {service: {name: wf-control, port: {number: 3000}}}
-    - host: "*.apps.$PLATFORM_HOST"
+    - host: "*.$PLATFORM_HOST"
       http:
         paths:
           - path: /

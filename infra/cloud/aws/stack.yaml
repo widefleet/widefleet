@@ -10,7 +10,7 @@ Parameters:
     Description: Public Route 53 zone in this account containing PlatformHost
   PlatformHost:
     Type: String
-    Description: Management hostname, for example widefleet.example.com
+    Description: Management hostname, for example apps.example.com
     AllowedPattern: '[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+'
   OwnerEmail:
     Type: String
@@ -220,12 +220,12 @@ Resources:
     Type: AWS::CertificateManager::Certificate
     Properties:
       DomainName: !Ref PlatformHost
-      SubjectAlternativeNames: [!Sub "*.apps.${PlatformHost}"]
+      SubjectAlternativeNames: [!Sub "*.${PlatformHost}"]
       ValidationMethod: DNS
       DomainValidationOptions:
         - DomainName: !Ref PlatformHost
           HostedZoneId: !Ref HostedZone
-        - DomainName: !Sub "*.apps.${PlatformHost}"
+        - DomainName: !Sub "*.${PlatformHost}"
           HostedZoneId: !Ref HostedZone
   InstallerRole:
     Type: AWS::IAM::Role
@@ -368,7 +368,7 @@ Resources:
           Type: CNAME
           TTL: "300"
           ResourceRecords: [!GetAtt Release.Hostname]
-        - Name: !Sub "*.apps.${PlatformHost}"
+        - Name: !Sub "*.${PlatformHost}"
           Type: CNAME
           TTL: "300"
           ResourceRecords: [!GetAtt Release.Hostname]
