@@ -726,7 +726,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "worke
 
         await context.addCookies([
           {
-            name: "__Secure-platform.session_token",
+            name: "__Host-platform.session_token",
             value: "management",
             domain: "control.example.test",
             path: "/",
@@ -803,7 +803,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "worke
         body: "{}",
         headers: {
           origin: "https://auth.apps.example.test",
-          cookie: `${sessionCookies}; __Secure-platform.session_token=management`,
+          cookie: `${sessionCookies}; __Host-platform.session_token=management`,
           "content-type": "application/json",
         },
       });
@@ -819,7 +819,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "worke
           ),
       ).toBe(true);
       expect(
-        result.headers.getSetCookie().some((value) => value.startsWith("__Secure-platform.")),
+        result.headers.getSetCookie().some((value) => value.startsWith("__Host-platform.")),
       ).toBe(false);
     });
 
