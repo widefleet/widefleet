@@ -59,7 +59,8 @@ kubectl -n widefleet create secret generic widefleet-agent \
 unset agent
 ```
 
-Widefleet registers one deployment agent for all runtime pods on first start.
+Widefleet uses the hash only during initial setup to register one deployment
+agent for all runtime pods.
 Keep the `widefleet-runtime` and `widefleet-agent` Secrets for upgrades and restores.
 
 ### Configure the Helm release
@@ -183,5 +184,30 @@ Helm retains the control plane volume claim on uninstall. To reuse it, set
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Runtime pods share a node                    | Check how many nodes can schedule these pods. Inspect pending pods with `kubectl -n widefleet describe pods -l app=wf-runtime`. |
 | A pod or setup job fails to start            | Run `kubectl -n widefleet get jobs,pods` and inspect the logs of the affected job or container.                                 |
-| Deployments stay queued                      | Check the token in `widefleet-agent` and run `kubectl -n widefleet logs -l app=wf-runtime --prefix`.                            |
+| Deployments stay queued                      | Check **Last seen** in **Settings → Agents**. [Reconnect the runtime pods](#reconnect-the-runtime-pods) if needed.              |
 | The runtime reports a control token mismatch | Restore the original `widefleet-runtime` Secret for the storage you are using.                                                  |
+
+### Reconnect the runtime pods
+
+If **Last seen** is out of date, check the runtime logs with
+`kubectl -n widefleet logs -l app=wf-runtime --prefix`.
+
+If the logs show `Invalid or disabled agent credentials` or the agent is
+missing, go to **Settings → Agents**. Select **Register deployment agent**
+and give the new agent a distinct name.
+Copy its token into the shell variable `PLATFORM_AGENT_TOKEN`.
+
+```sh
+kubectl -n widefleet create secret generic widefleet-agent-new \
+  --from-literal=PLATFORM_AGENT_TOKEN="${PLATFORM_AGENT_TOKEN:?}"
+unset PLATFORM_AGENT_TOKEN
+```
+
+Set `agentSecret: widefleet-agent-new` in `values.yaml` and apply the change.
+
+```sh
+helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+```
+
+Refresh **Settings → Agents**. Once the new agent shows a recent **Last seen**
+time, disable the old registration if it is still active.
