@@ -65,6 +65,8 @@ sha256sum --check "$manifest.sha256" && cp "$manifest" release-images.env
 
 Check for `OK` before continuing. The manifest pins the control plane and runtime images by digest. Keep it with your deployment configuration.
 
+For a Kubernetes installation, return to [Configure the Helm release](/self-hosting/kubernetes#configure-the-helm-release) with these image references.
+
 ## Start services
 
 Create the data directories under `PLATFORM_DATA_DIRECTORY`. Include

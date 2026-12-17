@@ -1,59 +1,39 @@
 ---
 title: Self-hosting
-description: Requirements and installation guidance for operating Widefleet on your own infrastructure.
+description: Choose Docker Compose or Kubernetes and connect Widefleet to your company infrastructure.
 sidebar:
   label: Overview
-lastModified: 2026-11-16
+lastModified: 2026-12-16
 ---
 
-Run the Widefleet platform in your own environment. Your team builds and deploys
-apps; you operate management, app runtimes, identity integration, updates and
-backups.
+Run Widefleet in your own infrastructure and let colleagues publish apps
+with their company accounts. You choose where deployment files, app data
+and backups live.
 
-For a first look without company SSO or DNS configuration, use the
-[local quickstart](/getting-started/quickstart).
+## Choose an installation
 
-## Requirements
+To try Widefleet on your computer, use the [local quickstart](/getting-started/quickstart).
+For a shared installation, choose based on how you want to operate it.
 
-- A Linux x86-64 host with Docker Engine 29.8.1 and Docker Compose 2.20.0 or newer.
-- A management hostname and a separate app domain with DNS and HTTPS configured.
-- PostgreSQL and object storage, either on the host or supplied by external services.
-- Microsoft Entra or another supported OpenID Connect provider for company sign-in.
-- An operator responsible for upgrades, monitoring, backups and recovery.
+| Decision             | [Docker Compose](/self-hosting/installation)                                          | [Kubernetes](/self-hosting/kubernetes)                                 |
+| -------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Where it runs        | One Linux server                                                                      | An existing cluster                                                    |
+| Database and storage | Bundled PostgreSQL and RustFS or [your own services](/self-hosting/external-services) | Your PostgreSQL and S3-compatible storage                              |
+| App traffic          | One runtime container                                                                 | Multiple runtime pods across nodes                                     |
+| Runtime updates      | A brief pause as Compose replaces the container                                       | Kubernetes brings up a replacement pod before retiring an existing one |
 
-Published platform images include the required runtime and setup tools. The
-operator host does not need a local Node.js, pnpm or Rust installation.
+Both setups use a management address such as `platform.example.com` and a
+wildcard such as `*.apps.example.com` for apps and previews.
 
-## Install the platform
+## Set up your team
 
-Follow the [single-host installation guide](/self-hosting/installation)
-for the maintained Compose configuration and commands. Run its commands from a
-checkout of the matching release. It covers:
+1. Keep setup private until the installing administrator has created the owner account.
+2. Connect [company sign-in](/guides/company-sign-in) and test access with a colleague.
+3. [Configure your team's computers and AI assistants](/self-hosting/company-setup) so they can find your installation.
+4. [Deploy your first app](/self-hosting/installation#deploy-your-first-app) and [choose who can open it](/guides/applications#choose-who-can-open-it).
 
-1. Configuring domains, database and storage credentials, persistent data and TLS.
-2. Starting the platform and creating the first administrator.
-3. Connecting management and app sign-in to your identity provider.
-4. Verifying company sign-in before completing setup.
-5. Operating, upgrading and recovering the installation.
+## Operate Widefleet
 
-Keep first setup accessible only to the installing administrator, or configure
-the documented bootstrap file before exposing it. The first person who completes
-setup becomes the installation owner.
-
-Use [company setup](/self-hosting/company-setup) to configure employee agents and
-computers so they can connect without knowing the management URL.
-
-## External services
-
-The default Compose configuration uses PostgreSQL and RustFS. See
-[external services and automatic HTTPS](/self-hosting/external-services)
-for external PostgreSQL, cloud storage and certificate options, and
-[storage backends](/self-hosting/storage)
-for authentication options and provider-specific configuration.
-
-## Operate the installation
-
-- [Versions and updates](/self-hosting/installation#versions-and-updates): select matching platform components and manage runtime versions.
-- [Backup and restore](/self-hosting/installation#whole-installation-backup-and-restore): preserve and recover the coordinated installation state.
-- [Runtime logs](/self-hosting/runtime-logs): enable telemetry and investigate app failures.
-- [Runtime updates](/reference/runtime#versions-and-updates): select, verify and roll back runtime packages.
+- [Choose storage and credentials](/self-hosting/storage).
+- [Back up and restore a Compose installation](/self-hosting/installation#whole-installation-backup-and-restore) or [manage your Kubernetes installation](/self-hosting/kubernetes#scale-and-operate).
+- [Inspect app logs](/self-hosting/runtime-logs) and [update Compose](/self-hosting/installation#versions-and-updates) or [roll out a new runtime on Kubernetes](/self-hosting/kubernetes#update-the-runtime).

@@ -22,9 +22,9 @@ _The management workspace with synthetic example apps._
 
 - **Build with your own tools.** Connect ChatGPT, Claude or Microsoft 365 Copilot through [MCP](https://widefleet.com/docs/guides/mcp), or start with SvelteKit by default or TanStack Start for React, edit the independent project with your coding agent and deploy through the [CLI](https://widefleet.com/docs/getting-started/installation).
 - **Give colleagues access.** Use company SSO, manage [app access groups](https://widefleet.com/docs/reference/app-access) and make apps discoverable in the shared catalog.
-- **Keep app data together.** Declare databases, file storage and key-value bindings. [Runtime and storage](https://widefleet.com/docs/reference/runtime).
+- **Keep app data together.** Declare databases, file storage and key-value bindings. [Configure app storage](https://widefleet.com/docs/reference/configuration#resources).
 - **Control system access.** Grant specific external destinations through [network permissions](https://widefleet.com/docs/guides/network) and expose IT-managed services through [app services](https://widefleet.com/docs/guides/app-services).
-- **Run background work.** Use Queues and durable [Workflows](https://widefleet.com/docs/guides/workflows), including schedules, retries and waits for events.
+- **Run background work.** Use durable [Workflows](https://widefleet.com/docs/guides/workflows), including schedules, retries and waits for events.
 - **Operate your apps.** Publish [previews](https://widefleet.com/docs/reference/previews), inspect deployment history, roll back code and query [app logs](https://widefleet.com/docs/self-hosting/runtime-logs) from the CLI.
 
 ## Try it locally
@@ -71,33 +71,30 @@ Use `pnpm dev` to develop locally with your coding agent. Run `widefleet preview
 ```mermaid
 flowchart LR
     Project["Your app project"] -->|"CLI: build and upload"| Management["Management UI and API"]
-    Agent["Deployment agent"] -->|"Fetch deployment jobs"| Management
-    Agent -->|"Install app versions"| Runtime["App runtime"]
+    Runtime["App runtime"] -->|"Fetch deployment jobs"| Management
     Team["Your team"] -->|"Company SSO"| Runtime
     Runtime --> Data["App databases and files"]
     Runtime --> Systems["Approved systems and app services"]
 ```
 
-Management stores configuration and deployment jobs. The agent installs built code into a shared celld fleet, where apps and previews run as separate Dynamic Workers with their own resources. Published apps keep serving when management or the agent is stopped; the runtime, proxy, identity service and storage must remain available. See the [architecture](docs/architecture.md) for the full deployment and authentication model.
+Use the management UI, CLI or API to deploy apps and manage access. Each app and preview runs in its own Worker with its own data. Your team signs in with a company account and uses the app directly through the runtime. See the [architecture](docs/architecture.md) for details.
 
-## Self-hosting and current support
+## Self-hosting
 
-The reference installation runs on one Linux x86-64 Docker host. You operate identity configuration, DNS, certificates, backups and upgrades. Follow the [installation guide](https://widefleet.com/docs/self-hosting/installation); use [external services](https://widefleet.com/docs/self-hosting/external-services) for external PostgreSQL, cloud storage and automatic HTTPS.
-
-This README describes the current source branch. For an installation, select matching CLI, management and agent releases using each guide's version requirements. See [releases](https://github.com/widefleet/widefleet/releases) and [runtime updates](https://widefleet.com/docs/reference/runtime#versions-and-updates).
+Start on one Linux server with [Docker Compose](https://widefleet.com/docs/self-hosting/installation) or use [Kubernetes](https://widefleet.com/docs/self-hosting/kubernetes) to spread app traffic across nodes. You can [connect your own PostgreSQL database and object storage](https://widefleet.com/docs/self-hosting/external-services).
 
 ## Documentation
 
 The [documentation website](https://widefleet.com/docs) is the home for app creators and installation operators. Repository documentation covers contributing to Widefleet itself:
 
-| Task                            | Guide                                                                                                                                                                                                                                                               |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build and deploy apps           | [CLI and app development](https://widefleet.com/docs/getting-started/installation), [previews](https://widefleet.com/docs/reference/previews), [migrations](https://widefleet.com/docs/guides/migrations), [Workflows](https://widefleet.com/docs/guides/workflows) |
-| Control access and integrations | [App access](https://widefleet.com/docs/reference/app-access), [network permissions](https://widefleet.com/docs/guides/network), [app services](https://widefleet.com/docs/guides/app-services)                                                                     |
-| Install and operate Widefleet   | [Operations](https://widefleet.com/docs/self-hosting/installation), [storage](https://widefleet.com/docs/self-hosting/storage), [upgrades and recovery](https://widefleet.com/docs/self-hosting/installation#upgrade-deliberately)                                  |
-| Inspect app logs                | [App logs](https://widefleet.com/docs/self-hosting/runtime-logs)                                                                                                                                                                                                    |
-| Understand the platform         | [Runtime](https://widefleet.com/docs/reference/runtime), [compatibility](https://widefleet.com/docs/reference/runtime-compatibility), [API and uploads](https://widefleet.com/docs/reference/api)                                                                   |
-| Work on this repository         | [Contributor documentation](docs/README.md), [development and checks](docs/development.md)                                                                                                                                                                          |
+| Task                            | Guide                                                                                                                                                                                                                                                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build and deploy apps           | [CLI and app development](https://widefleet.com/docs/getting-started/installation), [previews](https://widefleet.com/docs/reference/previews), [migrations](https://widefleet.com/docs/guides/migrations), [Workflows](https://widefleet.com/docs/guides/workflows)                                              |
+| Control access and integrations | [App access](https://widefleet.com/docs/reference/app-access), [network permissions](https://widefleet.com/docs/guides/network), [app services](https://widefleet.com/docs/guides/app-services)                                                                                                                  |
+| Install and operate Widefleet   | [Self-hosting](https://widefleet.com/docs/self-hosting), [storage](https://widefleet.com/docs/self-hosting/storage), [Compose updates](https://widefleet.com/docs/self-hosting/installation#versions-and-updates), [Kubernetes operations](https://widefleet.com/docs/self-hosting/kubernetes#scale-and-operate) |
+| Inspect app logs                | [App logs](https://widefleet.com/docs/self-hosting/runtime-logs)                                                                                                                                                                                                                                                 |
+| Understand the platform         | [App configuration](https://widefleet.com/docs/reference/configuration), [API and uploads](https://widefleet.com/docs/reference/api)                                                                                                                                                                             |
+| Work on this repository         | [Contributor documentation](docs/README.md), [development and checks](docs/development.md)                                                                                                                                                                                                                       |
 
 ## Contributing and support
 
