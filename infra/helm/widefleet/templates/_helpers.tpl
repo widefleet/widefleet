@@ -46,8 +46,7 @@ env:
   {{- end }}
 {{- end -}}
 
-{{- define "widefleet.control" -}}
-{{ include "widefleet.controlImage" . }}
+{{- define "widefleet.controlMounts" -}}
 volumeMounts:
   - {name: platform, mountPath: /var/lib/widefleet}
   - {name: config, mountPath: /var/lib/widefleet/runtime, readOnly: true}

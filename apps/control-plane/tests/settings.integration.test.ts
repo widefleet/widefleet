@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { initializeRuntime } from "../src/lib/server/runtime-initialization.ts";
+import {
+  initializeRuntime,
+  prepareInstallation,
+} from "../src/lib/server/runtime-initialization.ts";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
@@ -10,7 +14,7 @@ import { editableSettings } from "./settings-input.ts";
 import { installationSettings, settingsInput } from "@platform/contracts";
 import { createAuthentication } from "../src/lib/server/auth.ts";
 import { account, member, session, user, ssoProvider } from "../src/lib/server/auth-schema.ts";
-import { installation, organizationSettings } from "../src/lib/server/schema.ts";
+import { agents, installation, organizationSettings } from "../src/lib/server/schema.ts";
 import {
   createInstallationOwner,
   installationId,
@@ -933,6 +937,40 @@ it("resumes file initialization with the existing owner after provider discovery
     }
   } finally {
     await provider.stop();
+    await environment.close();
+  }
+});
+
+it("registers the initial agent once and respects revocation before owner setup", async () => {
+  const environment = await createTestEnvironment();
+  const database = environment.database.db;
+  const migrations = fileURLToPath(new URL("../migrations", import.meta.url));
+
+  const start = async (token: string | undefined) => {
+    const prepared = await prepareInstallation(environment.configuration, migrations, { token });
+
+    await prepared.database.close();
+  };
+
+  try {
+    const token = `agent_${"ab".repeat(32)}`;
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+
+    await start(token);
+    expect(await database.select().from(agents)).toHaveLength(0);
+
+    await database.delete(installation);
+    await expect(start(undefined)).rejects.toThrow("PLATFORM_AGENT_TOKEN");
+    await expect(start("agent_")).rejects.toThrow("PLATFORM_AGENT_TOKEN");
+    await start(token);
+    expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: true }]);
+
+    await database.update(agents).set({ enabled: false });
+    await start(undefined);
+    await start(token);
+    await start(`agent_${"cd".repeat(32)}`);
+    expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: false }]);
+  } finally {
     await environment.close();
   }
 });

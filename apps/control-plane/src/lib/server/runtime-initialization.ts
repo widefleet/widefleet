@@ -22,6 +22,7 @@ import { initializeInstallation, readInstallation } from "./installation-store.t
 import { initializeOrganization } from "./organization.ts";
 import { createSettingsService } from "./settings.ts";
 import { installationRuntime } from "./organization-runtime.ts";
+import { registerAgent } from "./agents.ts";
 import { z } from "zod";
 
 const readBootstrap = async (configuration: Configuration) => {
@@ -36,6 +37,7 @@ const readBootstrap = async (configuration: Configuration) => {
 export const prepareInstallation = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
+  initialAgent?: { token: string | undefined },
 ) => {
   const keys = await installationKeys(input);
   const configuration = { ...input, BETTER_AUTH_SECRET: keys.authentication };
@@ -45,9 +47,27 @@ export const prepareInstallation = async (
   try {
     await migrate(database.db, { migrationsFolder });
     await initializeOrganization(database.db);
-    await initializeInstallation(database.db);
 
-    const execution = await database.db.transaction(installationRuntime);
+    const execution = await database.db.transaction(async (transaction) => {
+      const created = await initializeInstallation(transaction);
+      const runtime = await installationRuntime(transaction);
+
+      if (created && runtime.executor === "agent" && initialAgent) {
+        const { token } = initialAgent;
+
+        if (!token) throw new Error("Missing PLATFORM_AGENT_TOKEN for initial registration");
+
+        if (!/^agent_[A-Za-z0-9_-]{43,}$/.test(token))
+          throw new Error(
+            "PLATFORM_AGENT_TOKEN must start with agent_ followed by at least 43 URL-safe characters",
+          );
+
+        await registerAgent(transaction, runtime.organizationId, "App runtime", token);
+      }
+
+      return runtime;
+    });
+
     const path = join(configuration.PLATFORM_RUNTIME_DIRECTORY, "installation.json");
     const existing = await readOptionalFile(path);
 

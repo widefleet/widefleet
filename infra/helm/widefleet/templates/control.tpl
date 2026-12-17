@@ -28,9 +28,20 @@ spec:
       terminationGracePeriodSeconds: 60
       securityContext:
         {{- include "widefleet.security" . | nindent 8 }}
+      {{- if .Values.agentSecret }}
+      initContainers:
+        - name: initialize
+          {{- include "widefleet.controlImage" . | nindent 10 }}
+            - name: PLATFORM_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN, optional: true}
+          {{- include "widefleet.controlMounts" . | nindent 10 }}
+          command: [node, tools/prepare-installation.ts, --require-agent]
+      {{- end }}
       containers:
         - name: control
-          {{- include "widefleet.control" . | nindent 10 }}
+          {{- include "widefleet.controlImage" . | nindent 10 }}
+          {{- include "widefleet.controlMounts" . | nindent 10 }}
           readinessProbe:
             httpGet: {port: 3000, path: /healthz}
       volumes:

@@ -5,7 +5,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { agents } from "../../src/lib/server/schema.ts";
 import { createTestEnvironment } from "../environment.ts";
 import { createCertificates } from "./certificates.ts";
 import { installationSettings } from "./settings.ts";
@@ -41,6 +42,7 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")("First container 
     const settings = {
       ...installationSettings,
       DATABASE_URL: databaseUrl.href,
+      PLATFORM_AGENT_TOKEN: `agent_${randomBytes(32).toString("hex")}`,
       PLATFORM_CONTROL_PLANE_IMAGE:
         process.env["PLATFORM_CONTROL_PLANE_IMAGE"] ?? "widefleet-control-plane:sso-check",
       PLATFORM_RUNTIME_IMAGE:
@@ -131,6 +133,18 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")("First container 
       await compose("up", "-d", "--wait", "control-plane", "proxy");
       const first = await inspect();
       expect(first).toMatchObject({ setup: 200, form: true, mode: 0o600, authOwner: 1000 });
+      await vi.waitFor(
+        async () => {
+          const rows = await environment.database.db
+            .select({ lastSeen: agents.lastSeenAt })
+            .from(agents);
+
+          expect(rows).toHaveLength(1);
+          expect(rows[0]?.lastSeen).toBeInstanceOf(Date);
+        },
+        { timeout: 15_000 },
+      );
+
       const ca = await readFile(certificates.ca, "utf8");
       await vi.waitFor(
         async () => {

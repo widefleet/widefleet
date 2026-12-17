@@ -2,7 +2,7 @@ name: app-platform
 
 x-control-plane: &control-plane
   image: ${PLATFORM_CONTROL_PLANE_IMAGE:?Load the release images environment file}
-  environment:
+  environment: &control-environment
     DATABASE_URL: ${DATABASE_URL:-}
     PLATFORM_URL: ${PLATFORM_URL:?Set PLATFORM_URL}
     LOGIN_CODE_DELIVERY: ${LOGIN_CODE_DELIVERY:-email}
@@ -27,6 +27,9 @@ x-control-plane: &control-plane
 services:
   initialize:
     <<: *control-plane
+    environment:
+      <<: *control-environment
+      PLATFORM_AGENT_TOKEN: ${PLATFORM_AGENT_TOKEN:-}
     command: [sh, -ec, "node tools/initialize-storage.ts && node tools/prepare-installation.ts"]
 
   control-plane:
