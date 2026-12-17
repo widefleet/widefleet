@@ -1,22 +1,42 @@
 ---
-title: Storage backends
-description: "Configure storage for a self-hosted Widefleet installation: S3-compatible storage, Azure Blob Storage or Google Cloud Storage, credentials and existing data."
-lastModified: 2026-10-23
+title: Where Widefleet stores your data
+description: Choose object storage for a self-hosted installation and identify the data and keys you need for a restore.
+lastModified: 2026-12-17
 ---
 
-The control plane and deployment agent support S3-compatible storage, Azure Blob Storage and Google Cloud Storage. S3 remains the default when the provider variables are omitted. The default Compose installation uses RustFS. Maintained [Compose service selections](/self-hosting/external-services) connect the same installation to existing external S3, Azure Blob or GCS resources. See [initialization and existing data](#initialization-and-existing-data) when changing storage.
+A deployment and the data people create in an app have different lifetimes.
+For example, rolling back a notes app changes its code. The notes in D1 and
+photos in R2 stay in place.
 
-| Backend              | Control plane            | Fleet runtime                |
-| -------------------- | ------------------------ | ---------------------------- |
-| S3 / RustFS          | AWS S3 SDK               | Native `s3://` through celld |
-| Azure Blob           | Azure Blob SDK           | Native `az://` through celld |
-| Google Cloud Storage | Google Cloud Storage SDK | Native `gs://` through celld |
+| What to preserve                                                      | Where to find it                                                         |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Management settings, users and deployment records                     | PostgreSQL                                                               |
+| Uploaded code, assets and private source maps                         | Deployment storage (`S3_BUCKET` in Compose, `storage.artifacts` in Helm) |
+| Published apps, their D1, KV and R2 data, and the app secrets keyring | Runtime storage (`FLEET_S3_BUCKET` in Compose, `storage.fleets` in Helm) |
+| Sign-in and encryption keys                                           | The control plane volume and any keys you supply separately              |
 
-The control plane stores uploaded modules and assets. The agent publishes them into a separate fleet bucket/container, where celld also persists D1 and R2 data. App artifacts use `apps/<app-id>/`; runtime packages use `packages/sha256/<checksum>.json`. Starting with platform 0.4.0, runtime state uses `organizations/<organization-id>/`, independently of executor registration. App-owned resource identities include the app UUID, so equal resource names in two apps stay separate. PostgreSQL holds runtime versions and checksums, not package bodies. App code and the CLI upload contract are independent of the selected backend. PostgreSQL and local runtime state still require their own storage.
+## Choose object storage
+
+[Docker Compose](/self-hosting/installation) includes RustFS and creates the
+buckets on your server. To use your own service, follow
+[External services](/self-hosting/external-services#object-storage).
+The [Helm chart](/self-hosting/kubernetes#configure-the-helm-release) uses
+S3-compatible storage shared by all runtime pods.
+
+For a new S3 installation, set both names to the same dedicated bucket or use
+two buckets to manage backups separately. Both configurations use the same
+credentials. Grant access to read, list, write and delete objects and support
+conditional writes. Pre-create the buckets or allow Widefleet to create them.
+
+Replacing a container or pod does not require new buckets. Keep the existing
+names and endpoint. Changing a name points Widefleet at a different location
+without moving the data. Include all locations in a consistent
+[Compose backup](/self-hosting/installation#whole-installation-backup-and-restore)
+or [Kubernetes backup](/self-hosting/kubernetes#back-up-your-installation).
 
 ## Control plane configuration
 
-Set `ARTIFACT_STORAGE_PROVIDER` to `s3`, `azure` or `gcs`. Configure only the selected backend. These variables supplement the existing database, authentication and platform settings.
+Compose sets `ARTIFACT_STORAGE_PROVIDER` and `FLEET_STORAGE_PROVIDER` from the files you select. Use the same provider for both. For Azure and Google Cloud, create the containers or buckets first.
 
 | Provider       | Required settings                                                      | Optional settings                                               |
 | -------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -30,34 +50,101 @@ Azure supports the public Azure cloud. Authentication uses exactly one of:
 - Managed identity, with optional `AZURE_CLIENT_ID` to select a user-assigned identity.
 - Workload identity, with all three of `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`.
 
-Account keys cannot be combined with identity settings. The SDK uses the selected identity directly; it does not fall back to a developer's Azure CLI login. SAS URLs, arbitrary Blob endpoints and sovereign Azure authorities are outside this configuration contract.
+For Google Cloud Storage, use Application Default Credentials. Supply a service account JSON file in `GOOGLE_APPLICATION_CREDENTIALS` or attach a service account to the VM.
 
-GCS uses Application Default Credentials (ADC). For a portable file-based configuration, supply a service-account JSON file through `GOOGLE_APPLICATION_CREDENTIALS`. Without an explicit file, ADC resolves in each process's environment, including an attached VM service account where available. Ensure the control plane, agent and app runtimes have their intended identities. The current Rust clients do not support every ADC credential-file type; external-account / Workload Identity Federation files are not a supported fleet configuration.
+## Runtime configuration
 
-## Agent and runtime configuration
+Compose supplies these settings to the runtime from the [selected storage configuration](/self-hosting/external-services#object-storage). For a custom deployment, set `FLEET_STORAGE_PROVIDER` to `s3`, `azure` or `gcs`. The default is `s3`.
 
-Set `FLEET_STORAGE_PROVIDER` independently to `s3`, `azure` or `gcs`; it also defaults to `s3`.
+| Provider | Required settings                                                                              | Optional settings                       |
+| -------- | ---------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `s3`     | `FLEET_S3_ENDPOINT`, `FLEET_S3_BUCKET`, `FLEET_S3_ACCESS_KEY_ID`, `FLEET_S3_SECRET_ACCESS_KEY` | `FLEET_S3_REGION` (default `us-east-1`) |
+| `azure`  | `AZURE_STORAGE_ACCOUNT_NAME`, `FLEET_AZURE_CONTAINER`                                          | Workload identity or account key        |
+| `gcs`    | `FLEET_GCS_BUCKET`                                                                             | `GOOGLE_APPLICATION_CREDENTIALS`        |
 
-| Provider | Required settings                                                                                       | Optional settings                                                    |
-| -------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `s3`     | Existing `FLEET_S3_ENDPOINT`, `FLEET_S3_BUCKET`, `FLEET_S3_ACCESS_KEY_ID`, `FLEET_S3_SECRET_ACCESS_KEY` | `FLEET_S3_REGION` (default `us-east-1`), `FLEET_RUNTIME_S3_ENDPOINT` |
-| `azure`  | `AZURE_STORAGE_ACCOUNT_NAME`, `FLEET_AZURE_CONTAINER`                                                   | Same Azure credential settings as above                              |
-| `gcs`    | `FLEET_GCS_BUCKET`                                                                                      | `GOOGLE_APPLICATION_CREDENTIALS`                                     |
+For Azure runtime storage, choose workload identity or an account key even if the control plane uses VM managed identity. For an attached Google Cloud service account, give both services access to the metadata endpoint.
 
-The agent rejects settings for an unselected provider. It supplies the native bucket scheme and only that backend's credentials to celld. Azure/GCS invocations have no S3 endpoint, region or keys. The agent's app-scoped cleanup uses the same backend while preserving the shared fleet prefix.
+If you use `AZURE_FEDERATED_TOKEN_FILE` or `GOOGLE_APPLICATION_CREDENTIALS`, set `FLEET_CREDENTIAL_HOST_FILE` to the absolute path on the Docker host. The Compose credential overlay mounts the file at `/run/widefleet/storage-credential`. Recreate the affected containers when you replace the file.
 
-When authentication uses `AZURE_FEDERATED_TOKEN_FILE` or `GOOGLE_APPLICATION_CREDENTIALS`, also set `FLEET_CREDENTIAL_HOST_FILE` to the absolute path of that same file on the Docker host. The agent-visible path and host path can differ when the agent runs in a container. The agent checks its local file before processing jobs. The Compose credential overlay mounts the host file read-only at `/run/widefleet/storage-credential` in the shared runtime and the services that need storage access. The file is not copied into an artifact or Docker image. Credential refresh must preserve the mounted file's inode; replacing the host file atomically requires recreating the affected containers. Container recreation for credential rotation is an operator procedure, not automated here.
+Verify the storage connection by [deploying the starter app](/self-hosting/installation#deploy-your-first-app)
+and reopening a saved note and photo. If the deployment fails, check the
+permissions on deployment storage as well as runtime storage.
 
-Without a credential file, managed/VM identity endpoints must be reachable from both the agent and fleet runtime containers. Cloud network and IAM configuration remain operator responsibilities. App-scoped bindings separate resource access while celld uses shared fleet credentials.
+## Rotate the runtime encryption key
 
-## Initialization and existing data
+Widefleet creates a key for app secrets during setup. To rotate it, add a new
+key to the existing keyring, then re-encrypt stored values. The
+[control plane keys](/self-hosting/maintenance#rotate-encryption-keys) are separate.
 
-Artifact uploads are create-only: writing an existing key preserves its original bytes and succeeds. Runtime packages use content-addressed keys, so retries and concurrent uploads can safely reuse them. Object Storage is outside the PostgreSQL transaction; a failed transaction can leave an unreferenced package, which a later retry reuses without deleting it. Other storage errors fail the operation before a database reference is committed.
+### Prepare the new key
 
-The Compose `initialize` service creates missing S3 buckets. In Azure/GCS mode it only checks existing artifact and fleet containers/buckets; missing resources are an error. It does not create storage accounts, cloud buckets, identities or IAM bindings. This tool expects matching artifact/fleet providers and access to both locations using the control plane's credentials. The fleet name comes from `FLEET_AZURE_CONTAINER` or `FLEET_GCS_BUCKET`.
+Take a backup first. Use your storage client to download
+`organizations/widefleet/app-secrets-keyring.json` from the **runtime** bucket
+or container into a private directory outside the checkout. For bundled RustFS,
+use an S3 client on the Compose management network at `http://storage:9000`.
 
-Changing a provider, bucket, endpoint or account is not a data migration. Before publishing or deleting an app with an existing runtime container, the agent checks that the configured fleet location matches that container. A mismatch stops the job before publishing data or removing the container. No automatic migration of stored artifacts, D1/R2 data or existing runtime containers is included. Preserve the matching storage settings for all existing apps until a migration procedure has been designed and verified.
+In that directory, run this Python 3 example once. It creates two copies of
+the keyring with the same new key. The first key in each file encrypts new
+values. All listed keys can read existing values.
 
-Object versions, snapshots, soft-deleted objects and retention policies are managed by the storage operator. App deletion removes routes, app snapshots, artifact files and declared R2 objects. Native D1/KV/queue cells can remain after their app references are removed: celld 0.6.1 has no supported per-app physical purge in a shared fleet. Do not delete live cell files manually. Provider-retained historical versions also remain governed by the storage provider. Cloud replication and soft deletion do not replace a coordinated backup of PostgreSQL, fleet storage and local runtime state.
+```sh
+umask 077
+python3 - <<'PY'
+import json, secrets
 
-For installation checks, follow [start and verify](/self-hosting/external-services#start-and-verify).
+with open("app-secrets-keyring.json") as source:
+    keys = json.load(source)["keys"]
+if not keys:
+    raise SystemExit("Check the original keyring before continuing")
+
+new = {"kty": "oct", "kid": secrets.token_hex(8), "k": secrets.token_urlsafe(32)}
+with open("prepared.json", "x") as output:
+    json.dump({"keys": [*keys, new]}, output)
+with open("active.json", "x") as output:
+    json.dump({"keys": [new, *keys]}, output)
+PY
+```
+
+### Activate the key
+
+Use your storage client to overwrite the original object at the same path
+in a single upload. Keep the original file in your encrypted backup.
+
+**Docker Compose** — Upload `active.json`. From the release checkout, restart
+the runtime and wait for it to report `healthy`.
+
+```sh
+docker compose --env-file release-images.env --env-file "$WF_ENV" restart runtime
+docker compose --env-file release-images.env --env-file "$WF_ENV" ps runtime
+```
+
+**Kubernetes** — Upload `prepared.json` first. Run the following commands
+and wait for the rollout to finish. Every pod can now read the new key
+before any pod starts using it for writes.
+
+```sh
+kubectl -n widefleet rollout restart deployment/wf-runtime
+kubectl -n widefleet rollout status deployment/wf-runtime
+```
+
+Upload `active.json` to the same path and run both commands again. Wait for
+the second rollout to finish before proceeding.
+
+### Re-encrypt runtime storage
+
+Run the command for your installation once against the shared storage.
+
+```sh
+# Docker Compose
+docker compose --env-file release-images.env --env-file "$WF_ENV" exec runtime platform-runtime rekey
+```
+
+```sh
+# Kubernetes
+kubectl -n widefleet exec deploy/wf-runtime -- platform-runtime rekey
+```
+
+Check for `0 unreadable, 0 conflicts`. Run the command again to confirm
+`0 rewritten`. If a value is unreadable, check that the keyring still contains
+the earlier keys. For conflicts, retry after concurrent writes finish.
+Back up the active keyring with your data and remove the local working copies.
