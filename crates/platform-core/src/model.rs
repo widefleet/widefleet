@@ -86,6 +86,7 @@ pub struct UploadSession {
     pub url: Option<String>,
     pub expires_at: String,
     pub missing: Vec<String>,
+    pub workflow_graph_format: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

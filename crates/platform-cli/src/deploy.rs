@@ -315,6 +315,44 @@ pub struct DeploymentResult {
     pub requested_network: Option<platform_core::model::NetworkPolicy>,
 }
 
+pub const GRAPH_COMMAND: &str = "workflow-graph";
+
+pub fn write_workflow_graph(classes: &[String]) {
+    use std::io::{Read, Write};
+    let mut source = Vec::new();
+    if std::io::stdin()
+        .take(platform_workflow_graph::MAX_SOURCE_BYTES as u64 + 1)
+        .read_to_end(&mut source)
+        .is_ok()
+        && let Some(graph) =
+            platform_workflow_graph::extract(&source, classes.iter().map(String::as_str))
+    {
+        let _ = std::io::stdout().write_all(&graph);
+    }
+}
+
+// Oxc can exhaust the native stack on deeply nested input. A stack
+// overflow aborts the process even on a separate thread. Keep this
+// optional pass isolated from the deployment and its upload session.
+async fn workflow_graph(worker: &[u8], workflows: &[Workflow]) -> Option<Vec<u8>> {
+    use tokio::io::AsyncWriteExt;
+    if workflows.is_empty() || worker.len() > platform_workflow_graph::MAX_SOURCE_BYTES {
+        return None;
+    }
+    let mut child = Command::new(std::env::current_exe().ok()?)
+        .args([GRAPH_COMMAND, "--"])
+        .args(workflows.iter().map(|w| &w.class_name))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    child.stdin.take()?.write_all(worker).await.ok()?;
+    let result = child.wait_with_output().await.ok()?;
+    (result.status.success() && !result.stdout.is_empty()).then_some(result.stdout)
+}
+
 async fn publish(
     api: &Api,
     credentials: &auth::Credentials,
@@ -594,6 +632,12 @@ async fn publish(
             source_maps,
         },
     );
+    // Older control planes reject unknown multipart fields.
+    let graphs = if session.workflow_graph_format == Some(1) {
+        workflow_graph(&worker, &configuration.workflows).await
+    } else {
+        None
+    };
     let bindings = &mut worker_metadata.bindings;
     bindings.extend(configuration.workflows.into_iter().map(workflow_binding));
     let metadata = WorkerMetadata {
@@ -623,6 +667,7 @@ async fn publish(
         &format!("/apps/{app}/worker"),
         &metadata,
         Some(&service_documentation),
+        graphs.as_deref(),
         &modules,
     )
     .await?;

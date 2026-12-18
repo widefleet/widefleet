@@ -9,6 +9,7 @@ const DOCUMENTATION_PART: &str = "__widefleet_documentation";
 pub(crate) fn worker<'a>(
     metadata: &impl Serialize,
     documentation: Option<&serde_json::Value>,
+    graphs: Option<&[u8]>,
     modules: impl IntoIterator<Item = (&'a str, &'a ModuleType, &'a [u8])>,
 ) -> Result<Form> {
     let mut form = Form::new().text("metadata", serde_json::to_string(metadata)?);
@@ -17,6 +18,14 @@ pub(crate) fn worker<'a>(
             DOCUMENTATION_PART,
             Part::bytes(serde_json::to_vec(documentation)?)
                 .file_name("documentation.json")
+                .mime_str("application/json")?,
+        );
+    }
+    if let Some(graphs) = graphs {
+        form = form.part(
+            "__widefleet_workflow_graphs",
+            Part::bytes(graphs.to_vec())
+                .file_name("workflow-graphs.json")
                 .mime_str("application/json")?,
         );
     }
@@ -44,6 +53,7 @@ pub(crate) async fn publish<T: serde::de::DeserializeOwned>(
     path: &str,
     metadata: &impl Serialize,
     documentation: Option<&serde_json::Value>,
+    graphs: Option<&[u8]>,
     modules: &[(String, ModuleType, Vec<u8>)],
 ) -> Result<T> {
     let request_id = uuid::Uuid::new_v4();
@@ -52,6 +62,7 @@ pub(crate) async fn publish<T: serde::de::DeserializeOwned>(
         let form = worker(
             metadata,
             documentation,
+            graphs,
             modules
                 .iter()
                 .map(|(name, kind, bytes)| (name.as_str(), kind, bytes.as_slice())),
