@@ -1,0 +1,377 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Widefleet on EKS Auto Mode with private PostgreSQL, S3 and HTTPS
+Parameters:
+  Version:
+    Type: String
+    Description: Widefleet release number without the v prefix
+    AllowedPattern: '[0-9]+\.[0-9]+\.[0-9]+'
+  HostedZone:
+    Type: AWS::Route53::HostedZone::Id
+    Description: Public Route 53 zone in this account containing PlatformHost
+  PlatformHost:
+    Type: String
+    Description: Management hostname, for example apps.example.com
+    AllowedPattern: '[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+'
+  OwnerEmail:
+    Type: String
+    AllowedPattern: '[^@\s]+@[^@\s]+\.[^@\s]+'
+Resources:
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.44.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+  Internet:
+    Type: AWS::EC2::InternetGateway
+  Attachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Network, InternetGatewayId: !Ref Internet }
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Network }
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: Attachment
+    Properties:
+      { RouteTableId: !Ref Routes, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Internet }
+  PublicA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.44.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{ Key: kubernetes.io/role/elb, Value: "1" }]
+  PublicB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.44.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{ Key: kubernetes.io/role/elb, Value: "1" }]
+  RouteA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { RouteTableId: !Ref Routes, SubnetId: !Ref PublicA }
+  RouteB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { RouteTableId: !Ref Routes, SubnetId: !Ref PublicB }
+  NodesA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.44.16.0/20
+      AvailabilityZone: !Select [0, !GetAZs ""]
+  NodesB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.44.32.0/20
+      AvailabilityZone: !Select [1, !GetAZs ""]
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: Attachment
+    Properties: { Domain: vpc }
+  Nat:
+    Type: AWS::EC2::NatGateway
+    Properties: { SubnetId: !Ref PublicA, AllocationId: !GetAtt Address.AllocationId }
+  PrivateRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Network }
+  Egress:
+    Type: AWS::EC2::Route
+    Properties:
+      { RouteTableId: !Ref PrivateRoutes, DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref Nat }
+  NodeRouteA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { RouteTableId: !Ref PrivateRoutes, SubnetId: !Ref NodesA }
+  NodeRouteB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { RouteTableId: !Ref PrivateRoutes, SubnetId: !Ref NodesB }
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Network
+      RouteTableIds: [!Ref PrivateRoutes]
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+  ClusterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: eks.amazonaws.com }
+            Action: [sts:AssumeRole, sts:TagSession]
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+        - arn:aws:iam::aws:policy/AmazonEKSComputePolicy
+        - arn:aws:iam::aws:policy/AmazonEKSBlockStoragePolicy
+        - arn:aws:iam::aws:policy/AmazonEKSLoadBalancingPolicy
+        - arn:aws:iam::aws:policy/AmazonEKSNetworkingPolicy
+  NodeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodeMinimalPolicy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly
+  Cluster:
+    Type: AWS::EKS::Cluster
+    DependsOn: [InternetRoute, RouteA, RouteB, Egress, NodeRouteA, NodeRouteB]
+    Properties:
+      RoleArn: !GetAtt ClusterRole.Arn
+      AccessConfig: { AuthenticationMode: API }
+      BootstrapSelfManagedAddons: false
+      ComputeConfig:
+        Enabled: true
+        NodePools: [general-purpose, system]
+        NodeRoleArn: !GetAtt NodeRole.Arn
+      StorageConfig: { BlockStorage: { Enabled: true } }
+      KubernetesNetworkConfig:
+        ElasticLoadBalancing: { Enabled: true }
+      ResourcesVpcConfig:
+        EndpointPrivateAccess: true
+        EndpointPublicAccess: true
+        SubnetIds: [!Ref NodesA, !Ref NodesB]
+  Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  StorageRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: pods.eks.amazonaws.com }
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              StringEquals:
+                aws:RequestTag/eks-cluster-name: !Ref Cluster
+                aws:RequestTag/kubernetes-namespace: widefleet
+                aws:RequestTag/kubernetes-service-account: widefleet-storage
+      Policies:
+        - PolicyName: Storage
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Bucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
+                Resource: !Sub "${Bucket.Arn}/*"
+  PodIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: widefleet
+      ServiceAccount: widefleet-storage
+      RoleArn: !GetAtt StorageRole.Arn
+  DatabasePassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString: { PasswordLength: 40, ExcludePunctuation: true }
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private Widefleet subnets
+      SubnetIds: [!Ref NodesA, !Ref NodesB]
+  DatabaseAccess:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Network
+      GroupDescription: PostgreSQL from EKS nodes
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !GetAtt Cluster.ClusterSecurityGroupId
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: "17"
+      DBInstanceClass: db.t4g.small
+      AllocatedStorage: "20"
+      StorageEncrypted: true
+      BackupRetentionPeriod: 7
+      PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!Ref DatabaseAccess]
+      DBName: widefleet
+      MasterUsername: widefleet
+      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DatabasePassword}:SecretString}}"
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref PlatformHost
+      SubjectAlternativeNames: [!Sub "*.${PlatformHost}"]
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref PlatformHost
+          HostedZoneId: !Ref HostedZone
+        - DomainName: !Sub "*.${PlatformHost}"
+          HostedZoneId: !Ref HostedZone
+  InstallerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: codebuild.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" }
+      Policies:
+        - PolicyName: Install
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: eks:DescribeCluster
+                Resource: !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref DatabasePassword
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/*"
+  InstallerAccess:
+    Type: AWS::EKS::AccessEntry
+    Properties:
+      ClusterName: !Ref Cluster
+      PrincipalArn: !GetAtt InstallerRole.Arn
+      AccessPolicies:
+        - PolicyArn: arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy
+          AccessScope: { Type: cluster }
+  Installer:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      ServiceRole: !GetAtt InstallerRole.Arn
+      Artifacts: { Type: NO_ARTIFACTS }
+      TimeoutInMinutes: 45
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        EnvironmentVariables:
+          - { Name: CLUSTER, Value: !Ref Cluster }
+          - { Name: PGHOST, Value: !GetAtt Database.Endpoint.Address }
+          - { Name: PASSWORD_ARN, Value: !Ref DatabasePassword }
+          - { Name: PLATFORM_HOST, Value: !Ref PlatformHost }
+          - { Name: OWNER_EMAIL, Value: !Ref OwnerEmail }
+          - { Name: STORAGE_NAME, Value: !Ref Bucket }
+          - { Name: CERTIFICATE, Value: !Ref Certificate }
+      Source:
+        Type: NO_SOURCE
+        BuildSpec: |
+          version: 0.2
+          env: {shell: bash}
+          phases:
+            build:
+              commands:
+                - |
+                  set -eo pipefail
+                  if [[ $OPERATION == Delete ]]; then
+                    # Rollback must also work if the requested release could not be downloaded.
+                    aws eks update-kubeconfig --name "$CLUSTER"
+                    kubectl delete ingress wf -n widefleet --ignore-not-found --timeout=10m
+                  else
+                    curl -fsSL --retry 3 "https://github.com/widefleet/widefleet/archive/refs/tags/v$VERSION.tar.gz" | tar xz --strip-components=1
+                    bash infra/cloud/aws/install.sh
+                  fi
+              finally:
+                - |
+                  python3 - <<'PY'
+                  import json, os, pathlib, urllib.request
+                  response = json.loads(os.environ["CALLBACK"])
+                  url = response.pop("ResponseURL")
+                  response["Status"] = "SUCCESS" if os.environ["CODEBUILD_BUILD_SUCCEEDING"] == "1" else "FAILED"
+                  response["Reason"] = "See CodeBuild " + os.environ["CODEBUILD_BUILD_ID"]
+                  host = pathlib.Path("/tmp/hostname")
+                  if host.exists():
+                      response["Data"] = {"Hostname": host.read_text().strip()}
+                  urllib.request.urlopen(urllib.request.Request(url, json.dumps(response).encode(), {"Content-Type": ""}, method="PUT"))
+                  PY
+  TriggerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StartInstaller
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: codebuild:StartBuild
+                Resource: !GetAtt Installer.Arn
+  Trigger:
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: index.start
+      Runtime: python3.13
+      Timeout: 60
+      Role: !GetAtt TriggerRole.Arn
+      Environment:
+        Variables: { PROJECT: !Ref Installer }
+      Code:
+        ZipFile: |
+          import boto3, json, os
+          import cfnresponse
+          def start(event, context):
+              project = os.environ["PROJECT"]
+              callback = {k: event[k] for k in ("StackId", "RequestId", "LogicalResourceId", "ResponseURL")}
+              callback["PhysicalResourceId"] = project
+              variables = dict(CALLBACK=json.dumps(callback), OPERATION=event["RequestType"], VERSION=event["ResourceProperties"]["Version"])
+              try:
+                  boto3.client("codebuild").start_build(projectName=project, idempotencyToken=event["RequestId"],
+                      environmentVariablesOverride=[dict(name=k, value=v) for k,v in variables.items()])
+              except Exception:
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, project)
+  Release:
+    Type: Custom::Widefleet
+    DependsOn: [InstallerAccess, PodIdentity]
+    Properties:
+      ServiceToken: !GetAtt Trigger.Arn
+      Version: !Ref Version
+      PlatformHost: !Ref PlatformHost
+      Certificate: !Ref Certificate
+      Database: !GetAtt Database.Endpoint.Address
+      Storage: !Ref Bucket
+  Records:
+    Type: AWS::Route53::RecordSetGroup
+    Properties:
+      HostedZoneId: !Ref HostedZone
+      RecordSets:
+        - Name: !Ref PlatformHost
+          Type: CNAME
+          TTL: "300"
+          ResourceRecords: [!GetAtt Release.Hostname]
+        - Name: !Sub "*.${PlatformHost}"
+          Type: CNAME
+          TTL: "300"
+          ResourceRecords: [!GetAtt Release.Hostname]
+Outputs:
+  Widefleet:
+    Value: !Sub "https://${PlatformHost}"
