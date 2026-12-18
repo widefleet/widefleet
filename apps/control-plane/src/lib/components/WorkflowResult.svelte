@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Button, buttonVariants } from "@platform/ui/button";
   import * as DropdownMenu from "@platform/ui/dropdown-menu";
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
@@ -13,11 +12,13 @@
 
   let {
     view,
+    filter = $bindable(),
     busy,
     operationId,
     onquery,
   }: {
     view: ReturnType<typeof workflowView>;
+    filter: string;
     busy: boolean;
     operationId: string | null;
     onquery: (query: WorkflowQuery) => Promise<void>;
@@ -33,10 +34,6 @@
         : state === "errored"
           ? "Failed"
           : state.charAt(0).toUpperCase() + state.slice(1);
-
-  let filter = $state("");
-
-  let returnCursor = $state<string>();
 
   const statuses = $derived([
     ...new Set(["", ...(page?.instances.map((item) => label(item.status)) ?? []), filter]),
@@ -92,7 +89,7 @@
         variant="ghost"
         class="-ml-2"
         disabled={busy}
-        onclick={() => onquery({ action: "list", workflow: query.workflow, cursor: returnCursor })}
+        onclick={() => onquery({ action: "list", workflow: query.workflow, cursor: view.cursor })}
         ><ArrowLeft />Back to runs</Button
       >
     {:else}
@@ -124,13 +121,12 @@
         </DropdownMenu.Root>
       {/if}
       <Button
-        size="icon-sm"
+        size="sm"
         variant="ghost"
-        class="text-muted-foreground"
-        aria-label="Refresh"
-        title="Refresh"
+        class="text-muted-foreground -mr-2 text-xs"
         disabled={busy}
-        onclick={() => onquery(query)}><RefreshCw /></Button
+        onclick={() => onquery(query)}
+        >{query.action === "list" ? "Refresh runs" : "Refresh status"}</Button
       >
     </div>
   </div>
@@ -146,10 +142,7 @@
               type="button"
               class="hover:bg-muted/50 focus-visible:ring-ring -mx-2 flex w-[calc(100%+1rem)] items-center gap-x-3 gap-y-1 rounded-md px-2 py-3 @max-md:flex-wrap text-left focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-default disabled:opacity-70"
               disabled={busy || item.status === "expired"}
-              onclick={() => {
-                returnCursor = query.action === "list" ? query.cursor : undefined;
-                void onquery({ action: "status", workflow: query.workflow, id: item.id });
-              }}
+              onclick={() => onquery({ action: "status", workflow: query.workflow, id: item.id })}
               title={`${item.id} · ${item.createdAt} · ${item.version}`}
             >
               <span class="min-w-0 flex-1 font-medium wrap-anywhere @max-md:basis-full"
