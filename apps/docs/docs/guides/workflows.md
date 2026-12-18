@@ -120,8 +120,10 @@ returns to the page you opened the run from.
 To start another run, select **Run workflow** and enter `{"message":"Example"}`
 as the parameters. Once the runtime confirms creation, select **View run** to
 check its status or **Back to runs** to load the list. Open **…** for other
-actions. To find runs from a Workflow that is no longer deployed, select
-**Other workflow…** and enter its original name.
+actions.
+
+To find runs from a Workflow that is no longer deployed, open the Workflow
+selector, choose **Other workflow…** and enter its original name.
 
 See the [Workflow reference](/reference/workflows#workflow-graphs) for dynamic
 step names, partial graphs and missing diagrams.
