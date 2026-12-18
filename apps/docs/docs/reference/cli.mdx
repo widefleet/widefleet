@@ -83,7 +83,7 @@ IDs with `widefleet apps` and deployment IDs and artifact IDs with `widefleet hi
 | `widefleet services describe APP`                    | List an app’s API methods as JSON; `--method` describes selected ones.  |
 | `widefleet connect TARGET --as BINDING`              | Grant the current app access to another app's API.                      |
 | `widefleet disconnect BINDING`                       | Revoke an app connection.                                               |
-| `widefleet secret list` / `put NAME` / `delete NAME` | Manage the selected app's private secrets.                              |
+| `widefleet secret list` / `put NAME` / `delete NAME` | Manage the app's secrets. `put` encrypts the value on your machine.     |
 | `widefleet connections`                              | Inspect desired and active app connections and deployed app resources.  |
 | `widefleet rename APP_UUID NAME`                     | Change the name people see; the app's address stays.                    |
 | `widefleet catalog describe APP_UUID TEXT`           | Set the one-sentence description of an app.                             |
