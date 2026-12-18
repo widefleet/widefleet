@@ -1,0 +1,13 @@
+[package]
+name = "platform-workflow-graph-wasm"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+platform-workflow-graph.workspace = true

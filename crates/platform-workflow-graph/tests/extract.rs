@@ -1,0 +1,742 @@
+use platform_workflow_graph::extract;
+use serde_json::{Value, json};
+
+fn graph(source: &str, name: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let bytes = extract(source.as_bytes(), [name]).ok_or("missing diagram")?;
+    let graphs: Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(graphs["format"], 1);
+    assert_eq!(graphs["workflows"][0]["class_name"], name);
+    Ok(graphs["workflows"][0].clone())
+}
+
+#[test]
+fn recognizes_bundled_factories_and_never_enters_step_callbacks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"
+    throw Error("not executed");
+    var f=x=>class extends W {async run(e,s) {
+      try {await s.do("build",{},()=>s.do("hidden",fn))}
+      catch(err){throw await s.do("record-failure",fn),err}
+      finally {await s.sleep(`cooldown`,100)}
+    }},b=f(runtime);
+    export {b as Build};
+    "#;
+    assert!(extract(source.as_bytes(), ["b", "f"]).is_none());
+    assert_eq!(
+        graph(source, "Build")?,
+        json!({"class_name":"Build","partial":false,"nodes":[
+            {"kind":"branch","paths":[
+                {"label":"try","nodes":[{"kind":"do","name":"build"}]},
+                {"label":"catch","nodes":[{"kind":"do","name":"record-failure"}]}
+            ]},{"kind":"sleep","name":"cooldown"}
+        ]})
+    );
+    Ok(())
+}
+
+#[test]
+fn follows_aliases_closures_helpers_and_inheritance() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"
+        async function load(s) {await s.do("load",fn)}
+        class Base {async run(e,s){const a=s;await load(a);}}
+        export class Orders extends Base {
+            async run(e,step) {
+                await super.run(e,step);
+                const ask=()=>step["waitForEvent"]("approval",{type:"private"});
+                await ask();
+                { const step=e.payload; step.do("unrelated",fn) }
+                await this.finish(step);
+            }
+            finish(s){return s.sleepUntil(event.name,42)}
+        }
+        export class Hidden {run(e,s){s.do("other",fn)}}
+    "#;
+    assert_eq!(
+        graph(source, "Orders")?["nodes"],
+        json!([
+            {"kind":"do","name":"load"},{"kind":"waitForEvent","name":"approval"},{"kind":"sleepUntil","name":null}
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn distinguishes_parallel_steps_from_awaited_sequences() -> Result<(), Box<dyn std::error::Error>> {
+    for group in [
+        "await Promise.all([s.do('a',f),s.do('b',f)])",
+        "await Promise.any([s.do('a',f),s.do('b',f)])",
+        "await Promise.race([s.do('a',f),s.do('b',f)])",
+        "const tasks=[s.do('a',f),s.do('b',f)]; await Promise.all(tasks)",
+        "const a=s.do('a',f), b=s.do('b',f); await Promise.allSettled([a,b])",
+        "await Promise.all([(async()=>{return s.do('a',f)})(),s.do('b',f)])",
+        "await Promise.all([(async()=>{await s.do('a',f)})(),s.do('b',f)])",
+    ] {
+        let source =
+            format!("export class Jobs {{ async run(e,s) {{ {group}; await s.do('done',f) }} }}");
+        assert_eq!(
+            graph(&source, "Jobs")?["nodes"],
+            json!([
+                {"kind":"branch","paths":[
+                 {"label":"parallel","nodes":[{"kind":"do","name":"a"}]},
+                 {"label":"parallel","nodes":[{"kind":"do","name":"b"}]}
+                ]},{"kind":"do","name":"done"}
+            ])
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn handles_many_early_returns_without_deep_nesting() -> Result<(), Box<dyn std::error::Error>> {
+    let mut source = String::from("export class Decide{run(e,s){if(!e)throw new Error();");
+    for i in 0..30 {
+        source.push_str(&format!("if(e.x==={i})return s.do('case-{i}',f);"))
+    }
+    source.push_str("return s.do('other',f);s.do('unreachable',f)}}");
+    let g = graph(&source, "Decide")?;
+    let paths = &g["nodes"][0]["paths"];
+    assert_eq!(paths[0]["label"], "if");
+    assert_eq!(paths[14]["label"], "else if");
+    assert_eq!(paths[29]["nodes"][0]["name"], "case-29");
+    assert_eq!(paths[30]["label"], "else");
+    assert_eq!(paths[30]["nodes"], json!([{"kind":"do","name":"other"}]));
+    Ok(())
+}
+
+#[test]
+fn keeps_loops_switches_conditions_and_dynamic_labels() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"export class Main{async run(e,s){
+    for(const i of e.items) await s.do(`item-${i}`,f);
+    if(e.flag) await s.sleep("wait",5); else await s.do("start",f);
+    switch(e.type){case "secret":return s.do("a",f); default:return s.do("b",f)}
+ }}"#;
+    let g = graph(source, "Main")?;
+    assert_eq!(
+        g["nodes"][0]["paths"][0],
+        json!({"label":"loop","nodes":[{"kind":"do","name":null,"namePrefix":"item-"}]})
+    );
+    assert_eq!(g["nodes"][1]["paths"][1]["nodes"][0]["name"], "start");
+    assert_eq!(g["nodes"][2]["paths"][1]["label"], "default");
+    assert!(!g.to_string().contains("secret"));
+    Ok(())
+}
+
+#[test]
+fn unavailable_or_truncated_analysis_stays_local_to_one_class()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert!(extract(b"invalid }", ["A"]).is_none());
+    assert!(
+        extract(
+            b"export class A {run(e,s){const unused=()=>s.do('secret',fn);other.do('wrong',fn)}}",
+            ["A"]
+        )
+        .is_none()
+    );
+    let source = "export class A{run(e,s){unknown(s);return s.do('ok',f)}}";
+    assert_eq!(graph(source, "A")?["partial"], true);
+    let many = format!(
+        "export class B{{run(e,s){{ {} }} }} {source}",
+        "s.do('test',f);".repeat(513)
+    );
+    let graphs: Value =
+        serde_json::from_slice(&extract(many.as_bytes(), ["B", "A", "A"]).ok_or("missing A")?)?;
+    assert_eq!(graphs["workflows"], json!([graph(source, "A")?]));
+    Ok(())
+}
+
+#[test]
+fn stops_recursive_calls_and_keeps_caller_variables_local() -> Result<(), Box<dyn std::error::Error>>
+{
+    let source = r#"
+        function visit(s) { step.do("unrelated",fn); s.do("visit",fn); visit(s) }
+        export class Main {
+            run(e,step) { visit(step); this.end(step); }
+            end(s) { step.do("unrelated",fn); s.do("end",fn) }
+        }"#;
+    let diagram = graph(source, "Main")?;
+    assert_eq!(diagram["partial"], true);
+    assert_eq!(
+        diagram["nodes"],
+        json!([{"kind":"do","name":"visit"},{"kind":"do","name":"end"}])
+    );
+    Ok(())
+}
+
+#[test]
+fn only_continuing_paths_reach_the_next_step() -> Result<(), Box<dyn std::error::Error>> {
+    for (condition, first, second) in [
+        (
+            "try {await s.do('charge',f)} catch(e) {await s.do('refund',f); throw e}",
+            "try",
+            "catch",
+        ),
+        (
+            "if(e.ok) {await s.do('charge',f)} else {return s.do('refund',f)}",
+            "if",
+            "else",
+        ),
+    ] {
+        let source =
+            format!("export class Job {{async run(e,s){{ {condition} await s.do('ship',f) }} }}");
+        assert_eq!(
+            graph(&source, "Job")?["nodes"],
+            json!([
+                {"kind":"branch","paths":[
+                    {"label":first,"nodes":[{"kind":"do","name":"charge"},{"kind":"do","name":"ship"}]},
+                    {"label":second,"nodes":[{"kind":"do","name":"refund"}]}
+                ]}
+            ])
+        );
+    }
+    let g = graph(
+        "export class Job{run(e,s){if(e.skip){s.do('skip',f);return}else{s.do('charge',f)}s.do('ship',f)}}",
+        "Job",
+    )?;
+    assert_eq!(g["nodes"][0]["paths"][1]["nodes"][1]["name"], "ship");
+    let g = graph(
+        "export class Job{run(e,s){if(e.skip)return s.do('skip',f);else return s.do('stop',f);s.do('never',f)}}",
+        "Job",
+    )?;
+    assert!(!g.to_string().contains("never"));
+    Ok(())
+}
+
+#[test]
+fn marks_untracked_step_values_as_partial() -> Result<(), Box<dyn std::error::Error>> {
+    for usage in [
+        "notify({s})",
+        "const ctx = {step:s}; handle(ctx)",
+        "notify([s])",
+        "new Mailer(s).send()",
+        "this.step = s; this.rest()",
+        "notify({steps:wrap(s)})",
+    ] {
+        let source = format!(
+            "function wrap(step){{return {{go:()=>step.do('hidden',f)}}}} export class Job {{ run(e,s) {{s.do('a',f); {usage} }} }}"
+        );
+        let g = graph(&source, "Job")?;
+        assert_eq!(g["partial"], true, "{usage}");
+        assert_eq!(g["nodes"], json!([{"kind":"do","name":"a"}]));
+    }
+    let g = graph(
+        "function load(step){return step.do('load',f)} export class Job{run(e,s){const a=s;return load(a)}}",
+        "Job",
+    )?;
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn finally_runs_before_continuing_and_before_returning() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"export class Job {async run(e,s){
+        try {return await s.do("fetch",f)}
+        catch {await s.do("retry",f)}
+        finally {await s.do("close",f)}
+        await s.do("save",f)
+    }}"#;
+    let g = graph(source, "Job")?;
+    let paths = &g["nodes"][0]["paths"];
+    assert_eq!(
+        paths[0]["nodes"],
+        json!([{"kind":"do","name":"fetch"},{"kind":"do","name":"close"}])
+    );
+    assert_eq!(
+        paths[1]["nodes"],
+        json!([{"kind":"do","name":"retry"},{"kind":"do","name":"close"},{"kind":"do","name":"save"}])
+    );
+    Ok(())
+}
+
+#[test]
+fn allows_bundles_up_to_four_mib() {
+    let mut source = b"export class Job{run(e,s){s.do('ok',f)}}".to_vec();
+    source.resize(4 * 1024 * 1024, b' ');
+    assert!(extract(&source, ["Job"]).is_some());
+    source.push(b' ');
+    assert!(extract(&source, ["Job"]).is_none());
+}
+
+#[test]
+fn traces_forwarding_methods_through_contexts_and_destructuring()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"
+        function adapt(s) {
+            return {
+                do: (name, config, fn) => s.do(name, config, fn),
+                delay(name, ms) { return s.sleep(name, ms) }
+            }
+        }
+        async function start(ctx) {
+            const {steps: actions, other} = ctx;
+            await actions.do("claim",{},fn);
+            other.do("unrelated",fn);
+            try {
+                await build({actions});
+                await ctx.steps.do("publish",{},fn);
+            } catch (e) {
+                await ctx.steps.do("record failure",{},fn);
+                throw e;
+            }
+        }
+        async function build({actions}) {
+            await actions.delay("backoff",100);
+            await actions.do("build",{},()=>actions.do("hidden",{},fn));
+        }
+        export class Job { run(e, step) {
+            const context = {steps: adapt(step), other: e.payload};
+            return start(context);
+        }}
+    "#;
+    assert_eq!(
+        graph(source, "Job")?,
+        json!({
+            "class_name":"Job", "partial":false,
+            "nodes":[{"kind":"do","name":"claim"},{"kind":"branch","paths":[
+                {"label":"try","nodes":[{"kind":"sleep","name":"backoff"},{"kind":"do","name":"build"},{"kind":"do","name":"publish"}]},
+                {"label":"catch","nodes":[{"kind":"do","name":"record failure"}]}
+            ]}]
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn tracks_only_bound_step_properties() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"
+        const wrap = x => ({run: name => x.do(name, fn)});
+        function use(ctx) {ctx.other.run("wrong"); ctx.job.run("real");}
+        export class Job {run(e,s){
+            use({job:wrap(s),other:wrap(e)});
+            const {step:a}={step:s};
+            a.waitForEvent("ready",config);
+            const ctx={step:s,step:e};
+            ctx.step.do("overwritten",fn);
+        }}"#;
+    assert_eq!(
+        graph(source, "Job")?["nodes"],
+        json!([
+            {"kind":"do","name":"real"},{"kind":"waitForEvent","name":"ready"}
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn dynamic_labels_only_include_the_literal_prefix() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"export class Job {run(e,s){
+        const label = `update ${e.secret} private suffix`;
+        s.do(label, f);
+        s.sleep(`${e.delay}`, 10);
+        { const label = e.event; s.waitForEvent(label, config); }
+    }}"#;
+    assert_eq!(
+        graph(source, "Job")?["nodes"],
+        json!([
+            {"kind":"do","name":null,"namePrefix":"update "},
+            {"kind":"sleep","name":null},
+            {"kind":"waitForEvent","name":null}
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn marks_steps_captured_by_external_callbacks_as_partial() -> Result<(), Box<dyn std::error::Error>>
+{
+    for usage in [
+        "await retry(() => s.do('charge',f))",
+        "lib.run({work: () => s.do('charge',f)})",
+        "const work = () => s.do('charge',f); lib.run([work])",
+        "new Client(() => s.do('charge',f))",
+        "lib.run(...[() => s.do('charge',f)])",
+        "await each(e.items, async i => {await s.do('charge',f)})",
+        "const work = () => s.do('charge',f); lib.run(work)",
+        "await e.ready.then(function() {return s.do('charge',f)})",
+    ] {
+        let source = format!(
+            "function retry(fn){{return fn()}} export class Job {{async run(e,s){{await s.do('a',f); {usage} }} }}"
+        );
+        let g = graph(&source, "Job")?;
+        assert_eq!(g["partial"], true, "{usage}");
+        assert_eq!(orders(&g["nodes"]), ["a"], "{usage}");
+    }
+    let g = graph(
+        "export class Job {run(e,s){s.do('a',f); each(e.items, s => s.do('unrelated',f))}}",
+        "Job",
+    )?;
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn loop_exits_skip_the_remaining_iteration() -> Result<(), Box<dyn std::error::Error>> {
+    for exit in ["break", "continue"] {
+        for condition in [
+            format!("if (i.skip) {{s.do('skip',f);{exit}}}"),
+            format!("try {{s.do('check',f)}} catch {{s.do('skip',f);{exit}}}"),
+        ] {
+            let source = format!(
+                "export class Job{{run(e,s){{for (const i of e.items) {{{condition} s.do('process',f)}} s.do('done',f)}}}}"
+            );
+            let g = graph(&source, "Job")?;
+            let body = &g["nodes"][0]["paths"][0]["nodes"];
+            assert_eq!(body.as_array().map(Vec::len), Some(1), "{condition}");
+            let paths = &body[0]["paths"];
+            let skip = usize::from(condition.starts_with("try"));
+            assert_eq!(paths[skip]["nodes"], json!([{"kind":"do","name":"skip"}]));
+            assert_eq!(
+                paths[1 - skip]["nodes"]
+                    .as_array()
+                    .and_then(|nodes| nodes.last())
+                    .map(|n| &n["name"]),
+                Some(&json!("process"))
+            );
+            assert_eq!(g["nodes"][1]["name"], "done");
+            assert_eq!(g["partial"], false);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn else_if_returns_do_not_rejoin_the_next_step() -> Result<(), Box<dyn std::error::Error>> {
+    let source = "export class Job{run(e,s){if(e.a){return s.do('x',f)}else if(e.b){return s.do('y',f)}s.do('z',f)}}";
+    let g = graph(source, "Job")?;
+    let rest = &g["nodes"][0]["paths"][1]["nodes"];
+    assert_eq!(rest.as_array().map(Vec::len), Some(1));
+    assert_eq!(rest[0]["paths"][0]["nodes"][0]["name"], "y");
+    assert_eq!(rest[0]["paths"][1]["nodes"][0]["name"], "z");
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+// Compare step orders, including empty arms. The same paths can be drawn
+// with a shared join or with the continuation inside a single arm.
+fn orders(nodes: &Value) -> Vec<String> {
+    let mut paths = vec![String::new()];
+    for node in nodes.as_array().into_iter().flatten() {
+        let options = if let Some(arms) = node["paths"].as_array() {
+            arms.iter().flat_map(|p| orders(&p["nodes"])).collect()
+        } else {
+            vec![node["name"].as_str().unwrap_or("?").to_owned()]
+        };
+        paths = paths
+            .into_iter()
+            .flat_map(|prefix| options.iter().map(move |next| format!("{prefix}{next}")))
+            .collect();
+    }
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+#[test]
+fn joins_only_reachable_continuations() -> Result<(), Box<dyn std::error::Error>> {
+    for (body, expected) in [
+        (
+            "if(e.a){if(e.b)return s.do('x',f);s.do('y',f)}",
+            vec!["x", "yz", "z"],
+        ),
+        (
+            "switch(e.a){case 1:s.do('a',f);case 2:s.do('b',f);break;default:return s.do('c',f)}",
+            vec!["abz", "bz", "c"],
+        ),
+        (
+            "try{if(e.a)throw e;s.do('a',f);throw e}catch{s.do('b',f)}",
+            vec!["abz", "bz"],
+        ),
+        (
+            "for(const i of s.do('a',f)){s.do('b',f)}",
+            vec!["abz", "az"],
+        ),
+        (
+            "for(let step=s;e.ready;){step.do('x',f);break}",
+            vec!["xz", "z"],
+        ),
+        ("switch(e.a){case 1:throw s.do('x',f)}", vec!["x", "z"]),
+        (
+            "try{return s.do('a',f)}catch{s.do('c',f)}finally{throw e}",
+            vec!["a", "c"],
+        ),
+        (
+            "do {s.do('a',f);if(e.a)break;s.do('b',f)}while(e.b)",
+            vec!["abz", "az"],
+        ),
+        (
+            "for(const i of e.items){if(i.skip)return s.do('x',f);s.do('y',f)}",
+            vec!["x", "yz", "z"],
+        ),
+        (
+            "try{if(e.a)throw e;s.do('a',f)}catch{if(e.b)return s.do('b',f);s.do('c',f)}finally{s.do('d',f)}",
+            vec!["adz", "bd", "cdz"],
+        ),
+        (
+            "try{for(const i of e.items){s.do('a',f);break} s.do('b',f)}finally{s.do('c',f)}",
+            vec!["abcz", "bcz"],
+        ),
+        (
+            "outer:for(const i of e.items){try{if(i.skip){s.do('a',f);continue outer} s.do('b',f)}finally{s.do('c',f)}s.do('d',f)}",
+            vec!["acz", "bcdz", "z"],
+        ),
+        (
+            "try{try{if(e.a)return s.do('a',f);s.do('b',f)}finally{s.do('c',f)}}finally{s.do('d',f)}",
+            vec!["acd", "bcdz"],
+        ),
+    ] {
+        let source = format!("export class Job{{run(e,s){{ {body} s.do('z',f) }} }}");
+        let g = graph(&source, "Job")?;
+        assert_eq!(g["partial"], false, "{body}");
+        assert_eq!(orders(&g["nodes"]), expected, "{body}");
+    }
+    Ok(())
+}
+
+#[test]
+fn joins_inside_helpers_do_not_exit_the_caller() -> Result<(), Box<dyn std::error::Error>> {
+    let source = "function work(e,s){if(e.a){if(e.b)return s.do('a',f);s.do('b',f)}s.do('c',f)}
+        export class Job{run(e,s){work(e,s);s.do('d',f)}}";
+    let g = graph(source, "Job")?;
+    assert_eq!(orders(&g["nodes"]), ["ad", "bcd", "cd"]);
+    assert_eq!(g["nodes"][1]["name"], "d");
+    Ok(())
+}
+
+#[test]
+fn independent_branches_share_their_tail() -> Result<(), Box<dyn std::error::Error>> {
+    let mut source = String::from("export class Job{run(e,s){");
+    for i in 0..32 {
+        source.push_str(&format!(
+            "switch(e.f{i}){{case true:s.do('x{i}',f);break;default:break;}}"
+        ));
+    }
+    source.push_str("s.do('done',f)}}");
+    let g = graph(&source, "Job")?;
+    assert_eq!(g["nodes"].as_array().map(Vec::len), Some(33));
+    assert_eq!(g["nodes"][32]["name"], "done");
+    assert_eq!(g.to_string().matches("done").count(), 1);
+    Ok(())
+}
+
+#[test]
+fn distinguishes_step_bindings_in_loops_catches_and_closures()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"export class Job {async run(e, step) {
+        const save = () => step.do("save", f);
+        for (const step of e.items) await step.do("unrelated", f);
+        try { await step.do("load", f) }
+        catch (step) { step.do("unrelated", f) }
+        { const step = e.logger; await save() }
+    }}"#;
+    let g = graph(source, "Job")?;
+    assert_eq!(g["partial"], false);
+    assert_eq!(
+        g["nodes"],
+        json!([{"kind":"do","name":"load"},{"kind":"do","name":"save"}])
+    );
+    Ok(())
+}
+
+#[test]
+fn resolves_step_labels_in_their_lexical_scope() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"export class Job {run(e, step) {
+        const label = `outer`;
+        try { e.load() } catch (label) { step.do(label, f) }
+        step.do(label, f)
+    }}"#;
+    let g = graph(source, "Job")?;
+    assert_eq!(
+        g["nodes"][0]["paths"][1]["nodes"][0],
+        json!({"kind":"do","name":null})
+    );
+    assert_eq!(g["nodes"][1]["name"], "outer");
+    Ok(())
+}
+
+#[test]
+fn marks_shadowed_helpers_and_reassigned_steps_as_partial() -> Result<(), Box<dyn std::error::Error>>
+{
+    for usage in [
+        "const notify = e.notify; notify(step)",
+        "let alias = step; alias = e.logger; alias.do('unrelated', f)",
+        "var alias = step; var alias = e.logger; alias.do('unrelated', f)",
+        "let save = () => step.do('unrelated', f); save = e.save; save()",
+        "send(step)",
+    ] {
+        let source = format!(
+            "function notify(s) {{s.do('unrelated', f)}}
+             let send = s => s.do('unrelated', f);
+             send = external;
+             export class Job {{ run(e, step) {{step.do('start', f); {usage} }} }}"
+        );
+        let g = graph(&source, "Job")?;
+        assert_eq!(g["nodes"], json!([{"kind":"do","name":"start"}]), "{usage}");
+        assert_eq!(g["partial"], true, "{usage}");
+    }
+    Ok(())
+}
+
+#[test]
+fn visits_eager_expressions_in_order_without_running_callbacks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"class WorkerJob {async run(e, s) {
+        const callback = () => s.do('hidden', f);
+        const key = `id-${await s.do('a',f)}`;
+        const payload = { [await s.do('b', f)]: [...await s.do('c', f)] };
+        new Client(...await s.do('d', f));
+        await import(await s.do('e',f));
+        send(...await s.do('f',callback));
+        await s.do('g', { retries: await s.do('h',f) }, () => s.do('hidden',f));
+    }} export { WorkerJob as Job }"#;
+    let g = graph(source, "Job")?;
+    assert_eq!(orders(&g["nodes"]), ["abcdefhg"]);
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn preserves_optional_access_and_conditional_defaults() -> Result<(), Box<dyn std::error::Error>> {
+    for usage in [
+        "const x = (await s.do('a', f))?.[await s.do('b', f)]",
+        "e[await s.do('a',f)] ??= await s.do('b', f)",
+        "e.items.map(x => x, await s.do('a',f)); e.ready &&= await s.do('b', f)",
+        "const {x = s.do('b', f)} = await s.do('a', f)",
+        "let x; ({x = s.do('b', f)} = await s.do('a', f))",
+        "let x; [x = s.do('b', f)] = await s.do('a', f)",
+        "await s.do('a',f); e.save?.(await s.do('b',f))",
+    ] {
+        let source =
+            format!("export class Job {{async run(e,s){{ {usage}; await s.do('c',f) }} }}");
+        let g = graph(&source, "Job")?;
+        assert_eq!(orders(&g["nodes"]), ["abc", "ac"], "{usage}");
+        assert_eq!(g["partial"], false, "{usage}");
+    }
+    Ok(())
+}
+
+#[test]
+fn uses_only_local_exports_and_the_global_promise_for_parallel_calls()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"class Job {run(e,s) {
+        const Promise = e.client;
+        Promise.all([s.do('a', f), s.do('b', f)])
+    }}
+    export { Job as Local };
+    export { Job } from './remote.js';"#;
+    assert!(extract(source.as_bytes(), ["Job"]).is_none());
+    let g = graph(source, "Local")?;
+    assert_eq!(orders(&g["nodes"]), ["ab"]);
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn awaited_arguments_do_not_start_parallel_steps() -> Result<(), Box<dyn std::error::Error>> {
+    for usage in [
+        "const x=JSON.parse(await s.do('a',f)); const y=JSON.parse(await s.do('b',f))",
+        "await Promise.all([await s.do('a',f),await s.do('b',f)])",
+        "await Promise.all([JSON.parse(await s.do('a',f)),JSON.parse(await s.do('b',f))])",
+        "const label='a'; const x=s.do(label,f); await x; const y=s.do('b',f)",
+    ] {
+        let source = format!("export class Job {{async run(e,s){{ {usage} }} }}");
+        let g = graph(&source, "Job")?;
+        assert_eq!(orders(&g["nodes"]), ["ab"], "{usage}");
+        assert_eq!(g["partial"], false);
+    }
+    Ok(())
+}
+
+#[test]
+fn helper_throws_reach_the_callers_handler_and_returns_resume()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (usage, want) in [
+        ("await pay(s); s.do('c',f)", vec!["ab", "ac"]),
+        ("const x=await pay(s); s.do('c',f)", vec!["ab", "ac"]),
+        (
+            "try{await pay(s);s.do('c',f)}catch{s.do('d',f)}",
+            vec!["abd", "ac", "d"],
+        ),
+        (
+            "try{await pay(s)}finally{s.do('d',f)}s.do('c',f)",
+            vec!["abd", "adc"],
+        ),
+        ("await relay(s);s.do('c',f)", vec!["ab", "ac"]),
+        (
+            "const payLocal=async()=>{await pay(s)};await payLocal();s.do('c',f)",
+            vec!["ab", "ac"],
+        ),
+    ] {
+        let source = format!("async function pay(p){{const r=await p.do('a',f);if(r.ok)return;await p.do('b',f);throw r}}
+            async function relay(p){{return pay(p)}} export class Job {{async run(e,s){{ {usage} }} }}");
+        let g = graph(&source, "Job")?;
+        assert_eq!(orders(&g["nodes"]), want, "{usage} {g}");
+        assert_eq!(g["partial"], false, "{usage}");
+    }
+    Ok(())
+}
+
+#[test]
+fn marks_ambiguous_exceptional_exits_as_partial() -> Result<(), Box<dyn std::error::Error>> {
+    for usage in [
+        "const x=JSON.parse(await pay(s)); s.do('c',f)",
+        "pay(s); s.do('c',f)",
+        "try{try{return s.do('a',f)}catch{s.do('b',f)}finally{throw e}}catch{s.do('c',f)}s.do('d',f)",
+    ] {
+        let source = format!(
+            "async function pay(p){{await p.do('a',f);throw 0}}
+            export class Job {{async run(e,s){{ {usage} }} }}"
+        );
+        assert_eq!(graph(&source, "Job")?["partial"], true, "{usage}");
+    }
+    Ok(())
+}
+
+#[test]
+fn inherited_methods_dispatch_on_the_exported_class() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"
+        class Base {
+            async run(e, s) { await this.prepare(s); await s.do("finish", f) }
+            prepare(s) { return s.do("base", f) }
+        }
+        export class Job extends Base {
+            async prepare(s) { await super.prepare(s); await s.do("custom", f) }
+        }
+    "#;
+    let g = graph(source, "Job")?;
+    assert_eq!(
+        g["nodes"],
+        json!([
+            {"kind":"do","name":"base"}, {"kind":"do","name":"custom"}, {"kind":"do","name":"finish"}
+        ])
+    );
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn resolves_fixed_names_through_helper_parameters() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"
+        const LABEL = "charge";
+        function record(s, name) { return s.do(name, f) }
+        export class Job { async run(e,s) {
+            const exec = (name, fn) => s.do(name, opts, fn);
+            await exec(LABEL, f);
+            await exec("refund", f);
+            await record(s, "finish");
+            await exec(e.name, f);
+            await exec(...e.args, "unknown");
+            const rename = name => { name = e.other; return s.do(name, f) };
+            await rename("original");
+        }}
+    "#;
+    let g = graph(source, "Job")?;
+    assert_eq!(
+        g["nodes"],
+        json!([
+            {"kind":"do","name":"charge"}, {"kind":"do","name":"refund"},
+            {"kind":"do","name":"finish"}, {"kind":"do","name":null},
+            {"kind":"do","name":null}, {"kind":"do","name":null}
+        ])
+    );
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
