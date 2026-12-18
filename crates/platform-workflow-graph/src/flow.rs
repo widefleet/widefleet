@@ -54,6 +54,7 @@ struct Analysis<'a> {
     // parent of the lexical method owner stored in Scope.
     receiver: &'a Class<'a>,
     awaits: usize,
+    awaits_at_step_start: usize,
     active: BTreeSet<u32>,
     remaining: usize,
     partial: bool,
@@ -76,6 +77,7 @@ pub(super) fn inspect<'a>(module: &'a Module<'a>, class: &'a Class<'a>) -> Optio
         module,
         receiver,
         awaits: 0,
+        awaits_at_step_start: 0,
         active: BTreeSet::from([run.span.start]),
         remaining: 8192,
         partial: false,
@@ -191,8 +193,8 @@ impl<'a> VisitJs<'a> for Expressions<'a, '_> {
     }
 
     fn visit_await_expression(&mut self, e: &AwaitExpression<'a>) {
-        self.analysis.awaits += 1;
         self.visit_expression(&e.argument);
+        self.analysis.awaits += 1;
     }
 
     fn visit_call_expression(&mut self, c: &CallExpression<'a>) {
@@ -327,19 +329,34 @@ impl<'a> Analysis<'a> {
         self.value(e, scope, depth, out)
     }
 
-    // A caller can start several promises before suspending. An await
-    // inside an argument also separates groups, even if it emits no step.
-    fn collect_parallel(&mut self, pending: &mut Vec<Nodes>, before: usize, nodes: Nodes) -> Nodes {
-        if !nodes.is_empty() {
-            // Earlier promises may outlive this await.
-            self.partial |= self.awaits != before && !pending.is_empty();
-            pending.push(nodes);
+    // A caller can start several promises before suspending.
+    fn collect_parallel(
+        &mut self,
+        pending: &mut Vec<Nodes>,
+        before: usize,
+        mut nodes: Nodes,
+    ) -> Nodes {
+        if self.awaits == before {
+            if !nodes.is_empty() {
+                pending.push(nodes);
+            }
+            return vec![];
         }
-        if self.awaits != before {
-            parallel(std::mem::take(pending))
-        } else {
-            vec![]
+        // Earlier promises may outlive this await.
+        self.partial |= !pending.is_empty() && !nodes.is_empty();
+        // In step.do(await name(), ...), suspension precedes the call.
+        // Leave the final step open, keeping its prerequisites in order.
+        if self.awaits_at_step_start == self.awaits
+            && !matches!(nodes.last(), Some(Node::Branch { .. }))
+            && let Some(step) = nodes.pop()
+        {
+            let mut ready = parallel(std::mem::take(pending));
+            ready.extend(nodes);
+            pending.push(vec![step]);
+            return ready;
         }
+        pending.push(nodes);
+        parallel(std::mem::take(pending))
     }
 
     fn parallel_items(
@@ -396,6 +413,7 @@ impl<'a> Analysis<'a> {
                     return out;
                 }
             });
+            self.awaits_at_step_start = self.awaits;
             return out;
         }
         if let Some(m) = c.callee.as_member_expression() {
@@ -569,7 +587,7 @@ impl<'a> Analysis<'a> {
             return vec![];
         };
         // Awaiting inside an async helper does not suspend its caller.
-        let awaits = self.awaits;
+        let saved = (self.awaits, self.awaits_at_step_start);
         let nodes = match f {
             Helper::Function(f) => f
                 .body
@@ -586,7 +604,7 @@ impl<'a> Analysis<'a> {
                 }
             }
         };
-        self.awaits = awaits;
+        (self.awaits, self.awaits_at_step_start) = saved;
         self.active.remove(&start);
         nodes
     }
