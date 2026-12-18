@@ -19,6 +19,7 @@ mod people;
 mod preview;
 mod reporting;
 mod runtime;
+mod sealing;
 mod service_docs;
 mod services;
 mod settings;

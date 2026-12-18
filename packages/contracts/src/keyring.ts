@@ -1,5 +1,6 @@
 import { CompactEncrypt, base64url, compactDecrypt, decodeProtectedHeader, importJWK } from "jose";
 import { z } from "zod";
+import { recipientKey, type RecipientKey } from "./recipient-key.ts";
 
 // The control plane and the runtime keep their keys in the same format: a
 // private JWK Set (RFC 7517) of 32-byte symmetric keys, active version first.
@@ -106,15 +107,7 @@ const x25519Framing = Uint8Array.from([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
 ]);
 
-/** The public key that senders seal to. Its `kid` names the version and purpose that open. */
-export const recipientKey = z.strictObject({
-  kty: z.literal("OKP"),
-  crv: z.literal("X25519"),
-  kid: z.string().min(1),
-  x: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-});
-
-export type RecipientKey = z.infer<typeof recipientKey>;
+export { recipientKey, type RecipientKey };
 
 /** Seals `data` for `context` so that only the keyring behind `recipient` opens it. */
 export const sealFor = async (recipient: RecipientKey, context: string, data: Uint8Array) =>
@@ -128,6 +121,17 @@ export const sealedForRecipient = (value: string) => {
     return decodeProtectedHeader(value).alg === delivery.alg;
   } catch {
     return false;
+  }
+};
+
+/** The context a sealed value names, or `null` when it names none or is malformed. */
+export const sealedContext = (value: string) => {
+  try {
+    const context = z.string().safeParse(decodeProtectedHeader(value)["ctx"]);
+
+    return context.success ? context.data : null;
+  } catch {
+    return null;
   }
 };
 

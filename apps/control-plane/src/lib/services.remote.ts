@@ -1,5 +1,5 @@
 import { form, query } from "$app/server";
-import { error, redirect } from "@sveltejs/kit";
+import { error, invalid, redirect } from "@sveltejs/kit";
 import * as contract from "@platform/contracts";
 import { z } from "zod";
 import { remoteContext, queryValue, formValue } from "#server/remote-support";
@@ -166,10 +166,23 @@ const secretPath = contract.appPath.extend({
 
 export const putAppSecret = form(
   // The page keeps one form per app, which submits the app as `id`.
-  secretPath.extend({ id: z.string().max(300).optional(), _value: contract.appSecretValue }),
-  async ({ appId, secret, _value, organizationId }) => {
+  secretPath.extend({
+    id: z.string().max(300).optional(),
+    // The value, from a browser that cannot seal it. The control plane then seals it.
+    _value: contract.appSecretValue.optional(),
+    // The value as the browser sealed it to the runtime's key; empty without one.
+    sealed: contract.sealedAppSecret.or(z.literal("")).default(""),
+  }),
+  async ({ appId, secret, _value, sealed, organizationId }, issue) => {
+    const update =
+      sealed !== ""
+        ? { sealed }
+        : _value === undefined
+          ? invalid(issue._value("Enter a value"))
+          : { value: _value };
+
     const { runtime, principal, organization } = await remoteContext({ organizationId });
-    formValue(await runtime.appSecrets.set(principal, appId, secret, _value));
+    formValue(await runtime.appSecrets.set(principal, appId, secret, update));
     await getAppSecrets({ appId, organizationId }).refresh();
     redirect(303, workspacePath(organization.slug, `/apps/${appId}/secrets?submitted=1`));
   },

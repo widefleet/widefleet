@@ -815,7 +815,11 @@ describe("App service connections", () => {
     (
       await services().bind(principal, source.id, "ERP", { app: target.id, entrypoint: "Reader" })
     ).unwrap();
-    const result = (await secrets().set(principal, target.id, "TOKEN", "synthetic-value")).unwrap();
+
+    const result = (
+      await secrets().set(principal, target.id, "TOKEN", { value: "synthetic-value" })
+    ).unwrap();
+
     expect(result).toMatchObject({
       names: ["TOKEN"],
       revision: 1,
@@ -873,7 +877,11 @@ describe("App service connections", () => {
       status: "queued",
       requestId: crypto.randomUUID(),
     });
-    const result = (await secrets().set(principal, target.id, "TOKEN", "synthetic-new")).unwrap();
+
+    const result = (
+      await secrets().set(principal, target.id, "TOKEN", { value: "synthetic-new" })
+    ).unwrap();
+
     expect(result.deployment?.artifactId).toBe(latestArtifact);
   });
 

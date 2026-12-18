@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { appSecretContext, appSecretValue } from "@platform/contracts";
   import { getAppContext } from "#lib/app-context";
   import { getAppSecrets, putAppSecret, deleteAppSecret } from "#lib/services.remote";
   import OrganizationField from "#shadcn/OrganizationField.svelte";
@@ -27,6 +29,28 @@
   const put = $derived(putAppSecret.for(appId));
 
   let valueField = $state<HTMLTextAreaElement | null>(null);
+
+  // The value as this browser sealed it, which the form then submits in place of the value.
+  let sealed = $state("");
+
+  // Seals a value to the runtime's key, so the control plane never receives it. The form
+  // submits the value itself where the runtime published no key or the browser cannot seal;
+  // the control plane then seals it. An invalid value is left for the server to report.
+  const seal = async (name: string, value: string) => {
+    if (!secrets.sealingKey || !appSecretValue.safeParse(value).success) return null;
+
+    try {
+      const { sealFor } = await import("@platform/contracts/keyring");
+
+      return await sealFor(
+        secrets.sealingKey,
+        appSecretContext(appId, name),
+        new TextEncoder().encode(value),
+      );
+    } catch {
+      return null;
+    }
+  };
 
   const setMissing = (name: string) => {
     put.fields.secret.set(name);
@@ -85,10 +109,36 @@
       >
     </form>
   {/each}
-  <form {...put} class="space-y-4 rounded-lg border p-4">
+  <form
+    {...put.enhance(async (form) => {
+      // The value as the form submits it, so sealing changes nothing about what is saved.
+      const value = valueField ? new FormData(form.element).get(valueField.name) : null;
+      const next = await seal(put.fields.secret.value() ?? "", value?.toString() ?? "");
+
+      if (next === null) {
+        if (await form.submit()) form.element.reset();
+
+        return;
+      }
+
+      // The submission above was read with the value in it. Submitting the form again reads
+      // it as it is now: the sealed value, and no value from the disabled field.
+      sealed = next;
+      await tick();
+
+      try {
+        if (await put.submit()) form.element.reset();
+      } finally {
+        sealed = "";
+      }
+    })}
+    class="space-y-4 rounded-lg border p-4"
+  >
     <OrganizationField field={put.fields.organizationId} /><input
       {...put.fields.appId.as("hidden", appId)}
-    /><FormIssues issues={put.fields.allIssues()} />
+    /><input {...put.fields.sealed.as("hidden", sealed)} /><FormIssues
+      issues={put.fields.allIssues()}
+    />
     <h3 class="text-sm font-medium">Add or replace a secret</h3>
     <div class="space-y-2">
       <Label for="secret-name">Name</Label><Input
@@ -104,6 +154,7 @@
         {...put.fields._value.as("text")}
         autocomplete="new-password"
         spellcheck={false}
+        disabled={sealed !== ""}
         required
       />
     </div>

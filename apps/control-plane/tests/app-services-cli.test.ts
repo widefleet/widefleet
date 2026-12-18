@@ -1,5 +1,6 @@
 import { esbuildBinary } from "../../../tools/cli-tools.ts";
 import * as contract from "@platform/contracts";
+import { createSealing, parseKeyring, type RecipientKey } from "@platform/contracts/keyring";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -68,6 +69,8 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
   let superseded = false;
   let secretDeployment: z.infer<typeof contract.deployment> | null = null;
   let secretHistory: z.infer<typeof contract.deployment>[] = [];
+  // The key the app's runtime published, which the secret status reports.
+  let sealingKey: RecipientKey | null = null;
   let declarations = "export interface INVENTORY {}";
 
   const server = createServer((request, response) => {
@@ -166,6 +169,7 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
             revision: newer ? 2 : 1,
             appliedRevision: null,
             deployment: newer ?? secretDeployment,
+            ...(sealingKey && { sealingKey }),
           }),
         );
       } else if (request.url === `/api/v1/apps/${app.id}/deployments`) {
@@ -644,6 +648,48 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
       path: `/api/v1/apps/${app.id}/secrets/TOKEN`,
     });
   });
+  it("seals a secret to the runtime's key before it leaves the machine", async () => {
+    const runtime = createSealing(
+      parseKeyring(
+        JSON.stringify({
+          keys: [{ kty: "oct", kid: "runtime", k: Buffer.alloc(32, 7).toString("base64url") }],
+        }),
+        "test",
+      ),
+      "runtime",
+    );
+
+    sealingKey = await runtime.recipientKey("app-secret-delivery");
+
+    try {
+      const secretFile = join(directory, "sealed-secret");
+      await writeFile(secretFile, "synthetic-sealed-secret");
+      const result = await command("secret", "put", "TOKEN", "--file", secretFile, "--json");
+
+      expect(requests.slice(-2).map(({ method, path }) => ({ method, path }))).toEqual([
+        { method: "GET", path: `/api/v1/apps/${app.id}/secrets` },
+        { method: "PUT", path: `/api/v1/apps/${app.id}/secrets/TOKEN` },
+      ]);
+
+      const body = requests.at(-1)?.body ?? "";
+      const { sealed } = z.strictObject({ sealed: z.string() }).parse(JSON.parse(body));
+
+      // The request carries no value, and the runtime's keyring opens what the CLI sealed.
+      expect(body).not.toContain("synthetic-sealed-secret");
+      expect(result.stdout).not.toContain("synthetic-sealed-secret");
+      expect(
+        new TextDecoder().decode(
+          await runtime.receive(
+            "app-secret-delivery",
+            contract.appSecretContext(app.id, "TOKEN"),
+            sealed,
+          ),
+        ),
+      ).toBe("synthetic-sealed-secret");
+    } finally {
+      sealingKey = null;
+    }
+  });
   it("removes the connector command", async () => {
     await expect(command("connector", "--help")).rejects.toThrow("unrecognized subcommand");
     expect(requests).toHaveLength(0);
@@ -721,9 +767,10 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
       expect(requests.filter((entry) => entry.path.endsWith("/events"))).toMatchObject([
         { path: `/api/v1/apps/${app.id}/deployments/${secretDeployment.id}/events` },
       ]);
+      // A put first reads the runtime's key; a completed wait reads the status again.
       expect(
         requests.filter((entry) => entry.path === `/api/v1/apps/${app.id}/secrets`),
-      ).toHaveLength(status === "succeeded" ? 1 : 0);
+      ).toHaveLength((action === "put" ? 1 : 0) + (status === "succeeded" ? 1 : 0));
     },
   );
 

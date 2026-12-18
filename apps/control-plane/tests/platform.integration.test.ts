@@ -20,7 +20,12 @@ import {
 } from "@aws-sdk/client-s3";
 import { createS3Client } from "../src/lib/server/storage/s3.ts";
 import * as contract from "@platform/contracts";
-import { createSealing, parseKeyring, sealedForRecipient } from "@platform/contracts/keyring";
+import {
+  createSealing,
+  parseKeyring,
+  sealFor,
+  sealedForRecipient,
+} from "@platform/contracts/keyring";
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
@@ -3009,6 +3014,65 @@ describe("Platform API with PostgreSQL and RustFS", () => {
 
     expect(unkept.status).toBe(409);
     expect(await unkept.text()).toContain("keep or open SYNTHETIC_EARLIER, SYNTHETIC_TOKEN");
+  });
+
+  it("stores a value the client sealed to the runtime's key without reading it", async () => {
+    const app = await createApp("client-sealed-secrets");
+    const secrets = `/apps/${app.id}/secrets`;
+    const runtime = createSealing(parseKeyring(keySet(keyVersion("runtime")), "test"), "runtime");
+    const key = await runtime.recipientKey("app-secret-delivery");
+
+    const sealed = (name: string, appId = app.id, recipient = key) =>
+      sealFor(
+        recipient,
+        contract.appSecretContext(appId, name),
+        new TextEncoder().encode("client"),
+      );
+
+    const put = (name: string, body: { value?: string; sealed?: string }) =>
+      json(`${secrets}/${name}`, "PUT", body);
+
+    // Until the runtime published a key there is nothing to seal to.
+    await environment.database.db.update(organizationRuntimes).set({ appSecretKey: null });
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({ sealingKey: null });
+    expect(
+      (await put("SYNTHETIC_CLIENT", { sealed: await sealed("SYNTHETIC_CLIENT") })).status,
+    ).toBe(400);
+
+    await environment.database.db.update(organizationRuntimes).set({ appSecretKey: key });
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({ sealingKey: key });
+
+    const value = await sealed("SYNTHETIC_CLIENT");
+    const saved = await put("SYNTHETIC_CLIENT", { sealed: value });
+
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ names: ["SYNTHETIC_CLIENT"], sealingKey: key });
+
+    const [record] = await environment.database.db.select().from(apps).where(eq(apps.id, app.id));
+
+    expect(storedAppSecrets.parse(record?.secrets)).toEqual({ SYNTHETIC_CLIENT: value });
+
+    // The control plane checks what a sealed value states about itself. A value sealed to
+    // an earlier key version names it.
+    const other = await createSealing(
+      parseKeyring(keySet(keyVersion("earlier")), "test"),
+      "runtime",
+    ).recipientKey("app-secret-delivery");
+
+    for (const [body, status] of [
+      [{ sealed: await sealed("SYNTHETIC_OTHER") }, 400],
+      [{ sealed: await sealed("SYNTHETIC_CLIENT", crypto.randomUUID()) }, 400],
+      [{ sealed: "not sealed" }, 400],
+      [{ sealed: await sealed("SYNTHETIC_CLIENT", app.id, other) }, 409],
+      [{ value: "plain", sealed: value }, 400],
+      [{}, 400],
+    ] as const)
+      expect((await put("SYNTHETIC_CLIENT", body)).status).toBe(status);
+    expect(
+      storedAppSecrets.parse(
+        (await environment.database.db.select().from(apps).where(eq(apps.id, app.id)))[0]?.secrets,
+      ),
+    ).toEqual({ SYNTHETIC_CLIENT: value });
   });
 
   it("exposes catalog discovery without management access and restricts publication to owners or administrators", async () => {

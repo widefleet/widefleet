@@ -11,6 +11,7 @@ export { serviceBindingTypes } from "./service-binding-types.ts";
 export * from "./app-skills.ts";
 
 import { z } from "zod";
+import { recipientKey } from "./recipient-key.ts";
 import { appSourceSummary, gitBranch, sourceRevision } from "./source.ts";
 import { appSkills, appSkillSummary } from "./app-skills.ts";
 
@@ -582,6 +583,21 @@ export const appSecretPreparation = z.strictObject({
   values: z.record(appSecretName, appSecretValue),
 });
 
+/** A value sealed to a runtime's app secret key. The largest value stays below 8 KB sealed. */
+export const sealedAppSecret = z.string().min(1).max(10_000);
+
+/**
+ * A new value for an app secret: the value itself, which the control plane
+ * seals, or one the client sealed to the `sealingKey` of the app's secret
+ * status for `appSecretContext`, which the control plane never reads.
+ */
+export const appSecretUpdate = z
+  .strictObject({ value: appSecretValue.optional(), sealed: sealedAppSecret.optional() })
+  .refine(
+    (update) => (update.value === undefined) !== (update.sealed === undefined),
+    "Send either the value or a sealed value",
+  );
+
 /** What a value sealed for an app's secret names, so it opens for no other app or secret. */
 export const appSecretContext = (appId: string, name: string) => JSON.stringify([appId, name]);
 
@@ -600,8 +616,7 @@ export const appSecretChange = z
     base: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
     keep: z.array(appSecretName),
-    // A sealed value of the largest size stays below 8 KB.
-    set: z.record(appSecretName, z.string().min(1).max(10_000)),
+    set: z.record(appSecretName, sealedAppSecret),
   })
   .refine((change) => change.revision >= change.base, "The revision cannot precede its base")
   .refine(
@@ -622,6 +637,12 @@ export const appSecretStatus = z.strictObject({
   revision: z.number().int().nonnegative(),
   appliedRevision: z.number().int().nonnegative().nullable(),
   deployment: deployment.nullable(),
+  /**
+   * The key of the app's runtime, to which clients seal a value before they
+   * send it. `null` while the runtime has published none; the control plane
+   * then seals or encrypts the values it receives.
+   */
+  sealingKey: recipientKey.nullable().default(null),
 });
 
 export const templateInstallInput = templatePath.extend({
