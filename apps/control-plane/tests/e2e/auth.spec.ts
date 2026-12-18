@@ -2316,11 +2316,11 @@ const openWorkflowApp = async (page: Page, slug: string) => {
   const artifactId = crypto.randomUUID();
   const deploymentId = crypto.randomUUID();
 
-  const loop = (...nodes: WorkflowNode[]): WorkflowNode => ({
+  const loop = (kind: "while" | "do", ...nodes: WorkflowNode[]): WorkflowNode => ({
     kind: "branch",
     paths: [
       { label: "loop", nodes },
-      { label: "exit", nodes: [] },
+      ...(kind === "while" ? [{ label: "exit" as const, nodes: [] }] : []),
     ],
   });
 
@@ -2363,13 +2363,14 @@ const openWorkflowApp = async (page: Page, slug: string) => {
           class_name: "Import",
           partial: false,
           nodes: [
-            loop({
+            loop("while", {
               kind: "branch",
               paths: [
                 {
                   label: "try",
                   nodes: [
                     loop(
+                      "do",
                       { kind: "do", name: "parse record" },
                       {
                         kind: "branch",
@@ -2538,7 +2539,8 @@ test("shows deployed Workflow branches before the first run and keeps instance q
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await select("import");
   await graph.getByRole("button", { name: "Reset zoom" }).click();
-  await expect(graph.getByText("loop", { exact: true })).toHaveCount(2);
+  await expect(graph.getByText("loop", { exact: true })).toBeVisible();
+  await expect(graph.getByText("do…while", { exact: true })).toBeVisible();
   await expect(graph.getByText("else", { exact: true })).toBeVisible();
   await expect(graph.getByText("wait for capacity")).toBeVisible();
   const saved = await graph.getByText("save records", { exact: true }).boundingBox();
