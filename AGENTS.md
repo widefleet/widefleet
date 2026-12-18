@@ -18,20 +18,18 @@ Inferred types over annotations. any is the enemy.
 
 - `README.md` is the concise product entry point: purpose, product visual, core capabilities, minimal runnable quickstart, app workflow, architecture summary, current support and links to docs, support and licensing. Keep detailed instructions and reference material out.
 - `apps/docs/docs/` is the canonical home for app creators and installation operators: tutorials, app/API references, self-hosting, configuration, upgrades, backups and troubleshooting. Keep these guides usable without repository-only documentation.
-- `docs/` is for contributors changing Widefleet itself: development, tests, internal architecture, release publishing and documentation-site maintenance. Split mixed pages by audience. Retain link-only compatibility pointers when released clients require an old path.
+- `ARCHITECTURE.md` holds the few lasting platform principles that code cannot show.
 - `AGENTS.md` holds concise contributor rules and content boundaries, not product documentation, tutorials or work logs.
 - Document implemented behavior and required versions. Keep roadmaps, session notes, speculative claims, customer data and secrets out of README and public docs.
-- Each topic has one canonical home; use short introductions and links elsewhere. When moving content, preserve useful details and update navigation, links and code that reads the files. README and repository guides link to public docs URLs for user topics; website pages use site routes. There is no automatic sync between the two folders.
+- Each topic has one canonical home; use short introductions and links elsewhere. When moving content, preserve useful details and update navigation, links and code that reads the files. README and `AGENTS.md` files link to public docs URLs for user topics; website pages use site routes.
 
 ## Internal documentation
 
-Most code changes do not need an internal documentation change. Read the relevant code before adding an explanation.
+There is no internal documentation folder. Agents and maintainers read the code, tests and workflows.
 
-- Internal architecture and implementation notes in `docs/` capture decisions and their reasons, constraints spanning components, and implementation traps that are hard to discover from source. Before adding text, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
-- Do not document every feature, enumerate fields or methods, narrate control flow, maintain source-file catalogs, or append PR summaries. Types, tests and code already record the implementation.
-- Keep local implementation rationale in a nearby code comment. Use an internal doc when the reasoning crosses component boundaries or needs context the code cannot carry well. Link to the relevant source instead of copying it.
-- When a documented decision or constraint changes, rewrite or remove the affected text instead of appending another account of the new behavior. A new internal page needs a distinct, durable reason to exist.
-- Keep contributor procedures for setup, testing, release publishing and debugging in `docs/`; these remain useful even when the implementation is readable. Instructions for operating an installed Widefleet instance belong in `apps/docs/docs/`.
+- Put only a lasting platform principle that code cannot show into `ARCHITECTURE.md`. Do not add implementation rules, feature designs, test commands or release steps.
+- Keep the reason for a piece of code in a comment next to it.
+- When a principle changes, rewrite or remove it instead of adding an exception.
 
 ## Documentation quality
 
@@ -60,11 +58,11 @@ Follow the documented patterns. Check patterns found in existing code against th
 
 ## Control-plane UI
 
-Before changing control-plane UI, read [the design guidelines](docs/design.md) and inspect the closest existing flow and shared components.
+Before changing control-plane UI, inspect the closest existing flow and shared components.
 Design around the user's context, current task, and next step. Prefer focused flows over crowded pages; reveal secondary controls when needed.
 Every visible element must help users orient themselves, understand information, or act. Keep branding and context purposeful; leave unused space empty.
 Use the installed shadcn-svelte components and Tailwind tokens.
-Before opening or updating a UI PR, inspect the rendered result using the [visual review checklist](docs/design.md#review-the-rendered-result). Report what was checked and any verification gaps.
+Before opening or updating a UI PR, inspect the rendered result at desktop and mobile widths in light and dark themes. Report what was checked and any verification gaps.
 Prefer SvelteKit remote functions for control-plane UI data access and mutations.
 Keep remote functions and HTTP API handlers thin; put business logic and resource authorization in shared server modules called directly by both.
 Reuse input schemas where the contracts match.
