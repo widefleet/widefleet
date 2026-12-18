@@ -47,7 +47,6 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ .Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
             - {name: PLATFORM_URL, value: "https://{{ .Values.platformHost }}"}
-            - {name: PLATFORM_EXTERNAL_ROUTING, value: "true"}
             {{- end }}
           volumeMounts:
             - {name: config, mountPath: /runtime-config, readOnly: true}

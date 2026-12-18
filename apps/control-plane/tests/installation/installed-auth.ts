@@ -118,10 +118,10 @@ export const installedAuth = async () => {
         ),
       );
 
-  const route = async (groups: string[], revision = 1) => {
+  const route = async (groups: string[], revision = 1, hostname = "notes.apps.example.test") => {
     expect(
       await control(
-        "/apps/notes.apps.example.test",
+        `/apps/${hostname}`,
         "PUT",
         JSON.stringify({
           organizationId: "widefleet",
@@ -286,6 +286,7 @@ export const installedAuth = async () => {
       "--network=internal-app-platform-test_default",
       "--publish",
       "127.0.0.1::8080",
+      "--env=PLATFORM_PUBLIC_LISTEN=0.0.0.0:8082",
       "--volume",
       `${volume}-config:/runtime-config:ro`,
       "--volume",

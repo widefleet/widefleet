@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { prepareInstallation } from "../src/lib/server/runtime-initialization.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -302,6 +304,35 @@ describe("Mandatory application context", () => {
     expect(repeated).toEqual(retried);
     expect(await environment.database.db.select().from(jobs)).toHaveLength(before.length + 1);
     expect((await network.view(first.principal, created.id)).unwrap().canManage).toBe(true);
+  });
+
+  it.each(["auth", "mcp"])("reserves the %s host even without Traefik", async (name) => {
+    await expect(
+      prepareInstallation({
+        ...environment.configuration,
+        PLATFORM_URL: `https://${name}.${environment.configuration.APP_DOMAIN}`,
+      }),
+    ).rejects.toThrow("sign-in or MCP");
+  });
+
+  it("rejects moving the portal onto an existing app during setup", async () => {
+    const app = (
+      await service.create(first.principal, {
+        slug: "portal",
+        displayName: "Portal",
+        parentId: null,
+      })
+    ).unwrap();
+
+    await expect(
+      prepareInstallation(
+        {
+          ...environment.configuration,
+          PLATFORM_URL: `https://${app.hostname}`,
+        },
+        fileURLToPath(new URL("../migrations", import.meta.url)),
+      ),
+    ).rejects.toThrow("already used by an app");
   });
 
   it("reserves the management hostname for both apps and previews without banning the slug", async () => {

@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { edgeInfrastructure, edgeRoutes } from "../../tools/edge-configuration.ts";
 import { apiResource } from "../../src/lib/server/auth-options.ts";
 import { hashAsset } from "../../src/lib/server/asset-hash.ts";
 import { createTestEnvironment } from "../environment.ts";
@@ -469,20 +470,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ...(peer
         ? []
         : [
-            "--volume",
-            `${state}/routes:/routes`,
             "--env",
             `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
             "--env",
             `PLATFORM_AGENT_TOKEN=${agentToken}`,
             "--env",
             "PLATFORM_AGENT_POLL_SECONDS=1",
-            "--env",
-            `PLATFORM_RUNTIME_CONTAINER=${primary}`,
-            "--env",
-            "PLATFORM_ROUTING_DIRECTORY=/routes",
-            "--env",
-            "TLS_MODE=cloudflare",
             "--env",
             "PLATFORM_RUNTIME_PLATFORM_URL=http://telemetry.invalid",
             "--env",
@@ -496,6 +489,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       `${state}/installation.json:/runtime-config/installation.json:ro`,
       "--env",
       `APP_DOMAIN=${environment.configuration.APP_DOMAIN}`,
+      "--env=PLATFORM_PUBLIC_LISTEN=0.0.0.0:8082",
       "--env",
       "FLEET_S3_ENDPOINT=http://storage:9000",
       "--env",
@@ -878,8 +872,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "curl",
             "--silent",
             "--show-error",
-            "--unix-socket",
-            "/state/public.sock",
             "-H",
             `Host: ${first.hostname}`,
             "-H",
@@ -891,7 +883,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "--write-out",
             ":%{http_code}",
             ...headers,
-            `http://localhost${path}`,
+            `http://127.0.0.1:8082${path}`,
           ])
         ).stdout;
 
@@ -1193,9 +1185,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
     expect(previewPage.stdout).toContain("Angemeldet als Example User");
     expect(previewPage.stdout).not.toContain("Persisted starter note");
-    expect(
-      JSON.parse(await readFile(join(state, `routes/platform-app-${preview.id}.yaml`), "utf8")),
-    ).toHaveProperty(["http", "routers", `platform-app-${preview.id}`, "tls"], {});
     expect((await curl("http://127.0.0.1:8080/")).stdout).toContain("Persisted starter note");
     await cli("delete", preview.id, "--yes");
     await agent();
@@ -1578,7 +1567,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             services: {
               "browser-fixture": {
                 loadBalancer: {
-                  servers: [{ url: `http://platform-execution-${organizationId}:8080` }],
+                  servers: [{ url: `http://platform-execution-${organizationId}:8082` }],
                 },
               },
             },
@@ -1883,9 +1872,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       appliedRevision: 1,
       policy: { backend: ["https://api.example.test"] },
     });
-    expect(await readFile(join(state, "routes", `platform-app-${app.id}.yaml`), "utf8")).toContain(
-      `http://platform-execution-${organizationId}:8080`,
-    );
     await stopServer();
     await execute("docker", ["restart", `platform-execution-${organizationId}`]);
     await expect
@@ -1968,9 +1954,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ).toHaveLength(0);
       }
 
-      await expect(
-        readFile(join(state, "routes", `platform-app-${target.id}.yaml`)),
-      ).rejects.toThrow("ENOENT");
       await expect(request(`/apps/${target.id}`, "GET")).rejects.toThrow("404");
       await expect(appRequest(target.id)).rejects.toThrow("404");
     }
@@ -2394,6 +2377,19 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
+    const routes = edgeRoutes(
+      edgeInfrastructure.parse({
+        PLATFORM_URL: "https://apps.localhost",
+        APP_DOMAIN: environment.configuration.APP_DOMAIN,
+      }),
+    );
+
+    routes.tls.certificates = [];
+    routes.http.services.apps.loadBalancer.servers = [
+      { url: `http://platform-execution-${organizationId}:8082` },
+    ];
+    await writeFile(join(state, "routes/platform.yaml"), JSON.stringify(routes));
+
     try {
       await execute("docker", [
         "run",
@@ -2408,13 +2404,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         `${state}/routes:/routes:ro`,
         "traefik:v3.7.13@sha256:24841fe2de7304c149343d877d2923b4c8800a38ba015dea9174c23b20e344a0",
         "--entrypoints.websecure.address=:8443",
-        "--providers.file.directory=/routes",
+        "--providers.file.filename=/routes/platform.yaml",
         "--providers.file.watch=true",
       ]);
       browser = await chromium.launch();
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
 
-      const edgeOrigin = async (hostname: string) => {
+      const edgeOrigin = async (hostname: string, expectedStatus = 401) => {
         const published = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
         const url = new URL(`https://${published}`);
         url.hostname = hostname;
@@ -2426,7 +2422,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
               headers: { host: hostname },
             });
 
-            expect(response.status()).toBe(401);
+            expect(response.status()).toBe(expectedStatus);
           },
           { timeout: 10_000 },
         );
@@ -2514,6 +2510,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
       await request(`/apps/${preview.id}`, "DELETE");
       await agent();
+      await edgeOrigin(preview.hostname, 404);
       await request(`/apps/${app.id}`, "DELETE");
       await agent();
     } finally {
