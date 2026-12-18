@@ -5,11 +5,14 @@ export const workflowGraphPart = "__widefleet_workflow_graphs";
 
 export const workflowGraphMaxBytes = 128 * 1024;
 
+// JSON permits unpaired surrogates, but PostgreSQL jsonb rejects them.
+const graphName = workflowStepName.refine((value) => !/\p{Surrogate}/u.test(value));
+
 const step = z
   .strictObject({
     kind: z.enum(["do", "sleep", "sleepUntil", "waitForEvent"]),
-    name: workflowStepName.nullable(),
-    namePrefix: workflowStepName.min(1).optional(),
+    name: graphName.nullable(),
+    namePrefix: graphName.min(1).optional(),
   })
   .refine((step) => step.name === null || step.namePrefix === undefined);
 

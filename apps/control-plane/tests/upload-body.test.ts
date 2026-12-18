@@ -115,6 +115,7 @@ describe("App multipart upload", () => {
       { ...graphs, workflows: [...graphs.workflows, ...graphs.workflows] },
       ...[
         deep,
+        { kind: "do", name: null, namePrefix: "a\udcff" },
         { kind: "do", name: "ok", source: "private" },
         { kind: "do", name: "ok", namePrefix: "conflicting" },
         { kind: "unknown", name: "oops" },
@@ -126,6 +127,30 @@ describe("App multipart upload", () => {
       body.set(contract.workflowGraphPart, file(invalid), "graphs.json");
       expect((await read(request(body))).isErr()).toBe(true);
     }
+  });
+
+  it("bounds workflow diagrams by node count, path count and encoded size", () => {
+    const valid = (nodes: object[]) =>
+      contract.workflowGraphs.safeParse({
+        format: 1,
+        workflows: [{ class_name: "Example", nodes, partial: false }],
+      }).success;
+
+    const steps = (count: number, name = "🚀") =>
+      Array.from({ length: count }, () => ({ kind: "do", name }));
+
+    const branch = (count: number, nodes: object[]) => ({
+      kind: "branch",
+      paths: Array.from({ length: count }, () => ({ label: "case", nodes })),
+    });
+
+    expect(valid(steps(512))).toBe(true);
+    expect(valid(steps(513))).toBe(false);
+    expect(valid(steps(512, "🚀".repeat(100)))).toBe(false);
+    expect(valid([branch(64, steps(1))])).toBe(true);
+    expect(valid([branch(65, steps(1))])).toBe(false);
+    expect(valid([branch(2, [])])).toBe(false);
+    expect(valid([branch(64, steps(8))])).toBe(false);
   });
 
   it("rejects JSON bodies, repeated or oversized metadata and non-file modules", async () => {
