@@ -5,8 +5,6 @@ root discovery aliases. Keep those responsibilities together here.
 
 - `docs/` inside this app contains the canonical documentation for app creators
   and installation operators. Put self-hosting and operational reference here.
-- Contributor setup, internal tests, release publishing and website maintenance
-  belong in the repository-root `docs/`. Split mixed pages; link instead of copying.
 - Keep user journeys inside the website. When moving a page, update its incoming
   links, navigation and any packaging inputs; validate and build the docs.
 - When changing a page's content, update its `lastModified` frontmatter date
@@ -27,7 +25,3 @@ root discovery aliases. Keep those responsibilities together here.
 - After routing or asset preparation changes, run
   `pnpm exec vitest run apps/docs/tests/routing.test.ts`, the docs build and docs
   typecheck, plus formatting and type-aware lint for changed files.
-
-[Documentation site maintenance](../../docs/documentation-site.md) documents route
-ownership, Preview links and deployment order. Keep these details there; the root
-README links to the guide.

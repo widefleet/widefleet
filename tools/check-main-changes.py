@@ -50,7 +50,7 @@ def select():
         )
         # Preserve Check's service-suite coverage, including documentation-site code.
         checks = any(
-            not (path.endswith(".md") or path.startswith(("docs/", "apps/docs/docs/")))
+            not (path.endswith(".md") or path.startswith((".github/assets/", "apps/docs/docs/")))
             for path in files
         )
 
