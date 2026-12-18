@@ -147,6 +147,8 @@ describe("App multipart upload", () => {
     expect(valid(steps(512))).toBe(true);
     expect(valid(steps(513))).toBe(false);
     expect(valid(steps(512, "🚀".repeat(100)))).toBe(false);
+    expect(valid([branch(1, steps(1))])).toBe(false);
+    expect(valid([{ kind: "branch", paths: [{ label: "loop", nodes: steps(1) }] }])).toBe(true);
     expect(valid([branch(64, steps(1))])).toBe(true);
     expect(valid([branch(65, steps(1))])).toBe(false);
     expect(valid([branch(2, [])])).toBe(false);
