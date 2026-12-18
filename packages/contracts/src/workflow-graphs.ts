@@ -40,8 +40,11 @@ const branch = z.strictObject({
         nodes: z.array(z.unknown()).max(512),
       }),
     )
-    .min(2)
-    .max(64),
+    .max(64)
+    // A do-while loop has no path that skips its first iteration.
+    .refine(
+      (paths) => paths.length >= 2 || (paths[0]?.label === "loop" && paths[0].nodes.length > 0),
+    ),
 });
 
 export type WorkflowNode =
