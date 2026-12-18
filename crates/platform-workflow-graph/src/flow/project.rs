@@ -1,5 +1,5 @@
 //! Project Oxc basic blocks into the nested workflow diagram.
-use super::{Node, Nodes, branch, path};
+use super::{Analysis, Node, Nodes, branch, path};
 use oxc_ast::{AstKind, ast::Program};
 use oxc_cfg::{
     BlockNodeId as Block, EdgeType, ErrorEdgeKind,
@@ -19,13 +19,14 @@ struct BlockData {
     case: Option<&'static str>,
     guard: bool,
     throws: bool,
+    do_until: Option<Block>,
 }
 type Graph = DiGraph<BlockData, ()>;
 
 pub(super) fn diagram(
     program: &Program<'_>,
     mut steps: Vec<Nodes>,
-    budget: &mut usize,
+    analysis: &mut Analysis<'_>,
 ) -> Option<Nodes> {
     let sem = SemanticBuilder::new()
         .with_build_nodes(true)
@@ -66,6 +67,13 @@ pub(super) fn diagram(
                     .target();
                 loops.insert(test, after);
             }
+            AstKind::DoWhileStatement(s) => {
+                graph[b].do_until = Some(
+                    cfg.edges(ast.cfg_id(s.test.node_id()))
+                        .find(|e| matches!(e.weight(), EdgeType::Normal))?
+                        .target(),
+                );
+            }
             AstKind::SwitchCase(s) => {
                 graph[b].case = Some(if s.test.is_some() { "case" } else { "default" })
             }
@@ -104,7 +112,7 @@ pub(super) fn diagram(
     // The nearest common post-dominator is the first block reached on
     // every path. Render it once, after all arms, even for nested exits.
     let joins = simple_fast(Reversed(&graph), exit);
-    walk(&graph, &joins, entry, exit, 0, budget)
+    walk(&graph, &joins, entry, exit, 0, analysis)
 }
 
 fn walk(
@@ -113,23 +121,38 @@ fn walk(
     mut b: Block,
     stop: Block,
     depth: usize,
-    budget: &mut usize,
+    analysis: &mut Analysis<'_>,
 ) -> Option<Nodes> {
     let mut out = vec![];
     while b != stop {
-        if depth > 64 {
+        if !analysis.enter(depth) {
             return None;
         }
-        *budget = budget.checked_sub(1)?;
         let block = &graph[b];
         // A shared block can occur on several paths. Charge each copy
         // (including nested helper steps) before allocating the output.
-        if !crate::bounded(&block.steps, 0, budget) {
+        if !crate::bounded(&block.steps, 0, &mut analysis.remaining) {
             return None;
         }
         out.extend(block.steps.iter().cloned());
         let mut edges = graph.neighbors(b);
         let first = edges.next()?;
+        // The first iteration is mandatory. Only wrap the body when
+        // all paths rejoin at the loop exit, keeping early returns intact.
+        if let Some(after) = block.do_until {
+            if after == stop
+                || joins
+                    .dominators(first)?
+                    .take_while(|&n| n != stop)
+                    .any(|n| n == after)
+            {
+                let body = walk(graph, joins, first, after, depth + 1, analysis)?;
+                out.extend(branch(vec![path("loop", body)]));
+                b = after;
+                continue;
+            }
+            analysis.partial = true;
+        }
         if edges.next().is_none() {
             b = first;
             continue;
@@ -147,7 +170,7 @@ fn walk(
                 }
                 None => graph[next].case.unwrap_or("skip"),
             };
-            let nodes = walk(graph, joins, next, join, depth + 1, budget)?;
+            let nodes = walk(graph, joins, next, join, depth + 1, analysis)?;
             paths.push(path(label, nodes));
         }
         if block.labels == Some(("try", "catch")) && paths[1].nodes.is_empty() {
