@@ -369,18 +369,24 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
       workflows: [],
     },
     {
-      name: "service alongside a workflow",
+      name: "service alongside two workflows",
       source: `import {WorkerEntrypoint, WorkflowEntrypoint} from "cloudflare:workers";
         export class Reader extends WorkerEntrypoint {read(){return "value";}}
         const wrap = step => ({run: (name, fn) => step.do(name, fn)});
         function sync(context) {return context.actions.run("sync", async () => "done");}
         export class Job extends WorkflowEntrypoint {
           async run(event, step) {return sync({actions: wrap(step)});}
+        }
+        export class Reminder extends WorkflowEntrypoint {
+          run(event, step) {return step.sleep("wait", 100);}
         }`,
       entrypoints: ["Reader"],
       web: false,
       assets: false,
-      workflows: [{ binding: "JOBS", name: "jobs", class_name: "Job" }],
+      workflows: [
+        { binding: "JOBS", name: "jobs", class_name: "Job" },
+        { binding: "REMINDERS", name: "reminders", class_name: "Reminder" },
+      ],
     },
     {
       name: "static assets without a default handler",
@@ -426,7 +432,10 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
       const file = z.instanceof(File).parse(form.get(contract.workflowGraphPart));
       expect(contract.workflowGraphs.parse(JSON.parse(await file.text()))).toEqual({
         format: 1,
-        workflows: [{ class_name: "Job", partial: false, nodes: [{ kind: "do", name: "sync" }] }],
+        workflows: [
+          { class_name: "Job", partial: false, nodes: [{ kind: "do", name: "sync" }] },
+          { class_name: "Reminder", partial: false, nodes: [{ kind: "sleep", name: "wait" }] },
+        ],
       });
 
       supportsGraphs = false;
