@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, isNotNull, sql, type AnyColumn } from "drizzle-orm";
+import { sealedForRecipient } from "@platform/contracts/keyring";
 import { storedAppSecrets } from "./app-secrets.ts";
 import { ssoProvider } from "./auth-schema.ts";
 import type { Database } from "./database.ts";
@@ -61,11 +62,19 @@ const appSecretValues: Location = async (database, key) => {
 
       return {
         key: row.id,
-        slots: Object.entries(secrets).map(([name, ciphertext]) => ({
-          slot: name,
-          context: { kind: "app-secret", organizationId: row.organizationId, appId: row.id, name },
-          ciphertext,
-        })),
+        // Values sealed to the runtime's key use none of the installation's keys.
+        slots: Object.entries(secrets)
+          .filter(([, value]) => !sealedForRecipient(value))
+          .map(([name, ciphertext]) => ({
+            slot: name,
+            context: {
+              kind: "app-secret",
+              organizationId: row.organizationId,
+              appId: row.id,
+              name,
+            },
+            ciphertext,
+          })),
         // Leaves the secret revision alone: the values themselves do not change.
         replace: async (next) =>
           replaced(

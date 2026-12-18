@@ -29,6 +29,9 @@ export const organizationRuntimes = pgTable(
     runtime: jsonb(),
     appliedRuntime: jsonb("applied_runtime"),
     runtimeJobId: uuid("runtime_job_id"),
+    // The public key that app secret values are sealed to, once the organization's agent
+    // reported it for its runtime. A Cloudflare installation asks its runtime instead.
+    appSecretKey: jsonb("app_secret_key"),
     httpBlocked: boolean("http_blocked").notNull().default(false),
   },
   (table) => [

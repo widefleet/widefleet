@@ -4,7 +4,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { checkCapabilityNames } from "./capability-changes.ts";
-import { saveAppSecrets } from "./app-secrets.ts";
+import { saveAppSecrets, storedAppSecrets } from "./app-secrets.ts";
 import { appUrl, enqueueDeployment, managedApp } from "./apps.ts";
 import { hashAsset } from "./asset-hash.ts";
 import type { Configuration } from "./config.ts";
@@ -136,7 +136,7 @@ export const createUploadService = (
     requestId: string,
     options: {
       firstDeployment?: boolean;
-      /** Encrypted secrets saved before this deployment, as a template install provides them. */
+      /** Sealed secrets saved before this deployment, as a template install provides them. */
       secrets?: Readonly<Record<string, string>>;
     } = {},
   ) => {
@@ -200,8 +200,7 @@ export const createUploadService = (
         checkCapabilityNames(metadata, contract.capabilityGrants.parse(record.capabilities));
 
         if (
-          Object.keys(z.record(z.string(), z.string()).parse(record.secrets)).length +
-            variables.length >
+          Object.keys(storedAppSecrets.parse(record.secrets)).length + variables.length >
           contract.appEnvironmentMaxBindings
         )
           return yield* new InvalidOperation({

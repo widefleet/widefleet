@@ -1,6 +1,7 @@
 import { appUrl } from "./apps.ts";
 import { configuredSecretEncryption } from "./secret-encryption.ts";
-import { storedAppSecrets } from "./app-secrets.ts";
+import { appSecretDelivery } from "./app-secrets.ts";
+import { readCloudflareAppSecretKey } from "./cloudflare-runtime-package.ts";
 import { checkServiceConsumers } from "./app-services.ts";
 import { resolveCloudflareCapabilities } from "./cloudflare-capabilities.ts";
 import { checkCapabilityNames } from "./capability-changes.ts";
@@ -273,37 +274,35 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
             await checkServiceConsumers(transaction, app, metadata.entrypoints ?? []);
 
             if (app.secretRevision > 0) {
-              const values = Object.fromEntries(
-                await Promise.all(
-                  Object.entries(storedAppSecrets.parse(app.secrets)).map(
-                    async ([name, ciphertext]) =>
-                      [
-                        name,
-                        await encryption.decrypt(
-                          {
-                            kind: "app-secret",
-                            organizationId: app.organizationId,
-                            appId: app.id,
-                            name,
-                          },
-                          ciphertext,
-                        ),
-                      ] as const,
-                  ),
-                ),
+              const delivery = await appSecretDelivery(
+                encryption,
+                app,
+                await readCloudflareAppSecretKey(bindings),
               );
 
               const response = await runtime.fetch(
-                "https://runtime.internal/.well-known/widefleet/app-secrets",
+                `https://runtime.internal/.well-known/widefleet/${delivery.kind === "change" ? "app-secret-changes" : "app-secrets"}`,
                 {
                   method: "POST",
                   headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ appId: app.id, revision: app.secretRevision, values }),
+                  body: JSON.stringify(
+                    delivery.kind === "change" ? delivery.change : delivery.preparation,
+                  ),
                 },
               );
 
               if (!response.ok) {
-                await response.body?.cancel();
+                // The runtime says which value it cannot open or does not hold.
+                const refusal = z
+                  .object({ error: z.string() })
+                  .safeParse(await response.json().catch(() => null));
+
+                if (response.status < 500 && refusal.success)
+                  throw new InvalidOperation({
+                    code: "CONFLICT",
+                    message: `App secrets could not be published: ${refusal.data.error}`,
+                  });
+
                 throw new Error("App secrets could not be published");
               }
 

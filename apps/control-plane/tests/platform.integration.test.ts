@@ -1,6 +1,6 @@
 import { createConnectionService } from "../src/lib/server/connections.ts";
 import { createAppSource } from "../src/lib/server/app-source.ts";
-import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
+import { createAppSecrets, storedAppSecrets } from "../src/lib/server/app-secrets.ts";
 import { createWorkflowService } from "../src/lib/server/workflows.ts";
 import { createMigrationService } from "../src/lib/server/migrations.ts";
 import { createHash } from "node:crypto";
@@ -20,6 +20,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { createS3Client } from "../src/lib/server/storage/s3.ts";
 import * as contract from "@platform/contracts";
+import { createSealing, parseKeyring, sealedForRecipient } from "@platform/contracts/keyring";
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
@@ -53,6 +54,7 @@ import { createUploadService } from "../src/lib/server/uploads.ts";
 import { createTemplateInstalls } from "../src/lib/server/template-installs.ts";
 import { createBuildService } from "../src/lib/server/builds.ts";
 import { createTestEnvironment } from "./environment.ts";
+import { keySet, keyVersion } from "./keyring.fixture.ts";
 import { createTelemetry } from "../src/lib/server/telemetry.ts";
 
 describe("Platform API with PostgreSQL and RustFS", () => {
@@ -2783,6 +2785,113 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         .from(jobs)
         .where(and(eq(jobs.appId, app.id), sql`${jobs.appSecrets} ? 'values'`)),
     ).toEqual([]);
+  });
+
+  it("seals secrets to the key the agent reports for its runtime and delivers them as a change", async () => {
+    await environment.database.db.update(jobs).set({ state: "succeeded" });
+    const app = await createApp("job-sealed-secrets");
+    const secrets = `/apps/${app.id}/secrets`;
+    const session = await start(app.id);
+    expect((await publish(app.id, session.id)).status).toBe(200);
+
+    // Saved before the runtime's key is known, so the control plane encrypts it itself.
+    expect((await json(`${secrets}/SYNTHETIC_EARLIER`, "PUT", { value: "earlier" })).status).toBe(
+      200,
+    );
+
+    const runtime = createSealing(parseKeyring(keySet(keyVersion("runtime")), "test"), "runtime");
+    const appSecretKey = await runtime.recipientKey("app-secret-delivery");
+
+    const job = contract.job.parse(
+      await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
+    );
+
+    const packages = (key?: string) =>
+      json(
+        `/agent/jobs/${job.id}/packages?leaseToken=${job.leaseToken}${key === undefined ? "" : `&appSecretKey=${encodeURIComponent(key)}`}`,
+        "GET",
+        undefined,
+        agentHeaders,
+      );
+
+    /** A delivered change with its values as only the runtime's keyring opens them. */
+    const change = async () => {
+      const delivered = contract.runtimePackages.parse(
+        await (await packages(JSON.stringify(appSecretKey))).json(),
+      );
+
+      expect(delivered.appSecrets).toBeUndefined();
+      const { set, ...rest } = contract.appSecretChange.parse(delivered.appSecretChange);
+
+      return {
+        ...rest,
+        values: Object.fromEntries(
+          await Promise.all(
+            Object.entries(set).map(
+              async ([name, sealed]) =>
+                [
+                  name,
+                  new TextDecoder().decode(
+                    await runtime.receive(
+                      "app-secret-delivery",
+                      contract.appSecretContext(app.id, name),
+                      sealed,
+                    ),
+                  ),
+                ] as const,
+            ),
+          ),
+        ),
+      };
+    };
+
+    // A runtime that reports its key receives the earlier value sealed to it.
+    expect(await change()).toEqual({
+      appId: app.id,
+      base: 0,
+      revision: 1,
+      keep: [],
+      values: { SYNTHETIC_EARLIER: "earlier" },
+    });
+
+    // From now on the control plane stores values it cannot open.
+    expect((await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "sealed" })).status).toBe(200);
+
+    const [saved] = await environment.database.db.select().from(apps).where(eq(apps.id, app.id));
+    const stored = storedAppSecrets.parse(saved?.secrets);
+
+    expect(Object.keys(stored).sort()).toEqual(["SYNTHETIC_EARLIER", "SYNTHETIC_TOKEN"]);
+    expect(sealedForRecipient(stored["SYNTHETIC_EARLIER"] ?? "")).toBe(false);
+    expect(sealedForRecipient(stored["SYNTHETIC_TOKEN"] ?? "")).toBe(true);
+    await expect(
+      environment.encryption.decrypt(
+        {
+          kind: "app-secret",
+          organizationId: saved?.organizationId ?? "",
+          appId: app.id,
+          name: "SYNTHETIC_TOKEN",
+        },
+        stored["SYNTHETIC_TOKEN"] ?? "",
+      ),
+    ).rejects.toThrow("Stored credentials could not be decrypted");
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({
+      names: ["SYNTHETIC_EARLIER", "SYNTHETIC_TOKEN"],
+      revision: 2,
+    });
+    expect(await change()).toMatchObject({
+      revision: 2,
+      values: { SYNTHETIC_EARLIER: "earlier", SYNTHETIC_TOKEN: "sealed" },
+    });
+
+    // An agent or runtime from before sealed secrets reports no key and cannot open the value.
+    const refused = await packages();
+
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain(
+      "Only a runtime that accepts sealed app secrets can open SYNTHETIC_TOKEN",
+    );
+    expect((await packages("{}")).status).toBe(400);
+    expect((await packages("not json")).status).toBe(400);
   });
 
   it("exposes catalog discovery without management access and restricts publication to owners or administrators", async () => {

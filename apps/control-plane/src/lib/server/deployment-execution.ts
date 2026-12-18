@@ -1,5 +1,6 @@
 import { applicationContext } from "./application-context.ts";
 import * as contract from "@platform/contracts";
+import type { RecipientKey } from "@platform/contracts/keyring";
 import { createHash } from "node:crypto";
 import type { Result } from "better-result";
 import type { DatabaseUnavailable, InvalidOperation, StorageUnavailable } from "./errors.ts";
@@ -63,6 +64,8 @@ type ExecutionResult<T> = Promise<
 >;
 
 export type HostedExecution = {
+  /** The public key the runtime published for app secret values, or `null` for an earlier runtime. */
+  appSecretKey: () => ExecutionResult<RecipientKey | null>;
   runtime: {
     read: (principal: Principal) => ExecutionResult<z.infer<typeof contract.runtimeStatus>>;
     select: (

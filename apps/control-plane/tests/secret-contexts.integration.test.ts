@@ -43,11 +43,14 @@ it("reads an app's secrets in its deployment job with the context they were save
     .set({ appliedRuntime: { version: release.version, checksum } })
     .where(eq(organizationRuntimes.organizationId, entry.organizationId));
 
-  // The template install path encrypts values before saving them on the app.
-  const secrets = await createAppSecrets(database, environment.encryption).encrypt(
-    { id: entry.appId, organizationId: entry.organizationId },
-    { TOKEN: "synthetic-token" },
-  );
+  // The template install path seals values before saving them on the app. Without a
+  // runtime key the control plane encrypts them itself.
+  const secrets = (
+    await createAppSecrets(database, environment.encryption).seal(
+      { id: entry.appId, organizationId: entry.organizationId },
+      { TOKEN: "synthetic-token" },
+    )
+  ).unwrap();
 
   await database.update(apps).set({ secrets, secretRevision: 1 }).where(eq(apps.id, entry.appId));
   await database.insert(jobs).values({

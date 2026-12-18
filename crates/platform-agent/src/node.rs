@@ -168,6 +168,19 @@ impl Node {
         Ok(())
     }
 
+    /// The public key the runtime published for app secret values. A runtime
+    /// from before sealed app secrets publishes none.
+    pub async fn app_secret_key(&self) -> Result<Option<Value>> {
+        let status = self
+            .request(
+                self.client
+                    .get("http://runtime/.well-known/widefleet/runtime")
+                    .bearer_auth(&self.token),
+            )
+            .await?;
+        Ok(status.get("appSecretKey").cloned())
+    }
+
     pub async fn runtime_request(&self, path: &str, request: &Value) -> Result<Value> {
         let response = self
             .request(

@@ -746,7 +746,10 @@ export const capabilityPath = appPath.extend({
 });
 
 export const runtimePackages = z.strictObject({
+  /** The app's secret values, for a runtime that accepts no sealed changes. */
   appSecrets: appSecretPreparation.optional(),
+  /** The app's secrets for a runtime that published its app secret key. */
+  appSecretChange: appSecretChange.optional(),
   serviceDocumentation: z
     .strictObject({
       artifactId: identifier,

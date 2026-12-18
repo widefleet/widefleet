@@ -397,6 +397,15 @@ pub struct RuntimePackages {
         skip_serializing_if = "Option::is_none"
     )]
     pub app_secrets: Option<serde_json::Value>,
+    /// The app's secrets as a change that only the runtime opens. The
+    /// control plane sends it instead of `app_secrets` to a runtime that
+    /// published its app secret key.
+    #[serde(
+        default,
+        rename = "appSecretChange",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub app_secret_change: Option<serde_json::Value>,
     #[serde(
         default,
         rename = "serviceDocumentation",
@@ -405,4 +414,15 @@ pub struct RuntimePackages {
     pub service_documentation: Option<PublishedServiceDocumentation>,
     #[serde(default, rename = "appSkills", skip_serializing_if = "Option::is_none")]
     pub app_skills: Option<PublishedAppSkills>,
+}
+
+impl RuntimePackages {
+    /// The secret revision the delivered secrets give the app; 0 without secrets.
+    pub fn secret_revision(&self) -> u64 {
+        self.app_secret_change
+            .as_ref()
+            .or(self.app_secrets.as_ref())
+            .and_then(|secrets| secrets["revision"].as_u64())
+            .unwrap_or(0)
+    }
 }

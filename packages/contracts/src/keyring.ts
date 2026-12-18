@@ -122,6 +122,15 @@ export const sealFor = async (recipient: RecipientKey, context: string, data: Ui
     .setProtectedHeader({ ...delivery, kid: recipient.kid, ctx: context })
     .encrypt(await importJWK(recipient, delivery.alg));
 
+/** Whether `value` was sealed with `sealFor`, so that only its recipient opens it. */
+export const sealedForRecipient = (value: string) => {
+  try {
+    return decodeProtectedHeader(value).alg === delivery.alg;
+  } catch {
+    return false;
+  }
+};
+
 export type OpenOptions = {
   /**
    * Accepts only the active key version. Bearer values that clients hold use
