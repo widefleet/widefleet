@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import * as contract from "@platform/contracts";
+import { bundlePath } from "@platform/contracts/builds";
 import { Result } from "better-result";
 import { Miniflare } from "miniflare";
 import { readFile } from "node:fs/promises";
@@ -163,7 +164,7 @@ describe.runIf(process.env["RUN_TEMPLATE_PROJECT_TESTS"] === "1" && process.plat
         encryption: environment.encryption,
         source: repositories.source,
         builder: createAppBuilder({
-          bundle: endpoint("/bundle"),
+          bundle: endpoint(bundlePath),
           document: endpoint("/document"),
           icons: endpoint("/icons"),
         }),

@@ -25,7 +25,7 @@ const failure = (status: number, message: string) =>
 
 export default {
   async fetch(request, environment) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
 
     if (request.method !== "POST" || !["/bundle", "/document", "/icons"].includes(pathname))
       return failure(404, "Not found");
@@ -42,7 +42,13 @@ export default {
 
     try {
       if (pathname === "/bundle")
-        return Response.json(await bundle(bundleRequest.parse(body).files, registry));
+        return Response.json(
+          await bundle(
+            bundleRequest.parse(body).files,
+            registry,
+            searchParams.get("workflowGraphFormat") === "1",
+          ),
+        );
 
       if (pathname === "/icons") return Response.json(renderIcons(iconsRequest.parse(body).svg));
 

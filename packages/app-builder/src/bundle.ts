@@ -113,7 +113,11 @@ const bundleProject = async (options: Parameters<typeof createWorker>[0]) => {
   }
 };
 
-export const bundle = async (files: Readonly<Record<string, string>>, registry: string) => {
+export const bundle = async (
+  files: Readonly<Record<string, string>>,
+  registry: string,
+  includeWorkflowGraphs: boolean,
+) => {
   const configuration = readConfiguration(files);
   const declaration = readDeclaration(files);
   const entry = configuration.main.replace(/^\.\//, "");
@@ -200,10 +204,12 @@ export const bundle = async (files: Readonly<Record<string, string>>, registry: 
   return bundleResult.parse({
     worker,
     map: mapText,
-    workflowGraphs: graphWorkflows(
-      worker,
-      configuration.workflows.map((w) => w.class_name),
-    ),
+    workflowGraphs: includeWorkflowGraphs
+      ? graphWorkflows(
+          worker,
+          configuration.workflows.map((w) => w.class_name),
+        )
+      : undefined,
     entry,
     metadata: workerMetadata(
       configuration,
