@@ -639,6 +639,7 @@ fn uses_only_local_exports_and_the_global_promise_for_parallel_calls()
 fn awaited_arguments_do_not_start_parallel_steps() -> Result<(), Box<dyn std::error::Error>> {
     for usage in [
         "const a=s.do('a',f); const result=await a; const b=s.do('b',f)",
+        "await s.do('a',await e.options(),f); await s.do('b',f)",
         "const x=JSON.parse(await s.do('a',f)); const y=JSON.parse(await s.do('b',f))",
         "await Promise.all([await s.do('a',f),await s.do('b',f)])",
         "await Promise.all([JSON.parse(await s.do('a',f)),JSON.parse(await s.do('b',f))])",
@@ -768,6 +769,41 @@ fn groups_started_promises_across_chains_and_helpers() -> Result<(), Box<dyn std
         ])
     );
     assert_eq!(g["nodes"][1]["name"], "done");
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn awaiting_a_step_argument_does_not_await_the_step() -> Result<(), Box<dyn std::error::Error>> {
+    for usage in [
+        "const a=s.do(`item ${await e.id()}`,f); const b=s.do('b',f); await Promise.all([a,b])",
+        "await Promise.all([s.do(`item ${await e.id()}`,f),s.do('b',f)])",
+    ] {
+        let source =
+            format!("export class Job {{async run(e,s){{ {usage}; await s.do('done',f) }} }}");
+        let g = graph(&source, "Job")?;
+        assert_eq!(
+            g["nodes"][0]["paths"],
+            json!([
+                {"label":"parallel","nodes":[{"kind":"do","name":null,"namePrefix":"item "}]},
+                {"label":"parallel","nodes":[{"kind":"do","name":"b"}]}
+            ]),
+            "{usage}"
+        );
+        assert_eq!(g["nodes"][1]["name"], "done");
+        assert_eq!(g["partial"], false);
+    }
+    let g = graph(
+        "export class Job {async run(e,s){
+        const a=s.do('a',await s.do('options',f),f);
+        const b=s.do('b',f);
+        await Promise.all([a,b])
+    }}",
+        "Job",
+    )?;
+    assert_eq!(g["nodes"][0]["name"], "options");
+    assert_eq!(g["nodes"][1]["paths"][0]["label"], "parallel");
+    assert_eq!(orders(&g["nodes"]), ["optionsa", "optionsb"]);
     assert_eq!(g["partial"], false);
     Ok(())
 }
