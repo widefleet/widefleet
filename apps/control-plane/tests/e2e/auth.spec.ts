@@ -8,7 +8,7 @@ import {
   ListObjectsV2Command,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { expect, test, type APIResponse, type Route } from "@playwright/test";
+import { expect, test, type APIResponse, type Page, type Route } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
 import { once } from "node:events";
@@ -20,8 +20,10 @@ import {
   artifact,
   networkPolicy,
   serviceDocumentation,
+  workflowRequest,
   workerMetadata,
   type userConnectionInvocation,
+  type WorkflowNode,
 } from "@platform/contracts";
 import {
   account,
@@ -2237,10 +2239,8 @@ test("saves a role on selection and restores it when saving fails", async ({ pag
   expect((await row.boundingBox())?.height).toBe(height);
 });
 
-test("submits a selective Workflow restart and waits for the agent's confirmation", async ({
-  page,
-  context,
-}) => {
+const openWorkflowApp = async (page: Page, slug: string) => {
+  const context = page.context();
   const session = await environment.users.login({ userId: environment.owner.id });
   await context.addCookies(
     session.cookies.map((cookie) => ({
@@ -2253,15 +2253,25 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
 
   const created = await context.request.post("/api/v1/apps", {
     headers: { origin: environment.configuration.PLATFORM_URL },
-    data: { slug: "workflow-restart-ui", displayName: "Workflow Restart Example" },
+    data: { slug, displayName: "Workflow Example" },
   });
 
   expect(created.ok()).toBe(true);
   const record = app.parse(await created.json());
   const artifactId = crypto.randomUUID();
   const deploymentId = crypto.randomUUID();
-  await environment.database.db.insert(artifacts).values(
-    artifact.parse({
+
+  const loop = (...nodes: WorkflowNode[]): WorkflowNode => ({
+    kind: "branch",
+    paths: [
+      { label: "loop", nodes },
+      { label: "exit", nodes: [] },
+    ],
+  });
+
+  // The graph is immutable artifact data. No source download or instance is needed.
+  await environment.database.db.insert(artifacts).values({
+    ...artifact.parse({
       id: artifactId,
       appId: record.id,
       metadata: {
@@ -2270,12 +2280,94 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
         assets: { upload_session: crypto.randomUUID() },
         bindings: [
           { type: "workflow", name: "WORKFLOW", workflow_name: "example", class_name: "Example" },
+          { type: "workflow", name: "REVIEW", workflow_name: "review", class_name: "Review" },
+          { type: "workflow", name: "IMPORT", workflow_name: "import", class_name: "Import" },
+          { type: "workflow", name: "LEGACY", workflow_name: "legacy", class_name: "Legacy" },
         ],
       },
       manifest: {},
       modules: [{ name: "worker.js", type: "esm", sha256: "0".repeat(64), size: 0 }],
     }),
-  );
+    workflowGraphs: {
+      format: 1,
+      workflows: [
+        {
+          class_name: "Example",
+          partial: false,
+          nodes: [
+            {
+              kind: "branch",
+              paths: [
+                { label: "try", nodes: [{ kind: "do", name: "build" }] },
+                { label: "catch", nodes: [{ kind: "do", name: "record-failure" }] },
+              ],
+            },
+          ],
+        },
+        {
+          class_name: "Import",
+          partial: false,
+          nodes: [
+            loop({
+              kind: "branch",
+              paths: [
+                {
+                  label: "try",
+                  nodes: [
+                    loop(
+                      { kind: "do", name: "parse record" },
+                      {
+                        kind: "branch",
+                        paths: [
+                          { label: "if", nodes: [{ kind: "sleep", name: "wait for capacity" }] },
+                          { label: "else", nodes: [] },
+                        ],
+                      },
+                    ),
+                    { kind: "do", name: "save records" },
+                  ],
+                },
+                { label: "catch", nodes: [{ kind: "do", name: "report import failure" }] },
+              ],
+            }),
+          ],
+        },
+        {
+          class_name: "Review",
+          partial: true,
+          nodes: [
+            {
+              kind: "branch",
+              paths: [
+                {
+                  label: "if",
+                  nodes: [
+                    {
+                      kind: "branch",
+                      paths: [
+                        { label: "try", nodes: [{ kind: "waitForEvent", name: "approval" }] },
+                        {
+                          label: "catch",
+                          nodes: [
+                            { kind: "do", name: null },
+                            { kind: "sleep", name: null, namePrefix: "backoff " },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  label: "else",
+                  nodes: [{ kind: "do", name: "record-automatic-approval-with-a-long-step-name" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
   await environment.database.db.insert(deployments).values({
     id: deploymentId,
     appId: record.id,
@@ -2289,31 +2381,436 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
     .set({ state: "active", activeDeploymentId: deploymentId })
     .where(eq(apps.id, record.id));
   await page.goto(`/widefleet/apps/${record.id}/workflows`, { waitUntil: "networkidle" });
-  // Removing a schedule asks for its own ID; an instance's does not carry over.
-  await page.getByLabel("Action", { exact: true }).selectOption("status");
+
+  return record;
+};
+
+const workflowResponse =
+  (page: Page, appId: string) => async (workflow: z.infer<ReturnType<typeof z.json>>) => {
+    const queued = and(eq(jobs.appId, appId), eq(jobs.kind, "workflows"), eq(jobs.state, "queued"));
+
+    await expect(
+      page.getByText("Requested — waiting for the agent.", { exact: true }),
+    ).toBeVisible();
+
+    const [job] = await environment.database.db
+      .update(jobs)
+      .set({
+        state: "succeeded",
+        result: { leaseToken: crypto.randomUUID(), outcome: "succeeded", message: "OK", workflow },
+      })
+      .where(queued)
+      .returning();
+
+    return job?.workflow;
+  };
+
+test("shows deployed Workflow branches before the first run and keeps instance queries scoped", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const record = await openWorkflowApp(page, "workflow-graph-ui");
+  await expect(page.getByRole("link", { name: "Workflows", exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await page.setViewportSize({ width: 1440, height: 930 });
+
+  const finish = workflowResponse(page, record.id);
+
+  const select = async (name: string) => {
+    await page.getByRole("button", { name: /Select workflow/ }).click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+  };
+
+  const graph = page.getByRole("region", { name: "Workflow graph" });
+  await expect(graph.getByText("try", { exact: true })).toBeVisible();
+  await expect(graph.getByText("catch", { exact: true })).toBeVisible();
+  await expect(graph.getByText("build", { exact: true })).toBeVisible();
+  await expect(graph.getByText("record-failure", { exact: true })).toBeVisible();
+  await graph.getByRole("button", { name: "Zoom in" }).press("Enter");
+  await expect(graph.getByRole("button", { name: "Reset zoom" })).toHaveText("120%");
+  await graph.getByRole("button", { name: "Reset zoom" }).click();
+  await expect(graph.getByRole("button", { name: "Reset zoom" })).toHaveText("100%");
+
+  expect(await finish({ instances: [], cursor: null })).toEqual({
+    action: "list",
+    workflow: "example",
+  });
+  await expect(page.getByText("No runs found.")).toBeVisible();
+  await select("legacy");
+  await expect(graph.getByText("No graph is available for this deployment.")).toBeVisible();
+  expect(await finish({ instances: [], cursor: null })).toEqual({
+    action: "list",
+    workflow: "legacy",
+  });
+  await select("review");
+  await expect(graph.getByText(/Partial graph/)).toBeVisible();
+  await expect(graph.getByText("approval", { exact: true })).toBeVisible();
+  await expect(graph.getByText("Dynamic name")).toBeVisible();
+  await expect(graph.getByText("backoff …", { exact: true })).toBeVisible();
+  await expect(graph.getByText("record-automatic-approval-with-a-long-step-name")).toBeVisible();
+  await expect(graph.getByText("build", { exact: true })).toHaveCount(0);
+  expect(await finish({ instances: [], cursor: null })).toEqual({
+    action: "list",
+    workflow: "review",
+  });
+  await page.setViewportSize({ width: 390, height: 930 });
+  await expect(page.getByRole("link", { name: "Workflows", exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
+  const viewport = graph.locator(".overflow-auto");
+
+  for (const width of [1366, 1024, 390]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect
+      .poll(() => viewport.evaluate((panel) => panel.scrollWidth <= panel.clientWidth))
+      .toBe(true);
+  }
+
+  await graph.getByRole("button", { name: "Zoom in" }).click();
+  await expect
+    .poll(() => viewport.evaluate((panel) => panel.scrollWidth > panel.clientWidth))
+    .toBe(true);
+  await graph.getByRole("button", { name: "Reset zoom" }).click();
+  await expect
+    .poll(() => viewport.evaluate((panel) => panel.scrollWidth <= panel.clientWidth))
+    .toBe(true);
+  await graph.getByRole("button", { name: "Zoom out" }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await select("import");
+  await graph.getByRole("button", { name: "Reset zoom" }).click();
+  await expect(graph.getByText("loop", { exact: true })).toHaveCount(2);
+  await expect(graph.getByText("else", { exact: true })).toBeVisible();
+  await expect(graph.getByText("wait for capacity")).toBeVisible();
+  const saved = await graph.getByText("save records", { exact: true }).boundingBox();
+  const failed = await graph.getByText("report import failure", { exact: true }).boundingBox();
+
+  if (!saved || !failed) throw new Error("Missing workflow outcomes");
+
+  expect(saved.x + saved.width).toBeLessThan(failed.x);
+  expect(Math.abs(saved.y - failed.y)).toBeLessThan(2);
+
+  expect(await viewport.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 930 });
+  expect(await finish({ instances: [], cursor: null })).toEqual({
+    action: "list",
+    workflow: "import",
+  });
+  await select("example");
+  await graph.getByRole("button", { name: "Reset zoom" }).click();
+
+  const start = "2026-09-11T08:00:00Z";
+
+  expect(
+    await finish({
+      instances: [
+        { id: "run-1", createdAt: start, version: crypto.randomUUID(), status: "complete" },
+        { id: "run-2", createdAt: start, version: crypto.randomUUID(), status: "errored" },
+      ],
+      cursor: null,
+    }),
+  ).toEqual({ action: "list", workflow: "example" });
+  const row = page.getByRole("button", { name: /run-1/ });
+  await expect(row).toBeEnabled();
+
+  const filter = page.getByRole("button", { name: "Filter runs on this page" });
+  await filter.click();
+  await page.getByRole("menuitem", { name: "Failed" }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /run-2/ })).toBeVisible();
+  await filter.click();
+  await page.getByRole("menuitem", { name: "All statuses" }).click();
+
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 930 });
+    const diagram = await graph.boundingBox();
+    const instances = await row.boundingBox();
+
+    if (!diagram || !instances) throw new Error("Missing workflow view");
+
+    expect(diagram.x).toBeGreaterThan(instances.x + instances.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+
+  await page.getByRole("button", { name: "Toggle graph" }).click();
+  await expect(graph).toBeHidden();
+  await page.getByRole("button", { name: "Toggle graph" }).click();
+  await page.setViewportSize({ width: 390, height: 930 });
+  await expect(row).toBeHidden();
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  await expect(row).toBeVisible();
+  await expect(graph).toBeHidden();
+  await row.press("Enter");
+  expect(await finish({ status: "complete", output: 42 })).toEqual({
+    action: "status",
+    workflow: "example",
+    id: "run-1",
+  });
+  await expect(page.getByRole("heading", { name: "run-1" })).toBeVisible();
+  await expect(page.locator("#workflows pre:visible")).toHaveText("42");
+  await expect(page.locator("#workflows details pre")).toBeHidden();
+  await page.getByText("Raw JSON", { exact: true }).click();
+  await expect(page.locator("#workflows details pre")).toContainText('"output": 42');
+  await select("review");
+  await expect(page.getByRole("heading", { name: "run-1" })).toHaveCount(0);
+  await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
+  await environment.database.db
+    .update(jobs)
+    .set({
+      state: "failed",
+      result: {
+        leaseToken: crypto.randomUUID(),
+        outcome: "failed",
+        message: "Could not load runs.",
+      },
+    })
+    .where(and(eq(jobs.appId, record.id), eq(jobs.kind, "workflows"), eq(jobs.state, "queued")));
+  await expect(page.getByText("Could not load runs.")).toBeVisible();
+  await page.getByRole("button", { name: "Load runs" }).click();
+  expect(await finish({ instances: [], cursor: null })).toEqual({
+    action: "list",
+    workflow: "review",
+  });
+});
+
+test("keeps the Workflow filter and cursor across pages and run details", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const record = await openWorkflowApp(page, "workflow-filter-ui");
+  const finish = workflowResponse(page, record.id);
+
+  const run = (suffix: string, createdAt: string, status = "complete") => ({
+    id: `inventory-sync-region-with-a-long-prefix-${suffix}`,
+    createdAt,
+    version: crypto.randomUUID(),
+    status,
+  });
+
+  const first = {
+    instances: [
+      run("01", "2026-09-10T09:00:00Z"),
+      run("02", "2026-09-11T09:00:00Z", "errored"),
+      run("03", "2026-09-10T10:00:00Z"),
+    ],
+    cursor: "second",
+  };
+
+  await finish(first);
+  const rows = page.locator("#workflows li button");
+  await expect(rows).toHaveText([/prefix-02/, /prefix-03/, /prefix-01/]);
+  await expect(rows.first()).toBeInViewport();
+  expect(
+    await rows
+      .first()
+      .locator("span")
+      .first()
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  const filter = page.getByRole("button", { name: "Filter runs on this page" });
+  await filter.click();
+  await page.getByRole("menuitem", { name: "Failed" }).click();
+  await page.getByRole("button", { name: "Run workflow", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await expect(filter).toHaveText("Failed");
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Next page" }).click();
+  const second = { instances: [run("04", "2026-09-09T10:00:00Z")], cursor: null };
+  expect(await finish(second)).toEqual({ action: "list", workflow: "example", cursor: "second" });
+  await expect(page.getByText("No matching runs on this page.")).toBeVisible();
+  await expect(filter).toHaveText("Failed");
+  await expect(rows).toHaveCount(0);
+  await filter.click();
+  await page.getByRole("menuitem", { name: "All statuses" }).click();
+  await rows.first().click();
+  await finish({ status: "complete" });
+  await page.getByRole("button", { name: "Back to runs" }).click();
+  expect(await finish(second)).toEqual({ action: "list", workflow: "example", cursor: "second" });
+  await page.getByRole("button", { name: "First page" }).click();
+  expect(await finish(first)).toEqual({ action: "list", workflow: "example" });
+  await expect(rows).toHaveCount(3);
+  await expect(filter).toHaveText("Filter");
+});
+
+const workflowRequests = (appId: string) =>
+  environment.database.db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.appId, appId), eq(jobs.kind, "workflows")));
+
+test("updates a deployed Workflow graph and refreshes the run list only on request", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const record = await openWorkflowApp(page, "workflow-deployment-ui");
+  const finish = workflowResponse(page, record.id);
+
+  const run = {
+    id: "morning",
+    version: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    status: "running",
+  };
+
+  await finish({ instances: [run], cursor: null });
+  await expect(page.getByRole("button", { name: /morning/ })).toBeVisible();
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
+  const graph = page.getByRole("region", { name: "Workflow graph" });
+  await expect(graph.getByText("build", { exact: true })).toBeVisible();
+  await page.clock.fastForward(31000);
+
+  const [original] = await environment.database.db
+    .select()
+    .from(artifacts)
+    .where(eq(artifacts.appId, record.id));
+
+  if (!original) throw new Error("Missing workflow artifact");
+  const artifactId = crypto.randomUUID();
+  const deploymentId = crypto.randomUUID();
+
+  await environment.database.db.insert(artifacts).values({
+    ...original,
+    id: artifactId,
+    workflowGraphs: {
+      format: 1,
+      workflows: [
+        { class_name: "Example", partial: false, nodes: [{ kind: "do", name: "publish" }] },
+      ],
+    },
+  });
+  await environment.database.db.insert(deployments).values({
+    id: deploymentId,
+    appId: record.id,
+    artifactId,
+    requestId: crypto.randomUUID(),
+    status: "succeeded",
+    finishedAt: new Date(),
+  });
+  await environment.database.db
+    .update(apps)
+    .set({ activeDeploymentId: deploymentId })
+    .where(eq(apps.id, record.id));
+  await page.getByRole("button", { name: "Refresh app" }).click();
+  await expect(graph.getByText("publish", { exact: true })).toBeVisible();
+  await expect(graph.getByText("build", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  await page.clock.fastForward(60000);
+  expect(await workflowRequests(record.id)).toHaveLength(1);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  expect(await finish({ instances: [{ ...run, status: "complete" }], cursor: null })).toEqual({
+    action: "list",
+    workflow: "example",
+  });
+  await expect(page.getByRole("button", { name: /morning/ })).toContainText("Complete");
+});
+
+test("checks a Workflow run only when opened or manually refreshed", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.clock.install();
+  const record = await openWorkflowApp(page, "workflow-follow-ui");
+  const finish = workflowResponse(page, record.id);
+  await finish({ instances: [], cursor: null });
+  await expect(page.getByText("No runs found.")).toBeVisible();
+  await page.getByRole("button", { name: "Run workflow", exact: true }).click();
+  const submit = page.getByRole("button", { name: "Run workflow", exact: true });
+  const instance = page.getByLabel("Instance ID", { exact: true });
+  const params = page.getByLabel("Parameters (JSON)");
+
+  await instance.fill("not valid");
+  await expect(instance).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText(/Use up to 100 letters/)).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await instance.clear();
+  await params.fill("{");
+  await submit.click();
+  await expect(page.getByRole("alert")).toHaveText("Enter valid JSON.");
+  await expect(instance).toHaveValue("");
+  await params.fill("{}");
+  await instance.fill("morning");
+  await submit.press("Enter");
+  expect(await finish({ id: "morning" })).toEqual({
+    action: "create",
+    workflow: "example",
+    id: "morning",
+    params: {},
+  });
+
+  const status = { action: "status", workflow: "example", id: "morning" };
+  const open = page.getByRole("button", { name: "View run" });
+  await expect(open).toBeVisible();
+  await page.clock.fastForward(60000);
+  expect(await workflowRequests(record.id)).toHaveLength(2);
+  await open.press("Enter");
+  expect(await finish({ status: "running" })).toEqual(status);
+  await expect(page.getByRole("heading", { name: "morning" })).toBeVisible();
+  await expect(page.getByText("Running", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Connections", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Workflows", exact: true }).click();
+  await expect(page.getByText("Running", { exact: true })).toBeVisible();
+  await page.clock.fastForward(60000);
+  expect(await workflowRequests(record.id)).toHaveLength(3);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await refresh.press("Enter");
+  expect(await finish({ status: "waiting" })).toEqual(status);
+  await expect(page.getByRole("button", { name: "Back to runs" })).toBeEnabled();
+  await expect(page.getByText("Showing the last successful request.")).toHaveCount(0);
+  await expect(page.getByText("Waiting", { exact: true })).toBeVisible();
+  await page.clock.fastForward(60000);
+  expect(await workflowRequests(record.id)).toHaveLength(4);
+  await refresh.click();
+  expect(await finish({ status: "complete", output: 42 })).toEqual(status);
+  await expect(page.getByText("Complete", { exact: true })).toBeVisible();
+  await expect(page.locator("#workflows pre:visible")).toHaveText("42");
+  await page.clock.fastForward(60000);
+  await page.getByRole("button", { name: "Back to runs" }).click();
+  expect(await finish({ instances: [], cursor: null })).toEqual({
+    action: "list",
+    workflow: "example",
+  });
+  await expect(page.getByText("No runs found.")).toBeVisible();
+
+  expect(pageErrors).toEqual([]);
+  expect(await workflowRequests(record.id)).toHaveLength(6);
+});
+
+test("submits a selective Workflow restart and waits for the agent's confirmation", async ({
+  page,
+}) => {
+  const record = await openWorkflowApp(page, "workflow-restart-ui");
+
+  const action = async (name: string) => {
+    await page.getByRole("button", { name: "Workflow actions" }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+
+  await action("Find run");
   await page.getByLabel("Instance ID", { exact: true }).fill("morning");
-  await page.getByLabel("Action", { exact: true }).selectOption("cancelSchedule");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await action("Remove schedule");
   await expect(page.getByLabel("Schedule ID", { exact: true })).toHaveValue("");
-  await page.getByLabel("Action", { exact: true }).selectOption("restartFrom");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await action("Restart from a step");
   await page.getByLabel("Instance ID", { exact: true }).fill("run-1");
   await page.getByLabel("Step name", { exact: true }).fill("approval");
   await expect(page.getByLabel("Occurrence", { exact: true })).toHaveValue("1");
   await expect(page.getByLabel("Step type", { exact: true })).toHaveValue("do");
   await page.getByLabel("Occurrence", { exact: true }).fill("2");
   await page.getByLabel("Step type", { exact: true }).selectOption("waitForEvent");
-  await page.getByRole("button", { name: "Run action", exact: true }).click();
-  await expect(
-    page.getByText("Requested — waiting for the runtime.", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Processing request …", exact: true }),
-  ).toBeDisabled();
-  await expect(page.getByLabel("Step name", { exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Restart from a step", exact: true }).click();
+  await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run workflow", exact: true })).toBeDisabled();
+  await expect(page.getByLabel("Step name", { exact: true })).toHaveCount(0);
 
-  const [job] = await environment.database.db
-    .select()
-    .from(jobs)
-    .where(and(eq(jobs.appId, record.id), eq(jobs.kind, "workflows")));
+  const [job] = (
+    await environment.database.db
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.appId, record.id), eq(jobs.kind, "workflows")))
+  ).filter((job) => workflowRequest.parse(job.workflow).action === "restart");
 
   expect(job?.workflow).toEqual({
     action: "restart",
@@ -2331,10 +2828,9 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
   await page.getByRole("link", { name: "Connections", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
+  await page.getByText("Request details").click();
   await expect(page.getByText(job.id, { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Processing request …", exact: true }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Run workflow", exact: true })).toBeDisabled();
   await page.getByRole("link", { name: "Connections", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   await environment.database.db
@@ -2351,9 +2847,10 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
     .where(eq(jobs.id, job.id));
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
   await expect(page.getByText("Request completed.", { exact: true })).toBeVisible();
+  await page.getByText("Request details").click();
   await expect(page.getByText(job.id, { exact: true })).toBeVisible();
   await expect(page.locator("#workflows pre")).toContainText('"restarted": "run-1"');
-  await expect(page.getByRole("button", { name: "Run action", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Back to runs", exact: true })).toBeEnabled();
   await page.getByRole("link", { name: "Connections", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
@@ -2364,8 +2861,8 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
       .select({ id: jobs.id })
       .from(jobs)
       .where(and(eq(jobs.appId, record.id), eq(jobs.kind, "workflows"))),
-  ).toEqual([{ id: job.id }]);
-  await page.getByLabel("Action", { exact: true }).selectOption("restart");
+  ).toHaveLength(2);
+  await action("Restart from the beginning");
   await expect(page.getByLabel("Step name", { exact: true })).toHaveCount(0);
   await expect(
     page.getByText("Previously completed steps will run again.", { exact: true }),
@@ -2396,7 +2893,7 @@ test("confirms discarded workflow drafts on section, history and document naviga
   await page.goto(`/widefleet/apps/${record.id}`, { waitUntil: "networkidle" });
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/widefleet/apps/${record.id}/workflows$`));
-  await page.getByLabel("Action", { exact: true }).selectOption("create");
+  await page.getByRole("button", { name: "Run workflow", exact: true }).click();
   await page.getByLabel("Parameters (JSON)").fill('{"draft":true}');
 
   for (const navigate of [
@@ -2445,10 +2942,10 @@ test("confirms discarded workflow drafts on section, history and document naviga
     page.getByRole("heading", { name: "Ready for your first deployment." }),
   ).toBeVisible();
   await page.goForward();
-  await expect(page.getByLabel("Action", { exact: true })).toHaveValue("list");
-  await page.getByLabel("Action", { exact: true }).selectOption("create");
+  await expect(page.getByLabel("Parameters (JSON)")).toHaveCount(0);
+  await page.getByRole("button", { name: "Run workflow", exact: true }).click();
   await expect(page.getByLabel("Parameters (JSON)")).toHaveValue("{}");
-  await page.getByLabel("Action", { exact: true }).selectOption("list");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
 
   // Reverting the edits restores clean navigation; no confirmation is needed.
   const dialogs: string[] = [];
