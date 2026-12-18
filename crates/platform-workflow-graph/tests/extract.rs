@@ -64,6 +64,9 @@ fn follows_aliases_closures_helpers_and_inheritance() -> Result<(), Box<dyn std:
 fn distinguishes_parallel_steps_from_awaited_sequences() -> Result<(), Box<dyn std::error::Error>> {
     for group in [
         "await Promise.all([s.do('a',f),s.do('b',f)])",
+        "const ctx={step:s}; const a=ctx.step.do('a',f), b=ctx.step.do('b',f); await Promise.all([a,b])",
+        "const tasks=[]; tasks.push(s.do('a',f)); tasks.push(s.do('b',f)); await Promise.all(tasks)",
+        "const load=async n=>{await s.do(n,f)}; const a=load('a'); const b=load('b'); await Promise.all([a,b])",
         "await Promise.any([s.do('a',f),s.do('b',f)])",
         "await Promise.race([s.do('a',f),s.do('b',f)])",
         "const tasks=[s.do('a',f),s.do('b',f)]; await Promise.all(tasks)",
@@ -323,11 +326,11 @@ fn tracks_only_bound_step_properties() -> Result<(), Box<dyn std::error::Error>>
 
 #[test]
 fn dynamic_labels_only_include_the_literal_prefix() -> Result<(), Box<dyn std::error::Error>> {
-    let source = r#"export class Job {run(e,s){
+    let source = r#"export class Job {async run(e,s){
         const label = `update ${e.secret} private suffix`;
-        s.do(label, f);
-        s.sleep(`${e.delay}`, 10);
-        { const label = e.event; s.waitForEvent(label, config); }
+        await s.do(label, f);
+        await s.sleep(`${e.delay}`, 10);
+        { const label = e.event; await s.waitForEvent(label, config); }
     }}"#;
     assert_eq!(
         graph(source, "Job")?["nodes"],
@@ -349,6 +352,9 @@ fn marks_steps_captured_by_external_callbacks_as_partial() -> Result<(), Box<dyn
         "const work = () => s.do('charge',f); lib.run([work])",
         "new Client(() => s.do('charge',f))",
         "lib.run(...[() => s.do('charge',f)])",
+        "const fn=()=>s.do('charge',f); await fn.call(null)",
+        "const fn=()=>s.do('charge',f); await fn.apply(null,[])",
+        "class T {go(){return s.do('charge',f)}} await new T().go()",
         "await each(e.items, async i => {await s.do('charge',f)})",
         "const work = () => s.do('charge',f); lib.run(work)",
         "await e.ready.then(function() {return s.do('charge',f)})",
@@ -632,6 +638,7 @@ fn uses_only_local_exports_and_the_global_promise_for_parallel_calls()
 #[test]
 fn awaited_arguments_do_not_start_parallel_steps() -> Result<(), Box<dyn std::error::Error>> {
     for usage in [
+        "const a=s.do('a',f); const result=await a; const b=s.do('b',f)",
         "const x=JSON.parse(await s.do('a',f)); const y=JSON.parse(await s.do('b',f))",
         "await Promise.all([await s.do('a',f),await s.do('b',f)])",
         "await Promise.all([JSON.parse(await s.do('a',f)),JSON.parse(await s.do('b',f))])",
@@ -738,5 +745,89 @@ fn resolves_fixed_names_through_helper_parameters() -> Result<(), Box<dyn std::e
         ])
     );
     assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn groups_started_promises_across_chains_and_helpers() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"async function load(s) {await s.do('a',f); await s.do('b',f)}
+        export class Job {async run(e,s){
+            const timeout=s.sleep('timeout',10);
+            const event=s.waitForEvent('event',{}).then(x=>x.payload);
+            const work=load(s);
+            await Promise.race([event,timeout,work]);
+            await s.do('done',f)
+        }}"#;
+    let g = graph(source, "Job")?;
+    assert_eq!(
+        g["nodes"][0]["paths"],
+        json!([
+            {"label":"parallel","nodes":[{"kind":"sleep","name":"timeout"}]},
+            {"label":"parallel","nodes":[{"kind":"waitForEvent","name":"event"}]},
+            {"label":"parallel","nodes":[{"kind":"do","name":"a"},{"kind":"do","name":"b"}]}
+        ])
+    );
+    assert_eq!(g["nodes"][1]["name"], "done");
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn marks_do_while_without_an_empty_bypass() -> Result<(), Box<dyn std::error::Error>> {
+    let g = graph(
+        "export class Job {async run(e,s){
+        do {await s.do('poll',f);await s.sleep('wait',10)} while(e.more);
+        await s.do('done',f)
+    }}",
+        "Job",
+    )?;
+    assert_eq!(
+        g["nodes"][0]["paths"],
+        json!([
+            {"label":"loop","nodes":[{"kind":"do","name":"poll"},{"kind":"sleep","name":"wait"}]}
+        ])
+    );
+    assert_eq!(orders(&g["nodes"]), ["pollwaitdone"]);
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn keeps_guards_in_aliased_local_helpers_after_work_started()
+-> Result<(), Box<dyn std::error::Error>> {
+    let g = graph(
+        "export class Job {async run(e,s){
+        const check=async()=>{if(!e.ok) throw e; await s.do('b',f)};
+        const alias=check;
+        class Unrelated { go(s){return s.do('ignore', f)} }
+        await s.do('a',f); await alias(); await s.do('z',f)
+    }}",
+        "Job",
+    )?;
+    assert_eq!(orders(&g["nodes"]), ["a", "abz"]);
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn marks_overlapping_awaits_and_early_do_while_exits_as_partial()
+-> Result<(), Box<dyn std::error::Error>> {
+    let g = graph(
+        "export class Job {async run(e,s){
+        const started=s.do('a',f); await s.do('b',f); await started
+    }}",
+        "Job",
+    )?;
+    assert_eq!(g["nodes"][0]["paths"][0]["label"], "parallel");
+    assert_eq!(g["partial"], true);
+    let g = graph(
+        "export class Job {async run(e,s){
+        do {await s.do('a',f);if(e.done)return;await s.do('b',f)} while(e.more);
+        await s.do('z',f)
+    }}",
+        "Job",
+    )?;
+    assert_eq!(orders(&g["nodes"]), ["a", "abz"]);
+    assert_eq!(g["partial"], true);
     Ok(())
 }

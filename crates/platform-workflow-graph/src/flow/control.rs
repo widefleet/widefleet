@@ -1,9 +1,7 @@
 //! Build a CFG for a workflow and its direct helper calls. Oxc resolves jumps and
 //! fallthrough. The diagram shows one iteration per loop and treats a handler
 //! as an alternative to the protected work, without an edge from every call.
-use super::{
-    Analysis, Expr, Expressions, Helper, Nodes, Scope, binding, helper, parallel, project,
-};
+use super::{Analysis, Expr, Expressions, Helper, Nodes, Scope, binding, parallel, project};
 use oxc_allocator::{Allocator, ArenaVec, CloneIn, Dummy, GetAllocator};
 use oxc_ast::{
     ast::{
@@ -26,7 +24,7 @@ impl<'a> Analysis<'a> {
         let mut flow = Flow {
             ast: AstBuilder::new(&arena),
             steps: Vec::new(),
-            first_step: 0,
+            pending: vec![],
             nested: self.active.len() > 1,
             analysis: self,
             scope,
@@ -37,7 +35,7 @@ impl<'a> Analysis<'a> {
         if flow.steps.is_empty() {
             return vec![];
         }
-        let result = project::diagram(&program, flow.steps, &mut self.remaining);
+        let result = project::diagram(&program, flow.steps, self);
         self.partial |= result.is_none();
         result.unwrap_or_default()
     }
@@ -49,7 +47,7 @@ impl<'a> Analysis<'a> {
 struct Flow<'a, 'b, 'm> {
     ast: AstBuilder<'b>,
     steps: Vec<Nodes>,
-    first_step: usize,
+    pending: Vec<Nodes>,
     analysis: &'m mut Analysis<'a>,
     nested: bool,
     // Oxc assigns a unique SymbolId to each lexical binding. A call needs
@@ -131,6 +129,7 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
             return false;
         }
         let Some(body) = body else { return false };
+        self.flush(out);
         let mut nodes = vec![];
         let values = self.analysis.arguments(c, &self.scope, d, &mut nodes);
         self.emit(out, nodes);
@@ -143,10 +142,9 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
         };
         let caller = std::mem::replace(&mut self.scope, scope);
         self.regions.push(Region::Call(id, Box::new(caller)));
-        let before = std::mem::replace(&mut self.first_step, self.steps.len());
+        let before = self.steps.len();
         let body = self.body(&body.statements, d + 1, true);
-        self.analysis.partial |= passed && self.steps.len() == self.first_step;
-        self.first_step = before;
+        self.analysis.partial |= passed && self.steps.len() == before;
         self.analysis.active.remove(&id);
         if let Some(Region::Call(_, caller)) = self.regions.pop() {
             self.scope = *caller;
@@ -160,16 +158,8 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
         true
     }
 
-    fn expression(&mut self, e: &'a Expr<'a>, returned: bool, d: usize, out: &mut Body<'b>) {
-        if !self.inline(e, returned, d, out) {
-            let nodes = self.analysis.expr(e, &self.scope, d);
-            self.emit(out, nodes);
-        }
-    }
-
     fn body(&mut self, body: &'a [Stmt<'a>], depth: usize, terminal: bool) -> Body<'b> {
         let mut out = ArenaVec::new_in(&self.ast);
-        let mut pending = Vec::new();
         for stmt in body {
             if let Stmt::FunctionDeclaration(f) = stmt
                 && let Some(id) = f.id.as_ref().and_then(|id| id.symbol_id.get())
@@ -192,21 +182,16 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
             };
             if let Some(vars) = vars {
                 for decl in &vars.declarations {
+                    let before = self.analysis.awaits;
                     let init = decl.init.as_ref();
                     let mut nodes = vec![];
                     let value = init.and_then(|expr| {
-                        if matches!(expr, Expr::AwaitExpression(_)) {
-                            self.emit(&mut out, parallel(std::mem::take(&mut pending)));
-                            if self.inline(expr, false, depth + 1, &mut out) {
-                                return None;
-                            }
-                        }
-                        if let Expr::ArrayExpression(array) = expr
-                            && array.elements.iter().all(|item| {
-                                item.as_expression()
-                                    .is_some_and(|e| self.analysis.starts_step(e, &self.scope))
-                            })
+                        if matches!(expr, Expr::AwaitExpression(_))
+                            && self.inline(expr, false, depth + 1, &mut out)
                         {
+                            return None;
+                        }
+                        if let Expr::ArrayExpression(array) = expr {
                             nodes = self.analysis.parallel_items(array, &self.scope, depth + 1);
                             return None;
                         }
@@ -223,7 +208,9 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
                     self.analysis
                         .bind(&mut self.scope, &decl.id, value, depth + 1);
                     if let Some(key) = binding(&decl.id) {
-                        if let Some(f) = init.and_then(helper) {
+                        if let Some(f) =
+                            init.and_then(|e| self.analysis.local_helper(e, &self.scope))
+                        {
                             self.analysis.bind_helper(&mut self.scope, key, f);
                         } else if vars.kind == VariableDeclarationKind::Const
                             && let Some(expr @ (Expr::TemplateLiteral(_) | Expr::StringLiteral(_))) =
@@ -232,27 +219,36 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
                             self.scope.labels.insert(key, expr);
                         }
                     }
-                    // Consecutive unawaited calls start in parallel.
-                    if !nodes.is_empty() {
-                        if nodes.len() == 1
-                            && init.is_some_and(|e| self.analysis.starts_step(e, &self.scope))
-                        {
-                            pending.push(nodes);
-                        } else {
-                            self.emit(&mut out, parallel(std::mem::take(&mut pending)));
-                            self.emit(&mut out, nodes);
-                        }
-                    }
+                    let ready = self
+                        .analysis
+                        .collect_parallel(&mut self.pending, before, nodes);
+                    self.emit(&mut out, ready);
                 }
                 if matches!(stmt, Stmt::VariableDeclaration(_)) {
                     continue;
                 }
             }
-            self.emit(&mut out, parallel(std::mem::take(&mut pending)));
+            if let Stmt::ExpressionStatement(s) = stmt {
+                if !self.inline(&s.expression, false, depth + 1, &mut out) {
+                    let before = self.analysis.awaits;
+                    let nodes = self.analysis.expr(&s.expression, &self.scope, depth + 1);
+                    let ready = self
+                        .analysis
+                        .collect_parallel(&mut self.pending, before, nodes);
+                    self.emit(&mut out, ready);
+                }
+                continue;
+            }
+            self.flush(&mut out);
             self.statement(stmt, depth + 1, terminal && i + 1 == body.len(), &mut out);
         }
-        self.emit(&mut out, parallel(pending));
+        self.flush(&mut out);
         out
+    }
+
+    fn flush(&mut self, out: &mut Body<'b>) {
+        let pending = std::mem::take(&mut self.pending);
+        self.emit(out, parallel(pending));
     }
 
     fn arm(&mut self, stmt: &'a Stmt<'a>, d: usize, terminal: bool) -> Stmt<'b> {
@@ -270,10 +266,8 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
     fn statement(&mut self, stmt: &'a Stmt<'a>, d: usize, terminal: bool, out: &mut Body<'b>) {
         let span = stmt.span();
         match stmt {
+            Stmt::ClassDeclaration(class) => self.analysis.check_class(class, &self.scope),
             Stmt::BlockStatement(b) => out.extend(self.body(&b.body, d, terminal)),
-            Stmt::ExpressionStatement(s) => {
-                self.expression(&s.expression, false, d, out);
-            }
             Stmt::ReturnStatement(_)
             | Stmt::ThrowStatement(_)
             | Stmt::BreakStatement(_)
@@ -283,8 +277,11 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
                     Stmt::ThrowStatement(t) => Some(&t.argument),
                     _ => None,
                 };
-                if let Some(e) = expr {
-                    self.expression(e, matches!(stmt, Stmt::ReturnStatement(_)), d, out);
+                if let Some(e) = expr
+                    && !self.inline(e, matches!(stmt, Stmt::ReturnStatement(_)), d, out)
+                {
+                    let nodes = self.analysis.expr(e, &self.scope, d);
+                    self.emit(out, nodes);
                 }
                 if matches!(stmt, Stmt::ThrowStatement(_))
                     && !self.regions.iter().any(|r| r.handles(stmt))
@@ -314,7 +311,7 @@ impl<'a, 'b> Flow<'a, 'b, '_> {
                 // diagram of its own. Preserve every locally caught throw.
                 if s.alternate.is_none()
                     && matches!(s.consequent.get_one_child(), Some(Stmt::ThrowStatement(_)))
-                    && self.steps.len() == self.first_step
+                    && self.steps.is_empty()
                     && !self
                         .regions
                         .iter()

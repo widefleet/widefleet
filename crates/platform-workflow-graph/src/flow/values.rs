@@ -56,17 +56,25 @@ fn forwarding_body<'a>(f: Helper<'a>) -> Option<(SymbolId, &'a Expr<'a>)> {
 }
 
 impl<'a> Analysis<'a> {
-    // Only the call itself starts a pending step. A call such as
-    // JSON.parse(await s.do(...)) has already waited for its argument.
-    pub(super) fn starts_step(&self, expr: &Expr<'a>, scope: &Scope<'a>) -> bool {
-        let Expr::CallExpression(call) = expr else {
-            return false;
+    // A method can capture a step without passing it to the constructor.
+    // Use Oxc bindings so an unrelated class or shadowed name stays harmless.
+    pub(super) fn check_class(&mut self, class: &oxc_ast::ast::Class<'a>, scope: &Scope<'a>) {
+        let Some(id) = class.scope_id.get() else {
+            return;
         };
-        let lookup = |e: &Expr<'a>| scope.values.get(&self.module.symbol(e)?);
-        if let Some(m) = call.callee.as_member_expression() {
-            return matches!(lookup(m.object()), Some(Value::Step));
+        let scoping = &self.module.scoping;
+        for &symbol in scope.values.keys().chain(scope.helpers.keys()) {
+            for reference in scoping.get_resolved_references(symbol) {
+                if !self.enter(0)
+                    || scoping
+                        .scope_ancestors(reference.scope_id())
+                        .any(|s| s == id)
+                {
+                    self.partial = true;
+                    return;
+                }
+            }
         }
-        matches!(lookup(&call.callee), Some(Value::Method(_)))
     }
 
     pub(super) fn bind(
@@ -117,7 +125,7 @@ impl<'a> Analysis<'a> {
             return scope.values.get(&self.module.symbol(e)?).cloned();
         }
         if let Some(m) = e.get_member_expr() {
-            let object = self.value(m.object(), scope, depth + 1, out);
+            let object = self.argument(m.object(), scope, depth + 1, out);
             if let MemberExpression::ComputedMemberExpression(key) = m
                 && m.static_property_name().is_none()
             {
@@ -179,13 +187,15 @@ impl<'a> Analysis<'a> {
         {
             return Some(wrapper);
         }
-        // Functions and classes are deferred. Only invoke a known helper
+        if let Expr::ClassExpression(class) = e {
+            self.check_class(class, scope);
+            return None;
+        }
+        // Functions are deferred. Only invoke a known helper
         // at its call site, with that call's actual step arguments.
         if !matches!(
             e,
-            Expr::FunctionExpression(_)
-                | Expr::ArrowFunctionExpression(_)
-                | Expr::ClassExpression(_)
+            Expr::FunctionExpression(_) | Expr::ArrowFunctionExpression(_)
         ) {
             oxc_ast_visit::walk_js::walk_expression(
                 &mut Expressions {

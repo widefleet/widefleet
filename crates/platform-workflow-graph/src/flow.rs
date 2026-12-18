@@ -92,7 +92,7 @@ fn branch(mut paths: Vec<Path>) -> Nodes {
     if !paths.iter().any(|p| !p.nodes.is_empty()) {
         return vec![];
     }
-    if paths.len() == 1 {
+    if paths.len() == 1 && paths[0].label != "loop" {
         return paths.remove(0).nodes;
     }
     vec![Node::Branch { paths }]
@@ -307,6 +307,10 @@ impl<'a> Analysis<'a> {
             .or_else(|| self.module.variable(symbol).and_then(helper))
     }
 
+    fn local_helper(&self, e: &'a Expr<'a>, scope: &Scope<'a>) -> Option<Helper<'a>> {
+        helper(e).or_else(|| scope.helpers.get(&self.module.symbol(e)?).copied())
+    }
+
     // A closure passed on its own or inside a container can run zero or
     // many times. Flag captured steps without inventing an execution order.
     fn argument(
@@ -316,13 +320,26 @@ impl<'a> Analysis<'a> {
         depth: usize,
         out: &mut Nodes,
     ) -> Option<Value<'a>> {
-        if let Some(callback) =
-            helper(e).or_else(|| scope.helpers.get(&self.module.symbol(e)?).copied())
-        {
+        if let Some(callback) = self.local_helper(e, scope) {
             self.partial |= !self.invoke(callback, &[], scope, None, depth).is_empty();
             return None;
         }
         self.value(e, scope, depth, out)
+    }
+
+    // A caller can start several promises before suspending. An await
+    // inside an argument also separates groups, even if it emits no step.
+    fn collect_parallel(&mut self, pending: &mut Vec<Nodes>, before: usize, nodes: Nodes) -> Nodes {
+        if !nodes.is_empty() {
+            // Earlier promises may outlive this await.
+            self.partial |= self.awaits != before && !pending.is_empty();
+            pending.push(nodes);
+        }
+        if self.awaits != before {
+            parallel(std::mem::take(pending))
+        } else {
+            vec![]
+        }
     }
 
     fn parallel_items(
@@ -337,18 +354,9 @@ impl<'a> Analysis<'a> {
             ArrayExpressionElement::SpreadElement(s) => Some(&s.argument),
             _ => item.as_expression(),
         }) {
-            // Promise combinators receive an already evaluated array. Even
-            // an await nested inside an argument delays the next element.
             let before = self.awaits;
             let nodes = self.expr(expr, scope, depth);
-            if !nodes.is_empty() {
-                pending.push(nodes);
-            }
-            if self.awaits != before {
-                // Earlier promises may outlive this await.
-                self.partial |= pending.len() > 1;
-                out.extend(parallel(std::mem::take(&mut pending)));
-            }
+            out.extend(self.collect_parallel(&mut pending, before, nodes));
         }
         out.extend(parallel(pending));
         out
