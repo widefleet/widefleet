@@ -4,7 +4,6 @@
   import { getAppConnections } from "#lib/connections.remote";
   import { getAppNetwork } from "#lib/network.remote";
   import { getAppServices, getServiceDescription } from "#lib/services.remote";
-  import type { manageWorkflow } from "#lib/workflows.remote";
   import { Button } from "@platform/ui/button";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
@@ -15,7 +14,8 @@
   import AppStatus from "#shadcn/components/AppStatus.svelte";
   import Feedback from "#shadcn/components/Feedback.svelte";
   import { onMount } from "svelte";
-  import { setAppContext } from "#lib/app-context";
+  import { workflowView } from "#lib/workflow-result";
+  import { setAppContext, type WorkflowActivity } from "#lib/app-context";
   import type { LayoutProps } from "./$types";
   import { getWorkspaceContext } from "#lib/workspace-context";
 
@@ -47,7 +47,7 @@
 
   const rollbackRequests = $state<Record<string, { requestId: string; pending: boolean }>>({});
 
-  const workflowOperations = $state<Record<string, Awaited<ReturnType<typeof manageWorkflow>>>>({});
+  const workflowOperations = $state<Record<string, WorkflowActivity>>({});
 
   const submitRollback = async ({ submit }: { submit: () => Promise<boolean> }) => {
     // Keep the submitted key until the rollback succeeds, so a retry is recognized as the same request.
@@ -149,8 +149,21 @@
       return rollbackRequests[route.appId]?.pending ?? false;
     },
     workflowOperations,
-    rememberWorkflowOperation(appId, operation) {
-      workflowOperations[appId] = operation;
+    rememberWorkflowOperation(appId, operation, query) {
+      const previous = workflowOperations[appId]?.view;
+
+      workflowOperations[appId] = {
+        ...operation,
+        query,
+        view:
+          query.action === "manage"
+            ? null
+            : operation.state === "succeeded"
+              ? workflowView(query, operation.result)
+              : previous?.query.workflow === query.workflow
+                ? previous
+                : null,
+      };
     },
     submitRollback,
   });
@@ -162,6 +175,25 @@
       throw cause;
     }),
   );
+
+  function revealTab(link: HTMLAnchorElement) {
+    const nav = link.parentElement;
+
+    if (!nav) return;
+
+    const observer = new ResizeObserver(() => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      const tab = link.getBoundingClientRect();
+      const bounds = nav.getBoundingClientRect();
+
+      if (tab.left < bounds.left) nav.scrollLeft += tab.left - bounds.left - 12;
+      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right + 12;
+    });
+
+    observer.observe(nav);
+
+    return () => observer.disconnect();
+  }
 
   const tabs = $derived([
     { id: "overview", label: "Overview" },
@@ -232,7 +264,8 @@
   {#each tabs as tab (tab.id)}<a
       href={workspace.path(`/apps/${data.app.id}${tab.id === "overview" ? "" : `/${tab.id}`}`)}
       aria-current={activeTab === tab.id ? "page" : undefined}
-      class={`whitespace-nowrap border-b-2 pb-3 text-xs font-medium ${activeTab === tab.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+      {@attach activeTab === tab.id && revealTab}
+      class={`scroll-mx-3 whitespace-nowrap border-b-2 pb-3 text-xs font-medium ${activeTab === tab.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
       >{tab.label}{#if tab.id === "deployments" && data.history.length}<span
           class="text-muted-foreground ml-1.5 tabular-nums">{data.history.length}</span
         >{/if}</a

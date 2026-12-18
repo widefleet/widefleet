@@ -2631,7 +2631,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       expect(page.url()).toBe(appUrl);
       await page.getByRole("link", { name: "Workflows", exact: true }).click();
       await page.getByRole("heading", { name: "Workflows", exact: true }).waitFor();
-      await page.getByLabel("Action", { exact: true }).selectOption("create");
+      await page.getByRole("button", { name: "Run workflow", exact: true }).click();
       await page.getByLabel("Parameters (JSON)").fill('{"message":"draft"}');
       const dialog = page.waitForEvent("dialog");
       const navigation = page.getByRole("link", { name: "Status", exact: true }).click();
@@ -2642,11 +2642,11 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       await page.getByRole("heading", { name: "App address", exact: true }).waitFor();
       await page.getByRole("link", { name: "Workflows", exact: true }).click();
       await page.getByRole("heading", { name: "Workflows", exact: true }).waitFor();
-      expect(await page.getByLabel("Action", { exact: true }).inputValue()).toBe("list");
-      await page.getByLabel("Action", { exact: true }).selectOption("create");
+      expect(await page.getByLabel("Parameters (JSON)").count()).toBe(0);
+      await page.getByRole("button", { name: "Run workflow", exact: true }).click();
       expect(await page.getByLabel("Parameters (JSON)").inputValue()).toBe("{}");
-      await page.getByLabel("Action", { exact: true }).selectOption("list");
-      await page.getByRole("button", { name: "Run action", exact: true }).click();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.getByText("Request details").click();
       await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
       const pendingOperation = await page.getByText("Operation:", { exact: false }).textContent();
 
@@ -2654,14 +2654,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       await page.getByRole("heading", { name: "App address", exact: true }).waitFor();
       await page.getByRole("link", { name: "Workflows", exact: true }).click();
       await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
-      expect(await page.getByRole("button", { name: "Processing request …" }).isDisabled()).toBe(
-        true,
-      );
+      await page.getByText("Request details").click();
       expect(await page.getByText("Operation:", { exact: false }).textContent()).toBe(
         pendingOperation,
       );
       await agent();
-      await page.getByText("Request completed.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: /retained-instance/ }).waitFor();
+      await page.getByText("Raw JSON", { exact: true }).click();
       expect(await page.locator("#workflows pre").textContent()).toContain("retained-instance");
     } finally {
       await browser.close();

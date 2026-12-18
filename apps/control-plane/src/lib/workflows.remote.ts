@@ -4,11 +4,15 @@ import { commandContext, queryValue, remoteContext } from "#server/remote-suppor
 
 const appTarget = appPath.extend(organizationSelection.shape);
 
-export const getWorkflows = query(appTarget, async ({ appId, organizationId }) => {
-  const { runtime, principal } = await remoteContext({ organizationId });
+// The deployment ID invalidates the dashboard cache. The server resolves the active artifact.
+export const getWorkflows = query(
+  appTarget.extend({ deploymentId: identifier.nullable() }),
+  async ({ appId, organizationId }) => {
+    const { runtime, principal } = await remoteContext({ organizationId });
 
-  return queryValue(await runtime.workflows.definitions(principal, appId));
-});
+    return queryValue(await runtime.workflows.definitions(principal, appId));
+  },
+);
 
 export const manageWorkflow = command(
   appTarget.extend({
