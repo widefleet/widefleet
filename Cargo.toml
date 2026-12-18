@@ -7,6 +7,8 @@ members = [
   "crates/platform-service-docs-wasm",
   "crates/platform-app-icons",
   "crates/platform-app-icons-wasm",
+  "crates/platform-workflow-graph",
+  "crates/platform-workflow-graph-wasm",
 ]
 resolver = "3"
 
@@ -19,6 +21,7 @@ rust-version = "1.99"
 [workspace.dependencies]
 platform-core = { path = "crates/platform-core" }
 platform-service-docs = { path = "crates/platform-service-docs" }
+platform-workflow-graph = { path = "crates/platform-workflow-graph" }
 platform-app-icons = { path = "crates/platform-app-icons" }
 # Rasterizes app icons. Without text, fonts or embedded raster images, nothing
 # outside the SVG document is read.
