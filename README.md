@@ -12,8 +12,8 @@ The AI writes the tool and deploys it to Widefleet. Every tool gets company sign
 [Try it locally](#try-it-locally) · [Deploy your first app](#deploy-your-first-app) · [Self-host](https://widefleet.com/docs/self-hosting/installation) · [Documentation](https://widefleet.com/docs)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/control-plane/apps-dark.png">
-  <img src="docs/assets/control-plane/apps-light.png" alt="Widefleet management showing apps, deployment status and an isolated preview">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/apps-dark.png">
+  <img src=".github/assets/apps-light.png" alt="Widefleet management showing apps, deployment status and an isolated preview">
 </picture>
 
 _The management workspace with synthetic example apps._
@@ -47,7 +47,7 @@ On the first visit, accept the local self-signed certificate exception for **htt
 ./dev down # Stop the demo and keep its data; run ./dev up to resume
 ```
 
-The demo uses synthetic identities and local-only credentials. See [local development](docs/development.md#local-demo) for rebuilding the example, inspecting logs and resetting demo data. For a company installation, follow [self-hosting](https://widefleet.com/docs/self-hosting/installation).
+The demo uses synthetic identities and local-only credentials. `./dev deploy` rebuilds the example, `./dev logs` shows its logs and `./dev reset --yes` removes all demo data. For a company installation, follow [self-hosting](https://widefleet.com/docs/self-hosting/installation).
 
 ## Deploy your first app
 
@@ -77,7 +77,7 @@ flowchart LR
     Runtime --> Systems["Approved systems and app services"]
 ```
 
-Use the management UI, CLI or API to deploy apps and manage access. Each app and preview runs in its own Worker with its own data. Your team signs in with a company account and uses the app directly through the runtime. See the [architecture](docs/architecture.md) for details.
+Use the management UI, CLI or API to deploy apps and manage access. Each app and preview runs in its own Worker with its own data. Your team signs in with a company account and uses the app directly through the runtime. See the [architecture principles](ARCHITECTURE.md).
 
 ## Self-hosting
 
@@ -94,7 +94,7 @@ The [documentation website](https://widefleet.com/docs) is the home for app crea
 | Install and operate Widefleet   | [Self-hosting](https://widefleet.com/docs/self-hosting), [storage](https://widefleet.com/docs/self-hosting/storage), [Compose updates](https://widefleet.com/docs/self-hosting/installation#versions-and-updates), [Kubernetes operations](https://widefleet.com/docs/self-hosting/kubernetes#scale-and-operate) |
 | Inspect app logs                | [App logs](https://widefleet.com/docs/self-hosting/runtime-logs)                                                                                                                                                                                                                                                 |
 | Understand the platform         | [App configuration](https://widefleet.com/docs/reference/configuration), [API and uploads](https://widefleet.com/docs/reference/api)                                                                                                                                                                             |
-| Work on this repository         | [Contributor documentation](docs/README.md), [development and checks](docs/development.md)                                                                                                                                                                                                                       |
+| Work on this repository         | [Architecture principles](ARCHITECTURE.md), [contributor rules](AGENTS.md)                                                                                                                                                                                                                                       |
 
 ## Contributing and support
 

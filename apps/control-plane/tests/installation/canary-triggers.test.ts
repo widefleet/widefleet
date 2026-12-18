@@ -70,7 +70,8 @@ it.each([
   ["images", ["infra/runtime/Dockerfile", "tools/build-release-binaries.sh"]],
   ["CLI tests", ["apps/control-plane/tests/cli.test.ts"]],
   ["canary tests", ["apps/control-plane/tests/installation/canary-triggers.test.ts"]],
-  ["contributor docs", ["docs/cli-releases.md", "README.md", "AGENTS.md"]],
+  ["repository guides", ["ARCHITECTURE.md", "README.md", "AGENTS.md"]],
+  ["README images", [".github/assets/apps-light.png"]],
   ["user docs", ["apps/docs/docs/guides/app-services.md", "apps/docs/docs/reference/cli.mdx"]],
   ["docs site", ["apps/docs/blume.config.ts", "apps/docs/package.json"]],
   ["website", ["apps/website/src/routes/index.tsx"]],
@@ -147,7 +148,8 @@ it.each([
 it.each([
   ["apps/control-plane/src/routes/api/apps/+server.ts", "checks=true\ncanary=false\n"],
   ["apps/docs/blume.config.ts", "checks=true\ncanary=false\n"],
-  ["docs/cli-releases.md", "checks=false\ncanary=false\n"],
+  ["ARCHITECTURE.md", "checks=false\ncanary=false\n"],
+  [".github/assets/apps-light.png", "checks=false\ncanary=false\n"],
   ["apps/docs/docs/reference/cli.mdx", "checks=false\ncanary=false\n"],
   ["apps/docs/docs/getting-started/installation.md", "checks=false\ncanary=true\n"],
   ["starters/sveltekit/README.md", "checks=false\ncanary=true\n"],
@@ -169,7 +171,7 @@ it("considers the whole push rather than only its last commit", async () => {
 
   try {
     await commit(["crates/platform-core/src/http.rs"]);
-    await commit(["docs/cli-releases.md"]);
+    await commit(["ARCHITECTURE.md"]);
     expect(await run()).toBe("checks=true\ncanary=true\n");
     // The decision is unchanged when retrying the same workflow run.
     expect(await run({ GITHUB_RUN_ATTEMPT: "2" })).toBe("checks=true\ncanary=true\n");

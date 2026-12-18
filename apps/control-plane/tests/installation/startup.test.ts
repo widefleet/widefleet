@@ -156,18 +156,31 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")("First container 
             "--input-type=module",
             "--eval",
             `
-          import {get} from "node:https";
-          await new Promise((resolve,reject) => {
-            const request=get({hostname:"proxy",port:8443,path:"/setup",servername:"platform.example.test",ca:process.argv[1],headers:{host:"platform.example.test"}}, response => {
-              let body=""; response.on("data", chunk=>body+=chunk); response.on("end",()=>{console.log(JSON.stringify({status:response.statusCode,form:["organization-name", "owner-name", "owner-email"].every(id => body.includes('id="' + id + '"'))}));resolve();});
-            }); request.on("error",reject);
+          import { get } from "node:https";
+          import { text } from "node:stream/consumers";
+          const request = (host, path) => new Promise((resolve, reject) => {
+            get({ hostname: "proxy", port: 8443, path, servername: host, ca: process.argv[1], headers: { host } }, resolve).on("error", reject);
           });
+          const setup = await request("platform.example.test", "/setup");
+          const body = await text(setup);
+          const mcp = await request("mcp.apps.example.test", "/.well-known/oauth-authorization-server");
+          console.log(JSON.stringify({
+            status: setup.statusCode,
+            form: ["organization-name", "owner-name", "owner-email"].every(id => body.includes('id="' + id + '"')),
+            mcp: mcp.statusCode,
+            issuer: JSON.parse(await text(mcp)).issuer,
+          }));
         `,
             "--",
             ca,
           );
 
-          expect(JSON.parse(response.stdout)).toEqual({ status: 200, form: true });
+          expect(JSON.parse(response.stdout)).toEqual({
+            status: 200,
+            form: true,
+            mcp: 200,
+            issuer: "https://mcp.apps.example.test",
+          });
         },
         { timeout: 15_000 },
       );

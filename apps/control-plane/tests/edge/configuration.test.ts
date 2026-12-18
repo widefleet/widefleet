@@ -48,18 +48,39 @@ describe("installation TLS configuration", () => {
         certResolver: "letsencrypt",
         domains: [{ main: "platform.example.test", sans: ["*.apps.example.test"] }],
       });
-      expect(routes.http.routers["app-sso"].tls).toEqual({});
+      expect(routes.http.routers.apps.tls).toEqual({});
     },
   );
 
-  it("rejects missing ACME details, unknown modes and overlapping management cookies", () => {
+  it("rejects missing ACME details, unknown modes and reserved service hosts", () => {
     expect(() => edgeInfrastructure.parse({ ...settings, TLS_MODE: "cloudflare" })).toThrow();
     expect(() => edgeInfrastructure.parse({ ...settings, TLS_MODE: "unknown" })).toThrow();
     expect(() => edgeInfrastructure.parse({ ...settings, ACME_ENVIRONMENT: "unknown" })).toThrow();
 
-    for (const APP_DOMAIN of ["example.test", "platform.example.test"])
-      expect(() => edgeRoutes(edgeInfrastructure.parse({ ...settings, APP_DOMAIN }))).toThrow(
-        "outside APP_DOMAIN",
-      );
+    for (const name of ["auth", "mcp"])
+      expect(() =>
+        edgeRoutes(
+          edgeInfrastructure.parse({
+            ...settings,
+            PLATFORM_URL: `https://${name}.apps.example.test`,
+          }),
+        ),
+      ).toThrow("sign-in or MCP");
+  });
+
+  it.each([
+    ["apps.example.test", { main: "apps.example.test", sans: ["*.apps.example.test"] }],
+    ["portal.apps.example.test", { main: "*.apps.example.test" }],
+  ] as const)("requests only the necessary certificate names for %s", (host, certificate) => {
+    const configuration = edgeInfrastructure.parse({
+      ...settings,
+      PLATFORM_URL: `https://${host}`,
+      TLS_MODE: "cloudflare",
+      ACME_EMAIL: "operator@example.test",
+    });
+
+    const { management, apps } = edgeRoutes(configuration).http.routers;
+    expect(management.tls).toEqual({ certResolver: "letsencrypt", domains: [certificate] });
+    expect(management.priority).toBeGreaterThan(apps.priority);
   });
 });
