@@ -125,6 +125,10 @@ describe.runIf(process.env["RUN_TEMPLATE_PROJECT_TESTS"] === "1" && process.plat
                   },
                   "esbuild.wasm": { type: "wasm", contents: await wasm("esbuild.wasm") },
                   "service-docs.wasm": { type: "wasm", contents: await wasm("service-docs.wasm") },
+                  "workflow-graph.wasm": {
+                    type: "wasm",
+                    contents: await wasm("workflow-graph.wasm"),
+                  },
                   "app-icons.wasm": { type: "wasm", contents: await wasm("app-icons.wasm") },
                 },
               },

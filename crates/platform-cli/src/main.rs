@@ -184,6 +184,10 @@ enum Command {
     /// Refresh the cached latest release; started detached by other commands.
     #[command(name = update::REFRESH_COMMAND, hide = true)]
     UpdateCheck,
+    #[command(name = deploy::GRAPH_COMMAND, hide = true)]
+    WorkflowGraph {
+        classes: Vec<String>,
+    },
 }
 
 /// The per-user state directory: XDG state, Windows local app data, or `~/.local/state`.
@@ -461,6 +465,7 @@ async fn run(args: Arguments) -> Result<()> {
         | Command::Types
         | Command::Login(_)
         | Command::Logout
+        | Command::WorkflowGraph { .. }
         | Command::UpdateCheck => {
             unreachable!("Local and authentication commands return before API dispatch")
         }
@@ -517,6 +522,7 @@ async fn main() {
         Command::DisableAgent { .. } => "disable_agent",
         Command::Grant { .. } => "grant",
         Command::Revoke { .. } => "revoke",
+        Command::WorkflowGraph { classes } => return deploy::write_workflow_graph(classes),
         Command::UpdateCheck => unreachable!("The update check returns before reporting"),
     };
     let telemetry = if matches!(command, "telemetry" | "config") {
