@@ -1686,6 +1686,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       class_name: "Example",
     };
 
+    const otherWorkflow = {
+      type: "workflow",
+      name: "REPORT",
+      workflow_name: "report",
+      class_name: "Report",
+    };
+
     expect(session.workflowGraphFormat).toBe(1);
 
     const send = (name?: string, className = "Example") =>
@@ -1693,14 +1700,14 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         app.id,
         session.id,
         uploadId,
-        'export class Example { run(event, step) { return step.do("fetch", () => "private") } }',
+        'export class Report {} export class Example { run(event, step) { return step.do("fetch", () => "private") } }',
         adminHeaders,
-        [contract.workerBinding.parse(declaration)],
+        [contract.workerBinding.parse(otherWorkflow), contract.workerBinding.parse(declaration)],
         undefined,
         name
           ? {
               format: 1,
-              workflows: [{ class_name: className, partial: false, nodes: [{ kind: "do", name }] }],
+              workflows: [{ class_name: className, partial: true, nodes: [{ kind: "do", name }] }],
             }
           : undefined,
       );
@@ -1708,7 +1715,10 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     const uploadId = crypto.randomUUID();
     const withGraph = action === "create";
 
-    if (withGraph) expect((await send("fetch", "Other")).status).toBe(400);
+    if (withGraph) {
+      expect((await send("fetch", "Other")).status).toBe(400);
+      expect((await send("a\ud800b")).status).toBe(400);
+    }
 
     const deployment = contract.deployment.parse(
       await (await send(withGraph ? "fetch" : undefined)).json(),
@@ -1732,7 +1742,10 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       .where(eq(apps.id, app.id));
     expect((await json(base, "GET", undefined, outsiderHeaders)).status).toBe(404);
     expect(await (await json(base, "GET")).json()).toEqual([
-      withGraph ? { ...declaration, graph: [{ kind: "do", name: "fetch" }] } : declaration,
+      otherWorkflow,
+      withGraph
+        ? { ...declaration, graphPartial: true, graph: [{ kind: "do", name: "fetch" }] }
+        : declaration,
     ]);
     expect(
       (await json(`${base}/query`, "POST", input, adminHeaders, crypto.randomUUID())).status,
