@@ -1,6 +1,7 @@
 import { generatedAppIcons } from "@platform/contracts";
 import {
   buildFailure,
+  bundlePath,
   bundleRequest,
   bundleResult,
   decodeBase64,
@@ -955,8 +956,8 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     }
   });
 
-  const bundleJob = async (source: string) => {
-    const response = await post("/bundle", {
+  const bundleJob = async (source: string, path = bundlePath) => {
+    const response = await post(path, {
       files: {
         ...project,
         "wrangler.jsonc": JSON.stringify({
@@ -972,6 +973,14 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
 
     return bundleResult.parse(await response.json()).workflowGraphs;
   };
+
+  it("omits workflow graphs unless the caller supports the graph format", async () => {
+    const source = 'export class Job { run(event, step) { return step.do("sync", f) } }';
+
+    expect(await bundleJob(source, "/bundle")).toBeUndefined();
+    expect(await bundleJob(source, "/bundle?workflowGraphFormat=2")).toBeUndefined();
+    expect(await bundleJob(source)).toBeDefined();
+  });
 
   it("extracts the declared workflow graph in WebAssembly without running app code", async () => {
     const graphs = await bundleJob(`import { WorkflowEntrypoint } from "cloudflare:workers";
