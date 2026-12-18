@@ -2743,7 +2743,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       revision: 3,
       values: { SYNTHETIC_KEY: "key", SYNTHETIC_TOKEN: "second" },
     });
-    expect(await stored(first.id)).toEqual({ appId: app.id, revision: 3 });
+    expect(await stored(first.id)).toEqual({ appId: app.id, revision: 3, delivered: "values" });
 
     // A new attempt delivers the secrets current at its own packages request.
     await environment.database.db
@@ -2759,7 +2759,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(contract.runtimePackages.parse(await (await packages(retry)).json()).appSecrets).toEqual(
       { appId: app.id, revision: 5, values: { SYNTHETIC_KEY: "rotated" } },
     );
-    expect(await stored(first.id)).toEqual({ appId: app.id, revision: 5 });
+    expect(await stored(first.id)).toEqual({ appId: app.id, revision: 5, delivered: "values" });
     expect((await complete(first)).status).toBe(409);
     expect((await complete(retry)).status).toBe(200);
     expect(await (await json(secrets, "GET")).json()).toMatchObject({
@@ -2768,11 +2768,12 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       appliedRevision: 5,
     });
 
-    // A job that completes without requesting packages applies its claim revision.
+    // A job that completes without requesting packages delivered nothing, so the applied
+    // revision stays the one the runtime holds.
+    expect((await json(`${secrets}/SYNTHETIC_KEY`, "DELETE")).status).toBe(200);
     const redeploy = await claim();
     expect(redeploy).toMatchObject({ kind: "deploy", attempt: 1 });
-    expect(await stored(redeploy.id)).toEqual({ appId: app.id, revision: 5 });
-    expect((await json(`${secrets}/SYNTHETIC_KEY`, "DELETE")).status).toBe(200);
+    expect(await stored(redeploy.id)).toEqual({ appId: app.id, revision: 6 });
     expect((await complete(redeploy)).status).toBe(200);
     expect(await (await json(secrets, "GET")).json()).toMatchObject({
       revision: 6,
@@ -2888,10 +2889,126 @@ describe("Platform API with PostgreSQL and RustFS", () => {
 
     expect(refused.status).toBe(409);
     expect(await refused.text()).toContain(
-      "Only a runtime that accepts sealed app secrets can open SYNTHETIC_TOKEN",
+      "Only a runtime that accepts sealed app secrets can keep or open SYNTHETIC_TOKEN",
     );
     expect((await packages("{}")).status).toBe(400);
     expect((await packages("not json")).status).toBe(400);
+
+    const names = async () => {
+      const [record] = await environment.database.db
+        .select({ secrets: apps.secrets })
+        .from(apps)
+        .where(eq(apps.id, app.id));
+
+      return storedAppSecrets.parse(record?.secrets);
+    };
+
+    const complete = (id: string, leaseToken: string) =>
+      json(
+        `/agent/jobs/${id}/complete`,
+        "POST",
+        { leaseToken, outcome: "succeeded", message: "Synthetic secret activation" },
+        agentHeaders,
+      );
+
+    // A secret saved after the delivery keeps the control plane's copies: the runtime
+    // confirmed revision 2, not the app's current one.
+    await change();
+    expect((await json(`${secrets}/SYNTHETIC_LATER`, "PUT", { value: "later" })).status).toBe(200);
+    expect((await complete(job.id, job.leaseToken)).status).toBe(200);
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({
+      revision: 3,
+      appliedRevision: 2,
+    });
+    expect(Object.values(await names()).every((value) => value !== null)).toBe(true);
+
+    // Once the runtime confirms the current revision, the control plane keeps only names.
+    const claim = async () => {
+      const claimed = contract.job.parse(
+        await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
+      );
+
+      const delivered = contract.runtimePackages.parse(
+        await (
+          await json(
+            `/agent/jobs/${claimed.id}/packages?leaseToken=${claimed.leaseToken}&appSecretKey=${encodeURIComponent(JSON.stringify(appSecretKey))}`,
+            "GET",
+            undefined,
+            agentHeaders,
+          )
+        ).json(),
+      );
+
+      return { claimed, change: contract.appSecretChange.parse(delivered.appSecretChange) };
+    };
+
+    const second = await claim();
+
+    expect(second.change).toMatchObject({ base: 2, revision: 3, keep: [] });
+    expect(Object.keys(second.change.set).sort()).toEqual([
+      "SYNTHETIC_EARLIER",
+      "SYNTHETIC_LATER",
+      "SYNTHETIC_TOKEN",
+    ]);
+    expect((await complete(second.claimed.id, second.claimed.leaseToken)).status).toBe(200);
+    expect(await names()).toEqual({
+      SYNTHETIC_EARLIER: null,
+      SYNTHETIC_LATER: null,
+      SYNTHETIC_TOKEN: null,
+    });
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({
+      names: ["SYNTHETIC_EARLIER", "SYNTHETIC_LATER", "SYNTHETIC_TOKEN"],
+      revision: 3,
+      appliedRevision: 3,
+    });
+
+    // A changed and a deleted secret reach the runtime as the names to keep and the new value.
+    expect((await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "rotated" })).status).toBe(
+      200,
+    );
+    expect((await json(`${secrets}/SYNTHETIC_LATER`, "DELETE")).status).toBe(200);
+
+    const third = await claim();
+
+    expect(third.change).toMatchObject({ base: 3, revision: 5, keep: ["SYNTHETIC_EARLIER"] });
+    expect(Object.keys(third.change.set)).toEqual(["SYNTHETIC_TOKEN"]);
+    expect(
+      new TextDecoder().decode(
+        await runtime.receive(
+          "app-secret-delivery",
+          contract.appSecretContext(app.id, "SYNTHETIC_TOKEN"),
+          third.change.set["SYNTHETIC_TOKEN"] ?? "",
+        ),
+      ),
+    ).toBe("rotated");
+    expect((await complete(third.claimed.id, third.claimed.leaseToken)).status).toBe(200);
+    expect(await names()).toEqual({ SYNTHETIC_EARLIER: null, SYNTHETIC_TOKEN: null });
+
+    // A deployment without a secret change asks the runtime to confirm what it holds.
+    const pending = await start(app.id);
+
+    expect((await publish(app.id, pending.id)).status).toBe(200);
+
+    const fourth = await claim();
+
+    expect(fourth.change).toEqual({
+      appId: app.id,
+      base: 5,
+      revision: 5,
+      keep: ["SYNTHETIC_EARLIER", "SYNTHETIC_TOKEN"],
+      set: {},
+    });
+
+    // Without a key nothing can keep the values that only the runtime holds.
+    const unkept = await json(
+      `/agent/jobs/${fourth.claimed.id}/packages?leaseToken=${fourth.claimed.leaseToken}`,
+      "GET",
+      undefined,
+      agentHeaders,
+    );
+
+    expect(unkept.status).toBe(409);
+    expect(await unkept.text()).toContain("keep or open SYNTHETIC_EARLIER, SYNTHETIC_TOKEN");
   });
 
   it("exposes catalog discovery without management access and restricts publication to owners or administrators", async () => {

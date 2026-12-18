@@ -6,7 +6,7 @@ import {
   type RecipientKey,
 } from "@platform/contracts/keyring";
 import { Result } from "better-result";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { managedApp, readableApp, enqueueDeployment, presentDeployment } from "./apps.ts";
 import type { Database, DatabaseExecutor } from "./database.ts";
@@ -24,11 +24,14 @@ import { InvalidOperation } from "./errors.ts";
 import { requireAgentExecution } from "./organization-runtime.ts";
 import { readOnly, transact, type Transaction } from "./transactions.ts";
 
-// The value of each secret as the control plane stores it: sealed to the
-// runtime's public key, which the control plane cannot open, or, where no
-// runtime key was known when the value was saved, encrypted with the
-// installation's keyring. A deployment delivers them; see appSecretDelivery.
-export const storedAppSecrets = z.record(contract.appSecretName, z.string().min(1));
+// What the control plane stores of each secret. `null` is a value that only
+// the runtime holds, as part of the applied revision. A string is a value the
+// runtime has not confirmed yet: sealed to the runtime's public key, which the
+// control plane cannot open, or, where no runtime key was known when the value
+// was saved, encrypted with the installation's keyring. A deployment delivers
+// the strings and drops them once the runtime holds them; see
+// appSecretDelivery and confirmAppSecrets.
+export const storedAppSecrets = z.record(contract.appSecretName, z.string().min(1).nullable());
 
 const encoder = new TextEncoder();
 
@@ -62,7 +65,8 @@ const sealValue = (
 /**
  * What a deployment sends the runtime so that it holds the app's current
  * secrets. A runtime that published a key receives a change that it alone can
- * open; values the control plane encrypted itself are sealed to that key on
+ * open: the names it already holds to keep, and the values it does not hold
+ * yet, with those the control plane encrypted itself sealed to that key on
  * the way. An earlier runtime receives the values, which the control plane can
  * only provide while it encrypted every one of them itself.
  */
@@ -74,6 +78,10 @@ export const appSecretDelivery = async (
 ) => {
   const secrets = Object.entries(storedAppSecrets.parse(app.secrets));
 
+  const pending = secrets.flatMap(([name, value]) =>
+    value === null ? [] : [[name, value] as const],
+  );
+
   // Revision 0 is an app without secrets, which the runtime never stores.
   if (app.secretRevision === 0)
     return {
@@ -81,6 +89,8 @@ export const appSecretDelivery = async (
       preparation: contract.appSecretPreparation.parse({ appId: app.id, revision: 0, values: {} }),
     } as const;
 
+  // Without pending values this change only confirms that the runtime still
+  // holds every name, which no other copy could replace.
   if (key)
     return {
       kind: "change",
@@ -88,10 +98,10 @@ export const appSecretDelivery = async (
         appId: app.id,
         base: Math.min(app.appliedSecretRevision ?? 0, app.secretRevision),
         revision: app.secretRevision,
-        keep: [],
+        keep: secrets.flatMap(([name, value]) => (value === null ? [name] : [])).sort(),
         set: Object.fromEntries(
           await Promise.all(
-            secrets.map(
+            pending.map(
               async ([name, value]) =>
                 [
                   name,
@@ -111,12 +121,15 @@ export const appSecretDelivery = async (
       }),
     } as const;
 
-  const sealed = secrets.filter(([, value]) => sealedForRecipient(value)).map(([name]) => name);
+  const unreadable = secrets
+    .filter(([, value]) => value === null || sealedForRecipient(value))
+    .map(([name]) => name)
+    .sort();
 
-  if (sealed.length > 0)
+  if (unreadable.length > 0)
     throw new InvalidOperation({
       code: "CONFLICT",
-      message: `Only a runtime that accepts sealed app secrets can open ${sealed.join(", ")}. Update the app runtime, or set these secrets again.`,
+      message: `Only a runtime that accepts sealed app secrets can keep or open ${unreadable.join(", ")}. Update the agent and the app runtime, or set these secrets again.`,
     });
 
   return {
@@ -126,7 +139,7 @@ export const appSecretDelivery = async (
       revision: app.secretRevision,
       values: Object.fromEntries(
         await Promise.all(
-          secrets.map(
+          pending.map(
             async ([name, value]) =>
               [name, await encryption.decrypt(secretContext(app, name), value)] as const,
           ),
@@ -134,6 +147,29 @@ export const appSecretDelivery = async (
       ),
     }),
   } as const;
+};
+
+/**
+ * Records that the runtime holds a delivered revision. After a change, the
+ * runtime's copy is the only one: the control plane drops every value of the
+ * revision and keeps the names. A secret saved since the delivery changed the
+ * revision, so its value stays until a later delivery.
+ */
+export const confirmAppSecrets = async (
+  transaction: Transaction,
+  appId: string,
+  revision: number,
+  delivered: "change" | "values",
+) => {
+  await transaction.update(apps).set({ appliedSecretRevision: revision }).where(eq(apps.id, appId));
+
+  if (delivered === "change")
+    await transaction
+      .update(apps)
+      .set({
+        secrets: sql`(select coalesce(jsonb_object_agg(name, 'null'::jsonb), '{}'::jsonb) from jsonb_object_keys(${apps.secrets}) as name)`,
+      })
+      .where(and(eq(apps.id, appId), eq(apps.secretRevision, revision)));
 };
 
 const status = async (transaction: DatabaseExecutor, app: typeof apps.$inferSelect) => {

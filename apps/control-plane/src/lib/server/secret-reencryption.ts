@@ -62,9 +62,12 @@ const appSecretValues: Location = async (database, key) => {
 
       return {
         key: row.id,
-        // Values sealed to the runtime's key use none of the installation's keys.
+        // Values that only the runtime holds, or that are sealed to its key, use none of the
+        // installation's keys.
         slots: Object.entries(secrets)
-          .filter(([, value]) => !sealedForRecipient(value))
+          .flatMap(([name, value]) =>
+            value === null || sealedForRecipient(value) ? [] : [[name, value] as const],
+          )
           .map(([name, ciphertext]) => ({
             slot: name,
             context: {
