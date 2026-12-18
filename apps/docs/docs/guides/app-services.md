@@ -306,8 +306,13 @@ widefleet secret put API_TOKEN --file /secure/path/api-token
 widefleet secret delete API_TOKEN
 ```
 
-Names and activation status are readable; saved values are not. Values contain
-1–5000 UTF-8 bytes. Variables and secrets together have a limit of 128 entries;
+Names and activation status are readable; saved values are not. Only the runtime
+that serves the app keeps the values. The CLI and the **Secrets** tab encrypt a
+value for that runtime before sending it, so the control plane stores names and
+activation status and cannot read a value. An app's code can read all of the
+app's secrets, so anyone who can deploy the app can read them too.
+
+Values contain 1–5000 UTF-8 bytes. Variables and secrets together have a limit of 128 entries;
 `WIDEFLEET_` names are reserved. App code reads secrets asynchronously through
 `env.WIDEFLEET_SECRETS.get(NAME)`. Missing secrets reject the read.
 
@@ -360,7 +365,26 @@ All routes use normal OAuth authentication and the selected organization.
 | Grant one binding                                | `PUT /api/v1/apps/{appId}/bindings/{binding}` with `{ "app": "TARGET_UUID", "entrypoint": "Reader" }` |
 | Revoke one binding                               | `DELETE /api/v1/apps/{appId}/bindings/{binding}`                                                      |
 | List secret names and activation status          | `GET /api/v1/apps/{appId}/secrets`                                                                    |
-| Set a secret                                     | `PUT /api/v1/apps/{appId}/secrets/{secret}` with `{ "value": "..." }`                                 |
+| Set a secret                                     | `PUT /api/v1/apps/{appId}/secrets/{secret}` with `{ "sealed": "..." }`                                |
 | Delete a secret                                  | `DELETE /api/v1/apps/{appId}/secrets/{secret}`                                                        |
+
+The control plane accepts a secret only sealed for the app's runtime, so it
+never receives the value. To set a secret through the API:
+
+1. Read `sealingKey` from `GET /api/v1/apps/{appId}/secrets`. It is an X25519
+   public key in JWK form.
+2. Encrypt the value as a compact JWE with `alg` `ECDH-ES` and `enc` `A256GCM`.
+   Set the protected header `kid` to the key's `kid` and `ctx` to the JSON array
+   of the app ID and the secret name, for example
+   `["5f0c3e9a-8a51-4d0b-9c1e-2f6f1b7d4a10","API_TOKEN"]`.
+3. Send the result as `sealed`.
+
+The request fails with `409` when the runtime's key changed since you read it;
+read the key and seal the value again.
+
+When `sealingKey` is `null`, the runtime is from a release before sealed secrets
+and has published no key. Only then, send `{ "value": "..." }`, which the
+control plane encrypts. Once the runtime has a key, a request with `value` fails
+with `400`.
 
 See the authenticated [OpenAPI document](/reference/api) for response schemas.
