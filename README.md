@@ -47,7 +47,7 @@ On the first visit, accept the local self-signed certificate exception for **htt
 ./dev down # Stop the demo and keep its data; run ./dev up to resume
 ```
 
-The demo uses synthetic identities and local-only credentials. Run `./dev help` for its other commands, such as rebuilding the example, reading logs and resetting demo data. For a company installation, follow [self-hosting](https://widefleet.com/docs/self-hosting/installation).
+The demo uses synthetic identities and local-only credentials. `./dev deploy` rebuilds the example, `./dev logs` shows its logs and `./dev reset --yes` removes all demo data. For a company installation, follow [self-hosting](https://widefleet.com/docs/self-hosting/installation).
 
 ## Deploy your first app
 

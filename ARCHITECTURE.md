@@ -22,4 +22,4 @@ A feature works the same in each model. Differences exist only where a runtime t
 
 ## Apps are standard Cloudflare Workers
 
-An app is a Worker with standard Wrangler configuration. Widefleet adds no framework or adapter of its own; any framework that runs on Workers runs on Widefleet.
+An app is a Worker with standard Wrangler configuration. Widefleet adds no framework or adapter of its own.
