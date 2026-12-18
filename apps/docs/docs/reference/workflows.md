@@ -31,6 +31,23 @@ In app code, use `create`, `createBatch`, `get` and `deleteBatch` on the binding
 Batch calls accept 1–100 entries. On each instance, use `status`, `sendEvent`,
 `pause`, `resume`, `restart`, `terminate` or `delete`.
 
+## Workflow graphs
+
+Run `widefleet workflows definitions` or call `GET /workflows` under the
+[management API](#management-api) to read the definitions shown in the
+[dashboard](/guides/workflows#read-the-workflow-graph). When available, `graph`
+contains the steps and branches.
+
+For a step named at runtime, `name` is `null`. The graph shows the fixed prefix
+from `namePrefix`, such as `item-…`, or **Dynamic name** if no prefix is available.
+When restarting from a step, use its full name from the instance history.
+
+**Partial graph** (`graphPartial: true`) means Widefleet could identify only
+some of the flow. You can still manage runs without a graph. For an older
+deployment, deploy the app again with the current CLI. Bundles over 4 MiB and
+uploads that omit graph data have no graph. Smaller bundles can also exceed
+the memory available to the template builder’s analyzer.
+
 ## Schedules
 
 Use [fixed schedules](/guides/workflows#run-a-workflow-on-a-schedule) for
@@ -67,7 +84,7 @@ Give parallel steps distinct names so Widefleet can match them on replay.
 
 | Endpoint under `/api/v1/apps/{appId}` | Purpose                                                         |
 | ------------------------------------- | --------------------------------------------------------------- |
-| `GET /workflows`                      | Current declarations                                            |
+| `GET /workflows`                      | Current declarations and available graphs                       |
 | `POST /workflows/query`               | Queue a `list`, `status` or `schedules` query (`platform:read`) |
 | `POST /workflows`                     | Queue a mutation (`platform:write`)                             |
 | `GET /workflows/operations/{jobId}`   | Read a queued operation's state and result                      |
@@ -123,7 +140,7 @@ widefleet workflows send-event process example-1 approval --payload approval.jso
 widefleet workflows status process example-1
 ```
 
-In the app's **Workflows** section, choose **Restart from a step**, enter the instance ID and step name, and select the occurrence and type. Check the instance status to follow the new run.
+In the app's **Workflows** section, open **…** and choose **Restart from a step**, enter the instance ID and step name, and select the occurrence and type. Check the instance status to follow the new run.
 
 For HTTP management, send the same selector to `POST /api/v1/apps/{appId}/workflows` with the authorization and `Idempotency-Key` header in [Management API](#management-api).
 
