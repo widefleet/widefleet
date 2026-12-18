@@ -121,15 +121,15 @@
   {#each steps as step (step)}
     {#if step.kind === "branch"}
       {@const compact = compactBranch(step.paths)}
-      {#if compact?.main.label === "loop" && compact.side.label === "exit"}
+      {#if step.paths[0]?.label === "loop" && (step.paths.length === 1 || compact?.side.label === "exit")}
         <div
           class="border-muted-foreground/45 relative mt-2.5 flex flex-col items-center rounded-xl border border-dashed px-2"
         >
           <span
             class="border-border bg-background text-muted-foreground -mt-3 flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
-            ><Repeat2 class="size-3" />loop</span
+            ><Repeat2 class="size-3" />{step.paths.length === 1 ? "do…while" : "loop"}</span
           >
-          {@render body(compact.main)}
+          {@render body(step.paths[0])}
         </div>
       {:else}
         <div class="relative flex flex-col items-center">
