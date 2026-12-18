@@ -872,8 +872,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "curl",
             "--silent",
             "--show-error",
-            "--unix-socket",
-            "/state/public.sock",
             "-H",
             `Host: ${first.hostname}`,
             "-H",
@@ -885,7 +883,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "--write-out",
             ":%{http_code}",
             ...headers,
-            `http://localhost${path}`,
+            `http://127.0.0.1:8082${path}`,
           ])
         ).stdout;
 
