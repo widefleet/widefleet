@@ -11,25 +11,28 @@ const execute = promisify(execFile);
 
 const tools = fileURLToPath(new URL("../../../../tools/", import.meta.url));
 
+const assets = [
+  "widefleet-0.3.0.tgz",
+  "azuredeploy.json",
+  "widefleet-linux-x64-gnu-0.3.0.tgz",
+  "widefleet-darwin-arm64-0.3.0.tgz",
+  "widefleet-darwin-x64-0.3.0.tgz",
+  "widefleet-win32-x64-msvc-0.3.0.tgz",
+  "widefleet-cli-0.3.0-linux-x64.tar.gz",
+  "widefleet-cli-0.3.0-darwin-arm64.tar.gz",
+  "widefleet-cli-0.3.0-darwin-x64.tar.gz",
+  "widefleet-cli-0.3.0-win32-x64.tar.gz",
+  "widefleet-images-0.3.0.env",
+  "release.json",
+];
+
+const attachments = assets.flatMap((asset) => [asset, `${asset}.sha256`]);
+
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "widefleet-release-publication-"));
   const local = join(directory, "local");
   await mkdir(local);
   await mkdir(join(directory, "remote"));
-
-  const assets = [
-    "widefleet-0.3.0.tgz",
-    "widefleet-linux-x64-gnu-0.3.0.tgz",
-    "widefleet-darwin-arm64-0.3.0.tgz",
-    "widefleet-darwin-x64-0.3.0.tgz",
-    "widefleet-win32-x64-msvc-0.3.0.tgz",
-    "widefleet-cli-0.3.0-linux-x64.tar.gz",
-    "widefleet-cli-0.3.0-darwin-arm64.tar.gz",
-    "widefleet-cli-0.3.0-darwin-x64.tar.gz",
-    "widefleet-cli-0.3.0-win32-x64.tar.gz",
-    "widefleet-images-0.3.0.env",
-    "release.json",
-  ];
 
   for (const name of assets) {
     const content = name === "release.json" ? JSON.stringify({ version: "0.3.0" }) : name;
@@ -85,7 +88,7 @@ case "$operation" in
   edit)
     [[ " $* " == *" --draft=false "* ]]
     [[ " $* " == *" --verify-tag "* ]]
-    jq -e '.isDraft == true and (.assets | length) == 22' "$FIXTURE/metadata.json" > /dev/null
+    jq -e '.isDraft == true and (.assets | length) == ${attachments.length}' "$FIXTURE/metadata.json" > /dev/null
     jq '.isDraft = false' "$FIXTURE/metadata.json" > "$FIXTURE/updated.json"
     mv "$FIXTURE/updated.json" "$FIXTURE/metadata.json"
     # Simulate a server-side success followed by a lost response.
@@ -131,7 +134,7 @@ it("creates a draft and publishes only after every platform's verified assets ar
     expect(JSON.parse(await readFile(join(directory, "metadata.json"), "utf8"))).toMatchObject({
       isDraft: false,
     });
-    expect(await readdir(join(directory, "remote"))).toHaveLength(22);
+    expect((await readdir(join(directory, "remote"))).sort()).toEqual([...attachments].sort());
     const commands = await readFile(join(directory, "gh.log"), "utf8");
     expect(commands.lastIndexOf("release download")).toBeLessThan(commands.indexOf("release edit"));
   } finally {
@@ -193,12 +196,9 @@ it("does not create a release when GitHub lookup fails", async () => {
   }
 });
 
-it.each([
-  { asset: "widefleet-images-0.3.0.env", uploaded: 18 },
-  { asset: "release.json", uploaded: 20 },
-])(
-  "resumes a failed upload of $asset without publishing an incomplete release",
-  async ({ asset, uploaded }) => {
+it.each(["azuredeploy.json", "widefleet-images-0.3.0.env", "release.json"])(
+  "resumes a failed upload of %s without publishing an incomplete release",
+  async (asset) => {
     const { directory, run } = await fixture();
 
     try {
@@ -207,7 +207,7 @@ it.each([
       expect(JSON.parse(await readFile(join(directory, "metadata.json"), "utf8"))).toMatchObject({
         isDraft: true,
       });
-      expect(await readdir(join(directory, "remote"))).toHaveLength(uploaded);
+      expect(await readdir(join(directory, "remote"))).toHaveLength(attachments.indexOf(asset));
       expect(await readFile(join(directory, "gh.log"), "utf8")).not.toContain("release edit");
       await run("publish-github-release.sh");
       expect(JSON.parse(await readFile(join(directory, "metadata.json"), "utf8"))).toMatchObject({
@@ -232,13 +232,14 @@ it("recovers after a lost publication response without modifying a published rel
     const commands = await readFile(join(directory, "gh.log"), "utf8");
     expect(commands).not.toContain("release upload");
     expect(commands).not.toContain("release edit");
-    expect(commands.match(/release download/g)).toHaveLength(22);
+    expect(commands.match(/release download/g)).toHaveLength(attachments.length);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });
 
 it.each([
+  "azuredeploy.json",
   "widefleet-images-0.3.0.env",
   "widefleet-darwin-arm64-0.3.0.tgz",
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
