@@ -956,14 +956,18 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     }
   });
 
-  const bundleJob = async (source: string, path = bundlePath) => {
+  const bundleJob = async (
+    source: string,
+    path = bundlePath,
+    workflows = [{ binding: "JOBS", name: "jobs", class_name: "Job" }],
+  ) => {
     const response = await post(path, {
       files: {
         ...project,
         "wrangler.jsonc": JSON.stringify({
           main: "src/app.ts",
           compatibility_date: "2026-10-01",
-          workflows: [{ binding: "JOBS", name: "jobs", class_name: "Job" }],
+          workflows,
         }),
         "src/app.ts": source,
       },
@@ -982,8 +986,17 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     expect(await bundleJob(source)).toBeDefined();
   });
 
-  it("extracts the declared workflow graph in WebAssembly without running app code", async () => {
-    const graphs = await bundleJob(`import { WorkflowEntrypoint } from "cloudflare:workers";
+  it("still bundles the worker when workflow analysis exhausts the WASM stack", async () => {
+    const source = `export class Job {
+      run(event, step) { return step.do("sum", () => ${"x+".repeat(20_000)}x) }
+    }`;
+
+    expect(await bundleJob(source)).toBeUndefined();
+  });
+
+  it("extracts multiple declared workflow graphs in WebAssembly without running app code", async () => {
+    const graphs = await bundleJob(
+      `import { WorkflowEntrypoint } from "cloudflare:workers";
       throw new Error("never execute the app");
       const adapt = step => ({run: (name, fn) => step.do(name, fn)});
       async function build({actions}) {
@@ -993,7 +1006,16 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       const make=()=>class extends WorkflowEntrypoint {
         async run(event, step) { return build({actions: adapt(step)}); }
       };
-      export const Job=make();`);
+      export const Job=make();
+      export class Reminder extends WorkflowEntrypoint {
+        run(event, step) { return step.sleep("wait", 100); }
+      }`,
+      bundlePath,
+      [
+        { binding: "JOBS", name: "jobs", class_name: "Job" },
+        { binding: "REMINDERS", name: "reminders", class_name: "Reminder" },
+      ],
+    );
 
     expect(graphs).toEqual({
       format: 1,
@@ -1011,6 +1033,7 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
             },
           ],
         },
+        { class_name: "Reminder", partial: false, nodes: [{ kind: "sleep", name: "wait" }] },
       ],
     });
   });
