@@ -5,24 +5,32 @@ import {
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
+  type S3ClientConfig,
   S3ServiceException,
 } from "@aws-sdk/client-s3";
 import type { StorageConfiguration } from "./config.ts";
 
 export const createS3Client = (
   configuration: Extract<StorageConfiguration, { ARTIFACT_STORAGE_PROVIDER: "s3" }>,
-) =>
-  new S3Client({
+) => {
+  const options: S3ClientConfig = {
     endpoint: configuration.S3_ENDPOINT,
     region: configuration.S3_REGION,
     forcePathStyle: true,
     maxAttempts: 3,
     requestHandler: { connectionTimeout: 5000, requestTimeout: 30_000 },
-    credentials: {
+  };
+
+  // With EKS Pod Identity the SDK obtains and refreshes credentials from the pod environment.
+  if (configuration.S3_ACCESS_KEY_ID && configuration.S3_SECRET_ACCESS_KEY) {
+    options.credentials = {
       accessKeyId: configuration.S3_ACCESS_KEY_ID,
       secretAccessKey: configuration.S3_SECRET_ACCESS_KEY,
-    },
-  });
+    };
+  }
+
+  return new S3Client(options);
+};
 
 export const createS3Storage = (
   configuration: Extract<StorageConfiguration, { ARTIFACT_STORAGE_PROVIDER: "s3" }>,

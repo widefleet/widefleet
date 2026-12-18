@@ -22,8 +22,15 @@ spec:
     matchLabels: {app: {{ .Release.Name }}-control}
   template:
     metadata:
-      labels: {app: {{ .Release.Name }}-control}
+      labels:
+        app: {{ .Release.Name }}-control
+        {{- if eq .Values.storage.provider "azure" }}
+        azure.workload.identity/use: "true"
+        {{- end }}
     spec:
+      {{- with .Values.storage.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
       securityContext:

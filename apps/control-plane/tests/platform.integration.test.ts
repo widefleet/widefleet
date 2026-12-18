@@ -16,8 +16,9 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
-  S3Client,
+  type S3Client,
 } from "@aws-sdk/client-s3";
+import { createS3Client } from "../src/lib/server/storage/s3.ts";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
@@ -74,15 +75,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     environment = await createTestEnvironment();
     environment.configuration.S3_BUCKET = `test-${crypto.randomUUID()}`;
     const configuration = environment.configuration;
-    s3 = new S3Client({
-      endpoint: configuration.S3_ENDPOINT,
-      region: configuration.S3_REGION,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: configuration.S3_ACCESS_KEY_ID,
-        secretAccessKey: configuration.S3_SECRET_ACCESS_KEY,
-      },
-    });
+    s3 = createS3Client(configuration);
     await s3.send(new CreateBucketCommand({ Bucket: configuration.S3_BUCKET }));
     storage = createStorage(configuration);
     api = createApi({
