@@ -2492,6 +2492,9 @@ test("shows deployed Workflow branches before the first run and keeps instance q
     workflow: "example",
   });
   await expect(page.getByText("No runs found.")).toBeVisible();
+  await select("example");
+  await expect(page.getByText("No runs found.")).toBeVisible();
+  expect(await workflowRequests(record.id)).toHaveLength(1);
   await select("legacy");
   await expect(graph.getByText("No graph is available for this deployment.")).toBeVisible();
   expect(await finish({ instances: [], cursor: null })).toEqual({
@@ -2547,6 +2550,7 @@ test("shows deployed Workflow branches before the first run and keeps instance q
   expect(Math.abs(saved.y - failed.y)).toBeLessThan(2);
 
   expect(await viewport.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+  expect(await workflowRequests(record.id)).toHaveLength(3);
   await page.setViewportSize({ width: 1440, height: 930 });
   expect(await finish({ instances: [], cursor: null })).toEqual({
     action: "list",
@@ -2603,11 +2607,16 @@ test("shows deployed Workflow branches before the first run and keeps instance q
     id: "run-1",
   });
   await expect(page.getByRole("heading", { name: "run-1" })).toBeVisible();
+  await select("example");
   await expect(page.locator("#workflows pre:visible")).toHaveText("42");
   await expect(page.locator("#workflows details pre")).toBeHidden();
   await page.getByText("Raw JSON", { exact: true }).click();
   await expect(page.locator("#workflows details pre")).toContainText('"output": 42');
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
   await select("review");
+  await expect(graph.getByText("approval", { exact: true })).toBeVisible();
+  expect(await workflowRequests(record.id)).toHaveLength(6);
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
   await expect(page.getByRole("heading", { name: "run-1" })).toHaveCount(0);
   await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
   await environment.database.db
@@ -2675,11 +2684,20 @@ test("keeps the Workflow filter and cursor across pages and run details", async 
   await expect(filter).toHaveText("Failed");
   await expect(rows).toHaveCount(0);
   await filter.click();
-  await page.getByRole("menuitem", { name: "All statuses" }).click();
+  await page.getByRole("menuitem", { name: "Complete" }).click();
   await rows.first().click();
   await finish({ status: "complete" });
+  await page.getByRole("button", { name: "Refresh status" }).press("Enter");
+  await finish({ status: "complete" });
+  await expect(page.getByRole("button", { name: "Back to runs" })).toBeEnabled();
+  await page.getByRole("link", { name: "Connections", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Workflows", exact: true }).click();
   await page.getByRole("button", { name: "Back to runs" }).click();
   expect(await finish(second)).toEqual({ action: "list", workflow: "example", cursor: "second" });
+  await expect(filter).toHaveText("Complete");
+  await filter.click();
+  await page.getByRole("menuitem", { name: "All statuses" }).click();
   await page.getByRole("button", { name: "First page" }).click();
   expect(await finish(first)).toEqual({ action: "list", workflow: "example" });
   await expect(rows).toHaveCount(3);
@@ -2752,7 +2770,7 @@ test("updates a deployed Workflow graph and refreshes the run list only on reque
   await page.getByRole("button", { name: "Runs", exact: true }).click();
   await page.clock.fastForward(60000);
   expect(await workflowRequests(record.id)).toHaveLength(1);
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh runs", exact: true }).click();
   expect(await finish({ instances: [{ ...run, status: "complete" }], cursor: null })).toEqual({
     action: "list",
     workflow: "example",
@@ -2807,7 +2825,7 @@ test("checks a Workflow run only when opened or manually refreshed", async ({ pa
   await expect(page.getByText("Running", { exact: true })).toBeVisible();
   await page.clock.fastForward(60000);
   expect(await workflowRequests(record.id)).toHaveLength(3);
-  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  const refresh = page.getByRole("button", { name: "Refresh status", exact: true });
   await refresh.press("Enter");
   expect(await finish({ status: "waiting" })).toEqual(status);
   await expect(page.getByRole("button", { name: "Back to runs" })).toBeEnabled();

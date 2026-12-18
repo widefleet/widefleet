@@ -150,7 +150,8 @@
     },
     workflowOperations,
     rememberWorkflowOperation(appId, operation, query) {
-      const previous = workflowOperations[appId]?.view;
+      const last = workflowOperations[appId]?.view;
+      const previous = last?.query.workflow === query.workflow ? last : null;
 
       workflowOperations[appId] = {
         ...operation,
@@ -159,10 +160,8 @@
           query.action === "manage"
             ? null
             : operation.state === "succeeded"
-              ? workflowView(query, operation.result)
-              : previous?.query.workflow === query.workflow
-                ? previous
-                : null,
+              ? workflowView(query, operation.result, previous)
+              : previous,
       };
     },
     submitRollback,
@@ -226,7 +225,7 @@
       variant="outline"
       size="icon"
       aria-label="Refresh app"
-      title="Refresh"
+      title="Refresh app"
       disabled={refreshing}
       onclick={refresh}
       ><RefreshCw class={refreshing ? "animate-spin motion-reduce:animate-none" : ""} /></Button

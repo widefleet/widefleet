@@ -24,9 +24,15 @@ export type WorkflowQuery =
   | { action: "list"; workflow: string; cursor?: string | undefined }
   | { action: "status"; workflow: string; id: string };
 
-export const workflowView = (query: WorkflowQuery, result: z.infer<ReturnType<typeof z.json>>) => {
+export const workflowView = (
+  query: WorkflowQuery,
+  result: z.infer<ReturnType<typeof z.json>>,
+  previous: { filter: string; cursor: string | undefined } | null,
+) => {
   const page = query.action === "list" ? workflowInstances.safeParse(result).data : undefined;
   const instance = query.action === "status" ? workflowStatus.safeParse(result).data : undefined;
 
-  return { query, result, page, instance };
+  const cursor = query.action === "list" ? query.cursor : previous?.cursor;
+
+  return { query, result, page, instance, cursor, filter: previous?.filter ?? "" };
 };

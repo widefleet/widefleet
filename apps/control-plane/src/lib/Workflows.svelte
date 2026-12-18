@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getWorkspaceContext } from "#lib/workspace-context";
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { workflowInstanceId, workflowRequest } from "@platform/contracts";
   import { z } from "zod";
   import { getWorkflows, getWorkflowOperation, manageWorkflow } from "#lib/workflows.remote";
@@ -137,8 +138,12 @@
 
   let fingerprint = "";
 
-  onMount(() => {
-    if (!operation && name) void run({ action: "list", workflow: name });
+  const desktop = new MediaQuery("min-width: 64rem");
+
+  // A list request starts a management job. Wait until the runs panel is visible.
+  $effect(() => {
+    if (!name || operation || (mobileGraph && !desktop.current) || action) return;
+    untrack(() => void run({ action: "list", workflow: name }));
   });
 
   // Only check the existing request until the agent has answered it.
@@ -184,11 +189,6 @@
       clearTimeout(timer);
     };
   });
-
-  const select = (next: string) => {
-    workflow = next;
-    void run({ action: "list", workflow: next });
-  };
 
   const openAction = (next: Action, other = false) => {
     manual = other || !name;
@@ -338,7 +338,7 @@
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="start" class="max-h-80 w-64">
           {#each definitions as item (item.name)}
-            <DropdownMenu.Item onSelect={() => select(item.workflow_name)}>
+            <DropdownMenu.Item onSelect={() => (workflow = item.workflow_name)}>
               <span class="min-w-0 flex-1 wrap-anywhere">
                 <span class="block font-medium">{item.workflow_name}</span>
                 <span class="text-muted-foreground text-xs">{item.name} · {item.class_name}</span>
@@ -566,6 +566,7 @@
             </p>{/if}
           <WorkflowResult
             {view}
+            bind:filter={view.filter}
             {busy}
             operationId={operation?.state === "succeeded" ? operation.id : null}
             onquery={run}
