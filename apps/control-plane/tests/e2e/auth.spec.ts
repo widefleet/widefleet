@@ -2461,6 +2461,43 @@ const workflowResponse =
     return job?.workflow;
   };
 
+const failWorkflowRequest = async (page: Page, appId: string, message: string) => {
+  await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
+  await environment.database.db
+    .update(jobs)
+    .set({
+      state: "failed",
+      result: {
+        leaseToken: crypto.randomUUID(),
+        outcome: "failed",
+        message,
+      },
+    })
+    .where(and(eq(jobs.appId, appId), eq(jobs.kind, "workflows"), eq(jobs.state, "queued")));
+  await expect(page.getByText(message)).toBeVisible();
+};
+
+test("can return to Workflow runs after a failed status request for a new run", async ({
+  page,
+}) => {
+  const record = await openWorkflowApp(page, "workflow-status-failure");
+  const finish = workflowResponse(page, record.id);
+  await finish({ instances: [], cursor: null });
+  await expect(page.getByText("No runs found.")).toBeVisible();
+  await page.getByRole("button", { name: "Run workflow", exact: true }).click();
+  await page.getByLabel("Instance ID", { exact: true }).fill("morning");
+  await page.getByRole("button", { name: "Run workflow", exact: true }).click();
+  await finish({ id: "morning" });
+  await page.getByRole("button", { name: "View run" }).click();
+  await failWorkflowRequest(page, record.id, "Could not load status.");
+  await expect(page.getByRole("button", { name: "Retry status" })).toBeEnabled();
+  await page.getByRole("button", { name: "Back to runs" }).press("Enter");
+  expect(await finish({ instances: [], cursor: null })).toEqual({
+    action: "list",
+    workflow: "example",
+  });
+});
+
 test("shows deployed Workflow branches before the first run and keeps instance queries scoped", async ({
   page,
 }) => {
@@ -2618,21 +2655,15 @@ test("shows deployed Workflow branches before the first run and keeps instance q
   await select("review");
   await expect(graph.getByText("approval", { exact: true })).toBeVisible();
   expect(await workflowRequests(record.id)).toHaveLength(6);
+  await page.getByRole("link", { name: "Connections", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Workflows", exact: true }).click();
+  await expect(graph.getByText("approval", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select workflow, review" })).toBeVisible();
+  expect(await workflowRequests(record.id)).toHaveLength(6);
   await page.getByRole("button", { name: "Runs", exact: true }).click();
   await expect(page.getByRole("heading", { name: "run-1" })).toHaveCount(0);
-  await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
-  await environment.database.db
-    .update(jobs)
-    .set({
-      state: "failed",
-      result: {
-        leaseToken: crypto.randomUUID(),
-        outcome: "failed",
-        message: "Could not load runs.",
-      },
-    })
-    .where(and(eq(jobs.appId, record.id), eq(jobs.kind, "workflows"), eq(jobs.state, "queued")));
-  await expect(page.getByText("Could not load runs.")).toBeVisible();
+  await failWorkflowRequest(page, record.id, "Could not load runs.");
   await page.getByRole("button", { name: "Load runs" }).click();
   expect(await finish({ instances: [], cursor: null })).toEqual({
     action: "list",
@@ -2695,6 +2726,21 @@ test("keeps the Workflow filter and cursor across pages and run details", async 
   await page.getByRole("link", { name: "Connections", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
+  await page.getByRole("button", { name: "Back to runs" }).click();
+  expect(await finish(second)).toEqual({ action: "list", workflow: "example", cursor: "second" });
+  await expect(filter).toHaveText("Complete");
+  await rows.first().click();
+  await finish({ status: "complete" });
+  await expect(page.getByRole("heading", { name: /prefix-04/ })).toBeVisible();
+  await page.getByRole("button", { name: "Workflow actions" }).click();
+  await page.getByRole("menuitem", { name: "Restart from the beginning", exact: true }).click();
+  await page.getByRole("button", { name: "Restart from the beginning", exact: true }).click();
+  expect(await finish(null)).toMatchObject({
+    action: "restart",
+    workflow: "example",
+    id: second.instances[0]?.id,
+  });
+  await expect(page.getByRole("button", { name: "View run" })).toBeVisible();
   await page.getByRole("button", { name: "Back to runs" }).click();
   expect(await finish(second)).toEqual({ action: "list", workflow: "example", cursor: "second" });
   await expect(filter).toHaveText("Complete");
@@ -2921,7 +2967,9 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
     })
     .where(eq(jobs.id, job.id));
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
-  await expect(page.getByText("Request completed.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Request completed for run-1." }),
+  ).toBeVisible();
   await page.getByText("Request details").click();
   await expect(page.getByText(job.id, { exact: true })).toBeVisible();
   await expect(page.locator("#workflows pre")).toContainText('"restarted": "run-1"');

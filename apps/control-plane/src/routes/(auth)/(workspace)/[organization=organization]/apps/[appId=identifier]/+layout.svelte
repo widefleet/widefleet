@@ -47,6 +47,8 @@
 
   const rollbackRequests = $state<Record<string, { requestId: string; pending: boolean }>>({});
 
+  const workflowPanels = $state<Record<string, { workflow: string; graph: boolean }>>({});
+
   const workflowOperations = $state<Record<string, WorkflowActivity>>({});
 
   const submitRollback = async ({ submit }: { submit: () => Promise<boolean> }) => {
@@ -148,20 +150,26 @@
     get rollbackPending() {
       return rollbackRequests[route.appId]?.pending ?? false;
     },
+    workflowPanels,
     workflowOperations,
     rememberWorkflowOperation(appId, operation, query) {
-      const last = workflowOperations[appId]?.view;
+      const last = workflowOperations[appId];
       const previous = last?.query.workflow === query.workflow ? last : null;
 
       workflowOperations[appId] = {
         ...operation,
         query,
+        filter: previous?.filter ?? "",
+        cursor:
+          query.action === "list" && operation.state === "succeeded"
+            ? query.cursor
+            : previous?.cursor,
         view:
           query.action === "manage"
             ? null
             : operation.state === "succeeded"
-              ? workflowView(query, operation.result, previous)
-              : previous,
+              ? workflowView(query, operation.result)
+              : (previous?.view ?? null),
       };
     },
     submitRollback,

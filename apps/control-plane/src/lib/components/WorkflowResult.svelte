@@ -15,12 +15,14 @@
     filter = $bindable(),
     busy,
     operationId,
+    onback,
     onquery,
   }: {
     view: ReturnType<typeof workflowView>;
     filter: string;
     busy: boolean;
     operationId: string | null;
+    onback: () => Promise<void>;
     onquery: (query: WorkflowQuery) => Promise<void>;
   } = $props();
 
@@ -84,12 +86,7 @@
 <section aria-label="Workflow results" class="text-sm">
   <div class="flex h-11 items-center gap-2">
     {#if query.action === "status"}
-      <Button
-        size="sm"
-        variant="ghost"
-        class="-ml-2"
-        disabled={busy}
-        onclick={() => onquery({ action: "list", workflow: query.workflow, cursor: view.cursor })}
+      <Button size="sm" variant="ghost" class="-ml-2" disabled={busy} onclick={onback}
         ><ArrowLeft />Back to runs</Button
       >
     {:else}

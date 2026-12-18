@@ -39,9 +39,11 @@
 
   const last = $derived(app.workflowOperations[appId]);
 
-  let workflow = $state(untrack(() => last?.query.workflow ?? ""));
+  const panel = $derived(app.workflowPanels[appId]);
 
-  const name = $derived(workflow || definitions[0]?.workflow_name || "");
+  const name = $derived(
+    panel?.workflow ?? last?.query.workflow ?? definitions[0]?.workflow_name ?? "",
+  );
 
   const selected = $derived(definitions.find((item) => item.workflow_name === name));
 
@@ -49,21 +51,13 @@
 
   const view = $derived(operation?.view);
 
-  const createdRun = $derived(
-    operation?.state === "succeeded" &&
-      operation.query.action === "manage" &&
-      operation.query.createdId
-      ? {
-          action: "status" as const,
-          workflow: operation.query.workflow,
-          id: operation.query.createdId,
-        }
-      : null,
+  const affectedRun = $derived(
+    operation?.query.action === "manage" ? operation.query.runId : undefined,
   );
 
   let graphOpen = $state(true);
 
-  let mobileGraph = $state(false);
+  const mobileGraph = $derived(!!selected && !!panel?.graph);
 
   const actions = {
     create: "Run workflow",
@@ -206,7 +200,7 @@
     stepCount = 1;
     cursor = "";
     message = "";
-    mobileGraph = false;
+    app.workflowPanels[appId] = { workflow: name, graph: false };
     submitted = draft;
   };
 
@@ -270,7 +264,8 @@
         organizationId: workspace.organizationId,
       });
 
-      workflow = request.workflow;
+      if (request.workflow !== name)
+        app.workflowPanels[currentAppId] = { workflow: request.workflow, graph: false };
       app.rememberWorkflowOperation(
         currentAppId,
         accepted,
@@ -281,7 +276,12 @@
             : {
                 action: "manage",
                 workflow: request.workflow,
-                ...(request.action === "create" && { createdId: request.id }),
+                ...("id" in request &&
+                  request.action !== "delete" &&
+                  request.action !== "cancelSchedule" && {
+                    runId: request.id,
+                    created: request.action === "create",
+                  }),
               },
       );
 
@@ -309,6 +309,8 @@
       submitting = false;
     }
   };
+
+  const backToRuns = () => run({ action: "list", workflow: name, cursor: operation?.cursor });
 </script>
 
 <section
@@ -338,7 +340,10 @@
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="start" class="max-h-80 w-64">
           {#each definitions as item (item.name)}
-            <DropdownMenu.Item onSelect={() => (workflow = item.workflow_name)}>
+            <DropdownMenu.Item
+              onSelect={() =>
+                (app.workflowPanels[appId] = { workflow: item.workflow_name, graph: mobileGraph })}
+            >
               <span class="min-w-0 flex-1 wrap-anywhere">
                 <span class="block font-medium">{item.workflow_name}</span>
                 <span class="text-muted-foreground text-xs">{item.name} · {item.class_name}</span>
@@ -397,7 +402,8 @@
             variant="ghost"
             class="lg:hidden"
             disabled={!!action}
-            onclick={() => (mobileGraph = !mobileGraph)}>{mobileGraph ? "Runs" : "Graph"}</Button
+            onclick={() => (app.workflowPanels[appId] = { workflow: name, graph: !mobileGraph })}
+            >{mobileGraph ? "Runs" : "Graph"}</Button
           >
         {/if}
       </div>
@@ -560,57 +566,70 @@
                 : "The agent is processing this request."}
           </p>
         {/if}
-        {#if view}
+        {#if view && operation}
           {#if stale}<p class="text-muted-foreground pb-2 text-xs">
               Showing the last successful request.
             </p>{/if}
           <WorkflowResult
             {view}
-            bind:filter={view.filter}
+            bind:filter={operation.filter}
+            onback={backToRuns}
             {busy}
-            operationId={operation?.state === "succeeded" ? operation.id : null}
+            operationId={operation.state === "succeeded" ? operation.id : null}
             onquery={run}
           />
-        {:else if createdRun}
-          <p class="py-3 text-sm wrap-anywhere">Started <code>{createdRun.id}</code></p>
+        {:else if operation?.state === "succeeded"}
+          <div class="space-y-3 py-4">
+            {#if operation.query.action === "manage" && operation.query.created}
+              <p class="text-sm wrap-anywhere">Started <code>{operation.query.runId}</code></p>
+            {:else}
+              <Feedback kind="success">
+                {#if affectedRun}
+                  <span class="wrap-anywhere"
+                    >Request completed for <code>{affectedRun}</code>.</span
+                  >
+                {:else}
+                  Request completed.
+                {/if}
+              </Feedback>
+              {#if operation.result !== null}
+                <pre class="bg-muted max-h-96 overflow-auto rounded-lg p-4 text-xs">{JSON.stringify(
+                    operation.result,
+                    null,
+                    2,
+                  )}</pre>
+              {/if}
+            {/if}
+            <div class="flex gap-2">
+              {#if affectedRun}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onclick={() =>
+                    affectedRun && run({ action: "status", workflow: name, id: affectedRun })}
+                  >View run</Button
+                >
+              {/if}
+              <Button
+                size="sm"
+                variant={affectedRun ? "ghost" : "outline"}
+                disabled={busy}
+                onclick={backToRuns}>Back to runs</Button
+              >
+            </div>
+          </div>
+        {:else if !busy && operation?.query.action === "status"}
+          <p class="py-3 text-sm wrap-anywhere">{operation.query.id}</p>
           <div class="flex gap-2">
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
-              onclick={() => createdRun && run(createdRun)}>View run</Button
+              onclick={() => operation?.query.action === "status" && run(operation.query)}
+              >Retry status</Button
             >
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onclick={() => run({ action: "list", workflow: name })}>Back to runs</Button
-            >
+            <Button size="sm" variant="ghost" onclick={backToRuns}>Back to runs</Button>
           </div>
-        {:else if operation?.state === "succeeded"}
-          <div class="space-y-3 py-4">
-            <Feedback kind="success">Request completed.</Feedback>
-            {#if operation.result !== null}
-              <pre class="bg-muted max-h-96 overflow-auto rounded-lg p-4 text-xs">{JSON.stringify(
-                  operation.result,
-                  null,
-                  2,
-                )}</pre>
-            {/if}
-            <Button
-              size="sm"
-              variant="outline"
-              onclick={() => run({ action: "list", workflow: name })}>Back to runs</Button
-            >
-          </div>
-        {:else if !busy && operation?.query.action === "status"}
-          <p class="py-3 text-sm wrap-anywhere">{operation.query.id}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            onclick={() => operation?.query.action === "status" && run(operation.query)}
-            >Retry status</Button
-          >
         {:else if !busy}
           <div class="space-y-3 py-4">
             {#if !name}<p class="text-muted-foreground text-sm">
@@ -619,7 +638,7 @@
             <Button
               size="sm"
               variant="outline"
-              onclick={() => (name ? run({ action: "list", workflow: name }) : openAction("list"))}
+              onclick={() => (name ? backToRuns() : openAction("list"))}
               >{name ? "Load runs" : "Find workflow"}</Button
             >
           </div>
