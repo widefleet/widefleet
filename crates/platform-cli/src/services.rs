@@ -1,4 +1,4 @@
-use crate::{app_bindings, apps, auth, deploy};
+use crate::{app_bindings, apps, auth, deploy, sealing};
 use clap::{Args, Subcommand};
 use platform_core::{
     Error, FailureReason, Result,
@@ -266,6 +266,10 @@ struct SecretStatus {
     revision: u64,
     applied_revision: Option<u64>,
     deployment: Option<Deployment>,
+    /// The key of the app's runtime. Servers from before sealed secrets and
+    /// installations whose runtime published none report no key.
+    #[serde(default, skip_serializing)]
+    sealing_key: Option<sealing::RecipientKey>,
 }
 
 pub async fn secrets(api: &Api, credentials: &auth::Credentials, options: Secrets) -> Result<()> {
@@ -277,8 +281,19 @@ pub async fn secrets(api: &Api, credentials: &auth::Credentials, options: Secret
         SecretCommand::List => api.authenticated(Method::GET, &path, &token),
         SecretCommand::Put { name, file } => {
             let name = app_bindings::segment(&name)?;
+            let value = app_bindings::secret_value(file)?;
+            // Where the runtime published a key, the value leaves this machine sealed to it
+            // and the control plane never reads it.
+            let current: SecretStatus =
+                json(api.authenticated(Method::GET, &path, &token).send().await?).await?;
+            let body = match &current.sealing_key {
+                Some(key) => serde_json::json!({
+                    "sealed": sealing::seal(key, &sealing::context(app, name)?, value.as_bytes())?
+                }),
+                None => serde_json::json!({ "value": value }),
+            };
             api.authenticated(Method::PUT, &format!("{path}/{name}"), &token)
-                .json(&serde_json::json!({ "value": app_bindings::secret_value(file)? }))
+                .json(&body)
         }
         SecretCommand::Delete { name } => api.authenticated(
             Method::DELETE,

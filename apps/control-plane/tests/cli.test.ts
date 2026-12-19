@@ -1,5 +1,6 @@
 import { esbuildBinary } from "../../../tools/cli-tools.ts";
 import * as contract from "@platform/contracts";
+import { createSealing, parseKeyring, type RecipientKey } from "@platform/contracts/keyring";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -77,6 +78,11 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
     let requiredOrganization: string | undefined;
     const catalogUpdates: z.infer<typeof contract.catalogListing>[] = [];
     const templateInstalls: z.infer<ReturnType<typeof z.json>>[] = [];
+
+    // The key the template names once the runtime published one.
+    let templateSealingKey: RecipientKey | null = null;
+
+    const reservedAppId = "00000000-0000-4000-8000-0000000000ab";
     const createdPreviews: z.infer<typeof contract.createAppInput>[] = [];
     let storedPreview: z.infer<typeof contract.app> | null = null;
     let parent = app;
@@ -234,7 +240,11 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         response.end(
           JSON.stringify(
             request.url.includes("/gmail")
-              ? { id: "gmail", markdown: "Deploy this synthetic template" }
+              ? {
+                  id: "gmail",
+                  markdown: "Deploy this synthetic template",
+                  ...(templateSealingKey && { sealingKey: templateSealingKey }),
+                }
               : {
                   templates: [
                     { id: "gmail", name: "Gmail", description: "Read mail", installedAppId: null },
@@ -617,7 +627,15 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         return;
       }
 
-      if (
+      if (request.method === "PUT" && request.url === "/api/v1/apps/by-name/gmail") {
+        response.end(
+          JSON.stringify({
+            ...contract.app.omit({ url: true }).strip().parse(parent),
+            id: reservedAppId,
+            slug: "gmail",
+          }),
+        );
+      } else if (
         (request.method === "PUT" && request.url === "/api/v1/apps/by-name/fixture") ||
         (request.method === "GET" && request.url === `/api/v1/apps/${app.id}`)
       ) {
@@ -1264,6 +1282,47 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         },
       });
 
+      // Where the runtime published a key, the values leave the machine sealed to it, for
+      // the app that the install then continues.
+      const runtime = createSealing(
+        parseKeyring(
+          JSON.stringify({
+            keys: [{ kty: "oct", kid: "runtime", k: Buffer.alloc(32, 7).toString("base64url") }],
+          }),
+          "test",
+        ),
+        "runtime",
+      );
+
+      templateSealingKey = await runtime.recipientKey("app-secret-delivery");
+
+      try {
+        await execute(
+          binary,
+          [...prefix, "install", "gmail", "--secret-file", `GOOGLE_CLIENT_SECRET=${clientSecret}`],
+          options,
+        );
+      } finally {
+        templateSealingKey = null;
+      }
+
+      const sealedInstall = JSON.stringify(templateInstalls[2]);
+
+      const { sealedSecrets } = z
+        .strictObject({ sealedSecrets: z.record(z.string(), z.string()) })
+        .parse(templateInstalls[2]);
+
+      expect(sealedInstall).not.toContain("synthetic-client-secret");
+      expect(
+        new TextDecoder().decode(
+          await runtime.receive(
+            "app-secret-delivery",
+            contract.appSecretContext(reservedAppId, "GOOGLE_CLIENT_SECRET"),
+            sealedSecrets["GOOGLE_CLIENT_SECRET"] ?? "",
+          ),
+        ),
+      ).toBe("synthetic-client-secret");
+
       for (const [argument, message] of [
         ["GOOGLE_CLIENT_ID", "Use NAME=PATH"],
         [`GOOGLE_CLIENT_ID=${join(state, "missing-secret")}`, "I/O failed"],
@@ -1272,10 +1331,15 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
           execute(binary, [...prefix, "install", "gmail", "--secret-file", argument], options),
         ).rejects.toThrow(message);
 
+      // An install with secrets first reads whether the template names a key to seal to.
       expect(requests).toEqual([
         "GET /api/v1/catalog/templates?search=mail+%26+files",
         "GET /api/v1/catalog/templates/gmail",
         "POST /api/v1/catalog/templates/gmail/install",
+        "GET /api/v1/catalog/templates/gmail",
+        "POST /api/v1/catalog/templates/gmail/install",
+        "GET /api/v1/catalog/templates/gmail",
+        "PUT /api/v1/apps/by-name/gmail",
         "POST /api/v1/catalog/templates/gmail/install",
       ]);
 
@@ -1288,7 +1352,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
           stderr: "Use a template ID from catalog templates list\n",
         });
 
-      expect(requests).toHaveLength(4);
+      expect(requests).toHaveLength(8);
     });
 
     it("preserves catalog listing and the connector mark in app list JSON", async () => {

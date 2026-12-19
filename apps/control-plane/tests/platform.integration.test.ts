@@ -20,7 +20,12 @@ import {
 } from "@aws-sdk/client-s3";
 import { createS3Client } from "../src/lib/server/storage/s3.ts";
 import * as contract from "@platform/contracts";
-import { createSealing, parseKeyring, sealedForRecipient } from "@platform/contracts/keyring";
+import {
+  createSealing,
+  parseKeyring,
+  sealFor,
+  sealedForRecipient,
+} from "@platform/contracts/keyring";
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
@@ -2788,7 +2793,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     ).toEqual([]);
   });
 
-  it("seals secrets to the key the agent reports for its runtime and delivers them as a change", async () => {
+  it("accepts only sealed secrets once the agent reports its runtime's key and delivers them as a change", async () => {
     await environment.database.db.update(jobs).set({ state: "succeeded" });
     const app = await createApp("job-sealed-secrets");
     const secrets = `/apps/${app.id}/secrets`;
@@ -2855,8 +2860,29 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       values: { SYNTHETIC_EARLIER: "earlier" },
     });
 
-    // From now on the control plane stores values it cannot open.
-    expect((await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "sealed" })).status).toBe(200);
+    // From now on clients seal, and a value sent unsealed is refused, so the control plane
+    // stores only values it cannot open.
+    const unsealed = await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "unsealed" });
+
+    expect(unsealed.status).toBe(400);
+    expect(await unsealed.text()).toContain(
+      "Seal the secret's value to the app runtime's key before sending it",
+    );
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({
+      names: ["SYNTHETIC_EARLIER"],
+      revision: 1,
+    });
+
+    const put = async (name: string, value: string) =>
+      json(`${secrets}/${name}`, "PUT", {
+        sealed: await sealFor(
+          appSecretKey,
+          contract.appSecretContext(app.id, name),
+          new TextEncoder().encode(value),
+        ),
+      });
+
+    expect((await put("SYNTHETIC_TOKEN", "sealed")).status).toBe(200);
 
     const [saved] = await environment.database.db.select().from(apps).where(eq(apps.id, app.id));
     const stored = storedAppSecrets.parse(saved?.secrets);
@@ -2914,7 +2940,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     // A secret saved after the delivery keeps the control plane's copies: the runtime
     // confirmed revision 2, not the app's current one.
     await change();
-    expect((await json(`${secrets}/SYNTHETIC_LATER`, "PUT", { value: "later" })).status).toBe(200);
+    expect((await put("SYNTHETIC_LATER", "later")).status).toBe(200);
     expect((await complete(job.id, job.leaseToken)).status).toBe(200);
     expect(await (await json(secrets, "GET")).json()).toMatchObject({
       revision: 3,
@@ -2963,9 +2989,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     });
 
     // A changed and a deleted secret reach the runtime as the names to keep and the new value.
-    expect((await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "rotated" })).status).toBe(
-      200,
-    );
+    expect((await put("SYNTHETIC_TOKEN", "rotated")).status).toBe(200);
     expect((await json(`${secrets}/SYNTHETIC_LATER`, "DELETE")).status).toBe(200);
 
     const third = await claim();
@@ -3009,6 +3033,65 @@ describe("Platform API with PostgreSQL and RustFS", () => {
 
     expect(unkept.status).toBe(409);
     expect(await unkept.text()).toContain("keep or open SYNTHETIC_EARLIER, SYNTHETIC_TOKEN");
+  });
+
+  it("stores a value the client sealed to the runtime's key without reading it", async () => {
+    const app = await createApp("client-sealed-secrets");
+    const secrets = `/apps/${app.id}/secrets`;
+    const runtime = createSealing(parseKeyring(keySet(keyVersion("runtime")), "test"), "runtime");
+    const key = await runtime.recipientKey("app-secret-delivery");
+
+    const sealed = (name: string, appId = app.id, recipient = key) =>
+      sealFor(
+        recipient,
+        contract.appSecretContext(appId, name),
+        new TextEncoder().encode("client"),
+      );
+
+    const put = (name: string, body: { value?: string; sealed?: string }) =>
+      json(`${secrets}/${name}`, "PUT", body);
+
+    // Until the runtime published a key there is nothing to seal to.
+    await environment.database.db.update(organizationRuntimes).set({ appSecretKey: null });
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({ sealingKey: null });
+    expect(
+      (await put("SYNTHETIC_CLIENT", { sealed: await sealed("SYNTHETIC_CLIENT") })).status,
+    ).toBe(400);
+
+    await environment.database.db.update(organizationRuntimes).set({ appSecretKey: key });
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({ sealingKey: key });
+
+    const value = await sealed("SYNTHETIC_CLIENT");
+    const saved = await put("SYNTHETIC_CLIENT", { sealed: value });
+
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ names: ["SYNTHETIC_CLIENT"], sealingKey: key });
+
+    const [record] = await environment.database.db.select().from(apps).where(eq(apps.id, app.id));
+
+    expect(storedAppSecrets.parse(record?.secrets)).toEqual({ SYNTHETIC_CLIENT: value });
+
+    // The control plane checks what a sealed value states about itself. A value sealed to
+    // an earlier key version names it.
+    const other = await createSealing(
+      parseKeyring(keySet(keyVersion("earlier")), "test"),
+      "runtime",
+    ).recipientKey("app-secret-delivery");
+
+    for (const [body, status] of [
+      [{ sealed: await sealed("SYNTHETIC_OTHER") }, 400],
+      [{ sealed: await sealed("SYNTHETIC_CLIENT", crypto.randomUUID()) }, 400],
+      [{ sealed: "not sealed" }, 400],
+      [{ sealed: await sealed("SYNTHETIC_CLIENT", app.id, other) }, 409],
+      [{ value: "plain", sealed: value }, 400],
+      [{}, 400],
+    ] as const)
+      expect((await put("SYNTHETIC_CLIENT", body)).status).toBe(status);
+    expect(
+      storedAppSecrets.parse(
+        (await environment.database.db.select().from(apps).where(eq(apps.id, app.id)))[0]?.secrets,
+      ),
+    ).toEqual({ SYNTHETIC_CLIENT: value });
   });
 
   it("exposes catalog discovery without management access and restricts publication to owners or administrators", async () => {

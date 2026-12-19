@@ -85,7 +85,9 @@ it("deploys and rolls back a version only while the app has the secrets it requi
     });
 
   const set = async (name: string, value: string | null) =>
-    (await runtime.appSecrets.set(principal, app.id, name, value)).unwrap();
+    (
+      await runtime.appSecrets.set(principal, app.id, name, value === null ? null : { value })
+    ).unwrap();
 
   // As `wrangler deploy`, the error lists every missing secret.
   const rejected = await publish(["API_KEY", "API_SECRET"]);

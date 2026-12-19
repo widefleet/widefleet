@@ -504,17 +504,14 @@ export const createApi = (runtime: Runtime) => {
     appSecretPut: write
       .route({ method: "PUT", path: "/apps/{appId}/secrets/{secret}" })
       .input(
-        contract.appPath.extend({
-          secret: contract.appSecretName,
-          value: contract.appSecretValue,
-        }),
+        contract.appPath.extend({ secret: contract.appSecretName }).and(contract.appSecretUpdate),
       )
       .output(contract.appSecretStatus)
-      .handler(async ({ context, input }) =>
-        unwrap(
-          await runtime.appSecrets.set(context.principal, input.appId, input.secret, input.value),
-        ),
-      ),
+      .handler(async ({ context, input }) => {
+        const { appId, secret, ...update } = input;
+
+        return unwrap(await runtime.appSecrets.set(context.principal, appId, secret, update));
+      }),
     appSecretDelete: write
       .route({ method: "DELETE", path: "/apps/{appId}/secrets/{secret}" })
       .meta({
@@ -1219,6 +1216,8 @@ export const createApi = (runtime: Runtime) => {
             runtime.templates.available,
             unwrap(await runtime.apps.templateInstalls(context.principal)),
             unwrap(await runtime.templates.newApp(context.principal, input.templateId)),
+            // The description stays readable while the runtime's key cannot be read.
+            async () => (await runtime.appSecrets.sealingKey(context.principal)).unwrapOr(null),
           ),
         ),
       ),
@@ -1229,7 +1228,7 @@ export const createApi = (runtime: Runtime) => {
           name: "installTemplate",
           summary:
             "Install a template as a new app. Its declared network origins stay requested until changeNetwork allows them. Templates that require secrets are installed in the Widefleet console or CLI.",
-          omit: ["secrets"],
+          omit: ["secrets", "sealedSecrets"],
         },
       })
       .input(contract.templateInstallInput)
