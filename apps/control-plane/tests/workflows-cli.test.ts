@@ -20,7 +20,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")("Workflow CLI", () => {
       graphPartial: true,
       graph: [
         {
-          kind: "branch",
+          kind: "try",
           paths: [
             { label: "try", nodes: [{ kind: "do", name: "build" }] },
             { label: "catch", nodes: [{ kind: "do", name: "record-failure" }] },

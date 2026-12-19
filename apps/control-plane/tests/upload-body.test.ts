@@ -103,7 +103,7 @@ describe("App multipart upload", () => {
 
     for (let i = 0; i < 80; i++)
       deep = {
-        kind: "branch",
+        kind: "if",
         paths: [
           { label: "if", nodes: [deep] },
           { label: "else", nodes: [] },
@@ -140,7 +140,7 @@ describe("App multipart upload", () => {
       Array.from({ length: count }, () => ({ kind: "do", name }));
 
     const branch = (count: number, nodes: object[]) => ({
-      kind: "branch",
+      kind: "switch",
       paths: Array.from({ length: count }, () => ({ label: "case", nodes })),
     });
 
@@ -154,11 +154,22 @@ describe("App multipart upload", () => {
     expect(valid([start, { ...wait, ids: [2] }])).toBe(false);
     expect(valid([start, { ...exit, action: "arbitrary" }])).toBe(false);
     expect(valid([{ ...start, nodes: steps(512) }])).toBe(false);
+    const ref = { kind: "ref", definition: 1 };
+    const call = { kind: "call", definition: 1, nodes: steps(2) };
+    expect(valid([call, ref])).toBe(true);
+    expect(valid([call, call])).toBe(false);
+    expect(valid([ref, ...steps(1)])).toBe(false);
+    expect(valid([{ ...call, nodes: [ref, ...steps(1)] }])).toBe(false);
+    expect(valid([{ ...call, nodes: steps(256) }, ref])).toBe(false);
+    const lane = { starts: 0, resolves: 1, mode: "all", nodes: steps(1) };
+    expect(valid([{ kind: "parallel", lanes: [lane] }])).toBe(true);
+    expect(valid([{ kind: "parallel", lanes: [{ ...lane, resolves: 0 }] }])).toBe(false);
+    expect(valid([{ kind: "parallel", lanes: [{ ...lane, nodes: steps(512) }] }])).toBe(false);
     expect(valid(steps(512))).toBe(true);
     expect(valid(steps(513))).toBe(false);
     expect(valid(steps(512, "🚀".repeat(100)))).toBe(false);
     expect(valid([branch(1, steps(1))])).toBe(false);
-    expect(valid([{ kind: "branch", paths: [{ label: "loop", nodes: steps(1) }] }])).toBe(true);
+    expect(valid([{ kind: "loop", paths: [{ label: "loop", nodes: steps(1) }] }])).toBe(true);
     expect(valid([branch(64, steps(1))])).toBe(true);
     expect(valid([branch(65, steps(1))])).toBe(false);
     expect(valid([branch(2, [])])).toBe(false);

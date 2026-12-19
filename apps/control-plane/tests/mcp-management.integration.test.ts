@@ -150,7 +150,7 @@ describe("Widefleet management through MCP", () => {
 
     expect(definitions).toMatch(/^\{.*type: "workflow";.*\}\[\]$/su);
     expect(definitions).not.toContain("plain_text");
-    // A graph is a list of either steps or branches.
+    // Workflow nodes remain a typed union in the generated MCP signature.
     expect(definitions).toMatch(/graph\?: \(\{.*\} \| \{.*\}\)\[\];/su);
   });
 
