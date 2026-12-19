@@ -14,6 +14,8 @@ type Environment = Pick<ParentEnvironment, "WIDEFLEET_SECRETS_KEYS">;
 export type SealPurpose =
   /** App secret snapshots. */
   | "app-secrets"
+  /** App secret values on their way to the runtime, which senders seal to its public key. */
+  | "app-secret-delivery"
   /** The keys behind the `WIDEFLEET_KEYS` binding. */
   | "app-keys"
   /** The workload signing ring. */
@@ -71,6 +73,18 @@ export const open = (
   value: string,
   options?: OpenOptions,
 ) => runtimeKeyring(environment).sealing.open(purpose, context, value, options);
+
+/** The public key that senders seal values for `purpose` to. */
+export const recipientKey = (environment: Environment, purpose: SealPurpose) =>
+  runtimeKeyring(environment).sealing.recipientKey(purpose);
+
+/** Opens text that a sender sealed to the runtime's public key for `purpose` and `context`. */
+export const receiveText = async (
+  environment: Environment,
+  purpose: SealPurpose,
+  context: string,
+  value: string,
+) => decoder.decode(await runtimeKeyring(environment).sealing.receive(purpose, context, value));
 
 /** Seals text for `purpose` and `scope`. */
 export const encryptText = (
