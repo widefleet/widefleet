@@ -34,7 +34,7 @@ export const installedAuth = async () => {
   const client = `${name}-client`;
   const volume = `${name}-state`;
   const image = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "widefleet-runtime:setup-check";
-  const organizationId = randomUUID();
+  const organizationId = "widefleet";
   const controlToken = `test-runtime-control-${randomUUID()}`;
   let trustedProvider = false;
 
@@ -56,6 +56,13 @@ export const installedAuth = async () => {
   });
 
   await s3.send(new CreateBucketCommand({ Bucket: name }));
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: name,
+      Key: `organizations/${organizationId}/control-token`,
+      Body: controlToken,
+    }),
+  );
   await build({
     entryPoints: [fileURLToPath(new URL("rotation-provider.ts", import.meta.url))],
     outfile: join(directory, "provider.mjs"),
@@ -229,9 +236,8 @@ export const installedAuth = async () => {
       "--entrypoint=sh",
       image,
       "-ec",
-      'umask 077; printf "%s" "$1" > /runtime-config/installation.json; printf "%s" "$2" > /runtime-config/control-token; chown -R 1000:1000 /runtime-config',
+      'umask 077; printf "%s" "$1" > /runtime-config/control-token; chown -R 1000:1000 /runtime-config',
       "fixture",
-      JSON.stringify({ organizationId, controlToken }),
       controlToken,
     );
 

@@ -1,12 +1,6 @@
 import { form, getRequestEvent, query } from "$app/server";
 import { redirect } from "@sveltejs/kit";
-import {
-  appPath,
-  createAgentInput,
-  identifier,
-  organizationSelection,
-  rollbackInput,
-} from "@platform/contracts";
+import { appPath, identifier, organizationSelection, rollbackInput } from "@platform/contracts";
 import { z } from "zod";
 import { InvalidOperation } from "#server/errors";
 import { createAppPrompt } from "#server/app-templates";
@@ -51,16 +45,6 @@ export const getAppSource = query(appTarget, async ({ appId, organizationId }) =
 
   return queryValue(await runtime.source.read(principal, appId));
 });
-
-export const registerAgent = form(
-  createAgentInput.extend(organizationSelection.shape),
-  async ({ organizationId, ...input }) => {
-    const { runtime, principal } = await remoteContext({ organizationId });
-    const result = formValue(await runtime.agents.create(principal, input));
-
-    return { agentToken: result.token, agentName: result.agent.name };
-  },
-);
 
 const accessInput = appQuery.extend({
   id: z.string().max(300).optional(),

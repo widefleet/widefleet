@@ -5,11 +5,6 @@ cd "$project_root"
 export WIDEFLEET_LOCAL_DATA="$project_root/.local/demo"
 compose=(docker compose -f "$project_root/infra/local/compose.yaml")
 local_tool() { "${compose[@]}" run --rm -T --no-deps tools node --env-file=/data/identity.env local/control.ts "$@"; }
-# The tools container owns the private demo state, including on rootful Docker.
-load_demo_token() {
-  WIDEFLEET_LOCAL_TOKEN="$("${compose[@]}" run --rm -T --no-deps tools node -p "require('/data/demo.json').agentToken")"
-  export WIDEFLEET_LOCAL_TOKEN
-}
 if docker container inspect widefleet-local-proxy >/dev/null 2>&1; then
   existing_routes="$(docker inspect widefleet-local-proxy --format '{{range .Mounts}}{{if eq .Destination "/routes"}}{{.Source}}{{end}}{{end}}')"
   if [[ "$existing_routes" != "$WIDEFLEET_LOCAL_DATA/routes" ]]; then
@@ -30,15 +25,9 @@ case "${1:-up}" in
     "${compose[@]}" up -d --wait postgres storage proxy identity clickhouse otel-collector
     "${compose[@]}" run --rm -T --no-deps tools node --env-file=/data/identity.env tools/prepare-installation.ts
     "${compose[@]}" run --rm -T --no-deps tools node --env-file=/data/identity.env tools/initialize-storage.ts
-    unset WIDEFLEET_LOCAL_TOKEN
-    if [[ -f "$WIDEFLEET_LOCAL_DATA/demo.json" ]]; then load_demo_token; fi
     "${compose[@]}" up -d --wait runtime builder
     "${compose[@]}" up -d --wait control-plane
     local_tool seed
-    if [[ -z "${WIDEFLEET_LOCAL_TOKEN:-}" ]]; then
-      load_demo_token
-      "${compose[@]}" up -d --wait --no-deps runtime
-    fi
     local_tool deploy
     echo 'Management: http://localhost:25450 (choose admin@example.test)'
     echo 'App: https://team-notes.apps.localhost:25453'

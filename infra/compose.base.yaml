@@ -2,7 +2,7 @@ name: app-platform
 
 x-control-plane: &control-plane
   image: ${PLATFORM_CONTROL_PLANE_IMAGE:?Load the release images environment file}
-  environment: &control-environment
+  environment:
     DATABASE_URL: ${DATABASE_URL:-}
     PLATFORM_URL: ${PLATFORM_URL:?Set PLATFORM_URL}
     LOGIN_CODE_DELIVERY: ${LOGIN_CODE_DELIVERY:-email}
@@ -27,9 +27,6 @@ x-control-plane: &control-plane
 services:
   initialize:
     <<: *control-plane
-    environment:
-      <<: *control-environment
-      PLATFORM_AGENT_TOKEN: ${PLATFORM_AGENT_TOKEN:-}
     command: [sh, -ec, "node tools/initialize-storage.ts && node tools/prepare-installation.ts"]
 
   control-plane:
@@ -61,7 +58,7 @@ services:
       PLATFORM_CONTROL_PLANE_URL: http://control-plane:3000
       PLATFORM_USAGE_REPORTING: ${PLATFORM_USAGE_REPORTING:-}
       PLATFORM_CRASH_REPORTING: ${PLATFORM_CRASH_REPORTING:-}
-      PLATFORM_AGENT_TOKEN: ${PLATFORM_AGENT_TOKEN:-}
+      PLATFORM_RUNTIME_TOKEN_FILE: /runtime-config/runtime-token
       PLATFORM_PUBLIC_LISTEN: 0.0.0.0:8082
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
       APP_HTTPS_PORT: ${APP_HTTPS_PORT:-443}

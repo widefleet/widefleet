@@ -31,14 +31,6 @@ cluster_command rollout status deploy/storage --timeout=90s
 cluster_command create secret generic widefleet-credentials \
   --from-literal=DATABASE_URL=postgres://postgres:pg-local@pg/postgres \
   --from-literal=S3_ACCESS_KEY_ID=local-tests --from-literal=S3_SECRET_ACCESS_KEY=local-tests-only
-key=$(openssl rand -hex 32)
-cluster_command create secret generic widefleet-runtime --from-literal=control-token="$key" \
-  --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
-agent_token="agent_$(openssl rand -hex 32)"
-create_agent_secret() {
-  cluster_command create secret generic widefleet-agent --from-literal=PLATFORM_AGENT_TOKEN="$agent_token"
-}
-create_agent_secret
 cluster_command create secret generic fixture \
   --from-literal=bootstrap.json='{"owner":{"email":"owner@example.test","name":"Test Owner"}}'
 cat >"$scratch/values.yaml" <<EOF
@@ -48,7 +40,6 @@ images:
 platformHost: platform.example.test
 appDomain: apps.example.test
 bootstrapSecret: fixture
-agentSecret: widefleet-agent
 storage:
   endpoint: http://storage:9000
 ingress:
@@ -102,17 +93,18 @@ request() {
 }
 forward_control
 request "$api/settings" | jq -e '.activation.state == "active"'
-request "$api/agents" | jq -e 'length == 1 and .[0].enabled'
-# Management stays available when both the runtime and its agent Secret are missing.
+connection=$(cluster_command get secret wf-connection -o jsonpath='{.data.runtime-token}')
+test -n "$connection"
+install_chart
+test "$connection" = "$(cluster_command get secret wf-connection -o jsonpath='{.data.runtime-token}')"
+# Management stays available when the runtime is offline.
 cluster_command scale deploy/wf-runtime --replicas=0
 cluster_command wait --for=delete pod -l app=wf-runtime --timeout=90s
 request --max-time 5 "$api/me" >/dev/null
-cluster_command delete secret widefleet-agent
 cluster_command rollout restart deploy/wf-control
 cluster_command rollout status deploy/wf-control --timeout=90s
 forward_control
 request --max-time 5 "$api/me" >/dev/null
-create_agent_secret
 cluster_command scale deploy/wf-runtime --replicas=2
 cluster_command rollout status deploy/wf-runtime --timeout=120s
 request "$api/settings" | jq -e '.activation.state == "active"'
@@ -168,6 +160,18 @@ node --input-type=module -e '
   import {runtimeIdentity} from "./apps/control-plane/tests/runtime-identity.ts";
   console.log(JSON.stringify(await runtimeIdentity()));
 ' >"$scratch/identity"
+# Only the disposable test cluster gives the fixture access to the runtime bucket.
+key=$(cluster_command exec -i deploy/wf-control -c control -- node --input-type=module <<'JS'
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { createS3Client } from "./src/lib/server/storage/s3.ts";
+const client = createS3Client(process.env);
+const result = await client.send(new GetObjectCommand({
+  Bucket: process.env.FLEET_S3_BUCKET, Key: "organizations/widefleet/control-token"
+}));
+console.log(await result.Body.transformToString());
+JS
+)
+test -n "$key"
 cookie=$(jq -er .cookie "$scratch/identity")
 jq .configuration "$scratch/identity" | cluster_command exec -i deploy/wf-runtime -- \
   curl -fsS -X PUT -H "Authorization: Bearer $key" --json @- "http://127.0.0.1:8080/.well-known/widefleet/auth/organizations/widefleet/configuration"

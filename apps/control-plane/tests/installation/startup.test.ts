@@ -5,7 +5,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,7 +42,6 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")("First container 
     const settings = {
       ...installationSettings,
       DATABASE_URL: databaseUrl.href,
-      PLATFORM_AGENT_TOKEN: `agent_${randomBytes(32).toString("hex")}`,
       PLATFORM_CONTROL_PLANE_IMAGE:
         process.env["PLATFORM_CONTROL_PLANE_IMAGE"] ?? "widefleet-control-plane:sso-check",
       PLATFORM_RUNTIME_IMAGE:
@@ -113,7 +112,8 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")("First container 
         const owner = await stat(key);
         const setup = await fetch("http://127.0.0.1:3000/setup");
         const body = await setup.text();
-        const auth = await stat("/var/lib/widefleet/runtime");
+        const auth = await stat("/var/lib/widefleet/runtime/runtime-token");
+        if (await stat("/var/lib/widefleet/runtime/installation.json").catch(()=>null)) throw new Error("Unexpected installation file");
         console.log(JSON.stringify({setup: setup.status, form: ["organization-name", "owner-name", "owner-email"].every(id => body.includes('id="' + id + '"')), key: createHash("sha256").update(await readFile(key)).digest("hex"), mode: owner.mode & 511, authOwner: auth.uid}));
       `,
       );

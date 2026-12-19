@@ -57,6 +57,9 @@ const createPrivateFile = async (path: string, content: string) => {
   }
 };
 
+export const runtimeCredential = async (configuration: Configuration) =>
+  "runtime_" + (await persistentKey(configuration.PLATFORM_RUNTIME_DIRECTORY, "runtime-token"));
+
 const keyringFile = (configuration: Pick<Configuration, "PLATFORM_STATE_DIRECTORY">) =>
   join(configuration.PLATFORM_STATE_DIRECTORY, "encryption.keys");
 
