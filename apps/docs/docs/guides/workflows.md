@@ -103,18 +103,31 @@ Open **Workflows** in your app and select **process**. The dashboard loads
 runs when the list is visible. The graph shows `prepare`, `approval` and `finish` in order,
 even before the first run. On small screens, select **Graph** to see it and
 **Runs** to return to the list. Use **+** and **−** to zoom. Select the
-percentage to fit the graph to the available width again.
+percentage to fit the graph to the available width again. Drag or scroll to
+move around a large graph.
+
+Select a block heading to collapse or expand it. Use **Collapse all** to
+see the outline and **Expand all** to restore the details. **Copy graph**
+copies a PNG to the clipboard. **Download SVG** saves a scalable image.
+Both include the whole diagram at the current level of detail, even the
+parts outside the visible area.
 
 The graph describes the active deployment. It can include branches that no run
 has taken, such as a recovery step inside a `catch` block. A `throw` ends that
 path. A `return` inside a **helper** ends the helper, so the calling Workflow
 can continue. A `finally` block runs even when a path exits early.
 
-If two steps start together, the label above them tells you how the code waits.
-For example, `Promise.race` resumes when the first promise settles. The other
-step can still be running. When the code does more work between starting and
-awaiting a step, match **Start #1** to **Await #1**. A start without a matching
-wait has no confirmed completion point in the graph.
+A step can show its configured timeout, retries, sleep duration or event type.
+These values come from the deployed code. Open a run to see what happened.
+
+Read parallel columns from top to bottom. Two steps can start together while
+another column continues through several steps. The rows show dependencies,
+so a taller column need not take longer. For example, `Promise.race` resumes
+when the first promise settles. The other step can still be running.
+
+If a wait crosses a block boundary or appears more than once, match its
+number to the start, such as **Start #1** and **Await #1**. A start without a
+matching wait has no confirmed completion point in the graph.
 
 An older run may have started on a different version. Open its ID to see its
 status, output or error.

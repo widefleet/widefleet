@@ -39,16 +39,31 @@ Run `widefleet workflows definitions` or call `GET /workflows` under the
 describes the structure of the deployed code. It does not record which paths
 a particular instance took.
 
-- Step nodes use `do`, `sleep`, `sleepUntil` or `waitForEvent` as their `kind`.
-- A `branch` contains labeled `paths`, each with its own `nodes`. Shared steps
-  follow the branch once. A single `loop` path represents a `do…while` body.
-  A `function` path marks the scope of a helper's early returns.
-- An `exit` records a `return`, `throw`, `break`, `continue` or switch fallthrough
+The CLI and template builder analyze the bundled JavaScript at deployment
+without running the app. Each entry in `graph` has a `kind`.
+
+- `do`, `sleep`, `sleepUntil` and `waitForEvent` describe steps. Statically
+  known options can include `duration`, `eventType`, `timeout`, `retries`
+  (the retry limit), `delay` and `backoff`.
+- `if`, `switch`, `try`, `loop`, `map` and `chain` contain labeled `paths`
+  with their own `nodes`. A `chain` describes promise callbacks. A single
+  `loop` path in a loop represents a `do…while` body. A block can include
+  a simple `condition`. A `terminal` block has no continuation in its scope.
+- `exit` records a `return`, `throw`, `break`, `continue` or switch fallthrough
   in `action`.
-- A `start` groups work under a numeric `id`. A `wait` refers to starts in the
-  same diagram by `ids`. Its `mode` is `await`, `all`, `allSettled`, `race` or
-  `any`. These IDs are local to the diagram and cannot identify a run or
-  restart a step.
+- `call` contains the `nodes` of a helper and a numeric `definition`. A `ref`
+  with the same `definition` reuses that body at another call site. Different
+  arguments can produce distinct bodies for the same helper.
+- `parallel` contains `lanes`. Each lane has `nodes`, a zero-based start row
+  (`starts`) and an exclusive end row (`resolves`). These rows record where
+  the code starts and awaits work. They do not measure elapsed time. The
+  `mode` identifies `await`, `all`, `allSettled`, `race` or `any`. A `work`
+  lane represents intervening work. A `barrier` marks another await that
+  separates operations.
+- `start` groups work under a numeric `id`. A `wait` refers to starts by
+  `ids` and records the wait `mode`. These nodes preserve dependencies
+  across blocks and repeated waits. Task and definition IDs are local to
+  one diagram and cannot identify a run or restart a step.
 
 For a step named at runtime, `name` is `null`. The graph shows the fixed prefix
 from `namePrefix`, such as `item-…`, or **Dynamic name** if no prefix is available.
