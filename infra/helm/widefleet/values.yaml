@@ -15,7 +15,8 @@ agentSecret: ""
 bootstrapSecret: ""
 storage:
   provider: s3
-  # Existing ServiceAccount for EKS Pod Identity, Azure Workload Identity or GKE.
+  # Runtime and storage setup ServiceAccount for EKS, AKS or GKE.
+  # Setup checks both storage locations and creates missing S3 buckets.
   # Leave empty to read S3 keys from credentialsSecret.
   serviceAccountName: ""
   azureAccount: ""
