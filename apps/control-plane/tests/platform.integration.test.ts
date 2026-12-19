@@ -791,8 +791,16 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       entrypoints: [],
       types: [],
     },
+    graphs?: z.infer<typeof contract.workflowGraphs>,
   ) => {
     const form = new FormData();
+
+    if (graphs)
+      form.set(
+        contract.workflowGraphPart,
+        new Blob([JSON.stringify(graphs)], { type: "application/json" }),
+        "graphs.json",
+      );
     form.set(
       "metadata",
       JSON.stringify({
@@ -1689,13 +1697,46 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       class_name: "Example",
     };
 
+    const otherWorkflow = {
+      type: "workflow",
+      name: "REPORT",
+      workflow_name: "report",
+      class_name: "Report",
+    };
+
+    expect(session.workflowGraphFormat).toBe(1);
+
+    const send = (name?: string, className = "Example") =>
+      publish(
+        app.id,
+        session.id,
+        uploadId,
+        'export class Report {} export class Example { run(event, step) { return step.do("fetch", () => "private") } }',
+        adminHeaders,
+        [contract.workerBinding.parse(otherWorkflow), contract.workerBinding.parse(declaration)],
+        undefined,
+        name
+          ? {
+              format: 1,
+              workflows: [{ class_name: className, partial: true, nodes: [{ kind: "do", name }] }],
+            }
+          : undefined,
+      );
+
+    const uploadId = crypto.randomUUID();
+    const withGraph = action === "create";
+
+    if (withGraph) {
+      expect((await send("fetch", "Other")).status).toBe(400);
+      expect((await send("a\ud800b")).status).toBe(400);
+    }
+
     const deployment = contract.deployment.parse(
-      await (
-        await publish(app.id, session.id, crypto.randomUUID(), undefined, adminHeaders, [
-          contract.workerBinding.parse(declaration),
-        ])
-      ).json(),
+      await (await send(withGraph ? "fetch" : undefined)).json(),
     );
+
+    expect((await send(withGraph ? "fetch" : undefined)).status).toBe(200);
+    expect((await send("different")).status).toBe(409);
 
     await environment.database.db
       .update(jobs)
@@ -1710,7 +1751,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
         appliedNetworkRevision: 2,
       })
       .where(eq(apps.id, app.id));
-    expect(await (await json(base, "GET")).json()).toEqual([declaration]);
+    expect((await json(base, "GET", undefined, outsiderHeaders)).status).toBe(404);
+    expect(await (await json(base, "GET")).json()).toEqual([
+      otherWorkflow,
+      withGraph
+        ? { ...declaration, graphPartial: true, graph: [{ kind: "do", name: "fetch" }] }
+        : declaration,
+    ]);
     expect(
       (await json(`${base}/query`, "POST", input, adminHeaders, crypto.randomUUID())).status,
     ).toBe(400);
