@@ -31,11 +31,15 @@ app domain. Prepare a certificate covering both names or use
 
 Check out the Git tag of your [Widefleet release](https://github.com/widefleet/widefleet/releases).
 Run the commands from the repository root in the same shell. Choose a new
-private file outside the checkout for your settings.
+private file outside the checkout for your settings. These commands create
+the file and generate the token Widefleet uses to register the app runtime.
+If the file already exists, the commands leave it unchanged.
 
 ```sh
 export WF_ENV="$HOME/widefleet.env"
-test ! -e "$WF_ENV" && install -m 600 infra/deployment.env.example "$WF_ENV"
+test ! -e "$WF_ENV" &&
+  install -m 600 infra/deployment.env.example "$WF_ENV" &&
+  printf 'PLATFORM_AGENT_TOKEN=agent_%s\n' "$(openssl rand -hex 32)" >> "$WF_ENV"
 ```
 
 Edit `$WF_ENV`. Set `PLATFORM_URL` to your management URL including `https://`,
@@ -118,18 +122,9 @@ read it with the following command.
 docker compose --env-file release-images.env --env-file "$WF_ENV" logs --since=5m control-plane
 ```
 
-Enter the code within five minutes to sign in as the owner.
-
-## Enable deployments
-
-In **Settings → Agents**, register an agent. Copy its one-time token into
-`PLATFORM_AGENT_TOKEN` in `$WF_ENV`. Apply the token to the runtime.
-
-```sh
-docker compose --env-file release-images.env --env-file "$WF_ENV" up -d --no-deps runtime
-```
-
-Refresh **Settings → Agents** and check that **Last seen** shows a recent time.
+Enter the code within five minutes to sign in as the owner. In **Settings → Agents**,
+check that **App runtime** shows a recent **Last seen** time. If the agent is
+missing or disabled, [reconnect the runtime](/self-hosting/maintenance#reconnect-the-runtime).
 
 ## Deploy your first app
 
