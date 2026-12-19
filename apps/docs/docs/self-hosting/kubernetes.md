@@ -145,8 +145,12 @@ in `widefleet-credentials`. Keep any keys you use for object storage.
 Create a Kubernetes ServiceAccount named `widefleet-control` in the
 `widefleet` namespace. Link it to a dedicated cloud identity with access to
 deployment artifacts. Give its database user permission to create and update
-tables and indexes in the Widefleet database. Use a separate identity for
-the runtime pods and storage setup job.
+tables and indexes in the Widefleet database.
+
+Use a separate identity for the runtime pods and storage setup job. If you
+store deployment artifacts separately from app data, give the storage
+identity permission to check that the artifact bucket or container exists.
+It doesn't need to read the artifacts.
 
 Add the settings for your provider to the [Helm values](#configure-the-helm-release).
 Merge the `controlPlane` entries with your existing settings.
