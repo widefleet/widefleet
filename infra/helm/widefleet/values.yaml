@@ -23,7 +23,17 @@ storage:
   region: us-east-1
   artifacts: platform-artifacts
   fleets: platform-fleets
+database:
+  # For workload identity, use aws, azure or gcp and a passwordless PostgreSQL URL.
+  auth: ""
+  url: ""
+  # GCP instance connection name (project:region:instance).
+  instance: ""
+  # ConfigMap containing postgres-ca.pem (RDS regional CA bundle).
+  caConfigMap: ""
 controlPlane:
+  # Identity with access to PostgreSQL and artifact storage.
+  serviceAccountName: ""
   existingClaim: ""
   size: 1Gi
   env: {}

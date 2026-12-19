@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { initializeBootstrap } from "./bootstrap.ts";
 import { createAuthentication, registerCli } from "./auth.ts";
 import { readConfiguration, type Configuration } from "./config.ts";
-import { createDatabase } from "./database.ts";
+import { createNodeDatabase } from "./database-node.ts";
 import { requireUnusedHostname } from "./hostnames.ts";
 import { platformHostname } from "../../../tools/edge-configuration.ts";
 import { initializeEdge } from "./edge.ts";
@@ -44,7 +44,7 @@ export const prepareInstallation = async (
   const hostname = platformHostname(input);
   const keys = await installationKeys(input);
   const configuration = { ...input, BETTER_AUTH_SECRET: keys.authentication };
-  const database = createDatabase(configuration);
+  const database = await createNodeDatabase(configuration);
 
   try {
     await migrate(database.db, { migrationsFolder });
