@@ -35,8 +35,8 @@ widefleet catalog templates install gmail \
 ```
 
 `show` returns the template's setup steps and the secrets it requires in
-`requiredSecrets`. `install` saves each secret from its file, deploys the app and
-prints the app as JSON. Use `--name` to install a template a second time under
+`requiredSecrets`. `install` encrypts each secret from its file for the app's
+runtime on your machine, deploys the app and prints the app as JSON. Use `--name` to install a template a second time under
 another name. If your login cannot change network permissions, the CLI prints the
 `widefleet network allow` command an administrator runs to finish the setup.
 

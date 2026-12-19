@@ -8,12 +8,17 @@ A deployment and the data people create in an app have different lifetimes.
 For example, rolling back a notes app changes its code. The notes in D1 and
 photos in R2 stay in place.
 
-| What to preserve                                                      | Where to find it                                                         |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Management settings, users and deployment records                     | PostgreSQL                                                               |
-| Uploaded code, assets and private source maps                         | Deployment storage (`S3_BUCKET` in Compose, `storage.artifacts` in Helm) |
-| Published apps, their D1, KV and R2 data, and the app secrets keyring | Runtime storage (`FLEET_S3_BUCKET` in Compose, `storage.fleets` in Helm) |
-| Sign-in and encryption keys                                           | The control plane volume and any keys you supply separately              |
+| What to preserve                                                     | Where to find it                                                         |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Management settings, users and deployment records                    | PostgreSQL                                                               |
+| Uploaded code, assets and private source maps                        | Deployment storage (`S3_BUCKET` in Compose, `storage.artifacts` in Helm) |
+| Published apps, D1, KV and R2 data, app secret values and their keys | Runtime storage (`FLEET_S3_BUCKET` in Compose, `storage.fleets` in Helm) |
+| Sign-in and encryption keys                                          | The control plane volume and any keys you supply separately              |
+
+App secret values exist only in runtime storage, encrypted with the keyring
+stored next to them. PostgreSQL keeps the names. If runtime storage or its
+keyring is lost, the values cannot be restored from anywhere else: the next
+deployment of an app names the secrets it is missing, and you set them again.
 
 ## Choose object storage
 
@@ -75,6 +80,11 @@ permissions on deployment storage as well as runtime storage.
 Widefleet creates a key for app secrets during setup. To rotate it, add a new
 key to the existing keyring, then re-encrypt stored values. The
 [control plane keys](/self-hosting/maintenance#rotate-encryption-keys) are separate.
+
+The CLI and the console encrypt new secret values for this keyring's
+first key. Keep the earlier keys in the keyring until every app with a pending
+secret change has deployed; a value encrypted before the rotation still needs
+its key.
 
 ### Prepare the new key
 

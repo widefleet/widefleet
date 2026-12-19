@@ -27,7 +27,7 @@ the same maintenance window so the database, files and encryption keys match.
 1. Pause incoming traffic and new deployments. Let current jobs finish.
 2. Stop the services with `docker compose --env-file release-images.env --env-file "$WF_ENV" stop`. Keep the volumes.
 3. Save `PLATFORM_DATA_DIRECTORY` and the `platform-state`, `edge-config`, `runtime-config`, `runtime-state` and optional `acme` volumes with their ownership and permissions. Include the private environment file, external keys, certificate files, Compose overrides, project name, release tag and image manifest.
-4. For external services, snapshot PostgreSQL and all configured buckets or containers. The database needs its matching encryption keys. Runtime storage includes the keys for app secrets.
+4. For external services, snapshot PostgreSQL and all configured buckets or containers. The database needs its matching encryption keys. Runtime storage holds the app secret values and their keys; the database holds only their names.
 5. Copy the backup off the host, then run `docker compose --env-file release-images.env --env-file "$WF_ENV" start`. Check a database record and its associated file before reopening traffic.
 
 To restore, stop the original installation first. Restore the complete set
@@ -56,6 +56,16 @@ docker compose --env-file release-images.env --env-file "$WF_ENV" ps --all
 With the matching CLI, run `widefleet runtime status`. Check the version
 and open a published app. If you need to return to the previous version,
 restore its matching backup and images together. This restores data to the time of the backup.
+
+Update the control plane, agent and runtime to the same release. Once an app's
+secrets are kept by the runtime, an earlier agent or runtime cannot deploy that
+app. Its published version keeps serving. Deployments work again after you
+update both or restore the matching backup.
+
+Update the CLI as well. An earlier CLI sends secret values unencrypted, and the
+control plane refuses them once the runtime accepts encrypted values:
+`widefleet secret put` and `widefleet catalog templates install --secret-file`
+then fail until the CLI is updated.
 
 ## Recover administrator access
 
