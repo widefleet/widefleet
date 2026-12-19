@@ -2793,7 +2793,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     ).toEqual([]);
   });
 
-  it("seals secrets to the key the agent reports for its runtime and delivers them as a change", async () => {
+  it("accepts only sealed secrets once the agent reports its runtime's key and delivers them as a change", async () => {
     await environment.database.db.update(jobs).set({ state: "succeeded" });
     const app = await createApp("job-sealed-secrets");
     const secrets = `/apps/${app.id}/secrets`;
@@ -2860,8 +2860,29 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       values: { SYNTHETIC_EARLIER: "earlier" },
     });
 
-    // From now on the control plane stores values it cannot open.
-    expect((await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "sealed" })).status).toBe(200);
+    // From now on clients seal, and a value sent unsealed is refused, so the control plane
+    // stores only values it cannot open.
+    const unsealed = await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "unsealed" });
+
+    expect(unsealed.status).toBe(400);
+    expect(await unsealed.text()).toContain(
+      "Seal the secret's value to the app runtime's key before sending it",
+    );
+    expect(await (await json(secrets, "GET")).json()).toMatchObject({
+      names: ["SYNTHETIC_EARLIER"],
+      revision: 1,
+    });
+
+    const put = async (name: string, value: string) =>
+      json(`${secrets}/${name}`, "PUT", {
+        sealed: await sealFor(
+          appSecretKey,
+          contract.appSecretContext(app.id, name),
+          new TextEncoder().encode(value),
+        ),
+      });
+
+    expect((await put("SYNTHETIC_TOKEN", "sealed")).status).toBe(200);
 
     const [saved] = await environment.database.db.select().from(apps).where(eq(apps.id, app.id));
     const stored = storedAppSecrets.parse(saved?.secrets);
@@ -2919,7 +2940,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     // A secret saved after the delivery keeps the control plane's copies: the runtime
     // confirmed revision 2, not the app's current one.
     await change();
-    expect((await json(`${secrets}/SYNTHETIC_LATER`, "PUT", { value: "later" })).status).toBe(200);
+    expect((await put("SYNTHETIC_LATER", "later")).status).toBe(200);
     expect((await complete(job.id, job.leaseToken)).status).toBe(200);
     expect(await (await json(secrets, "GET")).json()).toMatchObject({
       revision: 3,
@@ -2968,9 +2989,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     });
 
     // A changed and a deleted secret reach the runtime as the names to keep and the new value.
-    expect((await json(`${secrets}/SYNTHETIC_TOKEN`, "PUT", { value: "rotated" })).status).toBe(
-      200,
-    );
+    expect((await put("SYNTHETIC_TOKEN", "rotated")).status).toBe(200);
     expect((await json(`${secrets}/SYNTHETIC_LATER`, "DELETE")).status).toBe(200);
 
     const third = await claim();

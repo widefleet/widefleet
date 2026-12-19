@@ -379,7 +379,7 @@ test(`seals a secret in the browser so the control plane never receives the valu
       );
 
     const save = async (name: string, value: string) => {
-      // Before the page hydrates, the browser submits the form itself, with the value.
+      // Before the page hydrates, the browser submits the form itself.
       await page.waitForLoadState("networkidle");
       await page.getByLabel("Name", { exact: true }).fill(name);
       await page.getByLabel("Value", { exact: true }).fill(value);
@@ -418,6 +418,36 @@ test(`seals a secret in the browser so the control plane never receives the valu
     ).toBe(value);
     expect((await sent()).some((body) => body.includes(stored))).toBe(true);
     expect((await sent()).some((body) => body.includes("sealed line"))).toBe(false);
+
+    // A browser that runs no script cannot seal. Its form has no field for the value, so
+    // submitting it sends none and saves nothing.
+    const plain = await browser.newContext({
+      javaScriptEnabled: false,
+      storageState: await context.storageState(),
+    });
+
+    try {
+      const unscripted = await plain.newPage();
+      const bodies: string[] = [];
+
+      unscripted.on("request", (request) => bodies.push(request.postData() ?? ""));
+      await unscripted.goto(`/${alpha}/apps/${id}/secrets`);
+      await unscripted.getByLabel("Name", { exact: true }).fill("UNSCRIPTED");
+      await unscripted.getByLabel("Value", { exact: true }).fill("unscripted line");
+      await unscripted.getByRole("button", { name: "Save secret", exact: true }).click();
+      await expect(unscripted.getByText("Enter a value", { exact: true })).toBeVisible();
+      expect(bodies.some((body) => body.includes("UNSCRIPTED"))).toBe(true);
+      expect(bodies.some((body) => body.includes("unscripted line"))).toBe(false);
+
+      const [kept] = await environment.database.db.select().from(apps).where(eq(apps.id, id));
+
+      expect(Object.keys(storedAppSecrets.parse(kept?.secrets)).sort()).toEqual([
+        "EARLIER",
+        "TOKEN",
+      ]);
+    } finally {
+      await plain.close();
+    }
   } finally {
     await context.close();
   }

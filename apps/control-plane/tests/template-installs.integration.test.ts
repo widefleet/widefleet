@@ -22,10 +22,14 @@ import { templateNetworkChanged } from "../src/lib/server/template-installs.ts";
 import { InvalidOperation, StorageUnavailable } from "../src/lib/server/errors.ts";
 import type { SourceBackend } from "../src/lib/server/source-backend.ts";
 import { parseJsonc } from "@platform/contracts/jsonc";
+import { createSealing, parseKeyring, sealFor } from "@platform/contracts/keyring";
 import { AuthenticationFailed } from "../src/lib/server/identity.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
+import { storedAppSecrets } from "../src/lib/server/app-secrets.ts";
+import { organizationRuntimes } from "../src/lib/server/schema.ts";
 import { createTestEnvironment } from "./environment.ts";
+import { keySet, keyVersion } from "./keyring.fixture.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { createGitServer, git } from "./git-server.fixture.ts";
 import { templateCommit, templateRepository } from "./template-repository.fixture.ts";
@@ -504,7 +508,7 @@ it("grants consented origins on the template page and requests them through the 
     // The page showed fewer origins than the template now declares.
     const changed = await runtime.templates.install(
       principal,
-      { templateId: "github", name: "github-changed", secrets: {} },
+      { templateId: "github", name: "github-changed", secrets: {}, sealedSecrets: {} },
       { consentedNetwork: { backend: [], browser: [] } },
     );
 
@@ -514,7 +518,7 @@ it("grants consented origins on the template page and requests them through the 
     const granted = (
       await runtime.templates.install(
         principal,
-        { templateId: "github", name: "github-granted", secrets: {} },
+        { templateId: "github", name: "github-granted", secrets: {}, sealedSecrets: {} },
         { consentedNetwork: github },
       )
     ).unwrap();
@@ -534,7 +538,7 @@ it("grants consented origins on the template page and requests them through the 
     const pending = (
       await runtime.templates.install(
         principal,
-        { templateId: "github", name: "github-pending", secrets: {} },
+        { templateId: "github", name: "github-pending", secrets: {}, sealedSecrets: {} },
         { consentedNetwork: github },
       )
     ).unwrap();
@@ -673,7 +677,7 @@ it("does not install over an app deployed while the template builds", async () =
     // Installing from the page, whose consent must not reach the other app.
     const raced = await runtime.templates.install(
       principal,
-      { templateId: "gmail", name: "mail-race", secrets: googleClient },
+      { templateId: "gmail", name: "mail-race", secrets: googleClient, sealedSecrets: {} },
       { consentedNetwork: github },
     );
 
@@ -706,7 +710,7 @@ it("does not install over an app deployed while the template builds", async () =
   });
 });
 
-it("saves the secrets a template requires before its first deployment", async () => {
+it("saves the secrets a template requires before its first deployment, sealed once the runtime has a key", async () => {
   const runtime = await runtimeWith(builder);
   const fixed = bundleResponse;
   const required = ["SYNTHETIC_CLIENT_ID", "SYNTHETIC_CLIENT_SECRET"];
@@ -820,6 +824,112 @@ it("saves the secrets a template requires before its first deployment", async ()
     ).unwrap();
 
     expect(removed).toMatchObject({ names: ["SYNTHETIC_CLIENT_ID"], required });
+
+    // Once the runtime published a key, the template names it and an install takes the
+    // values only as the client sealed them, for an app that exists by then.
+    const sealing = createSealing(parseKeyring(keySet(keyVersion("runtime")), "test"), "runtime");
+    const key = await sealing.recipientKey("app-secret-delivery");
+    const values = { SYNTHETIC_CLIENT_ID: "client", SYNTHETIC_CLIENT_SECRET: "secret" };
+
+    const sealed = async (appId: string) =>
+      Object.fromEntries(
+        await Promise.all(
+          Object.entries(values).map(
+            async ([name, value]) =>
+              [
+                name,
+                await sealFor(
+                  key,
+                  contract.appSecretContext(appId, name),
+                  new TextEncoder().encode(value),
+                ),
+              ] as const,
+          ),
+        ),
+      );
+
+    await environment.database.db.update(organizationRuntimes).set({ appSecretKey: key });
+    builderRequests.length = 0;
+
+    try {
+      const described = await createApi(runtime)(
+        new Request("http://localhost/api/v1/catalog/templates/linear"),
+      );
+
+      expect(contract.appTemplate.parse(await described.json()).sealingKey).toEqual(key);
+
+      for (const secrets of [
+        { secrets: values },
+        { sealedSecrets: await sealed(installed.app.id) },
+      ]) {
+        const early = await install(runtime, "linear", { name: "sealed-issues", ...secrets });
+
+        expect(early.status).toBe(400);
+        expect(await early.text()).toContain("create an app named sealed-issues");
+      }
+
+      expect((await runtime.apps.named(principal, "sealed-issues")).unwrap()).toBeNull();
+
+      const app = contract.app.parse(
+        await (
+          await createApi(runtime)(
+            new Request("http://localhost/api/v1/apps", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ slug: "sealed-issues", displayName: "sealed-issues" }),
+            }),
+          )
+        ).json(),
+      );
+
+      for (const [secrets, message] of [
+        [{ secrets: values }, "Seal the secret's value to the app runtime's key"],
+        [
+          { sealedSecrets: await sealed(installed.app.id) },
+          "The sealed value was not sealed for this secret",
+        ],
+        [
+          { secrets: { SYNTHETIC_CLIENT_ID: "client" }, sealedSecrets: await sealed(app.id) },
+          "Provide each secret once",
+        ],
+      ] as const) {
+        const refused = await install(runtime, "linear", { name: "sealed-issues", ...secrets });
+
+        expect(refused.status).toBe(400);
+        expect(await refused.text()).toContain(message);
+      }
+
+      // Nothing was built for a value the install refuses.
+      expect(builderRequests).toEqual([]);
+
+      const provided = await sealed(app.id);
+
+      const accepted = await install(runtime, "linear", {
+        name: "sealed-issues",
+        sealedSecrets: provided,
+      });
+
+      expect(accepted.status, await accepted.clone().text()).toBe(200);
+      expect(contract.templateInstall.parse(await accepted.json()).app.id).toBe(app.id);
+
+      // The control plane saved what it received, which only the runtime's keyring opens.
+      const record = await environment.database.db.query.apps.findFirst({
+        where: (apps, { eq }) => eq(apps.id, app.id),
+      });
+
+      expect(storedAppSecrets.parse(record?.secrets)).toEqual(provided);
+      expect(
+        new TextDecoder().decode(
+          await sealing.receive(
+            "app-secret-delivery",
+            contract.appSecretContext(app.id, "SYNTHETIC_CLIENT_SECRET"),
+            provided["SYNTHETIC_CLIENT_SECRET"] ?? "",
+          ),
+        ),
+      ).toBe("secret");
+    } finally {
+      await environment.database.db.update(organizationRuntimes).set({ appSecretKey: null });
+    }
   } finally {
     bundleResponse = fixed;
   }
