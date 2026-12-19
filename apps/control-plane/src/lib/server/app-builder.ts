@@ -3,6 +3,7 @@
 // installations reach one builder over a private network.
 import {
   buildFailure,
+  bundlePath,
   bundleResult,
   documentResult,
   encodeBase64,
@@ -90,7 +91,7 @@ export const httpAppBuilder = (origin: string) => {
     fetch(new URL(path, origin), { method: "POST", headers, body, signal });
 
   return createAppBuilder({
-    bundle: endpoint("/bundle"),
+    bundle: endpoint(bundlePath),
     document: endpoint("/document"),
     icons: endpoint("/icons"),
   });
@@ -100,7 +101,7 @@ export const httpAppBuilder = (origin: string) => {
 export const bindingAppBuilder = (bundler: Fetcher, documenter: Fetcher) =>
   createAppBuilder({
     bundle: (body) =>
-      bundler.fetch("https://builder.internal/bundle", { method: "POST", headers, body }),
+      bundler.fetch("https://builder.internal" + bundlePath, { method: "POST", headers, body }),
     document: (body) =>
       documenter.fetch("https://builder.internal/document", { method: "POST", headers, body }),
     icons: (body) =>

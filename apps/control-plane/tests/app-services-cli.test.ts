@@ -65,6 +65,7 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
   let executable: string;
   let outcome = "active";
   let rejected = false;
+  let supportsGraphs = true;
   let superseded = false;
   let secretDeployment: z.infer<typeof contract.deployment> | null = null;
   let secretHistory: z.infer<typeof contract.deployment>[] = [];
@@ -141,6 +142,7 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
           JSON.stringify({
             id: "00000000-0000-4000-8000-000000000004",
             expiresAt: "2026-10-01T00:00:00Z",
+            workflowGraphFormat: supportsGraphs ? 1 : undefined,
             missing: [],
             url: app.url,
           }),
@@ -255,6 +257,7 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
     unlisted = [];
     outcome = "active";
     rejected = false;
+    supportsGraphs = true;
     superseded = false;
     secretDeployment = null;
     secretHistory = [];
@@ -366,13 +369,24 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
       workflows: [],
     },
     {
-      name: "service alongside a workflow",
-      source:
-        "import {WorkerEntrypoint, WorkflowEntrypoint} from 'cloudflare:workers'; export class Reader extends WorkerEntrypoint {read(){return 'value';}} export class Job extends WorkflowEntrypoint {async run(){return 'done';}}",
+      name: "service alongside two workflows",
+      source: `import {WorkerEntrypoint, WorkflowEntrypoint} from "cloudflare:workers";
+        export class Reader extends WorkerEntrypoint {read(){return "value";}}
+        const wrap = step => ({run: (name, fn) => step.do(name, fn)});
+        function sync(context) {return context.actions.run("sync", async () => "done");}
+        export class Job extends WorkflowEntrypoint {
+          async run(event, step) {return sync({actions: wrap(step)});}
+        }
+        export class Reminder extends WorkflowEntrypoint {
+          run(event, step) {return step.sleep("wait", 100);}
+        }`,
       entrypoints: ["Reader"],
       web: false,
       assets: false,
-      workflows: [{ binding: "JOBS", name: "jobs", class_name: "Job" }],
+      workflows: [
+        { binding: "JOBS", name: "jobs", class_name: "Job" },
+        { binding: "REMINDERS", name: "reminders", class_name: "Reminder" },
+      ],
     },
     {
       name: "static assets without a default handler",
@@ -414,6 +428,22 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
 
     const documentation = await uploadedDocumentation(form);
 
+    if (fixture.workflows.length) {
+      const file = z.instanceof(File).parse(form.get(contract.workflowGraphPart));
+      expect(contract.workflowGraphs.parse(JSON.parse(await file.text()))).toEqual({
+        format: 1,
+        workflows: [
+          { class_name: "Job", partial: false, nodes: [{ kind: "do", name: "sync" }] },
+          { class_name: "Reminder", partial: false, nodes: [{ kind: "sleep", name: "wait" }] },
+        ],
+      });
+
+      supportsGraphs = false;
+      await command("deploy", "--config", "inferred.jsonc", "--no-wait", "--json");
+      const legacy = requests.findLast((entry) => entry.path.endsWith("/worker"));
+      expect(legacy).toBeDefined();
+      expect(legacy?.body).not.toContain(contract.workflowGraphPart);
+    } else expect(form.has(contract.workflowGraphPart)).toBe(false);
     expect(metadata.entrypoints ?? []).toEqual(fixture.entrypoints);
     expect(metadata.web).toBe(fixture.web);
     expect(documentation.format).toBe(3);
@@ -422,6 +452,30 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
       expect(
         documentation.entrypoints.find((entry) => entry.name === "Reader")?.methods[0]?.name,
       ).toBe("read");
+  });
+
+  it("can deploy even when graph analysis exceeds the native stack", async () => {
+    await writeFile(
+      join(directory, "deep.ts"),
+      `import { WorkflowEntrypoint } from "cloudflare:workers";
+       export class Job extends WorkflowEntrypoint {
+         async run(event, step) {
+           const x = event.payload;
+           return step.do("deep", () => ${"x+".repeat(200_000)}0);
+         }
+       }`,
+    );
+    await writeFile(
+      join(directory, "deep.jsonc"),
+      JSON.stringify({
+        name: app.slug,
+        main: "deep.ts",
+        compatibility_date: "2026-10-01",
+        workflows: [{ binding: "JOBS", name: "jobs", class_name: "Job" }],
+      }),
+    );
+    await command("deploy", "--config", "deep.jsonc", "--no-wait", "--json");
+    expect(requests.some((entry) => entry.path.endsWith("/worker"))).toBe(true);
   });
 
   it.each([

@@ -1,6 +1,7 @@
 import { generatedAppIcons } from "@platform/contracts";
 import {
   buildFailure,
+  bundlePath,
   bundleRequest,
   bundleResult,
   decodeBase64,
@@ -461,6 +462,10 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
                 },
                 "esbuild.wasm": { type: "wasm", contents: await module("esbuild.wasm") },
                 "service-docs.wasm": { type: "wasm", contents: await module("service-docs.wasm") },
+                "workflow-graph.wasm": {
+                  type: "wasm",
+                  contents: await module("workflow-graph.wasm"),
+                },
                 "app-icons.wasm": { type: "wasm", contents: await module("app-icons.wasm") },
               },
             },
@@ -950,6 +955,126 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       expect(await failure(invalid)).toContain(message);
     }
   });
+
+  const bundleJob = async (
+    source: string,
+    path = bundlePath,
+    workflows = [{ binding: "JOBS", name: "jobs", class_name: "Job" }],
+  ) => {
+    const response = await post(path, {
+      files: {
+        ...project,
+        "wrangler.jsonc": JSON.stringify({
+          main: "src/app.ts",
+          compatibility_date: "2026-10-01",
+          workflows,
+        }),
+        "src/app.ts": source,
+      },
+    });
+
+    expect(response.status, await response.clone().text()).toBe(200);
+
+    return bundleResult.parse(await response.json()).workflowGraphs;
+  };
+
+  it("omits workflow graphs unless the caller supports the graph format", async () => {
+    const source = 'export class Job { run(event, step) { return step.do("sync", f) } }';
+
+    expect(await bundleJob(source, "/bundle")).toBeUndefined();
+    expect(await bundleJob(source, "/bundle?workflowGraphFormat=2")).toBeUndefined();
+    expect(await bundleJob(source)).toBeDefined();
+  });
+
+  it("still bundles the worker when workflow analysis exhausts the WASM stack", async () => {
+    const source = `export class Job {
+      run(event, step) { return step.do("sum", () => ${"x+".repeat(20_000)}x) }
+    }`;
+
+    expect(await bundleJob(source)).toBeUndefined();
+  });
+
+  it("extracts multiple declared workflow graphs in WebAssembly without running app code", async () => {
+    const graphs = await bundleJob(
+      `import { WorkflowEntrypoint } from "cloudflare:workers";
+      throw new Error("never execute the app");
+      const adapt = step => ({run: (name, fn) => step.do(name, fn)});
+      async function build({actions}) {
+        try { await actions.run("build",async()=>1); }
+        catch { await actions.run("record-failure",async()=>2); }
+      }
+      const make=()=>class extends WorkflowEntrypoint {
+        async run(event, step) { return build({actions: adapt(step)}); }
+      };
+      export const Job=make();
+      export class Reminder extends WorkflowEntrypoint {
+        run(event, step) { return step.sleep("wait", 100); }
+      }`,
+      bundlePath,
+      [
+        { binding: "JOBS", name: "jobs", class_name: "Job" },
+        { binding: "REMINDERS", name: "reminders", class_name: "Reminder" },
+      ],
+    );
+
+    expect(graphs).toEqual({
+      format: 1,
+      workflows: [
+        {
+          class_name: "Job",
+          partial: false,
+          nodes: [
+            {
+              kind: "branch",
+              paths: [
+                { label: "try", nodes: [{ kind: "do", name: "build" }] },
+                { label: "catch", nodes: [{ kind: "do", name: "record-failure" }] },
+              ],
+            },
+          ],
+        },
+        { class_name: "Reminder", partial: false, nodes: [{ kind: "sleep", name: "wait" }] },
+      ],
+    });
+  });
+
+  it("preserves conditional steps and escaped callbacks after bundling", async () => {
+    const graphs = await bundleJob(`class WorkerJob {
+      async run(event, step) {
+        send(...await step.do("load", f));
+        event.cache[await step.do("key", f)] ??= await step.do("store", f);
+        register({ work: () => step.do("deferred", f) });
+      }
+    }
+    export { WorkerJob as Job };`);
+
+    expect(graphs?.workflows).toEqual([
+      {
+        class_name: "Job",
+        partial: true,
+        nodes: [
+          { kind: "do", name: "load" },
+          { kind: "do", name: "key" },
+          {
+            kind: "branch",
+            paths: [
+              { label: "fallback", nodes: [{ kind: "do", name: "store" }] },
+              { label: "skip", nodes: [] },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps the graph within the WASM heap when a bundle initializes many callbacks", async () => {
+    const graphs = await bundleJob(
+      "register((event) => event.detail);\n".repeat(50_000) +
+        'export class Job { run(e, step) { step.do("start", f) } }',
+    );
+
+    expect(graphs?.workflows[0]?.nodes).toEqual([{ kind: "do", name: "start" }]);
+  }, 20_000);
 
   it("carries Workflow schedules as Wrangler declares them, as widefleet deploy does", async () => {
     const configuration = (schedules: string | readonly string[]) =>

@@ -48,6 +48,9 @@ export const buildSources = z
     "Project sources exceed 16 MiB",
   );
 
+// Older builders ignore the query string. Older control planes reject extra response fields.
+export const bundlePath = "/bundle?workflowGraphFormat=1";
+
 export const bundleRequest = z.strictObject({ files: buildSources });
 
 export const builtWorker = workerConfiguration.extend({

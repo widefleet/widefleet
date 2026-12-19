@@ -10,6 +10,7 @@ import { z } from "zod";
 import { BuildError, readConfiguration, readDeclaration, workerMetadata } from "./configuration.ts";
 import { installPlan, readDependencies } from "./lockfile.ts";
 import { dependencyPatches, projectPatches } from "./patches.ts";
+import { graphWorkflows } from "./workflow-graph.ts";
 
 const builtins = [
   "assert",
@@ -112,7 +113,11 @@ const bundleProject = async (options: Parameters<typeof createWorker>[0]) => {
   }
 };
 
-export const bundle = async (files: Readonly<Record<string, string>>, registry: string) => {
+export const bundle = async (
+  files: Readonly<Record<string, string>>,
+  registry: string,
+  includeWorkflowGraphs: boolean,
+) => {
   const configuration = readConfiguration(files);
   const declaration = readDeclaration(files);
   const entry = configuration.main.replace(/^\.\//, "");
@@ -199,6 +204,12 @@ export const bundle = async (files: Readonly<Record<string, string>>, registry: 
   return bundleResult.parse({
     worker,
     map: mapText,
+    workflowGraphs: includeWorkflowGraphs
+      ? graphWorkflows(
+          worker,
+          configuration.workflows.map((w) => w.class_name),
+        )
+      : undefined,
     entry,
     metadata: workerMetadata(
       configuration,
