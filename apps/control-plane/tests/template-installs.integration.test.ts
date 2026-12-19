@@ -883,7 +883,7 @@ it("saves the secrets a template requires before its first deployment, sealed on
       );
 
       for (const [secrets, message] of [
-        [{ secrets: values }, "Seal the secret's value to the app runtime's key"],
+        [{ secrets: values }, "The secret's value was sent unencrypted. Update the Widefleet CLI"],
         [
           { sealedSecrets: await sealed(installed.app.id) },
           "The sealed value was not sealed for this secret",

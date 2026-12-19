@@ -69,7 +69,7 @@ const acceptValue = (
     throw new InvalidOperation({
       code: "BAD_REQUEST",
       message:
-        "Seal the secret's value to the app runtime's key before sending it. The Widefleet console and CLI do; update an older CLI.",
+        "The secret's value was sent unencrypted. Update the Widefleet CLI, which encrypts it for the app runtime before sending. API clients seal the value to the runtime's sealing key.",
     });
 
   return encryption.encrypt(secretContext(app, name), value);

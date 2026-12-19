@@ -2866,7 +2866,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
 
     expect(unsealed.status).toBe(400);
     expect(await unsealed.text()).toContain(
-      "Seal the secret's value to the app runtime's key before sending it",
+      "The secret's value was sent unencrypted. Update the Widefleet CLI",
     );
     expect(await (await json(secrets, "GET")).json()).toMatchObject({
       names: ["SYNTHETIC_EARLIER"],
