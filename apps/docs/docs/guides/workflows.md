@@ -97,6 +97,60 @@ If the run is still in progress, check `status` again. Use a fresh ID to try
 a second request. If the day passes without a response, the wait times out
 and this example stops before `finish`.
 
+## Read the Workflow graph
+
+Open **Workflows** in your app and select **process**. The dashboard loads
+runs when the list is visible. The graph shows `prepare`, `approval` and `finish` in order,
+even before the first run. On small screens, select **Graph** to see it and
+**Runs** to return to the list. Use **+** and **−** to zoom. Select the
+percentage to fit the graph to the available width again. Drag or scroll to
+move around a large graph.
+
+Select a block heading to collapse or expand it. Use **Collapse all** to
+see the outline and **Expand all** to restore the details. **Copy graph**
+copies a PNG to the clipboard. **Download SVG** saves a scalable image.
+Both include the whole diagram at the current level of detail, even the
+parts outside the visible area.
+
+The graph describes the active deployment. It can include branches that no run
+has taken, such as a recovery step inside a `catch` block. A `throw` ends that
+path. A `return` inside a **helper** ends the helper, so the calling Workflow
+can continue. A `finally` block runs even when a path exits early.
+
+A step can show its configured timeout, retries, sleep duration or event type.
+These values come from the deployed code. Open a run to see what happened.
+
+Read parallel columns from top to bottom. Two steps can start together while
+another column continues through several steps. The rows show dependencies,
+so a taller column need not take longer. For example, `Promise.race` resumes
+when the first promise settles. The other step can still be running.
+
+If a wait crosses a block boundary or appears more than once, match its
+number to the start, such as **Start #1** and **Await #1**. A start without a
+matching wait has no confirmed completion point in the graph.
+
+An older run may have started on a different version. Open its ID to see its
+status, output or error.
+Select **Refresh runs** to update the list or **Refresh status** to check an
+individual run. **Refresh app** updates the app details and deployed graph.
+Expand **Raw JSON** for the full response.
+
+Each page shows its runs in descending order of start time. A later page can
+contain newer runs. **Filter** narrows the current page by status and stays
+active when you change pages. Select **All statuses** to clear it. **Back to runs**
+returns to the page you opened the run from.
+
+To start another run, select **Run workflow** and enter `{"message":"Example"}`
+as the parameters. Once the runtime confirms creation, select **View run** to
+check its status or **Back to runs** to load the list. Open **…** for other
+actions.
+
+To find runs from a Workflow that is no longer deployed, open the Workflow
+selector, choose **Other workflow…** and enter its original name.
+
+See the [Workflow reference](/reference/workflows#workflow-graphs) for dynamic
+step names, partial graphs and missing diagrams.
+
 ## Restart from a step
 
 Suppose the approval arrived but the service that records the decision was

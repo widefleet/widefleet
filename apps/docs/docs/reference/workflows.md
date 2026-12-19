@@ -31,6 +31,56 @@ In app code, use `create`, `createBatch`, `get` and `deleteBatch` on the binding
 Batch calls accept 1–100 entries. On each instance, use `status`, `sendEvent`,
 `pause`, `resume`, `restart`, `terminate` or `delete`.
 
+## Workflow graphs
+
+Run `widefleet workflows definitions` or call `GET /workflows` under the
+[management API](#management-api) to read the definitions shown in the
+[dashboard](/guides/workflows#read-the-workflow-graph). When available, `graph`
+describes the structure of the deployed code. It does not record which paths
+a particular instance took.
+
+The CLI and template builder analyze the bundled JavaScript at deployment
+without running the app. Each entry in `graph` has a `kind`.
+
+- `do`, `sleep`, `sleepUntil` and `waitForEvent` describe steps. Statically
+  known options can include `duration`, `eventType`, `timeout`, `retries`
+  (the retry limit), `delay` and `backoff`.
+- `if`, `switch`, `try`, `loop`, `map` and `chain` contain labeled `paths`
+  with their own `nodes`. A `chain` describes promise callbacks. A single
+  `loop` path in a loop represents a `do…while` body. A block can include
+  a simple `condition`. A `terminal` block has no continuation in its scope.
+- `exit` records a `return`, `throw`, `break`, `continue` or switch fallthrough
+  in `action`.
+- `call` contains the `nodes` of a helper and a numeric `definition`. A `ref`
+  with the same `definition` reuses that body at another call site. Different
+  arguments can produce distinct bodies for the same helper. A `terminal`
+  call or reference marks a helper that always throws. An enclosing `catch`
+  can still handle the error.
+- `parallel` contains `lanes`. Each lane has `nodes`, a zero-based start row
+  (`starts`) and an exclusive end row (`resolves`). These rows record where
+  the code starts and awaits work. They do not measure elapsed time. The
+  `mode` identifies `await`, `all`, `allSettled`, `race` or `any`. A `work`
+  lane represents intervening work. A `barrier` marks another await that
+  separates operations.
+- `start` groups work under a numeric `id`. A `wait` refers to starts by
+  `ids` and records the wait `mode`. These nodes preserve dependencies
+  across blocks and repeated waits. Task and definition IDs are local to
+  one diagram and cannot identify a run or restart a step.
+
+For a step named at runtime, `name` is `null`. The graph shows the fixed prefix
+from `namePrefix`, such as `item-…`, or **Dynamic name** if no prefix is available.
+When restarting from a step, use its full name from the instance history.
+
+**Partial graph** (`graphPartial: true`) means Widefleet could identify only
+some of the flow. For example, a dynamically assembled list of promises can
+leave starts without a known wait.
+
+You can still manage runs without a graph. For an older deployment, deploy the
+app again with the current CLI. Widefleet discards a diagram it cannot parse
+or whose format it does not support. Bundles over 4 MiB and uploads that omit
+graph data have no graph. Smaller bundles can also exceed the memory available
+to the template builder’s analyzer.
+
 ## Schedules
 
 Use [fixed schedules](/guides/workflows#run-a-workflow-on-a-schedule) for
@@ -67,7 +117,7 @@ Give parallel steps distinct names so Widefleet can match them on replay.
 
 | Endpoint under `/api/v1/apps/{appId}` | Purpose                                                         |
 | ------------------------------------- | --------------------------------------------------------------- |
-| `GET /workflows`                      | Current declarations                                            |
+| `GET /workflows`                      | Current declarations and available graphs                       |
 | `POST /workflows/query`               | Queue a `list`, `status` or `schedules` query (`platform:read`) |
 | `POST /workflows`                     | Queue a mutation (`platform:write`)                             |
 | `GET /workflows/operations/{jobId}`   | Read a queued operation's state and result                      |
@@ -123,7 +173,7 @@ widefleet workflows send-event process example-1 approval --payload approval.jso
 widefleet workflows status process example-1
 ```
 
-In the app's **Workflows** section, choose **Restart from a step**, enter the instance ID and step name, and select the occurrence and type. Check the instance status to follow the new run.
+In the app's **Workflows** section, open **…** and choose **Restart from a step**, enter the instance ID and step name, and select the occurrence and type. Check the instance status to follow the new run.
 
 For HTTP management, send the same selector to `POST /api/v1/apps/{appId}/workflows` with the authorization and `Idempotency-Key` header in [Management API](#management-api).
 
