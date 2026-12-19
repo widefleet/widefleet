@@ -1,7 +1,7 @@
 import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutServerLoad = ({ locals, url }) => ({
-  analytics: url.pathname === "/setup/passkey" ? null : (locals.analytics ?? null),
+export const load: LayoutServerLoad = ({ locals }) => ({
+  analytics: locals.analytics ?? null,
   signedIn: Boolean(locals.user),
   analyticsUser:
     locals.analytics && locals.user
