@@ -1,10 +1,10 @@
 ---
 title: API and uploads
 description: Authentication, app publication and the Worker upload contract.
-lastModified: 2026-12-04
+lastModified: 2026-12-19
 ---
 
-Authenticated clients can fetch `/api/v1/openapi.json`. The document covers management operations, agent jobs, binary assets and multipart Workers.
+Authenticated clients can fetch `/api/v1/openapi.json`. The document covers management operations, runtime jobs, binary assets and multipart Workers.
 
 Clients must send `Origin: <PLATFORM_URL>` for OAuth form requests and Worker uploads.
 
@@ -50,10 +50,10 @@ and never falls back to another organization.
 `GET /api/v1/me` returns the selected context under `application`:
 `organizationId` and `admin`. The nested `admin` field marks an administrator of
 that organization. The top-level `admin` field remains installation
-administration. The app service catalog and deployment-agent discovery are scoped
+administration. The app service catalog is scoped
 to the selected organization. App owners and collaborators connect their app to
 other apps' APIs and manage its secrets.
-Deployment-agent administration, runtime upgrades and installation reporting still
+Runtime upgrades and installation reporting
 require installation administration. Identity settings and directory search use the
 selected organization's configuration. Organization owners and administrators can
 manage that configuration. Directory secrets are encrypted per organization and omitted
@@ -311,7 +311,7 @@ See [source code](/guides/source-code) for cloning and deletion behavior.
 2. Submit an asset manifest to `/api/v1/apps/{appId}/assets-upload-session`.
 3. Upload each missing hash to the returned session's asset endpoint. The API verifies both bytes and declared size.
 4. Upload the Worker as multipart data to `/api/v1/apps/{appId}/worker` with a UUID `Idempotency-Key` header. Include one JSON `metadata` field and file parts named after their modules.
-5. Follow the app's deployment history and events from queueing through successful activation by the agent.
+5. Follow the app's deployment history and events from queueing through successful activation.
 
 Use the returned `hostname` and `url`; do not derive addresses from the app slug or
 organization name. Organization hostname suffixes can place apps and named previews
@@ -328,6 +328,6 @@ already exist in the app's managed repository; otherwise the upload returns
 After a rollback, the app's source status identifies the commit used by the
 restored version.
 
-Rollback queues a retained code artifact from the same app while preserving its current database and files. Deletion marks the app unwritable and queues teardown after earlier jobs; management records and artifacts are removed after the agent confirms teardown.
+Rollback queues a retained code artifact from the same app while preserving its current database and files. Deletion marks the app unwritable and queues teardown after earlier jobs; management records and artifacts are removed after the runtime confirms teardown.
 
 See [CLI authentication](/reference/authentication) for credentials, [CLI reference](/reference/cli) for command output, and [runtime](/reference/runtime) for activation and removal behavior.
