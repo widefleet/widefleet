@@ -59,6 +59,9 @@ openssl rand -hex 32 | sed 's/^/runtime_widefleet./' |
     --from-file=runtime-token=/dev/stdin
 ```
 
+If you rotate this token, restart both deployments so they use the new value.
+For the example release, run `kubectl -n widefleet rollout restart deployment/wf-control deployment/wf-runtime`.
+
 ### Configure the Helm release
 
 [Verify the image manifest](/self-hosting/installation#pull-the-release-images)
