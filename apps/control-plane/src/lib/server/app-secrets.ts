@@ -2,7 +2,9 @@ import * as contract from "@platform/contracts";
 import {
   recipientKey,
   sealFor,
+  sealedContext,
   sealedForRecipient,
+  sealedKeyId,
   type RecipientKey,
 } from "@platform/contracts/keyring";
 import { Result } from "better-result";
@@ -172,7 +174,41 @@ export const confirmAppSecrets = async (
       .where(and(eq(apps.id, appId), eq(apps.secretRevision, revision)));
 };
 
-const status = async (transaction: DatabaseExecutor, app: typeof apps.$inferSelect) => {
+/**
+ * Accepts a value the client sealed itself. The control plane cannot read it
+ * and checks what the sealed value states: that it was sealed to the runtime's
+ * current key for this secret of this app.
+ */
+const acceptSealed = (key: RecipientKey | null, app: AppIdentity, name: string, sealed: string) => {
+  if (!key)
+    throw new InvalidOperation({
+      code: "BAD_REQUEST",
+      message: "The app runtime accepts no sealed values. Send the value instead.",
+    });
+
+  if (
+    !sealedForRecipient(sealed) ||
+    sealedContext(sealed) !== contract.appSecretContext(app.id, name)
+  )
+    throw new InvalidOperation({
+      code: "BAD_REQUEST",
+      message: "The sealed value was not sealed for this secret",
+    });
+
+  if (sealedKeyId(sealed) !== key.kid)
+    throw new InvalidOperation({
+      code: "CONFLICT",
+      message: "The app runtime's key changed. Read the app's secrets and seal the value again.",
+    });
+
+  return sealed;
+};
+
+const status = async (
+  transaction: DatabaseExecutor,
+  app: typeof apps.$inferSelect,
+  sealingKey: RecipientKey | null,
+) => {
   const [deployment] = app.secretDeploymentId
     ? await transaction.select().from(deployments).where(eq(deployments.id, app.secretDeploymentId))
     : [];
@@ -198,6 +234,7 @@ const status = async (transaction: DatabaseExecutor, app: typeof apps.$inferSele
     revision: app.secretRevision,
     appliedRevision: app.appliedSecretRevision,
     deployment: deployment ? presentDeployment(deployment) : null,
+    sealingKey,
   });
 };
 
@@ -277,12 +314,22 @@ export const createAppSecrets = (
 
         if (access.isErr()) return access;
 
-        return Result.ok(await status(transaction, access.value));
+        // Reading the names must not depend on the runtime: without its key, clients send the
+        // value and the control plane seals or encrypts it.
+        const key = await runtimeKey(transaction, access.value.organizationId).catch(() => null);
+
+        return Result.ok(await status(transaction, access.value, key));
       }),
-    set: async (principal: Principal, appId: string, name: string, value: string | null) => {
+    /** Saves a value, one the client sealed to the runtime's key, or with `null` deletes the secret. */
+    set: async (
+      principal: Principal,
+      appId: string,
+      name: string,
+      update: z.infer<typeof contract.appSecretUpdate> | null,
+    ) => {
       contract.appSecretName.parse(name);
 
-      if (value !== null) contract.appSecretValue.parse(value);
+      if (update !== null) contract.appSecretUpdate.parse(update);
       const requestId = crypto.randomUUID();
 
       const prepared = await transact(database, async (transaction) => {
@@ -310,20 +357,18 @@ export const createAppSecrets = (
               .bindings.filter((binding) => binding.type === "plain_text").length
           : 0;
 
+        const key = await runtimeKey(transaction, app.organizationId);
+
         const updated = await saveAppSecrets(
           transaction,
           app,
           {
             [name]:
-              value === null
+              update === null
                 ? null
-                : await sealValue(
-                    encryption,
-                    await runtimeKey(transaction, app.organizationId),
-                    app,
-                    name,
-                    value,
-                  ),
+                : update.sealed === undefined
+                  ? await sealValue(encryption, key, app, name, update.value ?? "")
+                  : acceptSealed(key, app, name, update.sealed),
           },
           { hosted: Boolean(execution), variables },
         );
@@ -343,7 +388,7 @@ export const createAppSecrets = (
             .set({ secretDeploymentId: deployment.id })
             .where(eq(apps.id, appId));
 
-        return Result.ok({ ...(await status(transaction, updated)), deployment });
+        return Result.ok({ ...(await status(transaction, updated, key)), deployment });
       });
 
       if (prepared.isErr() || !execution || !prepared.value.deployment) return prepared;
