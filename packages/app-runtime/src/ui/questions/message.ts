@@ -1,26 +1,27 @@
 /**
- * A question's message in parts the dialog shows differently: prose, and JSON a
- * paragraph introduces with a line ending in a colon, such as a change's input.
- * Anything that is not valid JSON stays prose, so a shortened message reads as
- * the provider wrote it.
+ * A question's message in parts the dialog shows differently: prose, and the
+ * paragraph a line `Input:` introduces, such as a change's input. Input that is
+ * valid JSON shows as code.
  */
 export type MessagePart =
   | { type: "text"; text: string }
-  | { type: "json"; label: string; json: string };
+  | { type: "input"; text: string; code: boolean };
 
-const introduced = /^([^\n]+):\n([[{][\s\S]*)$/;
+const json = (text: string) => {
+  try {
+    JSON.parse(text);
+  } catch {
+    return false;
+  }
+
+  return true;
+};
 
 export const messageParts = (message: string): MessagePart[] =>
   message.split("\n\n").map((paragraph) => {
-    const match = introduced.exec(paragraph);
+    const text = paragraph.startsWith("Input:\n") ? paragraph.slice("Input:\n".length) : "";
 
-    if (!match?.[1] || !match[2]) return { type: "text", text: paragraph };
+    if (!text) return { type: "text", text: paragraph };
 
-    try {
-      JSON.parse(match[2]);
-    } catch {
-      return { type: "text", text: paragraph };
-    }
-
-    return { type: "json", label: match[1], json: match[2] };
+    return { type: "input", text, code: json(text) };
   });

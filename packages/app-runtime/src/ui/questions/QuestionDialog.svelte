@@ -116,9 +116,12 @@
               <p class="text-sm whitespace-pre-wrap">{part.text}</p>
             {:else}
               <div class="flex flex-col gap-1.5">
-                <p class="text-muted-foreground text-xs">{part.label}</p>
+                <p class="text-muted-foreground text-xs">Input</p>
                 <pre
-                  class="bg-background max-h-52 overflow-auto rounded-lg border px-3 py-2.5 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{part.json}</pre>
+                  class={[
+                    "bg-background max-h-52 overflow-auto rounded-lg border px-3 py-2.5 leading-relaxed break-words whitespace-pre-wrap",
+                    part.code ? "font-mono text-xs" : "font-sans text-sm",
+                  ]}>{part.text}</pre>
               </div>
             {/if}
           {/each}

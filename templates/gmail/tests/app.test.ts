@@ -190,7 +190,7 @@ describe("Gmail personal account app", () => {
       .parse(await (await alice.request("/rpc/send")).json());
 
     expect(asked.inputRequests.approve.message).toContain(
-      'Run the Gmail change "messagesSend"? It sends something to other people.',
+      "Run this Gmail action? Sends the specified message to the recipients in the To, Cc, and Bcc headers.\nIt can send something to other people.",
     );
     expect(upstream.calls).toEqual([]);
 

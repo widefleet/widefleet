@@ -17,6 +17,9 @@ export const generator = {
     result: "LinearResult",
     properties: "LinearProperties",
   },
+  // Method names lead with the resource, such as `issueCreate`; approval questions name
+  // changes by their descriptions instead.
+  actionLabels: "description",
 } as const;
 
 /** Why an operation is not offered as a method. */
