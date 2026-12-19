@@ -1,21 +1,21 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-04
+lastModified: 2026-12-17
 ---
 
-An app can expose exported Worker entrypoints to other apps in its organization.
-It uses the same deployment, resources, networking and logs as any other app.
-Use a headless app when the service does not need browser access.
+Let an orders app check an inventory service without copying the inventory
+API token into the orders app. In this example you deploy `inventory-api`,
+connect it to a caller and check that the caller gets `{"configured":true}`.
+The secret stays in the service.
 
-Publishing requires app creation or collaboration permissions. To connect a caller, you must
-manage that app. The provider and caller must belong to the same organization.
-
-People can also call published services from AI clients through [MCP](/guides/mcp).
+Use two app projects in the same organization. You need permission to deploy
+the service and manage the caller. People can also use published methods
+through [MCP](/guides/mcp) with their own app access.
 
 ## Publish a service
 
-In a Worker project, create `src/worker.ts`:
+In the inventory project, create `src/worker.ts`. This service needs no browser UI.
 
 ````ts
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -119,7 +119,7 @@ after editing comments; rolling back the app also restores its API documentation
 ## Connect a caller
 
 An owner or collaborator of the caller connects it to any API in the organization.
-Run the following from the caller's project:
+Switch to the orders project. If you have not registered it yet, [create the caller first](#activation-and-updates). Then run the following commands.
 
 ```sh
 widefleet connect inventory-api --as INVENTORY --entrypoint Reader
@@ -162,37 +162,25 @@ requests to an external system. Each app keeps its own D1, R2 and KV resources.
 
 ## User identity
 
-A request authenticated through company sign-in supplies `ctx.props.caller` to
-the app's HTTP handler. App bindings carry that identity automatically across
-RPC and `fetch()` calls, including calls through another service app:
-
-```ts
-import { WorkerEntrypoint } from "cloudflare:workers";
-
-export class Profile extends WorkerEntrypoint<Cloudflare.Env, WidefleetProps> {
-  whoAmI() {
-    const caller = this.ctx.props.caller;
-    if (!caller) throw new Error("A signed-in user is required");
-    return { id: caller.id, name: caller.name };
-  }
-}
-```
+When a person uses your app in the browser or through [MCP](/guides/mcp),
+read their verified identity from `ctx.props.caller` in a handler or
+`this.ctx.props.caller` in a service method. Apps calling each other through
+RPC or `fetch()` pass that identity along.
 
 `caller.id` identifies the person, with the same ID as on the app's pages and in
 the directory. A call through another app's binding also carries that app in
 `ctx.props.callerApp`, with its `id` and `origin`, for example to count usage per
 app.
 
-The trusted runtime verifies the caller at each app boundary;
-request headers, method arguments and changes to the caller object cannot select
-another user. Company login cookies and tokens stay outside app code.
+Use the verified caller for permission checks. A user ID supplied in a header
+or method argument is just input. When a call has no verified
+person, such as a [fixed Workflow schedule](/guides/workflows#run-a-workflow-on-a-schedule),
+the service receives `caller: null`. Use a
+[personal schedule](/guides/workflows#give-each-person-their-own-schedule) for
+tasks that need a person's connected account.
 
-Connections authorize the calling app to use the API. Services must additionally
-validate arguments and enforce their own per-user permissions. Calls without an
-authenticated HTTP invocation, such as cron, queues and workflows, have no verified
-user; a service receives `caller: null`. Delegation expires after five minutes and
-further service hops do not extend it. Start a new authenticated request for later
-user actions; do not persist delegation proofs in jobs.
+Delegation lasts five minutes across all service calls in a chain. Start a new
+authenticated request for later user actions.
 
 Apps with a browser UI can manage provider OAuth on their own HTTPS URL.
 `env.WIDEFLEET_ORIGIN` contains that canonical origin. App cookies are forwarded,
@@ -204,6 +192,37 @@ arrives without `Origin` and `Sec-Fetch-*` headers, so a check that a form's
 
 Find ready-made integrations in [App templates](/guides/app-templates), then
 connect the deployed app using the same flow.
+
+## Check access to a record
+
+Suppose two reviewers can [open the expenses app](/reference/app-access).
+A reviewer should be able to look up a claim by ID only if it is assigned to
+them. Store the assigned reviewer's [directory ID](/guides/app-services#user-identity) as `reviewer_id`. For a D1
+binding named `DB` and a table `claims(id, reviewer_id, amount_cents)`, check
+both IDs in the query.
+
+```ts
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+export class Claims extends WorkerEntrypoint<{ DB: D1Database }, WidefleetProps> {
+  /** Return an expense assigned to the signed-in reviewer. */
+  async getClaim(id: string) {
+    const caller = this.ctx.props.caller;
+    if (!caller) throw new Error("Sign in to view an expense");
+    return this.env.DB.prepare(
+      "SELECT id, amount_cents FROM claims WHERE id = ? AND reviewer_id = ?",
+    )
+      .bind(id, caller.id)
+      .first<{ id: string; amount_cents: number }>();
+  }
+}
+```
+
+Use the same query when someone opens a claim by URL. To test it, assign a
+sample claim to one reviewer. As that person, open the claim and ask your AI
+assistant to call `Claims.getClaim` with its ID. Both should show the same amount.
+Repeat with a second reviewer who can open the app. The page should hide the
+claim and the method should return `null`, just as it would for an unknown ID.
 
 ## Ask the user before continuing
 
@@ -298,15 +317,16 @@ widefleet connections
 
 ## Secrets
 
-App collaborators manage secrets in the app's **Secrets** tab or through the CLI:
+Open the inventory app’s **Secrets** tab or run the following in its project to replace the token and check activation.
 
 ```sh
-widefleet secret list
 widefleet secret put API_TOKEN --file /secure/path/api-token
-widefleet secret delete API_TOKEN
+widefleet secret list
 ```
 
-Names and activation status are readable; saved values are not. Values contain
+To retire a secret, remove the code that uses it first. Then run `widefleet secret delete API_TOKEN` in the provider project.
+
+You can inspect names and activation status while saved values stay private. Values contain
 1–5000 UTF-8 bytes. Variables and secrets together have a limit of 128 entries;
 `WIDEFLEET_` names are reserved. App code reads secrets asynchronously through
 `env.WIDEFLEET_SECRETS.get(NAME)`. Missing secrets reject the read.
@@ -323,17 +343,19 @@ while retaining their pinned code version.
 
 ## Runtime limits and troubleshooting
 
-RPC supports transferable data values, including arrays, dates, maps, sets and
-byte arrays. Callbacks, returned RPC objects and custom-RPC streams are outside
-the shared contract. Use a `fetch()` handler for HTTP bodies; native buffering
-and log coverage differ as described in [runtime compatibility](/reference/runtime-compatibility).
-Dynamic apps cannot declare Durable Objects.
+Use RPC for values such as arrays, dates, maps, sets and byte arrays. Use a
+`fetch()` handler for HTTP bodies. Keep callbacks and live objects inside the app
+that owns them.
 
-Use ordinary `widefleet logs --app APP` and app deployment history for service
-errors. An unavailable service can indicate a removed deployment, a missing
-entrypoint or organization suspension. Confirm the target is deployed, the grant
-is active and the selected organization is correct. Hosted service calls use the
-operator's [`service` execution budget](/reference/configuration#dynamic-worker-execution-limits).
+Check the connection from the caller's project. Check the deployment and
+logs on the service that handles the request.
+
+| Symptom                                   | Check                                                                                                                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVENTORY` is missing                    | Run `widefleet connections` in the orders project. Check the binding name and activation state.                                                                                                                  |
+| `Reader` is missing                       | Run `widefleet services` in the same organization. Check that the deployed inventory app exports `Reader`.                                                                                                       |
+| The method fails                          | Check `API_TOKEN` on `inventory-api`. For HTTP failures, inspect `widefleet logs inventory-api --level error`.                                                                                                   |
+| The service cannot reach its upstream API | Check [backend permissions](/guides/network) on the inventory app. On Cloudflare, check the [service execution budget](/reference/configuration#dynamic-worker-execution-limits) if the call exceeds its limits. |
 
 ### Missing API documentation
 
