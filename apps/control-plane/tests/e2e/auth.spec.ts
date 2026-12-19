@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -2474,11 +2474,20 @@ test("shows deployed Workflow branches before the first run and keeps instance q
 
   await graph.getByRole("button", { name: "Collapse try", exact: true }).press("Enter");
   await expect(graph.getByText("record-failure", { exact: true })).toHaveCount(0);
+  await expect(graph.getByRole("button", { name: "Expand try", exact: true })).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(graph.getByRole("button", { name: "Collapse try", exact: true })).toBeFocused();
+  await graph.getByRole("button", { name: "Collapse all" }).click();
   await graph.getByRole("button", { name: "Expand all" }).click();
   await expect(graph.getByText("record-failure", { exact: true })).toBeVisible();
   const file = page.waitForEvent("download");
   await graph.getByRole("button", { name: "Download SVG" }).click();
-  expect((await file).suggestedFilename()).toBe("workflow.svg");
+  const download = await file;
+  expect(download.suggestedFilename()).toBe("workflow.svg");
+  const svg = await readFile(await download.path(), "utf8");
+  expect(svg).toContain("record-failure");
+  expect(svg).not.toContain('role="button"');
+  expect(svg).not.toContain("var(--");
   expect(await finish({ instances: [], cursor: null })).toEqual({
     action: "list",
     workflow: "example",
@@ -2495,6 +2504,10 @@ test("shows deployed Workflow branches before the first run and keeps instance q
   });
   await select("review");
   await expect(graph.getByText(/Partial graph/)).toBeVisible();
+  await graph.getByRole("button", { name: "Collapse if", exact: true }).press("Enter");
+  await expect(graph.getByRole("button", { name: "Expand if", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(graph.getByRole("button", { name: "Collapse if", exact: true })).toBeFocused();
   await expect(graph.getByText("approval", { exact: true })).toBeVisible();
   await expect(graph.getByText("Dynamic name")).toBeVisible();
   await expect(graph.getByText("backoff …", { exact: true })).toBeVisible();

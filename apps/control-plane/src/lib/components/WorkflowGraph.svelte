@@ -21,7 +21,7 @@
 
   let manualZoom = $state<number>();
 
-  let folded = $state.raw<WorkflowNode[]>([]);
+  let folded = $state.raw<string[]>([]);
 
   let clipboard = $state<"idle" | "copied" | "failed">("idle");
 
@@ -41,7 +41,7 @@
 
   const label = $derived(folded.length ? "Expand all" : "Collapse all");
 
-  function toggle(node: WorkflowNode) {
+  function toggle(node: string) {
     folded = folded.includes(node) ? folded.filter((item) => item !== node) : [...folded, node];
   }
 
@@ -163,12 +163,16 @@
           {#each layout.frames as frame (frame)}
             <rect {...frame} rx="13" stroke-dasharray="4 3" />
           {/each}
-          <path d={layout.edges.join(" ")} stroke-width="1.7" stroke-linejoin="round" />
+          <path
+            d={layout.edges.map((e) => e.path).join(" ")}
+            stroke-width="1.7"
+            stroke-linejoin="round"
+          />
         </g>
         {#each layout.dots as dot (dot)}
           <circle cx={dot.x} cy={dot.y} r="4" fill="var(--muted-foreground)" opacity=".75" />
         {/each}
-        {#each layout.tiles as t (t)}
+        {#each layout.tiles as t (t.toggle ?? t)}
           {@const control = t.toggle}
           {@const hidden = control && folded.includes(control)}
           <g transform={"translate(" + t.x + " " + t.y + ")"} class:step={t.icon !== undefined}>
@@ -225,6 +229,7 @@
               >
             {/each}
             {#if control}
+              {@const target = Math.min(t.height + 14, Math.max(t.height, (24 * 100) / zoom))}
               <rect
                 role="button"
                 tabindex="0"
@@ -232,7 +237,8 @@
                 aria-label={(hidden ? "Expand " : "Collapse ") + t.lines.join("")}
                 x={-t.width / 2}
                 width={t.width}
-                height={t.height}
+                y={(t.height - target) / 2}
+                height={target}
                 fill="transparent"
                 rx="12"
                 onclick={() => toggle(control)}

@@ -16,7 +16,7 @@ type Tile = {
   lines: string[];
   detail: string[];
   icon?: Step["kind"] | undefined;
-  toggle?: WorkflowNode | undefined;
+  toggle?: string | undefined;
 };
 
 const gap = 24;
@@ -60,15 +60,19 @@ function wrap(text: string, max: number) {
 
 // Coordinates are relative to the centre of each block's top edge. The
 // analyzer supplies the joins and exits. Folding only changes geometry.
-export function workflowLayout(
-  nodes: WorkflowNode[],
-  folded: ReadonlySet<WorkflowNode> = new Set(),
-) {
+export function workflowLayout(nodes: WorkflowNode[], folded: ReadonlySet<string> = new Set()) {
   const tiles: Tile[] = [];
-  const edges: string[] = [];
+  const edges: { from: number[]; to: number[]; path: string }[] = [];
+
+  function connect(x: number, y: number, end: number, to: number, path: string) {
+    const a = [x, y];
+    const b = [end, to];
+    edges.push({ from: y <= to ? a : b, to: y <= to ? b : a, path });
+  }
+
   const frames: { x: number; y: number; width: number; height: number }[] = [];
   const dots: { x: number; y: number }[] = [];
-  const controls: WorkflowNode[] = [];
+  const controls: string[] = [];
   const definitions = new Map<number, Extract<WorkflowNode, { kind: "call" }>>();
 
   // Index before folding. A visible call can reference a collapsed definition.
@@ -85,18 +89,29 @@ export function workflowLayout(
   index(nodes);
 
   function line(x: number, y: number, to: number) {
-    if (y !== to) edges.push(`M${x} ${y}V${to}`);
+    if (y !== to) connect(x, y, x, to, `M${x} ${y}V${to}`);
   }
 
-  function arm(x: number, y: number, end: number, to: number) {
+  function arm(x: number, y: number, end: number, to: number, crossings: number[] = []) {
     if (x === end) return line(x, y, to);
     const r = Math.min(10, Math.abs(end - x), Math.abs(y - to));
-    edges.push(
-      `M${x} ${y}H${end - Math.sign(end - x) * r}Q${end} ${y} ${end} ${y + Math.sign(to - y) * r}V${to}`,
+    // Leave a gap where the horizontal segment crosses an open lane.
+    let path = `M${x} ${y}`;
+
+    for (const cx of crossings) {
+      if (x < cx && cx < end) path += `H${cx - 4}M${cx + 4} ${y}`;
+    }
+
+    connect(
+      x,
+      y,
+      end,
+      to,
+      `${path}H${end - Math.sign(end - x) * r}Q${end} ${y} ${end} ${y + Math.sign(to - y) * r}V${to}`,
     );
   }
 
-  function tile(text: string, toggle?: WorkflowNode, step?: Step): Box {
+  function tile(text: string, toggle?: string, step?: Step): Box {
     const lines = wrap(text, step ? 26 : 29);
     const detail = step ? details(step) : [];
 
@@ -149,7 +164,7 @@ export function workflowLayout(
     };
   }
 
-  function frame(title: string, node: WorkflowNode, content: Box): Box {
+  function frame(title: string, node: string | undefined, content: Box): Box {
     const tag = tile(title, node);
     const width = Math.max(tag.width, content.width) + 14;
     const height = tag.height + content.height + 32;
@@ -192,71 +207,123 @@ export function workflowLayout(
     };
   }
 
-  // Pack non-overlapping intervals into the same column. A lane can
-  // span several waits while shorter tasks continue alongside it.
-  function parallel(node: Parallel): Box {
-    const rows = Math.max(...node.lanes.map((l) => l.resolves));
-    const cols: { end: number; width: number }[] = [];
-    const heights = Array.from({ length: rows }, () => 0);
+  // Columns only allocate space. Every lane connects the split at its
+  // start row to the join at its own wait, regardless of column reuse.
+  function parallel(node: Parallel, key: string): Box {
+    const waits = new Map(
+      node.lanes.filter((l) => l.mode !== "work").map((l) => [l.resolves, l.mode]),
+    );
 
-    const tasks = node.lanes.map((lane) => {
-      const box = sequence(lane.nodes);
-      let col = cols.find((c) => c.end <= lane.starts);
+    const caption = (mode: string) => (mode === "await" ? "Await" : "Promise." + mode);
+    const mode = waits.size === 1 ? waits.values().next().value : undefined;
+    const label = mode && mode !== "await" ? caption(mode) : "Parallel";
+    const tag = tile(label, key);
+
+    if (folded.has(key)) return tag;
+
+    // Keep the first column clear for the continuation when waiting on
+    // previously started work. Other columns may span several joins.
+    const count = Math.max(...node.lanes.map((l) => l.resolves));
+
+    const rows = Array.from({ length: count }, (_, i) => {
+      const wait = waits.get(i + 1);
+      const join = waits.size > 1 && wait ? tile(caption(wait)) : blank;
+
+      return { join, split: 0, end: 0, height: 0, through: true };
+    });
+
+    const first = { end: 0, width: Math.max(...rows.map((r) => r.join.width)), x: 0 };
+    const cols = [first];
+
+    const tasks = node.lanes.map((lane, i) => {
+      const box = sequence(lane.nodes, key + "." + i);
+      const row = rows[lane.starts];
+
+      if (!row) throw new Error("Missing start row");
+      const immediate = lane.resolves === lane.starts + 1;
+      let col = cols.find((c) => c.end <= lane.starts && (c !== first || immediate));
 
       if (!col) {
-        col = { end: 0, width: 0 };
+        col = { end: 0, width: 0, x: 0 };
         cols.push(col);
       }
 
       col.end = lane.resolves;
       col.width = Math.max(col.width, box.width);
-      heights[lane.starts] = Math.max(heights[lane.starts] ?? 0, box.height);
+      row.height = Math.max(row.height, box.height);
 
-      return { box, col, lane };
+      if (immediate) row.through = false;
+
+      return { box, col, row, lane };
     });
 
-    const width = cols.reduce((sum, c) => sum + c.width + 12, -12);
-    const offsets = [0];
+    let width = -12;
 
-    for (const h of heights) offsets.push((offsets.at(-1) ?? 0) + (h ? h + 40 : 0));
-    const height = offsets.at(-1) ?? 0;
+    for (const col of cols) {
+      col.x = width + 12 + col.width / 2;
+      width += col.width + 12;
+    }
 
-    const modes = [
-      ...new Set(node.lanes.map((l) => l.mode).filter((m) => m !== "work" && m !== "await")),
-    ];
+    let height = 0;
 
-    const label = modes.length === 1 ? "Promise." + modes[0] : "Parallel";
+    for (const [i, row] of rows.entries()) {
+      row.split = height;
+      row.end = height + (row.height ? row.height + 40 : 20);
+      height = row.end + (row.join.height ? row.join.height + 14 : 0) + (i + 1 < count ? 14 : 0);
+    }
 
     const body: Box = {
       width,
       height,
       draw(x, y) {
-        let left = x - width / 2;
+        const left = x - width / 2;
+        const spine = left + first.x;
+        const split = (row: (typeof rows)[number]) => (row.split === 0 ? x : spine);
+        const merge = (row: (typeof rows)[number]) => (row === rows.at(-1) ? x : spine);
 
-        for (const col of cols) {
-          const cx = left + col.width / 2;
-          const column = tasks.filter((t) => t.col === col);
-          let cursor = y;
+        const crossings = (at: number) =>
+          tasks
+            .filter((t) => t.lane.starts < at && at < t.lane.resolves)
+            .map((t) => left + t.col.x)
+            .sort((a, b) => a - b);
 
-          for (const { box, lane } of column) {
-            const top = y + (offsets[lane.starts] ?? 0) + 20;
+        for (const { box, col, row, lane } of tasks) {
+          const end = rows[lane.resolves - 1];
 
-            if (cursor === y) arm(x, y, cx, top);
-            else line(cx, cursor, top);
-            box.draw(cx, top);
-            cursor = last(box, top);
+          if (!end) throw new Error("Missing wait row");
+          const cx = left + col.x;
+          const top = y + row.split + 20;
+          arm(split(row), y + row.split, cx, top, crossings(lane.starts));
+          box.draw(cx, top);
+          arm(merge(end), y + end.end, cx, last(box, top), crossings(lane.resolves));
+        }
+
+        for (const [i, row] of rows.entries()) {
+          const cx = merge(row);
+          const bottom = y + row.end;
+
+          if (row.through) {
+            const mid = y + (row.split + row.end) / 2;
+            arm(split(row), y + row.split, spine, mid);
+            arm(cx, bottom, spine, mid);
           }
 
-          arm(x, y + height, cx, cursor);
-          left += col.width + 12;
+          if (row.join.height) {
+            line(cx, bottom, bottom + 14);
+            row.join.draw(cx, bottom + 14);
+          }
+
+          const next = rows[i + 1];
+
+          if (next) line(cx, y + next.split - 14, y + next.split);
         }
       },
     };
 
-    return stack([tile(label, node), body], 16);
+    return stack([tag, body], 16);
   }
 
-  function block(node: Block): Box {
+  function block(node: Block, key: string): Box {
     const [main, side, final] = node.paths;
 
     if (!main) return blank;
@@ -264,37 +331,40 @@ export function workflowLayout(
     const when = node.condition ? " " + node.condition : "";
     const label = (node.kind === "chain" ? main.label : title) + when;
 
-    if (folded.has(node)) return tile(label, node);
+    if (folded.has(key)) return tile(label, key);
 
     if (node.kind === "loop" || node.kind === "map")
-      return frame(label, node, sequence(main.nodes));
+      return frame(label, key, sequence(main.nodes, key));
 
     if (side?.label === "finally")
       return stack([
-        frame("try", node, sequence(main.nodes)),
-        frame("finally", node, sequence(side.nodes)),
+        frame("try", key, sequence(main.nodes, key + ".0")),
+        frame("finally", undefined, sequence(side.nodes, key + ".1")),
       ]);
 
     if (node.kind === "chain" && !side) {
       if (main.label === "catch")
         return fork([
           { box: tile("success"), stop: false },
-          { box: stack([tile("catch", node), sequence(main.nodes)], 14), stop: stops(main.nodes) },
+          {
+            box: stack([tile("catch", key), sequence(main.nodes, key)], 14),
+            stop: stops(main.nodes),
+          },
         ]);
 
-      return frame(main.label, node, sequence(main.nodes));
+      return frame(main.label, key, sequence(main.nodes, key));
     }
 
+    const cleanup = final?.label === "finally";
+
     const finish = (box: Box) =>
-      final?.label === "finally"
-        ? stack([box, frame("finally", node, sequence(final.nodes))])
-        : box;
+      cleanup ? stack([box, frame("finally", undefined, sequence(final.nodes, key + ".2"))]) : box;
 
     // Draw guards as a side exit and route empty arms around the body.
-    if (side && node.kind !== "switch" && (!side.nodes.length || !main.nodes.length)) {
+    if (!cleanup && side && node.kind !== "switch" && (!side.nodes.length || !main.nodes.length)) {
       const [run, skip] = main.nodes.length ? [main, side] : [side, main];
       const first = run.nodes[0];
-      const tag = tile(run.label + (run === main ? when : ""), node);
+      const tag = tile(run.label + (run === main ? when : ""), key);
 
       if (first?.kind === "exit" && run.nodes.length === 1) {
         const exit = tile(first.action);
@@ -306,13 +376,13 @@ export function workflowLayout(
           draw(x, y) {
             tag.draw(x, y);
             const right = x + tag.width / 2;
-            edges.push(`M${right} ${y + 12}h10`);
+            connect(right, y + 12, right + 10, y + 12, `M${right} ${y + 12}h10`);
             exit.draw(right + 10 + exit.width / 2, y);
           },
         });
       }
 
-      const body = stack([tag, sequence(run.nodes)], 14);
+      const body = stack([tag, sequence(run.nodes, key)], 14);
       const bypass = tile(skip.label);
       const half = Math.max(body.width / 2 + 14, bypass.width + 24);
       const height = body.height + 50;
@@ -341,11 +411,11 @@ export function workflowLayout(
       side.nodes.length <= 2 &&
       !side.nodes.some((n) => "paths" in n)
     ) {
-      const before = sequence(main.nodes.slice(0, -1));
-      const tag = tile("try", node);
+      const before = sequence(main.nodes.slice(0, -1), key + ".0");
+      const tag = tile("try", key);
       const body = stack([tag, before], 16);
-      const a = sequence(main.nodes.slice(-1));
-      const b = sequence(side.nodes);
+      const a = sequence(main.nodes.slice(-1), key + ".last");
+      const b = sequence(side.nodes, key + ".1");
       const error = tile("catch");
       const half = Math.max(body.width / 2 + 18, Math.max(a.width, b.width) + 10);
       const top = body.height + 42;
@@ -361,15 +431,21 @@ export function workflowLayout(
           line(x, y + 20 + body.height, y + top);
           arm(x, y + top, x - dx, y + top + 40);
           arm(x, y, x + half, y + top - 10);
-          edges.push(`M${x + half} ${y + top - 10}q0 10 -10 10H${x + dx}`);
+          connect(
+            x + half,
+            y + top - 10,
+            x + dx,
+            y + top,
+            `M${x + half} ${y + top - 10}q0 10 -10 10H${x + dx}`,
+          );
           error.draw(x + dx, y + top - 12);
           line(x + dx, y + top + 12, y + top + 40);
           a.draw(x - dx, y + top + 40);
           b.draw(x + dx, y + top + 40);
 
-          if (!stops(main.nodes)) arm(x, y + height, x - dx, y + top + 40 + a.height);
+          if (cleanup || !stops(main.nodes)) arm(x, y + height, x - dx, y + top + 40 + a.height);
 
-          if (!stops(side.nodes)) arm(x, y + height, x + dx, y + top + 40 + b.height);
+          if (cleanup || !stops(side.nodes)) arm(x, y + height, x + dx, y + top + 40 + b.height);
         },
       });
     }
@@ -382,12 +458,13 @@ export function workflowLayout(
             ? "case #" + (i + 1)
             : p.label + (i === 0 && node.kind === "if" ? when : "");
 
-        const tag = tile(caption, i === 0 && node.kind !== "switch" ? node : undefined);
+        const tag = tile(caption, i === 0 && node.kind !== "switch" ? key : undefined);
         const end = p.nodes.at(-1);
 
         return {
-          box: p.nodes.length ? stack([tag, sequence(p.nodes)], 14) : tag,
+          box: p.nodes.length ? stack([tag, sequence(p.nodes, key + "." + i)], 14) : tag,
           stop:
+            !cleanup &&
             stops(p.nodes) &&
             !(node.kind === "switch" && end?.kind === "exit" && end.action === "break"),
         };
@@ -395,7 +472,7 @@ export function workflowLayout(
 
     const split = fork(arms, node.terminal);
 
-    return finish(node.kind === "switch" ? stack([tile(label, node), split], 16) : split);
+    return finish(node.kind === "switch" ? stack([tile(label, key), split], 16) : split);
   }
 
   function stops(list: WorkflowNode[]) {
@@ -404,11 +481,11 @@ export function workflowLayout(
     return end?.kind === "exit" || (end && "terminal" in end && end.terminal === true) || false;
   }
 
-  function item(n: WorkflowNode): Box {
+  function item(n: WorkflowNode, key: string): Box {
     if ("paths" in n) {
-      controls.push(n);
+      controls.push(key);
 
-      return block(n);
+      return block(n, key);
     }
 
     switch (n.kind) {
@@ -421,11 +498,11 @@ export function workflowLayout(
           (n.mode === "await" ? "Await" : "Promise." + n.mode) + " #" + n.ids.join(", #"),
         );
       case "start":
-        controls.push(n);
+        controls.push(key);
 
-        return folded.has(n)
-          ? tile("Start #" + n.id, n)
-          : frame("Start #" + n.id, n, sequence(n.nodes));
+        return folded.has(key)
+          ? tile("Start #" + n.id, key)
+          : frame("Start #" + n.id, key, sequence(n.nodes, key));
       case "parallel":
       case "ref":
       case "call": {
@@ -433,16 +510,12 @@ export function workflowLayout(
 
         if (!content) return blank;
 
-        const name =
-          content.kind === "call" ? (content.name ?? "Helper " + content.definition) : "Parallel";
+        controls.push(key);
 
-        controls.push(n);
+        if (content.kind === "parallel") return parallel(content, key);
+        const name = content.name ?? "Helper " + content.definition;
 
-        if (folded.has(n)) return tile(name, n);
-
-        return content.kind === "parallel"
-          ? parallel(content)
-          : frame(name, n, sequence(content.nodes));
+        return folded.has(key) ? tile(name, key) : frame(name, key, sequence(content.nodes, key));
       }
 
       default:
@@ -458,8 +531,9 @@ export function workflowLayout(
     }
   }
 
-  function sequence(list: WorkflowNode[]): Box {
-    return stack(list.map(item));
+  // Keys follow the call site so repeated helper bodies fold independently.
+  function sequence(list: WorkflowNode[], prefix = ""): Box {
+    return stack(list.map((n, i) => item(n, prefix + "." + i)));
   }
 
   // A single forwarding call has no siblings to distinguish it from.

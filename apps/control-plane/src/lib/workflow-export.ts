@@ -7,12 +7,24 @@ export function workflowImage(svg: SVGSVGElement) {
   const { width, height } = svg.viewBox.baseVal;
   copy.setAttribute("width", String(width));
   copy.setAttribute("height", String(height));
-  copy.setAttribute(
-    "style",
-    "background:white;color:#18181b;--background:white;--foreground:#18181b;--muted-foreground:#52525b;--border:#d4d4d8",
-  );
+  copy.setAttribute("style", "background:white;color:#18181b");
 
-  for (const node of copy.querySelectorAll("[tabindex]")) node.removeAttribute("tabindex");
+  for (const node of copy.querySelectorAll('[role="button"]')) node.remove();
+
+  const palette = new Map([
+    ["var(--background)", "white"],
+    ["var(--foreground)", "#18181b"],
+    ["var(--muted-foreground)", "#52525b"],
+    ["var(--border)", "#d4d4d8"],
+  ]);
+
+  for (const node of [copy, ...copy.querySelectorAll("[fill], [stroke], [color]")]) {
+    for (const attr of ["fill", "stroke", "color"]) {
+      const color = palette.get(node.getAttribute(attr) ?? "");
+
+      if (color) node.setAttribute(attr, color);
+    }
+  }
 
   return new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" });
 }
