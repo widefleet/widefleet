@@ -36,14 +36,27 @@ Batch calls accept 1–100 entries. On each instance, use `status`, `sendEvent`,
 Run `widefleet workflows definitions` or call `GET /workflows` under the
 [management API](#management-api) to read the definitions shown in the
 [dashboard](/guides/workflows#read-the-workflow-graph). When available, `graph`
-contains the steps and branches.
+describes the structure of the deployed code. It does not record which paths
+a particular instance took.
+
+- Step nodes use `do`, `sleep`, `sleepUntil` or `waitForEvent` as their `kind`.
+- A `branch` contains labeled `paths`, each with its own `nodes`. Shared steps
+  follow the branch once. A single `loop` path represents a `do…while` body.
+  A `function` path marks the scope of a helper's early returns.
+- An `exit` records a `return`, `throw`, `break`, `continue` or switch fallthrough
+  in `action`.
+- A `start` groups work under a numeric `id`. A `wait` refers to starts in the
+  same diagram by `ids`. Its `mode` is `await`, `all`, `allSettled`, `race` or
+  `any`. These IDs are local to the diagram and cannot identify a run or
+  restart a step.
 
 For a step named at runtime, `name` is `null`. The graph shows the fixed prefix
 from `namePrefix`, such as `item-…`, or **Dynamic name** if no prefix is available.
 When restarting from a step, use its full name from the instance history.
 
 **Partial graph** (`graphPartial: true`) means Widefleet could identify only
-some of the flow. You can still manage runs without a graph. For an older
+some of the flow. For example, a dynamically assembled list of promises can
+leave starts without a known wait. You can still manage runs without a graph. For an older
 deployment, deploy the app again with the current CLI. Bundles over 4 MiB and
 uploads that omit graph data have no graph. Smaller bundles can also exceed
 the memory available to the template builder’s analyzer.

@@ -106,8 +106,18 @@ even before the first run. On small screens, select **Graph** to see it and
 percentage to fit the graph to the available width again.
 
 The graph describes the active deployment. It can include branches that no run
-has taken, such as a recovery step inside a `catch` block. An older run may have
-started on a different version. Open its ID to see its status, output or error.
+has taken, such as a recovery step inside a `catch` block. A `throw` ends that
+path. A `return` inside a **helper** ends the helper, so the calling Workflow
+can continue. A `finally` block runs even when a path exits early.
+
+If two steps start together, the label above them tells you how the code waits.
+For example, `Promise.race` resumes when the first promise settles. The other
+step can still be running. When the code does more work between starting and
+awaiting a step, match **Start #1** to **Await #1**. A start without a matching
+wait has no confirmed completion point in the graph.
+
+An older run may have started on a different version. Open its ID to see its
+status, output or error.
 Select **Refresh runs** to update the list or **Refresh status** to check an
 individual run. **Refresh app** updates the app details and deployed graph.
 Expand **Raw JSON** for the full response.
