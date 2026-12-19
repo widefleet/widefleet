@@ -5,6 +5,7 @@
   import AuthLayout from "@platform/ui/auth-layout";
   import Feedback from "#shadcn/components/Feedback.svelte";
   import { Button } from "@platform/ui/button";
+  import Fingerprint from "@lucide/svelte/icons/fingerprint-pattern";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import type { PageData } from "./$types";
   import { onMount } from "svelte";
@@ -49,6 +50,30 @@
       void signIn();
     }
   });
+
+  const usePasskey = async () => {
+    busy = true;
+    message = "";
+
+    try {
+      const result = await authClient.signIn.passkey();
+
+      if (!result.error) {
+        window.location.assign(data.next);
+
+        return;
+      }
+
+      message =
+        "code" in result.error && result.error.code === "COMPANY_SSO_REQUIRED"
+          ? "Your organization requires company sign-in."
+          : "Passkey sign-in did not finish. Try again or choose another sign-in method.";
+    } catch {
+      message = "Could not sign in. Check your connection.";
+    } finally {
+      busy = false;
+    }
+  };
 
   const signIn = async () => {
     if (!data.provider || busy) return;
@@ -101,6 +126,13 @@
           >{#if lastUsed === "sso"}<span class="ml-auto text-xs font-normal">Last used</span
             >{/if}<ArrowRight /></Button
         >{/if}
+      {#if data.passkeySignIn}
+        <Button class="mt-5 min-h-11 w-full" variant="outline" onclick={usePasskey} disabled={busy}>
+          <Fingerprint />Sign in with a passkey
+          {#if lastUsed === "passkey"}<span class="ml-auto text-xs font-normal">Last used</span
+            >{/if}
+        </Button>
+      {/if}
       <SocialSignIn
         providers={data.socialProviders}
         next={data.next}
@@ -110,7 +142,9 @@
       {#if data.error}<div class="mt-5">
           <Feedback kind="error">Sign-in could not be completed. Please try again.</Feedback>
         </div>{/if}
-      {#if !data.provider && !data.emailSignIn && !data.socialProviders.length}<div class="mt-5">
+      {#if !data.passkeySignIn && !data.provider && !data.emailSignIn && !data.socialProviders.length}<div
+          class="mt-5"
+        >
           <Feedback kind="error"
             >Company sign-in is temporarily unavailable. Contact your administrator.</Feedback
           >

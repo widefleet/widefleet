@@ -3,6 +3,7 @@ import {
   oauthDeviceAuthorizationClient,
   oauthProviderClient,
 } from "@better-auth/oauth-provider/client";
+import { passkeyClient } from "@better-auth/passkey/client";
 import { ssoClient } from "@better-auth/sso/client";
 import { createAuthClient } from "better-auth/svelte";
 import {
@@ -18,6 +19,7 @@ export const authClient = createAuthClient({
     ...(authClientExtension.plugins ?? []),
     ssoClient({ domainVerification: { enabled: true } }),
     emailOTPClient(),
+    passkeyClient(),
     lastLoginMethodClient({ cookieName: "platform.last_used_login_method" }),
     oauthProviderClient(),
     oauthDeviceAuthorizationClient(),

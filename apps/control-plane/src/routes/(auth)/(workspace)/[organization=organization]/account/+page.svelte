@@ -9,6 +9,7 @@
   import { toast } from "@platform/ui/sonner";
   import Plus from "@lucide/svelte/icons/plus";
   import { authClient } from "#lib/auth-client";
+  import Passkeys from "#shadcn/components/Passkeys.svelte";
   import PageHeading from "#shadcn/components/PageHeading.svelte";
   import Feedback from "#shadcn/components/Feedback.svelte";
   import { Button } from "@platform/ui/button";
@@ -111,6 +112,7 @@
       </p>
     {/if}
   </section>
+  {#if account.personalSignIn}<Passkeys />{/if}
   <section aria-labelledby="assistants-heading" class="space-y-4 rounded-xl border p-5">
     <div class="flex items-center justify-between gap-4">
       <h2 id="assistants-heading" class="font-medium">AI assistants</h2>

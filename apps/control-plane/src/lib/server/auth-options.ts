@@ -3,6 +3,7 @@ import {
   oauthProvider,
   type OAuthClaimExtensionInput,
 } from "@better-auth/oauth-provider";
+import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
 import { emailOTP, jwt, organization, oneTimeToken, lastLoginMethod } from "better-auth/plugins";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
@@ -132,6 +133,14 @@ export const authenticationOptions = (
     ],
     hooks: {
       before: createAuthMiddleware(async (context) => {
+        const managesPasskeys = [
+          "/passkey/generate-register-options",
+          "/passkey/verify-registration",
+          "/passkey/list-user-passkeys",
+          "/passkey/update-passkey",
+          "/passkey/delete-passkey",
+        ].includes(context.path);
+
         const accountPaths = [
           "/link-social",
           "/unlink-account",
@@ -152,6 +161,7 @@ export const authenticationOptions = (
           // their sessions, and new sessions are checked when they are created.
           (allowUser && context.path === "/token") ||
           ["/device/approve", "/device/deny"].includes(context.path) ||
+          managesPasskeys ||
           accountPaths.includes(context.path)
             ? await getSessionFromCtx(context)
             : null;
@@ -176,6 +186,14 @@ export const authenticationOptions = (
           .string()
           .nullable()
           .parse(current?.session["identityOrganizationId"] ?? null);
+
+        // A passkey signs into the whole account, even after company access ends.
+        if (
+          current &&
+          managesPasskeys &&
+          (identityOrganizationId !== null || current.session["recovery"] === true)
+        )
+          throw new APIError("FORBIDDEN", { message: "Use a personal sign-in to manage passkeys" });
 
         if (current && identityOrganizationId !== null) {
           if (
@@ -313,11 +331,18 @@ export const authenticationOptions = (
     rateLimit: rateLimit ?? { storage: "memory" },
     plugins: [
       personalSocialAccounts,
+      passkey({
+        rpID: new URL(configuration.PLATFORM_URL).hostname,
+        origin: new URL(configuration.PLATFORM_URL).origin,
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      }),
       ...(savePicture ? [signInPicture(savePicture)] : []),
       lastLoginMethod({
         cookieName: "platform.last_used_login_method",
         beforeStoreCookie: (context) => Boolean(context.context.newSession),
         customResolveMethod: (context) => {
+          if (context.path === "/passkey/verify-authentication") return "passkey";
+
           if (context.path.startsWith("/sso/callback/")) return "sso";
 
           if (
