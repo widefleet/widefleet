@@ -52,6 +52,7 @@ export const authenticationOptions = (
     initializeResources = false,
     sendEmail,
     allowEmail,
+    removePasskey,
     allowUser,
     signInLimit,
     domainSsoProvider,
@@ -64,6 +65,7 @@ export const authenticationOptions = (
   }: {
     initializeResources?: boolean;
     sendEmail?: SendEmail;
+    removePasskey?: (userId: string, id: string) => Promise<void>;
     allowEmail?: (email: string) => Promise<boolean>;
     allowUser?: AuthenticationExtension["allowUser"];
     signInLimit?: (signIn: SignIn) => Promise<string | null>;
@@ -194,6 +196,23 @@ export const authenticationOptions = (
           (identityOrganizationId !== null || current.session["recovery"] === true)
         )
           throw new APIError("FORBIDDEN", { message: "Use a personal sign-in to manage passkeys" });
+
+        if (
+          current &&
+          context.path === "/passkey/delete-passkey" &&
+          removePasskey &&
+          !(
+            current.user.emailVerified &&
+            configuration.LOGIN_CODE_DELIVERY === "email" &&
+            sendSignInEmail &&
+            (await allowEmail?.(current.user.email))
+          )
+        ) {
+          const { id } = z.object({ id: z.string() }).parse(context.body);
+          await removePasskey(current.user.id, id);
+
+          return context.json({ status: true });
+        }
 
         if (current && identityOrganizationId !== null) {
           if (

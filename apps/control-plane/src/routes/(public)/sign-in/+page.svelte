@@ -17,13 +17,22 @@
     if (data.signedOut) resetClientContext();
   });
 
-  let busy = $state(false);
+  let busy = $state<"passkey" | "sso" | null>(null);
 
   let message = $state("");
 
   let lastUsed = $state<string | null>(null);
 
   let sentTo = $state<string | null>(null);
+
+  const autoPasskey = $derived(
+    data.passkeySignIn &&
+      data.signedOut &&
+      !data.error &&
+      typeof PublicKeyCredential !== "undefined" &&
+      location.hash !== "#signed-out" &&
+      authClient.isLastUsedLoginMethod("passkey"),
+  );
 
   // Fall back to the button if the company sign-in returned here right away.
   const automaticStart = $derived(`widefleet.company-sign-in:${data.organizationSlug ?? ""}`);
@@ -39,6 +48,12 @@
   onMount(() => {
     lastUsed = authClient.getLastUsedLoginMethod();
 
+    if (autoPasskey) {
+      void usePasskey(true);
+
+      return;
+    }
+
     // Without an email form, a device request's address continues to company sign-in.
     if ((data.continueAs || (data.autoStart && !data.emailSignIn)) && !recentlyStarted()) {
       try {
@@ -51,8 +66,9 @@
     }
   });
 
-  const usePasskey = async () => {
-    busy = true;
+  const usePasskey = async (automatic = false) => {
+    if (busy) return;
+    busy = "passkey";
     message = "";
 
     try {
@@ -64,6 +80,13 @@
         return;
       }
 
+      if (
+        automatic &&
+        "code" in result.error &&
+        ["AUTH_CANCELLED", "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY"].includes(result.error.code ?? "")
+      )
+        return;
+
       message =
         "code" in result.error && result.error.code === "COMPANY_SSO_REQUIRED"
           ? "Your organization requires company sign-in."
@@ -71,13 +94,13 @@
     } catch {
       message = "Could not sign in. Check your connection.";
     } finally {
-      busy = false;
+      busy = null;
     }
   };
 
   const signIn = async () => {
     if (!data.provider || busy) return;
-    busy = true;
+    busy = "sso";
     message = "";
 
     try {
@@ -94,11 +117,11 @@
 
       if (result.error) {
         message = "Could not start sign-in. Please try again.";
-        busy = false;
+        busy = null;
       }
     } catch {
       message = "Sign-in is temporarily unavailable. Check your connection.";
-      busy = false;
+      busy = null;
     }
   };
 </script>
@@ -119,15 +142,20 @@
       </p>
       {#if data.provider && (data.organizationSlug || !data.emailSignIn)}<Button
           onclick={signIn}
-          disabled={busy}
+          disabled={busy !== null}
           class="bg-foreground text-background hover:bg-foreground/90 mt-6 h-auto min-h-11 w-full whitespace-normal py-2"
           ><span class="min-w-0 break-words"
-            >{busy ? "Opening sign-in …" : `Sign in with ${data.label}`}</span
+            >{busy === "sso" ? "Opening sign-in …" : `Sign in with ${data.label}`}</span
           >{#if lastUsed === "sso"}<span class="ml-auto text-xs font-normal">Last used</span
             >{/if}<ArrowRight /></Button
         >{/if}
       {#if data.passkeySignIn}
-        <Button class="mt-5 min-h-11 w-full" variant="outline" onclick={usePasskey} disabled={busy}>
+        <Button
+          class="mt-5 min-h-11 w-full"
+          variant="outline"
+          onclick={() => usePasskey()}
+          disabled={busy !== null}
+        >
           <Fingerprint />Sign in with a passkey
           {#if lastUsed === "passkey"}<span class="ml-auto text-xs font-normal">Last used</span
             >{/if}
@@ -158,7 +186,7 @@
         organizationSlug={data.organizationSlug}
         codeDelivery={data.codeDelivery}
         publicSignup={data.publicSignup}
-        autoStart={data.autoStart}
+        autoStart={data.autoStart && !autoPasskey}
         focused
         bind:sentTo
       />

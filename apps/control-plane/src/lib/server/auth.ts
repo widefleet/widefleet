@@ -11,7 +11,7 @@ import { installationOrganizationId } from "../organization.ts";
 import { betterAuth } from "better-auth";
 import type { sveltekitCookies } from "better-auth/svelte-kit";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { parseCompanyDomains } from "@platform/contracts";
 import {
   apiResource,
@@ -21,6 +21,7 @@ import {
   cliScopes,
   companySsoRequired,
 } from "./auth-options.ts";
+import { availableSocialProviders } from "./social-sign-in.ts";
 import * as authSchema from "./auth-schema.ts";
 import type { Configuration } from "./config.ts";
 import type { Database, DatabaseExecutor } from "./database.ts";
@@ -76,6 +77,44 @@ export const createAuthentication = (
     savePicture: (userId, picture) => saveUserPicture(database, userId, picture),
     ...options,
     allowUser: options.authentication?.allowUser,
+    removePasskey: async (userId, id) => {
+      const { passkey, account } = authSchema;
+      await database.transaction(async (tx) => {
+        // Serialize concurrent removals so they cannot each count the other key.
+        const keys = await tx
+          .select({ id: passkey.id })
+          .from(passkey)
+          .where(eq(passkey.userId, userId))
+          .orderBy(passkey.id)
+          .for("update");
+
+        if (!keys.some((key) => key.id === id))
+          throw new APIError("NOT_FOUND", {
+            code: "PASSKEY_NOT_FOUND",
+            message: "Passkey not found",
+          });
+
+        if (keys.length === 1) {
+          const providers = availableSocialProviders(configuration).map(
+            (provider) => "widefleet-" + provider,
+          );
+
+          const [linked] = await tx
+            .select({ id: account.id })
+            .from(account)
+            .where(and(eq(account.userId, userId), inArray(account.providerId, providers)))
+            .limit(1);
+
+          if (!linked)
+            throw new APIError("CONFLICT", {
+              code: "LAST_PASSKEY",
+              message: "Add another passkey before removing your only personal sign-in method.",
+            });
+        }
+
+        await tx.delete(passkey).where(and(eq(passkey.userId, userId), eq(passkey.id, id)));
+      });
+    },
     tokenClaims: async (input) => {
       if (
         options.authentication?.allowUser &&

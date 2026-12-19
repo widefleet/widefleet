@@ -18,7 +18,7 @@
   import type { organizationChoice } from "@platform/contracts";
   import type { Principal } from "#server/identity";
   import { resetClientContext, updateClientContext } from "#lib/analytics-client";
-  import { authClient } from "#lib/auth-client";
+  import { authClient, signedOutUrl } from "#lib/auth-client";
   import { setWorkspaceContext } from "#lib/workspace-context";
   import { workspacePath } from "#lib/workspace-path";
   import { Button } from "@platform/ui/button";
@@ -158,7 +158,7 @@
       if (result.error) error = "Could not sign out. Please try again.";
       else {
         resetClientContext();
-        window.location.assign("/sign-in");
+        window.location.assign(signedOutUrl());
       }
     } catch {
       error = "Could not sign out. Check your connection.";

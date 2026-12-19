@@ -6,7 +6,10 @@ import { organizationSettings } from "../../src/lib/server/schema.ts";
 import { ssoProvider } from "../../src/lib/server/auth-schema.ts";
 import { createTestEnvironment } from "../environment.ts";
 
-test("register, rename, sign in with and remove a passkey", async ({ context, page }) => {
+test("offer the last used passkey without a click and protect the only sign-in method", async ({
+  context,
+  page,
+}) => {
   const environment = await createTestEnvironment();
   await environment.database.db.update(organizationSettings).set({ ssoRequired: false });
   await environment.database.db.update(ssoProvider).set({ domainVerified: true });
@@ -84,11 +87,40 @@ test("register, rename, sign in with and remove a passkey", async ({ context, pa
     await expect(page.getByText("My laptop")).toBeVisible();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: "Confirm removal" }).click();
-    await expect(page.getByText("My laptop")).toHaveCount(0);
-    await context.clearCookies();
-    await page.goto("/sign-in");
-    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-    await expect(page.getByText(/Passkey sign-in did not finish/)).toBeVisible();
+    await expect(page.getByText(/Add another passkey before removing/)).toBeVisible();
+    await expect(page.getByText("My laptop")).toBeVisible();
+
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+
+      if (path.endsWith("generate-authenticate-options") || path.includes("send-verification-otp"))
+        requests.push(path);
+    });
+    await page.getByRole("button", { name: /^Account:/ }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toContainText(
+      "Last used",
+    );
+    expect(requests).toEqual([]);
+
+    await page.addInitScript(() => {
+      if (location.search.includes("device")) {
+        Object.defineProperty(navigator.credentials, "get", {
+          value: () => Promise.reject(new DOMException("Cancelled", "NotAllowedError")),
+        });
+      }
+    });
+    const options = page.waitForResponse("**/api/auth/passkey/generate-authenticate-options");
+    await page.goto("/sign-in?next=/device&email=owner%40example.test");
+    await options;
+    await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toBeEnabled();
+    await expect(page.getByText(/Passkey sign-in did not finish/)).toHaveCount(0);
+    expect(requests).toEqual(["/api/auth/passkey/generate-authenticate-options"]);
+
+    await page.goto("/sign-in?next=%2Fwidefleet%2Faccount");
+    await expect(page.getByText("My laptop")).toBeVisible();
+    expect(requests).toHaveLength(2);
   } finally {
     if (server.kill()) await once(server, "exit");
     await environment.close();

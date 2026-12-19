@@ -27,3 +27,7 @@ export const authClient = createAuthClient({
     organizationClient({ ac: organizationAccess, roles: organizationRoles }),
   ],
 });
+
+// Keep an explicit sign-out from immediately prompting for the same passkey.
+export const signedOutUrl = () =>
+  authClient.isLastUsedLoginMethod("passkey") ? "/sign-in#signed-out" : "/sign-in";

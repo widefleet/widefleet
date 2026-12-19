@@ -30,6 +30,8 @@
       if (error) {
         if (error.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED")
           toast.error("This device already has a passkey for your account.");
+        else if (error.code === "LAST_PASSKEY")
+          toast.error("Add another passkey before removing your only personal sign-in method.");
         else if (error.status === 401 || error.status === 403)
           toast.error("Sign in again before changing your passkeys.");
         else toast.error("Passkey change did not finish. Try again.");
@@ -44,6 +46,16 @@
     } finally {
       busy = false;
     }
+  };
+
+  const remove = async (id: string) => {
+    const lastKey = $passkeys.data?.length === 1;
+    const result = await authClient.passkey.deletePasskey({ id });
+
+    if (!result.error && lastKey && authClient.isLastUsedLoginMethod("passkey"))
+      authClient.clearLastUsedLoginMethod();
+
+    return result;
   };
 </script>
 
@@ -101,8 +113,7 @@
                 size="sm"
                 variant="destructive"
                 disabled={busy}
-                onclick={() => change(() => authClient.passkey.deletePasskey({ id: key.id }))}
-                >Confirm removal</Button
+                onclick={() => change(() => remove(key.id))}>Confirm removal</Button
               >
               <Button size="sm" variant="ghost" disabled={busy} onclick={() => (removing = null)}
                 >Cancel</Button

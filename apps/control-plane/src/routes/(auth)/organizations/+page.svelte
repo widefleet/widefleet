@@ -13,7 +13,7 @@
   import * as Item from "@platform/ui/item";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { Label } from "@platform/ui/label";
-  import { authClient } from "#lib/auth-client";
+  import { authClient, signedOutUrl } from "#lib/auth-client";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -90,7 +90,7 @@
       if (result.error) message = "Could not sign out. Please try again.";
       else {
         resetClientContext();
-        window.location.assign("/sign-in");
+        window.location.assign(signedOutUrl());
       }
     } catch {
       message = "Could not sign out. Check your connection.";
