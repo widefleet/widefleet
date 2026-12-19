@@ -4206,6 +4206,9 @@ test(`personal connections account controls and workspace entry`, async ({ brows
   let statusReads = 0;
   let completion = "";
 
+  // While set, the connector does not answer status requests.
+  let statusHeld: Promise<void> | null = null;
+
   // Stands in for the connector's origin, which completes authorization and
   // returns the browser to its completion URL.
   const connectorServer = createServer((_request, response) => {
@@ -4316,7 +4319,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
         },
       });
     connected.add(files);
-    environment.authControl.userConnection((input) => {
+    environment.authControl.userConnection(async (input) => {
       expect(input.identity.subject).toBe(expectedUser);
 
       if (denied) return new Response(null, { status: 404 });
@@ -4324,6 +4327,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
       if (unavailable && input.appId === files) return new Response(null, { status: 503 });
 
       if (input.operation.action === "status") {
+        await statusHeld;
         statusReads++;
 
         return Response.json({
@@ -4620,16 +4624,12 @@ test(`personal connections account controls and workspace entry`, async ({ brows
     await page.goto("/widefleet/connections");
     await expect(page.getByText("No personal connections available")).toBeVisible();
     denied = false;
-    // The list shows while each connector's status is still loading.
+    // The list shows while each connector's status is still loading. The connector itself
+    // withholds its answer: the server asks it while it renders the page, and a status that is
+    // ready by then arrives with the page, so the browser never asks.
     let releaseStatus = () => {};
 
-    const statusHeld = new Promise<void>((resolve) => (releaseStatus = resolve));
-
-    // Later status requests pass straight through once the first one is released.
-    await page.route("**/getUserConnectionStatus?**", async (route) => {
-      await statusHeld;
-      await route.continue();
-    });
+    statusHeld = new Promise<void>((resolve) => (releaseStatus = resolve));
     await page.goto("/widefleet/connections?success=true");
     await expect(githubRow.getByText("Checking account…", { exact: true })).toBeVisible();
     // The way to the connector's page does not wait for the check.
@@ -4638,6 +4638,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
       `/widefleet/catalog/apps/${github}`,
     );
     releaseStatus();
+    statusHeld = null;
     await expect(githubRow.getByRole("button", { name: "Connect GitHub" })).toBeVisible();
     // Duplicate names retain the hostnames needed to distinguish deployments.
     await environment.database.db
