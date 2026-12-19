@@ -505,7 +505,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       runtimeImage,
       "-ec",
-      'exec platform-runtime --cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"',
+      `exec platform-runtime ${peer ? "--standalone " : ""}--cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"`,
     ]);
 
     if (peer) {

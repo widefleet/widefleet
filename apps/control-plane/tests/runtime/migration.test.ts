@@ -144,7 +144,11 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
     const listen = await port();
     const address = "127.0.0.1:" + String(listen);
 
+    const credential = join(directory, "runtime-token");
+    await writeFile(credential, "runtime_widefleet." + randomBytes(32).toString("base64url"));
+
     const env = {
+      PLATFORM_RUNTIME_TOKEN_FILE: credential,
       PATH: process.env["PATH"],
       AWS_ACCESS_KEY_ID: credentials.accessKeyId,
       AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
@@ -160,6 +164,7 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
     };
 
     const args = [
+      "--standalone",
       "--state",
       join(directory, "state"),
       "--listen",

@@ -34,7 +34,7 @@ export const installedAuth = async () => {
   const client = `${name}-client`;
   const volume = `${name}-state`;
   const image = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "widefleet-runtime:setup-check";
-  const organizationId = "widefleet";
+  const organizationId = "org-42_West";
   const controlToken = `test-runtime-control-${randomUUID()}`;
   let trustedProvider = false;
 
@@ -46,13 +46,13 @@ export const installedAuth = async () => {
   });
 
   const configuration = authConfiguration.parse({
-    organizationId: "widefleet",
+    organizationId,
     provider: { type: "oidc", issuer: "http://127.0.0.1:4181", label: "Test" },
     clientId: "test-client",
     clientSecret: "test-secret",
     cookieSecret: Buffer.alloc(32, 1).toString("base64url"),
     domain: "apps.example.test",
-    redirectUrl: "https://auth.apps.example.test/oauth2/widefleet/callback",
+    redirectUrl: `https://auth.apps.example.test/oauth2/${organizationId}/callback`,
   });
 
   await s3.send(new CreateBucketCommand({ Bucket: name }));
@@ -103,7 +103,7 @@ export const installedAuth = async () => {
       JSON.parse(
         await node(
           'import {readFile} from "node:fs/promises"; const key=(await readFile("/runtime-config/control-token","utf8")).trim(); const response=await fetch("http://127.0.0.1:8080' +
-            "/.well-known/widefleet/auth/organizations/widefleet/configuration" +
+            `/.well-known/widefleet/auth/organizations/${organizationId}/configuration` +
             '",{headers:{authorization:"Bearer "+key}}); if(!response.ok)throw new Error("Auth proxy unavailable");console.log(await response.text());',
         ),
       ),
@@ -131,7 +131,7 @@ export const installedAuth = async () => {
         `/apps/${hostname}`,
         "PUT",
         JSON.stringify({
-          organizationId: "widefleet",
+          organizationId,
           appId: "00000000-0000-4000-8000-000000000001",
           access: { revision, groups },
         }),
@@ -159,6 +159,7 @@ export const installedAuth = async () => {
         ARTIFACT_STORAGE_PROVIDER: "s3",
       },
       input.cookieSecret,
+      organizationId,
     );
 
     const revision = await signIn.publish(
@@ -236,9 +237,10 @@ export const installedAuth = async () => {
       "--entrypoint=sh",
       image,
       "-ec",
-      'umask 077; printf "%s" "$1" > /runtime-config/control-token; chown -R 1000:1000 /runtime-config',
+      'umask 077; printf "%s" "$1" > /runtime-config/control-token; printf "%s" "$2" > /runtime-config/runtime-token; chown -R 1000:1000 /runtime-config',
       "fixture",
       controlToken,
+      `runtime_${organizationId}.${randomUUID()}`,
     );
 
     const source = `export default { async fetch(request, env) {
@@ -308,6 +310,7 @@ export const installedAuth = async () => {
       "--env",
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       image,
+      "--standalone",
     );
     await startClient();
     await vi.waitFor(async () => expect((await inspect()).status.state).toBe("waiting"), {
@@ -344,7 +347,7 @@ export const installedAuth = async () => {
         await node(`
     ${proxyRequest}
     const host="auth.apps.example.test";
-    const started=await proxy(host,"/oauth2/widefleet/start?rd=https://notes.apps.example.test/");
+    const started=await proxy(host,"/oauth2/${organizationId}/start?rd=https://notes.apps.example.test/");
     if(started.status!==302){console.log(JSON.stringify({status:started.status,cookie:"",location:null}));}else{
       const authorized=await fetch(started.location,{redirect:"manual"});
       const callback=new URL(authorized.headers.get("location"));

@@ -29,8 +29,15 @@ struct Options {
     #[command(subcommand)]
     command: Option<Action>,
     /// Shared with the control plane. The local cluster key stays in object storage.
-    #[arg(long, env = "PLATFORM_RUNTIME_TOKEN_FILE")]
-    runtime_token_file: Option<PathBuf>,
+    #[arg(
+        long,
+        env = "PLATFORM_RUNTIME_TOKEN_FILE",
+        default_value = "/runtime-config/runtime-token"
+    )]
+    runtime_token_file: PathBuf,
+    /// Serve the installed apps without connecting to a control plane.
+    #[arg(long, conflicts_with = "control_plane_url")]
+    standalone: bool,
     #[arg(
         long,
         env = "PLATFORM_RUNTIME_RELEASE",
@@ -144,16 +151,16 @@ async fn main() -> Result<()> {
     let options = Options::parse();
     let storage = options.storage.resolve()?;
     let store = storage.object_store()?;
-    let credential = match &options.runtime_token_file {
-        Some(path) => Some(tokio::fs::read_to_string(path).await?.trim().to_owned()),
-        None => None,
-    };
-    let organization_id = match &credential {
-        Some(token) => runtime_organization(token)?,
-        // Standalone tools can open a legacy self-hosted bucket without connecting.
-        None => "widefleet",
-    }
-    .to_owned();
+    let credential = tokio::fs::read_to_string(&options.runtime_token_file)
+        .await
+        .map_err(|error| {
+            Error::invalid(format!(
+                "Cannot read runtime credential at {}: {error}",
+                options.runtime_token_file.display()
+            ))
+        })?;
+    let token = credential.trim();
+    let organization_id = runtime_organization(token)?.to_owned();
     let prefix = format!("organizations/{organization_id}");
     if matches!(options.command, Some(Action::Rekey)) {
         let key = cluster_key(store.as_ref(), &prefix, false).await?;
@@ -297,12 +304,12 @@ async fn main() -> Result<()> {
         .map(platform_core::http::Api::internal)
         .transpose()?;
     let agent = async {
-        let Some(token) = credential else {
+        if options.standalone {
             return std::future::pending().await;
-        };
+        }
         let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
             .map_err(|error| Error::invalid(error.to_string()))?;
-        config.token = token;
+        config.token = token.to_owned();
         config.runtime_state = options.state.clone();
         config.state = options.state.join("agent");
         config.storage = options.storage.clone();
