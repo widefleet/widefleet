@@ -47,10 +47,17 @@ kubectl -n widefleet create secret generic widefleet-credentials \
   --from-literal=S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:?}"
 ```
 
-Helm connects the runtime pods to the control plane automatically. If you
-render manifests offline for GitOps, set `connectionSecret` in `values.yaml`
-to the name of an existing Secret. Store a random value of at least 32
-characters under `runtime-token` so it stays the same on every render.
+Helm connects the runtime pods to the control plane automatically and reuses
+the same token on upgrades.
+
+If you render manifests offline for GitOps, create the connection Secret once
+and set `connectionSecret: widefleet-connection` in `values.yaml`.
+
+```sh
+openssl rand -hex 32 | sed 's/^/runtime_widefleet./' |
+  kubectl -n widefleet create secret generic widefleet-connection \
+    --from-file=runtime-token=/dev/stdin
+```
 
 ### Configure the Helm release
 
