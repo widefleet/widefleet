@@ -4,6 +4,7 @@
     "types/widefleet-bindings.d.ts",
     "types/contract.ts",
     "src/modules.d.ts",
+    "src/ui/components.d.ts",
     "src/release.d.ts"
   ]
 }

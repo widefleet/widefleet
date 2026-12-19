@@ -2,10 +2,11 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseConfigFileTextToJson } from "typescript";
+import { Result } from "better-result";
 import { z } from "zod";
 import { executionLimits } from "@platform/app-runtime/execution-limits";
 import { jurisdiction } from "@platform/contracts/jurisdiction";
+import { parseJsonc } from "@platform/contracts/jsonc";
 import { mcpHostnames } from "@platform/contracts";
 import { runtimeConfigurationSchema } from "../src/lib/server/config.ts";
 import type { Configuration } from "../src/lib/server/config.ts";
@@ -122,9 +123,8 @@ export const hostedInitializationConfiguration = async (
 
 const readWorkerConfiguration = async (directory: string) => {
   const path = resolve(directory, "wrangler.jsonc");
-  const parsed = parseConfigFileTextToJson(path, await readFile(path, "utf8"));
-
-  if (parsed.error) throw new Error(`Invalid Wrangler configuration: ${path}`);
+  const text = await readFile(path, "utf8");
+  const json = Result.try(() => parseJsonc(text)).unwrap(`Invalid Wrangler configuration: ${path}`);
 
   const config = z
     .looseObject({
@@ -154,7 +154,7 @@ const readWorkerConfiguration = async (directory: string) => {
         )
         .optional(),
     })
-    .parse(parsed.config);
+    .parse(json);
 
   return {
     ...config,
