@@ -314,9 +314,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     organizationId = execution.organizationId;
     identity = await runtimeIdentity("apps.localhost", ["finance"], ["engineering"]);
     await mkdir(join(state, organizationId), { recursive: true });
-    await writeFile(
-      join(state, "installation.json"),
-      JSON.stringify({ organizationId, controlToken: runtimeControlToken }),
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: `organizations/${organizationId}/control-token`,
+        Body: runtimeControlToken,
+      }),
     );
     await writeFile(
       join(environment.environment.PLATFORM_RUNTIME_DIRECTORY, "control-token"),
@@ -352,11 +355,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     ]);
     await startServer();
 
-    const registration = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await request("/agents", "POST", { name: "Runtime fixture agent" })).json());
+    const key = await readFile(
+      join(environment.environment.PLATFORM_RUNTIME_DIRECTORY, "runtime-token"),
+      "utf8",
+    );
 
-    agentToken = registration.token;
+    agentToken = key;
+    await writeFile(join(state, "runtime-token"), key);
     await startRuntime();
     await publishIdentity();
 
@@ -473,7 +478,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "--env",
             `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
             "--env",
-            `PLATFORM_AGENT_TOKEN=${agentToken}`,
+            "PLATFORM_RUNTIME_TOKEN_FILE=/runtime-config/runtime-token",
             "--env",
             "PLATFORM_AGENT_POLL_SECONDS=1",
             "--env",
@@ -486,7 +491,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "--volume",
       `${state}/${peer ?? organizationId}:/state`,
       "--volume",
-      `${state}/installation.json:/runtime-config/installation.json:ro`,
+      `${state}/runtime-token:/runtime-config/runtime-token:ro`,
       "--env",
       `APP_DOMAIN=${environment.configuration.APP_DOMAIN}`,
       "--env=PLATFORM_PUBLIC_LISTEN=0.0.0.0:8082",
@@ -500,7 +505,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       runtimeImage,
       "-ec",
-      'exec platform-runtime --cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"',
+      `exec platform-runtime ${peer ? "--standalone " : ""}--cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"`,
     ]);
 
     if (peer) {
@@ -783,7 +788,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         network,
         "--user=0",
         "--volume",
-        `${state}/installation.json:/runtime-config/installation.json:ro`,
+        `${state}/runtime-token:/runtime-config/runtime-token:ro`,
         "--env",
         "FLEET_S3_ENDPOINT=http://storage:9000",
         "--env",
@@ -827,11 +832,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ).status,
     ).toBe(409);
 
-    const replacement = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await request("/agents", "POST", { name: "Replacement executor" })).json());
-
-    agentToken = replacement.token;
     // Simulate abrupt loss directly before the next deployment writes auth KV.
     await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
     await startRuntime();
@@ -2632,13 +2632,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       expect(await page.getByLabel("Parameters (JSON)").inputValue()).toBe("{}");
       await page.getByLabel("Action", { exact: true }).selectOption("list");
       await page.getByRole("button", { name: "Run action", exact: true }).click();
-      await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
+      await page.getByText("Requested — waiting for the runtime.", { exact: true }).waitFor();
       const pendingOperation = await page.getByText("Operation:", { exact: false }).textContent();
 
       await page.getByRole("link", { name: "Status", exact: true }).click();
       await page.getByRole("heading", { name: "App address", exact: true }).waitFor();
       await page.getByRole("link", { name: "Workflows", exact: true }).click();
-      await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
+      await page.getByText("Requested — waiting for the runtime.", { exact: true }).waitFor();
       expect(await page.getByRole("button", { name: "Processing request …" }).isDisabled()).toBe(
         true,
       );

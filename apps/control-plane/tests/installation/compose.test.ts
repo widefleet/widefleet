@@ -106,7 +106,10 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
       ).toBe(runtime.volumes.find((mount) => mount.target === "/runtime-config")?.source);
       expect(control.volumes.some((mount) => mount.target.includes("docker.sock"))).toBe(false);
       expect(services).not.toHaveProperty("agent");
-      expect(runtime.environment["PLATFORM_AGENT_TOKEN"]).toBe("");
+      expect(runtime.environment["PLATFORM_RUNTIME_TOKEN_FILE"]).toBe(
+        "/runtime-config/runtime-token",
+      );
+      expect(runtime.environment).not.toHaveProperty("PLATFORM_AGENT_TOKEN");
       expect(runtime.networks).toHaveProperty("edge");
       expect(services).not.toHaveProperty("configure-edge");
     });

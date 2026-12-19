@@ -5,7 +5,7 @@ import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, gt, inArray, lt, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agentTokenHash } from "./agents.ts";
+import { activeRuntime } from "./agents.ts";
 import { z } from "zod";
 import type { Database } from "./database.ts";
 import { enqueueAppRemoval } from "./apps.ts";
@@ -25,7 +25,7 @@ import { readDocumentation } from "./artifact-documentation.ts";
 import { readSkills } from "./artifact-skills.ts";
 import type { ArtifactStorage } from "./storage.ts";
 import type { SourceBackend } from "./source-backend.ts";
-import { transact, type Transaction } from "./transactions.ts";
+import { readOnly, transact, type Transaction } from "./transactions.ts";
 
 const leasedJob = async (
   transaction: Transaction,
@@ -64,21 +64,18 @@ export const createJobService = (
   source?: SourceBackend,
 ) => ({
   authenticate: (token: string) =>
-    transact(database, async (transaction) => {
-      const [agent] = await transaction
-        .select({ id: agents.id })
-        .from(agents)
-        .where(and(eq(agents.tokenHash, agentTokenHash(token)), eq(agents.enabled, true)));
+    readOnly(database, async (connection) => {
+      const agent = await activeRuntime(connection, token);
 
       if (!agent)
         return Result.err(
           new InvalidOperation({
             code: "FORBIDDEN",
-            message: "Invalid or disabled agent credentials",
+            message: "Invalid or disabled runtime credentials",
           }),
         );
 
-      return Result.ok(agent);
+      return Result.ok({ id: agent.id });
     }),
   // The app access rule version the agent publishes: 1 for groups, 2 for groups and people.
   claim: (agentId: string, accessRules = 0) =>
@@ -88,7 +85,7 @@ export const createJobService = (
         .from(agents)
         .where(and(eq(agents.id, agentId), eq(agents.enabled, true)));
 
-      if (!agent) throw new InvalidOperation({ code: "FORBIDDEN", message: "Agent is disabled" });
+      if (!agent) throw new InvalidOperation({ code: "FORBIDDEN", message: "Runtime is disabled" });
       const execution = await lockOrganizationRuntime(transaction, agent.organizationId);
 
       if (execution.executor === "cloudflare")
@@ -147,7 +144,7 @@ export const createJobService = (
         return Result.err(
           new InvalidOperation({
             code: "CONFLICT",
-            message: "Upgrade the agent to support app access rules before claiming this job",
+            message: "Upgrade the runtime to support app access rules before claiming this job",
           }),
         );
 
@@ -162,7 +159,7 @@ export const createJobService = (
           new InvalidOperation({
             code: "CONFLICT",
             message:
-              "Upgrade the agent to support people in app access rules before claiming this job",
+              "Upgrade the runtime to support people in app access rules before claiming this job",
           }),
         );
 
@@ -233,7 +230,7 @@ export const createJobService = (
         await transaction.insert(deploymentEvents).values({
           deploymentId: claimed.deploymentId,
           level: "info",
-          message: `Agent started attempt ${claimed.attempt}`,
+          message: `Runtime started attempt ${claimed.attempt}`,
         });
       }
 
