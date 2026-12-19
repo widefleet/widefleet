@@ -8,6 +8,7 @@ import {
   appDescription,
   appDisplayName,
   appPath,
+  appSlug,
   networkPolicy,
   organizationSelection,
   templateInstallInput,
@@ -166,10 +167,22 @@ export const getTemplates = query(
   },
 );
 
+// The app an install under this name continues, created where none exists. The page seals the
+// template's secrets for it, which needs its ID before the install.
+export const reserveTemplateApp = command(
+  organizationSelection.extend({ name: appSlug }),
+  async ({ organizationId, name }) => {
+    const { runtime, principal } = await commandContext({ organizationId });
+
+    return { appId: queryValue(await runtime.apps.resolve(principal, name)).id };
+  },
+);
+
 export const installTemplate = form(
   templateInstallInput.omit({ secrets: true }).extend({
     ...organizationSelection.shape,
-    // The leading underscore keeps the values out of a returned failed form.
+    // The values, where the runtime published no key to seal them to. The leading underscore
+    // keeps them out of a returned failed form.
     _secrets: templateInstallInput.shape.secrets,
     // The origins the page showed next to the install button, as JSON.
     network: z.string().transform((value, context) => {
@@ -187,12 +200,12 @@ export const installTemplate = form(
       return z.NEVER;
     }),
   }),
-  async ({ organizationId, templateId, name, network, _secrets }, issue) => {
+  async ({ organizationId, templateId, name, network, _secrets, sealedSecrets }, issue) => {
     const { runtime, principal, organization } = await remoteContext({ organizationId });
 
     const installed = await runtime.templates.install(
       principal,
-      { templateId, name, secrets: _secrets },
+      { templateId, name, secrets: _secrets, sealedSecrets },
       { consentedNetwork: network },
     );
 
@@ -241,6 +254,8 @@ export const getTemplate = query(
         runtime.templates.available,
         installed,
         queryValue(await runtime.templates.newApp(principal, templateId)),
+        // The page stays readable while the runtime's key cannot be read.
+        async () => (await runtime.appSecrets.sealingKey(principal)).unwrapOr(null),
       ),
     );
 

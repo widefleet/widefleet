@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { appSecretContext, appSecretValue } from "@platform/contracts";
+  import { appSecretValue } from "@platform/contracts";
+  import { sealAppSecret } from "#lib/secret-sealing";
+  import Feedback from "#shadcn/components/Feedback.svelte";
   import { getAppContext } from "#lib/app-context";
   import { getAppSecrets, putAppSecret, deleteAppSecret } from "#lib/services.remote";
   import OrganizationField from "#shadcn/OrganizationField.svelte";
@@ -30,27 +32,15 @@
 
   let valueField = $state<HTMLTextAreaElement | null>(null);
 
-  // The value as this browser sealed it, which the form then submits in place of the value.
+  // Where the runtime published a key, the value stays in this field, which has no name and so
+  // is never part of a submission. The form submits what this browser sealed from it instead.
+  // Kept per app, as the form's other fields are.
+  const entered = $state<Record<string, string>>({});
+
   let sealed = $state("");
 
-  // Seals a value to the runtime's key, so the control plane never receives it. The form
-  // submits the value itself where the runtime published no key or the browser cannot seal;
-  // the control plane then seals it. An invalid value is left for the server to report.
-  const seal = async (name: string, value: string) => {
-    if (!secrets.sealingKey || !appSecretValue.safeParse(value).success) return null;
-
-    try {
-      const { sealFor } = await import("@platform/contracts/keyring");
-
-      return await sealFor(
-        secrets.sealingKey,
-        appSecretContext(appId, name),
-        new TextEncoder().encode(value),
-      );
-    } catch {
-      return null;
-    }
-  };
+  // Why a value could not be sealed. It is then not sent.
+  let problem = $state("");
 
   const setMissing = (name: string) => {
     put.fields.secret.set(name);
@@ -111,23 +101,41 @@
   {/each}
   <form
     {...put.enhance(async (form) => {
-      // The value as the form submits it, so sealing changes nothing about what is saved.
-      const value = valueField ? new FormData(form.element).get(valueField.name) : null;
-      const next = await seal(put.fields.secret.value() ?? "", value?.toString() ?? "");
+      const key = secrets.sealingKey;
 
-      if (next === null) {
+      problem = "";
+
+      if (!key) {
         if (await form.submit()) form.element.reset();
 
         return;
       }
 
-      // The submission above was read with the value in it. Submitting the form again reads
-      // it as it is now: the sealed value, and no value from the disabled field.
-      sealed = next;
+      const value = appSecretValue.safeParse(entered[appId] ?? "");
+
+      if (!value.success) {
+        problem = value.error.issues[0]?.message ?? "Enter a value";
+
+        return;
+      }
+
+      try {
+        sealed = await sealAppSecret(key, appId, put.fields.secret.value() ?? "", value.data);
+      } catch (cause) {
+        problem = cause instanceof Error ? cause.message : "The value could not be sealed.";
+
+        return;
+      }
+
+      // The submission above was read before the value was sealed. Submitting the form again
+      // reads it as it is now, with the sealed value.
       await tick();
 
       try {
-        if (await put.submit()) form.element.reset();
+        if (await put.submit()) {
+          form.element.reset();
+          entered[appId] = "";
+        }
       } finally {
         sealed = "";
       }
@@ -138,7 +146,7 @@
       {...put.fields.appId.as("hidden", appId)}
     /><input {...put.fields.sealed.as("hidden", sealed)} /><FormIssues
       issues={put.fields.allIssues()}
-    />
+    />{#if problem}<Feedback kind="error"><p>{problem}</p></Feedback>{/if}
     <h3 class="text-sm font-medium">Add or replace a secret</h3>
     <div class="space-y-2">
       <Label for="secret-name">Name</Label><Input
@@ -148,15 +156,21 @@
       />
     </div>
     <div class="space-y-2">
-      <Label for="secret-value">Value</Label><Textarea
-        bind:ref={valueField}
-        id="secret-value"
-        {...put.fields._value.as("text")}
-        autocomplete="new-password"
-        spellcheck={false}
-        disabled={sealed !== ""}
-        required
-      />
+      <Label for="secret-value">Value</Label>{#if secrets.sealingKey}<Textarea
+          bind:ref={valueField}
+          bind:value={entered[appId]}
+          id="secret-value"
+          autocomplete="new-password"
+          spellcheck={false}
+          required
+        />{:else}<Textarea
+          bind:ref={valueField}
+          id="secret-value"
+          {...put.fields._value.as("text")}
+          autocomplete="new-password"
+          spellcheck={false}
+          required
+        />{/if}
     </div>
     <Button type="submit" disabled={put.pending > 0}>Save secret</Button>
   </form>

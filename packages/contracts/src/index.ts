@@ -587,9 +587,9 @@ export const appSecretPreparation = z.strictObject({
 export const sealedAppSecret = z.string().min(1).max(10_000);
 
 /**
- * A new value for an app secret: the value itself, which the control plane
- * seals, or one the client sealed to the `sealingKey` of the app's secret
- * status for `appSecretContext`, which the control plane never reads.
+ * A new value for an app secret, which the client sealed to the `sealingKey`
+ * of the app's secret status for `appSecretContext`, so the control plane
+ * never reads it. Only while that key is `null` is the value itself accepted.
  */
 export const appSecretUpdate = z
   .strictObject({ value: appSecretValue.optional(), sealed: sealedAppSecret.optional() })
@@ -639,8 +639,8 @@ export const appSecretStatus = z.strictObject({
   deployment: deployment.nullable(),
   /**
    * The key of the app's runtime, to which clients seal a value before they
-   * send it. `null` while the runtime has published none; the control plane
-   * then seals or encrypts the values it receives.
+   * send it. `null` while the runtime has published none; only then does the
+   * control plane accept the values themselves, which it encrypts.
    */
   sealingKey: recipientKey.nullable().default(null),
 });
@@ -648,8 +648,18 @@ export const appSecretStatus = z.strictObject({
 export const templateInstallInput = templatePath.extend({
   /** The new app's name; the template ID by default. */
   name: appSlug.optional(),
-  /** Values of the secrets the template requires, saved before its first deployment. */
+  /**
+   * Values of the secrets the template requires, saved before its first
+   * deployment. Accepted only while the template's `sealingKey` is `null`.
+   */
   secrets: z.record(appSecretName, appSecretValue).default({}),
+  /**
+   * The same values, each sealed to the template's `sealingKey` for
+   * `appSecretContext`. A sealed value names its app, so the app exists
+   * before the install: create it, seal the values for its ID and install
+   * under its name.
+   */
+  sealedSecrets: z.record(appSecretName, sealedAppSecret).default({}),
 });
 
 export const templateInstall = z.strictObject({

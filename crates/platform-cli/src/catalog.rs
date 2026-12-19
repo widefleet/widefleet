@@ -1,10 +1,12 @@
+use crate::sealing;
 use clap::{Args, Subcommand};
 use platform_core::{
     Error, Result,
     http::{Api, json},
-    model::NetworkPolicy,
+    model::{App, NetworkPolicy},
 };
 use reqwest::Method;
+use serde::Deserialize;
 use serde_json::{Map, Value, json as value};
 use std::{path::PathBuf, time::Duration};
 use uuid::Uuid;
@@ -73,15 +75,80 @@ fn secret_file(value: &str) -> std::result::Result<(String, PathBuf), String> {
 
 // Values come from files, as with `widefleet secret put --file`, never from
 // the command line.
-fn template_secrets(files: Vec<(String, PathBuf)>) -> Result<Map<String, Value>> {
-    let mut secrets = Map::new();
+fn template_secrets(files: Vec<(String, PathBuf)>) -> Result<Vec<(String, String)>> {
+    let mut secrets: Vec<(String, String)> = Vec::new();
     for (name, path) in files {
-        let value = crate::app_bindings::secret_value(Some(path))?;
-        if secrets.insert(name.clone(), Value::String(value)).is_some() {
+        if secrets.iter().any(|(provided, _)| *provided == name) {
             return Err(Error::invalid(format!("{name} is provided more than once")));
         }
+        secrets.push((name, crate::app_bindings::secret_value(Some(path))?));
     }
     Ok(secrets)
+}
+
+/// What a template's description says about sealing. Servers from before
+/// sealed secrets and installations whose runtime published no key report none.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TemplateSealing {
+    #[serde(default)]
+    sealing_key: Option<sealing::RecipientKey>,
+}
+
+/// The install's secrets as its request carries them. Where the runtime
+/// published a key, the values leave this machine sealed to it and the control
+/// plane never reads them. A sealed value names its app, so the app the install
+/// continues is created first.
+async fn install_secrets(
+    api: &Api,
+    token: &str,
+    template: &str,
+    name: Option<&str>,
+    secrets: Vec<(String, String)>,
+) -> Result<(&'static str, Value)> {
+    let described: TemplateSealing = json(
+        api.authenticated(
+            Method::GET,
+            &format!("/catalog/templates/{template}"),
+            token,
+        )
+        .send()
+        .await?,
+    )
+    .await?;
+    let Some(key) = described.sealing_key else {
+        return Ok((
+            "secrets",
+            Value::Object(
+                secrets
+                    .into_iter()
+                    .map(|(name, value)| (name, Value::String(value)))
+                    .collect(),
+            ),
+        ));
+    };
+    let name = name.unwrap_or(template);
+    if name.len() > 48
+        || !name
+            .bytes()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'-')
+    {
+        return Err(Error::invalid(
+            "Use lowercase letters, digits and hyphens in the app's name".into(),
+        ));
+    }
+    let app: App = json(
+        api.authenticated(Method::PUT, &format!("/apps/by-name/{name}"), token)
+            .send()
+            .await?,
+    )
+    .await?;
+    let mut sealed = Map::new();
+    for (name, value) in secrets {
+        let value = sealing::seal(&key, &sealing::context(app.id, &name)?, value.as_bytes())?;
+        sealed.insert(name, Value::String(value));
+    }
+    Ok(("sealedSecrets", Value::Object(sealed)))
 }
 
 fn template_id(template: &str) -> Result<&str> {
@@ -125,18 +192,21 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
                 name,
                 secret_files,
             } => {
+                let template = template_id(&template)?;
                 let mut body = Map::new();
-                if let Some(name) = name {
-                    body.insert("name".into(), Value::String(name));
-                }
                 // Servers without required secrets accept only the name.
                 let secrets = template_secrets(secret_files)?;
                 if !secrets.is_empty() {
-                    body.insert("secrets".into(), Value::Object(secrets));
+                    let (field, secrets) =
+                        install_secrets(api, token, template, name.as_deref(), secrets).await?;
+                    body.insert(field.into(), secrets);
+                }
+                if let Some(name) = name {
+                    body.insert("name".into(), Value::String(name));
                 }
                 api.authenticated(
                     Method::POST,
-                    &format!("/catalog/templates/{}/install", template_id(&template)?),
+                    &format!("/catalog/templates/{template}/install"),
                     token,
                 )
                 .json(&body)

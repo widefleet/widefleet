@@ -1216,6 +1216,8 @@ export const createApi = (runtime: Runtime) => {
             runtime.templates.available,
             unwrap(await runtime.apps.templateInstalls(context.principal)),
             unwrap(await runtime.templates.newApp(context.principal, input.templateId)),
+            // The description stays readable while the runtime's key cannot be read.
+            async () => (await runtime.appSecrets.sealingKey(context.principal)).unwrapOr(null),
           ),
         ),
       ),
@@ -1226,7 +1228,7 @@ export const createApi = (runtime: Runtime) => {
           name: "installTemplate",
           summary:
             "Install a template as a new app. Its declared network origins stay requested until changeNetwork allows them. Templates that require secrets are installed in the Widefleet console or CLI.",
-          omit: ["secrets"],
+          omit: ["secrets", "sealedSecrets"],
         },
       })
       .input(contract.templateInstallInput)
