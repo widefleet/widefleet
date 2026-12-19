@@ -74,7 +74,7 @@ export const createJobService = (
         return Result.err(
           new InvalidOperation({
             code: "FORBIDDEN",
-            message: "Invalid or disabled agent credentials",
+            message: "Invalid or disabled runtime credentials",
           }),
         );
 
@@ -88,7 +88,7 @@ export const createJobService = (
         .from(agents)
         .where(and(eq(agents.id, agentId), eq(agents.enabled, true)));
 
-      if (!agent) throw new InvalidOperation({ code: "FORBIDDEN", message: "Agent is disabled" });
+      if (!agent) throw new InvalidOperation({ code: "FORBIDDEN", message: "Runtime is disabled" });
       const execution = await lockOrganizationRuntime(transaction, agent.organizationId);
 
       if (execution.executor === "cloudflare")
@@ -147,7 +147,7 @@ export const createJobService = (
         return Result.err(
           new InvalidOperation({
             code: "CONFLICT",
-            message: "Upgrade the agent to support app access rules before claiming this job",
+            message: "Upgrade the runtime to support app access rules before claiming this job",
           }),
         );
 
@@ -162,7 +162,7 @@ export const createJobService = (
           new InvalidOperation({
             code: "CONFLICT",
             message:
-              "Upgrade the agent to support people in app access rules before claiming this job",
+              "Upgrade the runtime to support people in app access rules before claiming this job",
           }),
         );
 
@@ -233,7 +233,7 @@ export const createJobService = (
         await transaction.insert(deploymentEvents).values({
           deploymentId: claimed.deploymentId,
           level: "info",
-          message: `Agent started attempt ${claimed.attempt}`,
+          message: `Runtime started attempt ${claimed.attempt}`,
         });
       }
 

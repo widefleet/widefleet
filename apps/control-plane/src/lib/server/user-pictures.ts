@@ -67,7 +67,7 @@ export const readUserPicture = async (
 
       return !organization.ssoRequired &&
         role.success &&
-        organizationRoles[role.data].authorize({ agent: ["manage"] }).success
+        organizationRoles[role.data].authorize({ installation: ["manage"] }).success
         ? [organization.id]
         : [];
     });

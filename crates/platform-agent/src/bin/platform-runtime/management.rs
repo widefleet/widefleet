@@ -53,12 +53,14 @@ async fn forward(
     Ok((response.status().as_u16(), response.text().await?))
 }
 
-// Sign-in is configured before the first deployment agent is registered. Keep
-// management available independently of job leases and long-running rollouts.
-pub async fn run(api: Api, installation: super::Installation, client: Client, version: String) {
-    let credential = platform_core::sha256(
-        format!("widefleet-executor:{}", installation.control_token).as_bytes(),
-    );
+// A login must not wait behind a deployment or be retried with a job lease.
+pub async fn run(
+    api: Api,
+    installation: super::Installation,
+    credential: String,
+    client: Client,
+    version: String,
+) {
     let exchange = |method| api.authenticated(method, "/agent/management", &credential);
     // Keep a slow connector from serializing all other users' sign-ins.
     let mut replies = tokio::task::JoinSet::new();

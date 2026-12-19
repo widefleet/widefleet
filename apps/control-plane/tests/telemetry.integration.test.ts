@@ -1,3 +1,4 @@
+import { registerRuntime } from "../src/lib/server/agents.ts";
 import { createConnectionService } from "../src/lib/server/connections.ts";
 import { createAppSource } from "../src/lib/server/app-source.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
@@ -25,7 +26,6 @@ import { createApi } from "../src/lib/server/api.ts";
 import { createAppAccessService } from "../src/lib/server/app-access.ts";
 import { createNetworkService } from "../src/lib/server/network.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
-import { createAgentService } from "../src/lib/server/agents.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
 import { createMcpManagement } from "../src/lib/server/mcp-service.ts";
 import { createJobService } from "../src/lib/server/jobs.ts";
@@ -215,7 +215,6 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
         migrations: createMigrationService(environment.database.db, storage),
         connections: createConnectionService(environment.database.db, storage),
         appSecrets: createAppSecrets(environment.database.db, environment.encryption),
-        agents: createAgentService(environment.database.db),
         identity: createIdentityService(environment.auth, environment.database.db, configuration),
         mcpManagement: createMcpManagement(
           environment.database.db,
@@ -251,15 +250,13 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
       headers.set("origin", configuration.PLATFORM_URL);
       headers.set("content-type", "application/json");
 
-      const registered = await api(
-        new Request(`${configuration.PLATFORM_URL}/api/v1/agents`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ name: "Telemetry fixture" }),
-        }),
-      );
-
-      agentId = z.object({ agent: contract.agent }).parse(await registered.json()).agent.id;
+      agentId = (
+        await registerRuntime(
+          environment.database.db,
+          "widefleet",
+          "runtime_" + crypto.randomUUID(),
+        )
+      ).id;
 
       for (const slug of ["telemetry-a", "telemetry-b"]) {
         const created = await api(

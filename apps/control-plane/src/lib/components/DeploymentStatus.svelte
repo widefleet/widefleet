@@ -17,5 +17,5 @@
   {:else if status === "running"}<LoaderCircle
       class="text-primary size-4 animate-spin motion-reduce:animate-none"
     />Deploying
-  {:else}<CircleDashed class="size-4 text-amber-600 dark:text-amber-400" />Waiting for agent{/if}
+  {:else}<CircleDashed class="size-4 text-amber-600 dark:text-amber-400" />Waiting for runtime{/if}
 </span>

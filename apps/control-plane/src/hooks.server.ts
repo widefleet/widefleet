@@ -17,7 +17,7 @@ export const init: ServerInit = async () => {
     return;
   }
 
-  // Bootstrap can publish sign-in before an agent is registered. Start listening
+  // Bootstrap can publish sign-in before startup completes. Start listening
   // for the executor while application requests wait for the shared runtime.
   void getRuntime().catch((cause: unknown) => {
     console.error("Control plane initialization failed", cause);

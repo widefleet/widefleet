@@ -1,5 +1,5 @@
 import { runtimeVersion } from "@platform/contracts";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 const reply = z.object({
@@ -13,12 +13,7 @@ type Call = { id: string; path: string; method: string; body: string | null };
 // Only live management requests cross this channel. Never persist secrets or replay
 // an interrupted operation (e.g. consuming a single-use login code).
 export const createExecutorChannel = (key: string) => {
-  const credential = Buffer.from(
-    "Bearer " +
-      createHash("sha256")
-        .update("widefleet-executor:" + key)
-        .digest("hex"),
-  );
+  const credential = Buffer.from("Bearer " + key);
 
   let connected: () => void;
 

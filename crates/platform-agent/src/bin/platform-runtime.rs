@@ -1,8 +1,8 @@
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::Parser;
 use object_store::{ObjectStore, ObjectStoreExt, PutMode, path::Path as ObjectPath};
 use platform_agent::{runtime, storage::StorageOptions, workerd};
 use platform_core::{Error, Result, model::RuntimeRelease};
-use serde::Deserialize;
 
 use std::{path::PathBuf, time::Duration};
 use tokio::{
@@ -28,12 +28,9 @@ enum Action {
 struct Options {
     #[command(subcommand)]
     command: Option<Action>,
-    #[arg(
-        long,
-        env = "PLATFORM_RUNTIME_CONFIGURATION",
-        default_value = "/runtime-config/installation.json"
-    )]
-    configuration: PathBuf,
+    /// Shared with the control plane. The local cluster key stays in object storage.
+    #[arg(long, env = "PLATFORM_RUNTIME_TOKEN_FILE")]
+    runtime_token_file: Option<PathBuf>,
     #[arg(
         long,
         env = "PLATFORM_RUNTIME_RELEASE",
@@ -65,8 +62,7 @@ struct Options {
     storage: StorageOptions,
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone)]
 struct Installation {
     organization_id: String,
     control_token: String,
@@ -102,30 +98,40 @@ fn storage_error(error: object_store::Error) -> Error {
     Error::invalid(format!("Runtime storage operation failed: {error}"))
 }
 
+async fn cluster_key(store: &dyn ObjectStore, prefix: &str, create: bool) -> Result<String> {
+    let path = format!("{prefix}/control-token");
+    let bytes = match read(store, path.clone()).await? {
+        Some(bytes) => bytes,
+        None if create => {
+            let mut random = [0; 32];
+            getrandom::fill(&mut random).map_err(|error| {
+                Error::invalid(format!("Runtime key generation failed: {error}"))
+            })?;
+            initialize(store, path, URL_SAFE_NO_PAD.encode(random).into_bytes()).await?
+        }
+        None => return Err(Error::invalid("Missing runtime control token".into())),
+    };
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|key| key.len() >= 32)
+        .ok_or_else(|| Error::invalid("Invalid runtime control token".into()))
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let options = Options::parse();
-    let installation: Installation =
-        serde_json::from_slice(&tokio::fs::read(&options.configuration).await?)?;
-    if installation.control_token.len() < 32 {
-        return Err(Error::invalid("Invalid runtime control token".into()));
-    }
+    let storage = options.storage.resolve()?;
+    let store = storage.object_store()?;
+    let organization_id = "widefleet".to_owned();
+    let prefix = format!("organizations/{organization_id}");
     if matches!(options.command, Some(Action::Rekey)) {
+        let key = cluster_key(store.as_ref(), &prefix, false).await?;
         println!(
             "{}",
-            platform_agent::rekey_storage(
-                &options.state,
-                installation.organization_id,
-                installation.control_token
-            )
-            .await?
+            platform_agent::rekey_storage(&options.state, organization_id, key).await?
         );
         return Ok(());
     }
-    let storage = options.storage.resolve()?;
-    let store = storage.object_store()?;
-    let prefix = format!("organizations/{}", installation.organization_id);
-    let embedded = std::env::var("PLATFORM_AGENT_TOKEN").is_ok_and(|token| !token.is_empty());
     let migrating = options.command.is_some();
     // Existing workerd installations may have a full deployment here. Only its
     // presence matters for the celld cutover. The image always supplies the code.
@@ -143,24 +149,10 @@ async fn main() -> Result<()> {
     {
         return Err(Error::invalid("Existing celld storage. Stop the old runtime and run platform-runtime migrate before starting workerd".into()));
     }
-    let key = format!("{prefix}/control-token");
-    let token = match read(store.as_ref(), key.clone()).await? {
-        Some(value) => value,
-        None if migrating => return Err(Error::invalid("Missing celld control token".into())),
-        None => {
-            initialize(
-                store.as_ref(),
-                key,
-                installation.control_token.as_bytes().to_vec(),
-            )
-            .await?
-        }
+    let installation = Installation {
+        organization_id,
+        control_token: cluster_key(store.as_ref(), &prefix, !migrating && !migrated).await?,
     };
-    if token != installation.control_token.as_bytes() {
-        return Err(Error::invalid(
-            "Runtime control token does not match installed storage".into(),
-        ));
-    }
 
     let release: RuntimeRelease =
         serde_json::from_slice(&tokio::fs::read(&options.release).await?)?;
@@ -274,32 +266,37 @@ async fn main() -> Result<()> {
         .map(platform_core::http::Api::internal)
         .transpose()?;
     let agent = async {
-        if embedded {
-            let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
-                .map_err(|error| Error::invalid(error.to_string()))?;
-            config.runtime_state = options.state.clone();
-            config.state = options.state.join("agent");
-            config.storage = options.storage.clone();
-            platform_agent::agent(
-                config,
-                installation.organization_id.clone(),
-                installation.control_token.clone(),
-                control.clone(),
-            )
-            .await
-        } else {
-            std::future::pending().await
+        let Some(path) = &options.runtime_token_file else {
+            return std::future::pending().await;
+        };
+        let key = tokio::fs::read_to_string(path).await?;
+        if key.trim().len() < 32 {
+            return Err(Error::invalid("Invalid runtime connection key".into()));
         }
+        let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
+            .map_err(|error| Error::invalid(error.to_string()))?;
+        config.token = format!("runtime_{}", key.trim());
+        config.runtime_state = options.state.clone();
+        config.state = options.state.join("agent");
+        config.storage = options.storage.clone();
+        if let Some(api) = &control {
+            tokio::spawn(management::run(
+                api.clone(),
+                installation.clone(),
+                config.token.clone(),
+                platform_agent::management_client(&options.state)?,
+                runtime_version,
+            ));
+        }
+        platform_agent::agent(
+            config,
+            installation.organization_id,
+            installation.control_token,
+            control,
+        )
+        .await
     };
     tokio::pin!(agent);
-    if let Some(api) = &control {
-        tokio::spawn(management::run(
-            api.clone(),
-            installation.clone(),
-            platform_agent::management_client(&options.state)?,
-            runtime_version,
-        ));
-    }
     tokio::select! {
         _ = term.recv() => {},
         _ = interrupt.recv() => {},
@@ -327,6 +324,25 @@ async fn stop(child: &mut Child) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn replicas_share_the_existing_local_key_across_upgrades() -> Result<()> {
+        let store = object_store::memory::InMemory::new();
+        let prefix = "organizations/widefleet";
+        assert!(cluster_key(&store, prefix, false).await.is_err());
+        let (first, peer) = tokio::try_join!(
+            cluster_key(&store, prefix, true),
+            cluster_key(&store, prefix, true)
+        )?;
+        assert_eq!(first, peer);
+        assert_eq!(first, cluster_key(&store, prefix, false).await?);
+        let old = "a".repeat(64);
+        initialize(&store, "old/control-token".into(), old.clone().into_bytes()).await?;
+        assert_eq!(cluster_key(&store, "old", true).await?, old);
+        initialize(&store, "broken/control-token".into(), vec![]).await?;
+        assert!(cluster_key(&store, "broken", true).await.is_err());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_late_bootstrap_uses_the_winning_nodes_value() -> Result<()> {

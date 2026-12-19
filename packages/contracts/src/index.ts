@@ -782,15 +782,6 @@ export const organizationHttpAvailability = z.strictObject({ blocked: z.boolean(
 export const organizationHttpAvailabilityKey = (organizationId: string) =>
   `organizations/${organizationIdentifier.parse(organizationId)}/http-availability`;
 
-export const agent = z.strictObject({
-  id: identifier,
-  name: z.string(),
-  enabled: z.boolean(),
-  lastSeenAt: z.iso.datetime().nullable(),
-});
-
-export const createAgentInput = z.strictObject({ name: z.string().trim().min(1).max(120) });
-
 export const migrationArtifact = z.strictObject({
   sha256: checksum,
   // JSON escaping can expand SQL to six bytes per source byte.

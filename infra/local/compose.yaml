@@ -20,7 +20,6 @@ x-local: &local
     BETTER_AUTH_SECRET: local-demo-only-never-use-in-a-real-installation
     PLATFORM_STATE_DIRECTORY: /data/platform
     PLATFORM_RUNTIME_DIRECTORY: /data/platform/auth
-    PLATFORM_APP_RUNTIME_URL: http://127.0.0.1:8080
     PLATFORM_APP_BUILDER_URL: http://builder:8080
     CLICKHOUSE_URL: http://clickhouse:8123
     CLICKHOUSE_USER: widefleet_reader
@@ -112,7 +111,8 @@ services:
     # The local tools create private configuration as container root.
     user: "0:0"
     environment:
-      PLATFORM_AGENT_TOKEN: ${WIDEFLEET_LOCAL_TOKEN:-}
+      PLATFORM_RUNTIME_TOKEN_FILE: /runtime-config/runtime-token
+      PLATFORM_CONTROL_PLANE_URL: http://127.0.0.1:3000
       PLATFORM_URL: http://localhost:25450
       PLATFORM_USAGE_REPORTING: "false"
       PLATFORM_CRASH_REPORTING: "false"

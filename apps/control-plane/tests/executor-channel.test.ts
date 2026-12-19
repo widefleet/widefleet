@@ -1,13 +1,10 @@
-import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createExecutorChannel } from "../src/lib/server/executor-channel.ts";
 
-const key = crypto.randomUUID();
+const key = "runtime_" + crypto.randomUUID();
 
-const credential = createHash("sha256")
-  .update("widefleet-executor:" + key)
-  .digest("hex");
+const credential = key;
 
 const poll = (signal?: AbortSignal, token = credential, version = "0.8.0") =>
   new Request("http://control/api/v1/agent/management", {

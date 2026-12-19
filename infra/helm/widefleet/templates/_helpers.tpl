@@ -75,3 +75,7 @@ volumeMounts:
   - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
   {{- end }}
 {{- end -}}
+
+{{- define "widefleet.connection" -}}
+{{- default (printf "%s-connection" .Release.Name) .Values.connectionSecret | quote -}}
+{{- end -}}
