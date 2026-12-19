@@ -120,16 +120,6 @@
                 label: "Members",
                 current: (current: string) => current.startsWith("/settings/members"),
               },
-              // Deployment agents belong to the installation, so only its administrators see them.
-              ...(principal.admin
-                ? [
-                    {
-                      href: "/settings/agents",
-                      label: "Deployment agents",
-                      current: (current: string) => current.startsWith("/settings/agents"),
-                    },
-                  ]
-                : []),
               {
                 href: "/settings/security",
                 label: "Security",

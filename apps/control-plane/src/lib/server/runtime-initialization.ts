@@ -2,11 +2,10 @@ import { executor } from "./runtime-management-node.ts";
 import { createProductAnalytics } from "./analytics.ts";
 import { createRuntimeExtension } from "#runtime-extension";
 import type { RuntimeExtension, RuntimeExtensionContext } from "./runtime-extension.ts";
-import { organizationIdentifier } from "@platform/contracts";
 import { createAppSignIn } from "./app-sign-in-node.ts";
 import { bootstrapConfiguration } from "@platform/contracts";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { initializeBootstrap } from "./bootstrap.ts";
 import { createAuthentication, registerCli } from "./auth.ts";
 import { readConfiguration, type Configuration } from "./config.ts";
@@ -14,18 +13,13 @@ import { createDatabase } from "./database.ts";
 import { requireUnusedHostname } from "./hostnames.ts";
 import { platformHostname } from "../../../tools/edge-configuration.ts";
 import { initializeEdge } from "./edge.ts";
-import {
-  installationKeys,
-  persistentKey,
-  readOptionalFile,
-  writePrivateFile,
-} from "./installation-files.ts";
+import { installationKeys, runtimeCredential, readOptionalFile } from "./installation-files.ts";
 import { initializeInstallation, readInstallation } from "./installation-store.ts";
 import { initializeOrganization } from "./organization.ts";
 import { createSettingsService } from "./settings.ts";
-import { installationRuntime } from "./organization-runtime.ts";
-import { registerAgent } from "./agents.ts";
-import { z } from "zod";
+import { lockOrganizationRuntime } from "./organization-runtime.ts";
+import { installationOrganizationId } from "../organization.ts";
+import { registerRuntime } from "./agents.ts";
 
 const readBootstrap = async (configuration: Configuration) => {
   if (!configuration.PLATFORM_BOOTSTRAP_FILE) return null;
@@ -39,7 +33,6 @@ const readBootstrap = async (configuration: Configuration) => {
 export const prepareInstallation = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
-  initialAgent?: { token: string | undefined },
 ) => {
   const hostname = platformHostname(input);
   const keys = await installationKeys(input);
@@ -55,50 +48,14 @@ export const prepareInstallation = async (
     await initializeEdge(configuration);
     await initializeOrganization(database.db);
 
-    const execution = await database.db.transaction(async (transaction) => {
-      const created = await initializeInstallation(transaction);
-      const runtime = await installationRuntime(transaction);
+    const token = await runtimeCredential(configuration);
+    await database.db.transaction(async (transaction) => {
+      await initializeInstallation(transaction);
+      const runtime = await lockOrganizationRuntime(transaction, installationOrganizationId);
 
-      if (created && runtime.executor === "agent" && initialAgent) {
-        const { token } = initialAgent;
-
-        if (!token) throw new Error("Missing PLATFORM_AGENT_TOKEN for initial registration");
-
-        if (!/^agent_[A-Za-z0-9_-]{43,}$/.test(token))
-          throw new Error(
-            "PLATFORM_AGENT_TOKEN must start with agent_ followed by at least 43 URL-safe characters",
-          );
-
-        await registerAgent(transaction, runtime.organizationId, "App runtime", token);
-      }
-
-      return runtime;
+      if (runtime.executor === "agent")
+        await registerRuntime(transaction, runtime.organizationId, token);
     });
-
-    const path = join(configuration.PLATFORM_RUNTIME_DIRECTORY, "installation.json");
-    const existing = await readOptionalFile(path);
-
-    const controlToken = await persistentKey(
-      configuration.PLATFORM_RUNTIME_DIRECTORY,
-      "control-token",
-    );
-
-    if (existing !== null) {
-      const installed = z
-        .object({ organizationId: organizationIdentifier, controlToken: z.string() })
-        .parse(JSON.parse(existing));
-
-      if (
-        installed.organizationId !== execution.organizationId ||
-        installed.controlToken !== controlToken
-      )
-        throw new Error("Runtime configuration belongs to a different installation");
-    } else {
-      await writePrivateFile(
-        path,
-        JSON.stringify({ organizationId: execution.organizationId, controlToken }),
-      );
-    }
 
     return { keys, configuration, database };
   } catch (cause) {
@@ -110,11 +67,15 @@ export const prepareInstallation = async (
 export const initializeRuntime = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
+  createExtension?: Parameters<typeof initializePreparedRuntime>[1],
+) => initializePreparedRuntime(await prepareInstallation(input, migrationsFolder), createExtension);
+
+export const initializePreparedRuntime = async (
+  { keys, configuration, database }: Awaited<ReturnType<typeof prepareInstallation>>,
   createExtension: (
     context: RuntimeExtensionContext,
   ) => RuntimeExtension | Promise<RuntimeExtension> = createRuntimeExtension,
 ) => {
-  const { keys, configuration, database } = await prepareInstallation(input, migrationsFolder);
   const observation = createProductAnalytics(configuration);
   database.db.$client.on("error", (error) => observation.exception(error));
 

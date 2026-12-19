@@ -1,5 +1,4 @@
 import { runtimeVersion } from "@platform/contracts";
-import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 const reply = z.object({
@@ -12,14 +11,7 @@ type Call = { id: string; path: string; method: string; body: string | null };
 
 // Only live management requests cross this channel. Never persist secrets or replay
 // an interrupted operation (e.g. consuming a single-use login code).
-export const createExecutorChannel = (key: string) => {
-  const credential = Buffer.from(
-    "Bearer " +
-      createHash("sha256")
-        .update("widefleet-executor:" + key)
-        .digest("hex"),
-  );
-
+export const createExecutorChannel = (authorize: (token: string) => Promise<boolean>) => {
   let connected: () => void;
 
   const ready = new Promise<void>((resolve) => {
@@ -29,7 +21,7 @@ export const createExecutorChannel = (key: string) => {
   const queued = new Map<string, Call>();
   const pending = new Map<string, (response: Response) => void>();
   // A replica holds one long poll. Taking one waiter must leave the others asleep.
-  const waiting = new Set<(response: Response) => void>();
+  const waiting = new Set<(call: Call | null) => void>();
   // Keep the version visible between requests. Expire it after two missed polls.
   const pollMs = 25_000;
   const lastSeen = new Map<string, number>();
@@ -74,15 +66,16 @@ export const createExecutorChannel = (key: string) => {
 
       const next = waiting.values().next().value;
 
-      if (next) next(Response.json(call));
+      if (next) next(call);
       else queued.set(id, call);
     });
   };
 
   const exchange = async (request: Request) => {
-    const token = Buffer.from(request.headers.get("authorization") ?? "");
+    const authorization = request.headers.get("authorization") ?? "";
+    const token = authorization.slice(7);
 
-    if (token.length !== credential.length || !timingSafeEqual(token, credential))
+    if (!authorization.startsWith("Bearer runtime_") || !(await authorize(token)))
       return new Response(null, { status: 401 });
 
     if (request.method === "PUT") {
@@ -107,7 +100,9 @@ export const createExecutorChannel = (key: string) => {
     const version = runtimeVersion.safeParse(request.headers.get("x-widefleet-runtime-version"));
 
     if (!version.success) return new Response(null, { status: 400 });
-    request.signal.throwIfAborted();
+
+    if (request.signal.aborted) return new Response(null, { status: 204 });
+
     lastSeen.set(version.data, Date.now());
     connected();
     const first = queued.values().next().value;
@@ -120,18 +115,29 @@ export const createExecutorChannel = (key: string) => {
 
     const stop = AbortSignal.any([request.signal, AbortSignal.timeout(pollMs)]);
 
-    return new Promise<Response>((resolve) => {
-      const close = () => finish(new Response(null, { status: 204 }));
+    const call = await new Promise<Call | null>((resolve) => {
+      const close = () => finish(null);
 
-      const finish = (response: Response) => {
+      const finish = (value: Call | null) => {
         stop.removeEventListener("abort", close);
         waiting.delete(finish);
-        resolve(response);
+        resolve(value);
       };
 
       waiting.add(finish);
       stop.addEventListener("abort", close, { once: true });
     });
+
+    if (!call) return new Response(null, { status: 204 });
+
+    // A replica may have started waiting before its credential was retired.
+    if (!(await authorize(token))) {
+      pending.get(call.id)?.(new Response(null, { status: 503 }));
+
+      return new Response(null, { status: 401 });
+    }
+
+    return pending.has(call.id) ? Response.json(call) : new Response(null, { status: 204 });
   };
 
   return { dispatch, exchange, ready, versions };

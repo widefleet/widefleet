@@ -214,8 +214,8 @@ export const createApi = (runtime: Runtime) => {
   const agent = base.use(async ({ context, next }) => {
     const authorization = context.request.headers.get("authorization") ?? "";
 
-    if (!authorization.startsWith("Bearer agent_"))
-      throw new ORPCError("UNAUTHORIZED", { message: "Agent credentials are required" });
+    if (!authorization.startsWith("Bearer runtime_"))
+      throw new ORPCError("UNAUTHORIZED", { message: "Runtime credentials are required" });
 
     return next({
       context: { agent: unwrap(await runtime.jobs.authenticate(authorization.slice(7))) },
@@ -1599,37 +1599,6 @@ export const createApi = (runtime: Runtime) => {
           ),
         ),
       ),
-    listAgents: read
-      .route({ method: "GET", path: "/agents" })
-      .meta({
-        mcp: {
-          name: "agents",
-          summary: "List the installation's deployment agents.",
-        },
-      })
-      .output(z.array(contract.agent))
-      .handler(async ({ context }) => unwrap(await runtime.agents.list(context.principal))),
-    createAgent: write
-      .route({ method: "POST", path: "/agents" })
-      .input(contract.createAgentInput)
-      .output(z.object({ agent: contract.agent, token: z.string() }))
-      .handler(async ({ context, input }) =>
-        unwrap(await runtime.agents.create(context.principal, input)),
-      ),
-    disableAgent: write
-      .route({ method: "DELETE", path: "/agents/{agentId}" })
-      .meta({
-        mcp: {
-          name: "disableAgent",
-          summary: "Disable a deployment agent.",
-          confirm: () => "Disable this deployment agent. It can no longer take deployment jobs.",
-        },
-      })
-      .input(z.object({ agentId: contract.identifier }))
-      .output(contract.agent)
-      .handler(async ({ context, input }) =>
-        unwrap(await runtime.agents.disable(context.principal, input.agentId)),
-      ),
     startUpload: deployWrite
       .route({ method: "POST", path: "/apps/{appId}/assets-upload-session" })
       .input(contract.appPath.extend(contract.createUploadInput.shape))
@@ -1987,7 +1956,7 @@ export const createApi = (runtime: Runtime) => {
               type: "http",
               scheme: "bearer",
               description:
-                "CLI OAuth access token with platform:read, platform:write or network:manage scope. Network changes also require app ownership or administrator access. Agent endpoints require a separate agent token.",
+                "CLI OAuth access token with platform:read, platform:write or network:manage scope. Network changes also require app ownership or administrator access. Internal job endpoints use the runtime credential.",
             },
           },
         },
@@ -2096,7 +2065,7 @@ export const createApi = (runtime: Runtime) => {
     if (download && request.method === "GET") {
       const credentials = request.headers.get("authorization") ?? "";
 
-      if (!credentials.startsWith("Bearer agent_")) throw new ORPCError("UNAUTHORIZED");
+      if (!credentials.startsWith("Bearer runtime_")) throw new ORPCError("UNAUTHORIZED");
       const agent = unwrap(await runtime.jobs.authenticate(credentials.slice(7)));
       const jobId = contract.identifier.parse(download[1]);
       const leaseToken = contract.identifier.parse(url.searchParams.get("leaseToken"));

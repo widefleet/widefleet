@@ -39,20 +39,9 @@ wf create secret generic widefleet-credentials --from-file=DATABASE_URL "${datab
 jq -n --arg email "$OWNER_EMAIL" '{owner:{email:$email,name:"Administrator"}}' > bootstrap.json
 wf create secret generic widefleet-bootstrap --from-file=bootstrap.json --dry-run=client -o yaml | wf apply --server-side -f -
 
-# Reuse both credentials on retries and upgrades.
-if [[ -z $(wf get secret widefleet-runtime --ignore-not-found -o name) ]]; then
-  openssl rand -hex 32 | tr -d '\n' > control-token
-  jq -n --rawfile token control-token '{organizationId:"widefleet",controlToken:$token}' > installation.json
-  wf create secret generic widefleet-runtime --from-file=control-token --from-file=installation.json
-fi
-if [[ -z $(wf get secret widefleet-agent --ignore-not-found -o name) ]]; then
-  printf 'agent_%s' "$(openssl rand -hex 32)" > PLATFORM_AGENT_TOKEN
-  wf create secret generic widefleet-agent --from-file=PLATFORM_AGENT_TOKEN
-fi
-
 helm upgrade --install wf "$root/infra/helm/widefleet" --namespace widefleet --wait --timeout 20m \
   --set-string "images.controlPlane=$control,images.runtime=$runtime" \
   --set-string "platformHost=$PLATFORM_HOST,appDomain=$APP_DOMAIN" \
   --set-string "storage.artifacts=$STORAGE_NAME,storage.fleets=$STORAGE_NAME" "${storage[@]}" \
-  --set-string 'bootstrapSecret=widefleet-bootstrap,agentSecret=widefleet-agent' \
+  --set-string 'bootstrapSecret=widefleet-bootstrap' \
   --set-string controlPlane.env.LOGIN_CODE_DELIVERY=console --set ingress.enabled=false

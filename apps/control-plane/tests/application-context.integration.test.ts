@@ -12,7 +12,6 @@ import {
   jobs,
   artifacts,
   deployments,
-  agents,
 } from "../src/lib/server/schema.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
@@ -105,7 +104,7 @@ describe("Mandatory application context", () => {
       },
     })();
 
-  it("scopes app API and agent discovery and denies installation administration", async () => {
+  it("scopes app API discovery and denies installation administration", async () => {
     const current = await runtime();
 
     for (const target of [first, second]) {
@@ -140,12 +139,6 @@ describe("Mandatory application context", () => {
         .update(apps)
         .set({ state: "active", activeDeploymentId: deploymentId })
         .where(eq(apps.id, app.id));
-      await environment.database.db.insert(agents).values({
-        id: crypto.randomUUID(),
-        organizationId: target.organizationId,
-        name: target === first ? "First agent" : "Second agent",
-        tokenHash: crypto.randomUUID(),
-      });
     }
 
     const catalog = (await current.connections.services(first.principal)).unwrap();
@@ -155,15 +148,6 @@ describe("Mandatory application context", () => {
       displayName: "ERP",
       entrypoints: ["default", "FirstReader"],
     });
-    const listing = (await current.agents.list(first.principal)).unwrap();
-    expect(listing.map((agent) => agent.name)).toEqual(["First agent"]);
-    expect(await current.agents.create(first.principal, { name: "Forbidden" })).toMatchObject({
-      error: { code: "FORBIDDEN" },
-    });
-    // Even installation administration cannot mutate an agent outside its selected organization.
-    expect(
-      await current.agents.disable({ ...second.principal, admin: true }, listing[0]?.id ?? ""),
-    ).toMatchObject({ error: { code: "NOT_FOUND" } });
     const api = createApi(current);
 
     const request = (path: string) =>
@@ -172,7 +156,7 @@ describe("Mandatory application context", () => {
       });
 
     expect(await (await api(request("/app-services"))).json()).toEqual(catalog);
-    expect(await (await api(request("/agents"))).json()).toEqual(listing);
+    expect((await api(request("/agents"))).status).toBe(404);
 
     for (const path of ["/runtime", "/reporting"])
       expect((await api(request(path))).status).toBe(403);

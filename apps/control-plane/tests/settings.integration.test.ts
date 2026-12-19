@@ -8,7 +8,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { editableSettings } from "./settings-input.ts";
 import { installationSettings, settingsInput } from "@platform/contracts";
@@ -941,35 +941,53 @@ it("resumes file initialization with the existing owner after provider discovery
   }
 });
 
-it("registers the initial agent once and respects revocation before owner setup", async () => {
+it("shares one credential across restarts and retires old credentials on rotation", async () => {
   const environment = await createTestEnvironment();
   const database = environment.database.db;
   const migrations = fileURLToPath(new URL("../migrations", import.meta.url));
+  const path = join(environment.configuration.PLATFORM_RUNTIME_DIRECTORY, "runtime-token");
 
-  const start = async (token: string | undefined) => {
-    const prepared = await prepareInstallation(environment.configuration, migrations, { token });
-
+  const start = async () => {
+    const prepared = await prepareInstallation(environment.configuration, migrations);
     await prepared.database.close();
+
+    return readFile(path, "utf8");
   };
 
   try {
-    const token = `agent_${"ab".repeat(32)}`;
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    await database.insert(agents).values({
+      id: crypto.randomUUID(),
+      name: "Legacy",
+      organizationId: "widefleet",
+      tokenHash: crypto.randomUUID(),
+    });
+    const key = await start();
+    expect(key).toMatch(/^runtime_widefleet\.[A-Za-z0-9_-]{43}$/);
+    expect(await start()).toBe(key);
+    const active = () => database.select().from(agents).where(eq(agents.enabled, true));
 
-    await start(token);
-    expect(await database.select().from(agents)).toHaveLength(0);
+    const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-    await database.delete(installation);
-    await expect(start(undefined)).rejects.toThrow("PLATFORM_AGENT_TOKEN");
-    await expect(start("agent_")).rejects.toThrow("PLATFORM_AGENT_TOKEN");
-    await start(token);
-    expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: true }]);
+    expect(await active()).toMatchObject([{ tokenHash: hash(key) }]);
+    await writeFile(path, key.replace("widefleet", "other"));
+    await expect(start()).rejects.toThrow("Invalid runtime credential");
+    expect(await active()).toMatchObject([{ tokenHash: hash(key) }]);
+    const replacement = "runtime_widefleet." + "cd".repeat(32);
+    await writeFile(path, replacement);
+    await start();
+    expect(await active()).toMatchObject([{ tokenHash: hash(replacement) }]);
+    await writeFile(path, key);
+    await start();
+    expect(await active()).toMatchObject([{ tokenHash: hash(replacement) }]);
 
-    await database.update(agents).set({ enabled: false });
-    await start(undefined);
-    await start(token);
-    await start(`agent_${"cd".repeat(32)}`);
-    expect(await database.select().from(agents)).toMatchObject([{ tokenHash, enabled: false }]);
+    await database
+      .update(agents)
+      .set({ enabled: false })
+      .where(eq(agents.tokenHash, hash(replacement)));
+    await writeFile(path, replacement);
+    await start();
+    expect(await active()).toEqual([]);
+    expect(await database.select().from(agents)).toHaveLength(3);
   } finally {
     await environment.close();
   }

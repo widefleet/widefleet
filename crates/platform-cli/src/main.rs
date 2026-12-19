@@ -166,13 +166,6 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    Agents,
-    RegisterAgent {
-        name: String,
-    },
-    DisableAgent {
-        agent: Uuid,
-    },
     Grant {
         app: Uuid,
         user: String,
@@ -417,31 +410,6 @@ async fn run(args: Arguments) -> Result<()> {
                 .await?,
             )
         }
-        Command::Agents => print_json(
-            &json::<Value>(
-                api.authenticated(Method::GET, "/agents", &token)
-                    .send()
-                    .await?,
-            )
-            .await?,
-        ),
-        Command::RegisterAgent { name } => print_json(
-            &json::<Value>(
-                api.authenticated(Method::POST, "/agents", &token)
-                    .json(&value!({ "name": name }))
-                    .send()
-                    .await?,
-            )
-            .await?,
-        ),
-        Command::DisableAgent { agent } => print_json(
-            &json::<Value>(
-                api.authenticated(Method::DELETE, &format!("/agents/{agent}"), &token)
-                    .send()
-                    .await?,
-            )
-            .await?,
-        ),
         Command::Grant { app, user } | Command::Revoke { app, user } => {
             let method = if grant { Method::PUT } else { Method::DELETE };
             let mut url = api.origin.clone();
@@ -512,9 +480,6 @@ async fn main() {
         Command::Events { .. } => "events",
         Command::Rollback { .. } => "rollback",
         Command::Delete { .. } => "delete",
-        Command::Agents => "agents",
-        Command::RegisterAgent { .. } => "register_agent",
-        Command::DisableAgent { .. } => "disable_agent",
         Command::Grant { .. } => "grant",
         Command::Revoke { .. } => "revoke",
         Command::UpdateCheck => unreachable!("The update check returns before reporting"),

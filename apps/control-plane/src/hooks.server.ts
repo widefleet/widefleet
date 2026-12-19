@@ -2,14 +2,16 @@ import { building } from "$app/env";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { createRequestRuntime } from "#server/runtime-services";
 import { executor, openExecutorChannel } from "#server/runtime-management-node";
-import { getRuntime } from "#server/runtime-node";
+import { getInstallation, getRuntime, reportStartupFailure } from "#server/runtime-node";
 import { checkFormOrigin } from "#server/form-origin";
 import { handleSession } from "#server/session";
 import { reportRequestException } from "#server/runtime";
 
 export const init: ServerInit = async () => {
   if (building) return;
-  await openExecutorChannel();
+  await getInstallation()
+    .then(({ configuration, database }) => openExecutorChannel(configuration, database.db))
+    .catch(reportStartupFailure);
 
   if (!executor || !process.env["PLATFORM_BOOTSTRAP_FILE"]) {
     await getRuntime();
@@ -17,7 +19,7 @@ export const init: ServerInit = async () => {
     return;
   }
 
-  // Bootstrap can publish sign-in before an agent is registered. Start listening
+  // Bootstrap can publish sign-in before startup completes. Start listening
   // for the executor while application requests wait for the shared runtime.
   void getRuntime().catch((cause: unknown) => {
     console.error("Control plane initialization failed", cause);

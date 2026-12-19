@@ -1,4 +1,3 @@
-import { createAppSignIn } from "../src/lib/server/app-sign-in-node.ts";
 import * as contract from "@platform/contracts";
 import { eq } from "drizzle-orm";
 import { spawn } from "node:child_process";
@@ -11,7 +10,6 @@ import { createAuthentication } from "../src/lib/server/auth.ts";
 import { enrollCompanyUser } from "../src/lib/server/organization.ts";
 import { readConfiguration } from "../src/lib/server/config.ts";
 import { createDatabase } from "../src/lib/server/database.ts";
-import { createSettingsService } from "../src/lib/server/settings.ts";
 import { installationKeys } from "../src/lib/server/installation-files.ts";
 import { installation } from "../src/lib/server/schema.ts";
 import { installationId } from "../src/lib/server/installation-store.ts";
@@ -29,7 +27,7 @@ if (
 
 const command = process.argv[2];
 
-const stateSchema = z.object({ agentId: z.uuid(), agentToken: z.string(), appId: z.uuid() });
+const stateSchema = z.object({ appId: z.uuid() });
 
 const stateFile = "/data/demo.json";
 
@@ -111,79 +109,6 @@ const run = async (executable: string, args: string[], token?: string) => {
 
     for (const identity of identities) await enrollCompanyUser(database.db, identity.userId);
 
-    if (command === "seed") {
-      await database.db
-        .update(member)
-        .set({ role: "owner" })
-        .where(eq(member.userId, "local-admin"));
-
-      const settings = createSettingsService(
-        configuration,
-        database.db,
-        keys.encryption,
-        (organizationId) => createAppSignIn(configuration, keys.cookie, organizationId),
-      );
-
-      const { token: setupToken } = await auth.api.signJWT({
-        body: {
-          payload: {
-            sub: "local-admin",
-            reference_id: "organization:widefleet",
-            aud: apiResource(configuration),
-            iss: `${configuration.PLATFORM_URL}/api/auth`,
-            iat: Math.floor(Date.now() / 1000),
-            exp: Math.floor(Date.now() / 1000) + 300,
-            scope: "platform:write",
-          },
-        },
-      });
-
-      await settings.initialize(
-        {
-          externallyManaged: false,
-          directory: null,
-          sso: {
-            appIdentityType: "entra",
-            providerId: "microsoft",
-            domain: "example.test",
-            issuer: `${authority}/${tenant}/v2.0`,
-            oidcConfig: {
-              clientId,
-              clientSecret,
-              pkce: true,
-              scopes: ["openid", "profile", "email"],
-              mapping: { name: "name", email: "email", extraFields: { groups: "groups" } },
-            },
-          },
-        },
-        "widefleet",
-        { auth, headers: new Headers({ authorization: `Bearer ${setupToken}` }) },
-      );
-
-      // The guarded local demo uses its own synthetic DNS/IdP identities.
-      await database.db
-        .update(ssoProvider)
-        .set({ domainVerified: true })
-        .where(eq(ssoProvider.organizationId, installationId));
-
-      const applied = await settings.activateSso({
-        id: "local-admin",
-        name: "Local Administrator",
-        email: "admin@example.test",
-        role: "owner",
-        admin: true,
-        creator: true,
-        application: { organizationId: installationId, admin: true },
-      });
-
-      if (applied.error || applied.activation.state !== "active")
-        throw new Error(applied.error ?? applied.activation.message);
-      await database.db
-        .update(installation)
-        .set({ ownerId: "local-admin" })
-        .where(eq(installation.id, installationId));
-    }
-
     const now = Math.floor(Date.now() / 1000);
 
     const { token } = await auth.api.signJWT({
@@ -202,17 +127,21 @@ const run = async (executable: string, args: string[], token?: string) => {
 
     const api = async (
       path: string,
-      body?: { name: string } | z.infer<typeof contract.createAppInput>,
+      body?: z.input<typeof contract.settingsUpdate> | z.input<typeof contract.createAppInput>,
+      method = body ? "POST" : "GET",
     ) => {
-      const response = await fetch(`${configuration.PLATFORM_URL}/api/v1${path}`, {
-        method: body ? "POST" : "GET",
+      const options: RequestInit = {
+        method,
         headers: {
           authorization: `Bearer ${token}`,
           origin: configuration.PLATFORM_URL,
           "content-type": "application/json",
         },
-        body: body ? JSON.stringify(body) : null,
-      });
+      };
+
+      if (body) options.body = JSON.stringify(body);
+
+      const response = await fetch(`${configuration.PLATFORM_URL}/api/v1${path}`, options);
 
       if (!response.ok)
         throw new Error(`Local API ${path}: ${response.status} ${await response.text()}`);
@@ -221,29 +150,52 @@ const run = async (executable: string, args: string[], token?: string) => {
     };
 
     if (command === "seed") {
-      const current = await readFile(stateFile, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
+      await database.db
+        .update(member)
+        .set({ role: "owner" })
+        .where(eq(member.userId, "local-admin"));
 
-        return null;
-      });
+      await api(
+        "/settings",
+        {
+          acknowledgeRestart: true,
+          externallyManaged: false,
+          directory: null,
+          sso: {
+            appIdentityType: "entra",
+            providerId: "microsoft",
+            domain: "example.test",
+            issuer: `${authority}/${tenant}/v2.0`,
+            oidcConfig: {
+              clientId,
+              clientSecret,
+              pkce: true,
+              scopes: ["openid", "profile", "email"],
+              mapping: { name: "name", email: "email", extraFields: { groups: "groups" } },
+            },
+          },
+        },
+        "PUT",
+      );
 
-      let registration;
+      // The guarded local demo uses its own synthetic DNS/IdP identities.
+      await database.db
+        .update(ssoProvider)
+        .set({ domainVerified: true })
+        .where(eq(ssoProvider.organizationId, installationId));
 
-      if (current) {
-        const previous = stateSchema.parse(JSON.parse(current));
-        const registered = z.array(contract.agent).parse(await api("/agents"));
+      const applied = contract.settingsView.parse(
+        await api("/settings/activate-sso", undefined, "POST"),
+      );
 
-        if (!registered.some((entry) => entry.id === previous.agentId && entry.enabled))
-          throw new Error("Local agent was disabled; use ./dev reset --yes to start over");
-        registration = { agentId: previous.agentId, agentToken: previous.agentToken };
-      } else {
-        const created = z
-          .object({ agent: contract.agent, token: z.string() })
-          .parse(await api("/agents", { name: "Local Docker host" }));
+      if (applied.activation.state !== "active") throw new Error(applied.activation.message);
+      await database.db
+        .update(installation)
+        .set({ ownerId: "local-admin" })
+        .where(eq(installation.id, installationId));
+    }
 
-        registration = { agentId: created.agent.id, agentToken: created.token };
-      }
-
+    if (command === "seed") {
       const knownApps = z.array(contract.appListEntry).parse(await api("/apps"));
 
       const demo =
@@ -256,10 +208,10 @@ const run = async (executable: string, args: string[], token?: string) => {
           }),
         );
 
-      await writeFile(stateFile, JSON.stringify({ ...registration, appId: demo.id }), {
+      await writeFile(stateFile, JSON.stringify({ appId: demo.id }), {
         mode: 0o600,
       });
-      console.info("Local administrator, agent and example app are ready");
+      console.info("Local administrator and example app are ready");
     } else if (command === "deploy") {
       const state = await readState();
       await run("widefleet", ["deploy", state.appId], token);

@@ -23,7 +23,7 @@ it.skipIf(helm.error && !process.env["CI"]).each([
       "--set",
       "images.runtime=runtime,images.controlPlane=control,ingress.enabled=false",
       "--set",
-      "appDomain=apps.example.test,platformHost=wf.example.test,agentSecret=agent",
+      "appDomain=apps.example.test,platformHost=wf.example.test",
       "--set",
       "storage.endpoint=https://storage.example.test,storage.azureAccount=example",
       "--set",
@@ -32,7 +32,12 @@ it.skipIf(helm.error && !process.env["CI"]).each([
     { cwd: chart, encoding: "utf8" },
   );
 
-  const pods = parseAllDocuments(output).filter((doc) => doc.hasIn(["spec", "template"]));
+  const resources = parseAllDocuments(output);
+  const connection = resources.find((doc) => doc.get("kind") === "Secret");
+  expect(connection?.getIn(["metadata", "name"])).toBe("wf-connection");
+  expect(connection?.hasIn(["data", "runtime-token"])).toBe(true);
+
+  const pods = resources.filter((doc) => doc.hasIn(["spec", "template"]));
 
   expect(pods).toHaveLength(4);
 
@@ -50,6 +55,11 @@ it.skipIf(helm.error && !process.env["CI"]).each([
     );
 
     const env = JSON.stringify(pod.getIn([...template, "spec", "containers", 0, "env"]) ?? []);
+
+    const volumes = JSON.stringify(pod.getIn([...template, "spec", "volumes"]) ?? []);
+    expect(volumes.includes('"secretName":"wf-connection"')).toBe(
+      name === "wf-control" || name === "wf-runtime",
+    );
 
     if (builder) {
       expect(env).not.toContain("STORAGE_PROVIDER");

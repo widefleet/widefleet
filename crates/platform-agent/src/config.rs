@@ -8,7 +8,7 @@ pub struct Configuration {
     /// Management origin reachable from fleet containers (defaults to PLATFORM_URL).
     #[arg(long, env = "PLATFORM_RUNTIME_PLATFORM_URL")]
     pub runtime_platform_url: Option<String>,
-    #[arg(long, env = "PLATFORM_AGENT_TOKEN", hide_env_values = true)]
+    #[arg(skip)]
     pub token: String,
     #[arg(skip)]
     pub state: PathBuf,

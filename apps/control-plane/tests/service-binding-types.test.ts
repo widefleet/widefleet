@@ -1,9 +1,9 @@
 import { build } from "esbuild";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import { afterEach, expect, it } from "vitest";
 import { serviceBindingTypes, shortenTypeNames } from "@platform/contracts";
 import { extractServiceDocumentation } from "./service-documentation-fixture.ts";
@@ -28,11 +28,14 @@ const strictest = fileURLToPath(
   new URL("../../../node_modules/@tsconfig/strictest/tsconfig.json", import.meta.url),
 );
 
+const tsc = fileURLToPath(new URL("../../../node_modules/typescript/bin/tsc", import.meta.url));
+
 // Diagnostics of a caller that uses the generated file, compiled with the strictest options and
 // without skipping declaration files, so errors in the generated declarations surface too.
-const compile = (root: string, files: string[]) => {
-  const { options } = ts.parseJsonConfigFileContent(
-    {
+const compile = async (root: string, files: string[]) => {
+  await writeFile(
+    join(root, "tsconfig.json"),
+    JSON.stringify({
       extends: strictest,
       compilerOptions: {
         skipLibCheck: false,
@@ -45,19 +48,19 @@ const compile = (root: string, files: string[]) => {
         lib: ["es2023"],
         types: [],
       },
-    },
-    ts.sys,
-    root,
+      files,
+    }),
   );
 
-  const program = ts.createProgram(
-    files.map((file) => join(root, file)),
-    options,
-  );
+  const result = spawnSync(process.execPath, [tsc, "--project", root, "--pretty", "false"], {
+    encoding: "utf8",
+  });
 
-  return ts
-    .getPreEmitDiagnostics(program)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+  if (result.error) throw result.error;
+  const output = `${result.stdout}${result.stderr}`.split("\n").filter((line) => line !== "");
+
+  // A failed run without output still fails the comparison with an empty list.
+  return result.status === 0 ? output : [...output, `tsc exited with ${String(result.status)}`];
 };
 
 const provider = {
@@ -250,6 +253,6 @@ native(
       join(root, "caller/globals.d.ts"),
       "declare function fetch(input: string): Promise<{ ok: boolean }>;",
     );
-    expect(compile(join(root, "caller"), ["caller.ts", "globals.d.ts"])).toEqual([]);
+    expect(await compile(join(root, "caller"), ["caller.ts", "globals.d.ts"])).toEqual([]);
   },
 );
