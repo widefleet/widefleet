@@ -13,5 +13,11 @@
     "checkJs": false
   },
   "include": ["src", "tools", "vite.config.ts", ".platform/worker-configuration.d.ts"],
-  "exclude": ["tools/oxlint"]
+  "exclude": ["tools/oxlint"],
+  "contentMappers": [
+    {
+      "package": "@sveltejs/ts-content-mapper",
+      "include": ["src/**/*"]
+    }
+  ]
 }

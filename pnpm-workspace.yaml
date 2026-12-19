@@ -10,8 +10,8 @@ strictPeerDependencies: true
 peerDependencyRules:
   allowedVersions:
     # Bits UI and LayerChart use runed's framework-independent exports; verified with SvelteKit 3 and browser checks.
-    "runed@0.35.1>@sveltejs/kit": "3.0.0"
-    "runed@0.37.1>@sveltejs/kit": "3.0.0"
+    "runed@0.35.1>@sveltejs/kit": "3.5.3"
+    "runed@0.37.1>@sveltejs/kit": "3.5.3"
 
 patchedDependencies:
   "@opencode/codemode@2.3.0": patches/@opencode__codemode@2.3.0.patch
