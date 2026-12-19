@@ -11,7 +11,7 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 
 type Nodes = Vec<Node>;
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Node {
     Do(StepLabel),
@@ -19,9 +19,12 @@ enum Node {
     SleepUntil(StepLabel),
     WaitForEvent(StepLabel),
     Branch { paths: Vec<Path> },
+    Exit { action: &'static str },
+    Start { id: u32, nodes: Nodes },
+    Wait { mode: &'static str, ids: Vec<u32> },
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StepLabel {
     name: Option<String>,
@@ -29,7 +32,7 @@ struct StepLabel {
     name_prefix: Option<String>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 struct Path {
     label: &'static str,
     nodes: Nodes,
@@ -166,12 +169,23 @@ fn returned<'a>(body: &'a [Statement<'a>]) -> Option<&'a Expression<'a>> {
     }
 }
 
+fn has_work(nodes: &[Node]) -> bool {
+    nodes.iter().any(|n| match n {
+        Node::Branch { paths } => paths.iter().any(|p| has_work(&p.nodes)),
+        Node::Start { nodes, .. } => has_work(nodes),
+        Node::Exit { .. } | Node::Wait { .. } => false,
+        _ => true,
+    })
+}
+
 fn bounded(nodes: &[Node], depth: usize, remaining: &mut usize) -> bool {
     if depth > 16 || nodes.len() > *remaining {
         return false;
     }
     *remaining -= nodes.len();
     nodes.iter().all(|node| match node {
+        Node::Start { nodes, .. } => bounded(nodes, depth + 1, remaining),
+        Node::Wait { ids, .. } => !ids.is_empty() && ids.len() <= 64,
         Node::Branch { paths } => {
             paths.len() <= 64
                 && paths
@@ -245,7 +259,7 @@ pub fn extract<'a>(source: &[u8], classes: impl IntoIterator<Item = &'a str>) ->
         let Some((nodes, partial)) = flow::inspect(&module, class) else {
             continue;
         };
-        if nodes.is_empty() || !bounded(&nodes, 0, &mut 512) {
+        if !has_work(&nodes) || !bounded(&nodes, 0, &mut 512) {
             continue;
         }
         let diagram = Diagram {

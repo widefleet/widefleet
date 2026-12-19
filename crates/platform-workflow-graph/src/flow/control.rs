@@ -1,511 +1,213 @@
-//! Build a CFG for a workflow and its direct helper calls. Oxc resolves jumps and
-//! fallthrough. The diagram shows one iteration per loop and treats a handler
-//! as an alternative to the protected work, without an edge from every call.
-use super::{Analysis, Expr, Expressions, Helper, Nodes, Scope, binding, parallel, project};
-use oxc_allocator::{Allocator, ArenaVec, CloneIn, Dummy, GetAllocator};
-use oxc_ast::{
-    ast::{
-        BlockStatement, CatchClause, ForStatementInit, LabelIdentifier, Program, Statement as Stmt,
-        SwitchCase, VariableDeclarationKind,
-    },
-    builder::AstBuilder,
-};
-use oxc_ast_visit::VisitJs;
-use oxc_span::{GetSpan, Span};
+// Keep each statement in its lexical block. In particular, never copy the
+// rest of a function into its branches or its finalizer into every exit.
+use super::*;
+use oxc_ast::ast::{ForStatementInit, Statement as Stmt, VariableDeclaration};
+
+fn exit(action: &'static str) -> Node {
+    Node::Exit { action }
+}
+
+fn ends(nodes: &[Node]) -> bool {
+    match nodes.last() {
+        Some(Node::Exit { .. }) => true,
+        Some(Node::Branch { paths })
+            if matches!(
+                paths.first().map(|p| p.label),
+                Some("if" | "try" | "finally")
+            ) =>
+        {
+            paths.iter().all(|p| ends(&p.nodes))
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn contains_return(nodes: &[Node]) -> bool {
+    nodes.iter().any(|n| match n {
+        Node::Exit { action: "return" } => true,
+        Node::Branch { paths } => paths
+            .iter()
+            .any(|p| p.label != "function" && contains_return(&p.nodes)),
+        _ => false,
+    })
+}
 
 impl<'a> Analysis<'a> {
     pub(super) fn sequence(
         &mut self,
         body: &'a [Stmt<'a>],
-        scope: Scope<'a>,
-        depth: usize,
+        mut scope: Scope<'a>,
+        d: usize,
     ) -> Nodes {
-        let arena = Allocator::default();
-        let mut flow = Flow {
-            ast: AstBuilder::new(&arena),
-            steps: Vec::new(),
-            pending: vec![],
-            nested: self.active.len() > 1,
-            analysis: self,
-            scope,
-            regions: vec![],
-        };
-        let mut program = Program::dummy(&arena);
-        program.body = flow.body(body, depth, true);
-        if flow.steps.is_empty() {
-            return vec![];
+        let mut nodes = self.body(body, &mut scope, d);
+        if matches!(nodes.last(), Some(Node::Exit { action: "return" })) {
+            nodes.pop();
         }
-        let result = project::diagram(&program, flow.steps, self);
-        self.partial |= result.is_none();
-        result.unwrap_or_default()
-    }
-}
-
-// Expressions have already been analyzed with the original module's symbol
-// IDs. Replace them with markers indexed by span, so nested functions and
-// potentially large step callbacks never enter this second semantic pass.
-struct Flow<'a, 'b, 'm> {
-    ast: AstBuilder<'b>,
-    steps: Vec<Nodes>,
-    pending: Vec<Nodes>,
-    analysis: &'m mut Analysis<'a>,
-    nested: bool,
-    // Oxc assigns a unique SymbolId to each lexical binding. A call needs
-    // its own parameter values, but blocks can share the same maps.
-    scope: Scope<'a>,
-    regions: Vec<Region<'a>>,
-}
-
-// A jump runs only the finalizers it leaves. Its actual destination is
-// resolved by Oxc, including jumps to a labeled outer loop.
-enum Region<'a> {
-    Finally(&'a [Stmt<'a>]),
-    Catch,
-    Cleanup,
-    Call(u32, Box<Scope<'a>>),
-    Loop,
-    Switch,
-    Label(&'a str),
-}
-
-impl Region<'_> {
-    fn handles(&self, stmt: &Stmt<'_>) -> bool {
-        match stmt {
-            Stmt::ReturnStatement(_) => matches!(self, Self::Call(..)),
-            Stmt::ThrowStatement(_) => matches!(self, Self::Catch),
-            Stmt::BreakStatement(s) => match &s.label {
-                Some(id) => matches!(self, Self::Label(name) if *name == id.name.as_str()),
-                None => matches!(self, Self::Switch | Self::Loop),
-            },
-            Stmt::ContinueStatement(s) => match &s.label {
-                Some(id) => matches!(self, Self::Label(name) if *name == id.name.as_str()),
-                None => matches!(self, Self::Loop),
-            },
-            _ => false,
-        }
-    }
-}
-
-type Body<'b> = ArenaVec<'b, Stmt<'b>>;
-
-impl<'a, 'b> Flow<'a, 'b, '_> {
-    fn emit(&mut self, out: &mut Body<'b>, nodes: Nodes) {
-        if nodes.is_empty() {
-            return;
-        }
-        let id = self.steps.len() as u32;
-        self.steps.push(nodes);
-        out.push(Stmt::new_empty_statement(Span::new(id, id), &self.ast));
+        nodes
     }
 
-    fn call_label(&self, id: u32) -> LabelIdentifier<'b> {
-        // A synthetic name cannot collide with a JS label.
-        let name = self.ast.allocator().alloc_str(&format!("#call{id}"));
-        LabelIdentifier::new(Span::default(), name, &self.ast)
+    fn declare(
+        &mut self,
+        vars: &'a VariableDeclaration<'a>,
+        scope: &mut Scope<'a>,
+        d: usize,
+        out: &mut Nodes,
+    ) {
+        for decl in &vars.declarations {
+            let Some(init) = &decl.init else { continue };
+            let value = self.value(init, scope, d, out);
+            Expressions {
+                analysis: self,
+                scope,
+                depth: d,
+                out,
+            }
+            .visit_binding_pattern(&decl.id);
+            self.bind(scope, &decl.id, value, d);
+            if let Some(key) = binding(&decl.id) {
+                if let Some(f) = self.local_helper(init, scope) {
+                    self.bind_helper(scope, key, f);
+                } else if matches!(init, Expr::TemplateLiteral(_) | Expr::StringLiteral(_)) {
+                    scope.labels.insert(key, init);
+                }
+            }
+        }
     }
 
-    // Keep an awaited helper in the caller's CFG. Returning leaves only
-    // this block, but throwing can reach a catch or finally in the caller.
-    fn inline(&mut self, e: &'a Expr<'a>, returned: bool, d: usize, out: &mut Body<'b>) -> bool {
-        let expr = match e {
-            Expr::AwaitExpression(a) => &a.argument,
-            _ => e,
-        };
-        let Expr::CallExpression(c) = expr else {
-            return false;
-        };
-        let Some((f, owner)) = self.analysis.target(c, &self.scope) else {
-            return false;
-        };
-        let (body, is_async) = match f {
-            Helper::Function(f) => (f.body.as_deref(), f.r#async),
-            Helper::Arrow(f) => (f.body.as_function_body(), f.r#async),
-        };
-        // A rejected, unawaited promise does not throw in the caller.
-        if is_async
-            && !matches!(e, Expr::AwaitExpression(_))
-            && (!returned || self.regions.iter().any(|r| matches!(r, Region::Catch)))
-        {
-            return false;
-        }
-        let Some(body) = body else { return false };
-        self.flush(out);
-        let mut nodes = vec![];
-        let values = self.analysis.arguments(c, &self.scope, d, &mut nodes);
-        self.emit(out, nodes);
-        let passed = values.iter().any(|arg| arg.value.is_some());
-        if !passed && owner.is_some() && !c.callee.is_member_expression() {
-            return true;
-        }
-        let Some((id, scope)) = self.analysis.enter_call(f, &values, &self.scope, owner, d) else {
-            return true;
-        };
-        let caller = std::mem::replace(&mut self.scope, scope);
-        self.regions.push(Region::Call(id, Box::new(caller)));
-        let before = self.steps.len();
-        let body = self.body(&body.statements, d + 1, true);
-        self.analysis.partial |= passed && self.steps.len() == before;
-        self.analysis.active.remove(&id);
-        if let Some(Region::Call(_, caller)) = self.regions.pop() {
-            self.scope = *caller;
-        }
-        out.push(Stmt::new_labeled_statement(
-            c.span,
-            self.call_label(id),
-            Stmt::new_block_statement(c.span, body, &self.ast),
-            &self.ast,
-        ));
-        true
+    fn arm(&mut self, stmt: &'a Stmt<'a>, scope: &mut Scope<'a>, d: usize) -> Nodes {
+        self.body(std::slice::from_ref(stmt), scope, d)
     }
 
-    fn body(&mut self, body: &'a [Stmt<'a>], depth: usize, terminal: bool) -> Body<'b> {
-        let mut out = ArenaVec::new_in(&self.ast);
-        for stmt in body {
-            if let Stmt::FunctionDeclaration(f) = stmt
+    // Symbol ids already distinguish block scopes. A fresh scope is only
+    // needed when invoking a function with a different set of arguments.
+    fn body(&mut self, body: &'a [Stmt<'a>], scope: &mut Scope<'a>, depth: usize) -> Nodes {
+        let d = depth + 1;
+        let mut out = vec![];
+        for s in body {
+            if let Stmt::FunctionDeclaration(f) = s
                 && let Some(id) = f.id.as_ref().and_then(|id| id.symbol_id.get())
             {
-                self.analysis
-                    .bind_helper(&mut self.scope, id, Helper::Function(f));
+                self.bind_helper(scope, id, Helper::Function(f));
             }
         }
-        for (i, stmt) in body.iter().enumerate() {
-            if !self.analysis.enter(depth) {
+        for stmt in body {
+            if !self.enter(d) {
                 break;
             }
-            let vars = match stmt {
-                Stmt::VariableDeclaration(vars) => Some(vars),
-                Stmt::ForStatement(s) => match &s.init {
-                    Some(ForStatementInit::VariableDeclaration(vars)) => Some(vars),
-                    _ => None,
-                },
-                _ => None,
-            };
-            if let Some(vars) = vars {
-                for decl in &vars.declarations {
-                    let before = self.analysis.awaits;
-                    let init = decl.init.as_ref();
-                    let mut nodes = vec![];
-                    let value = init.and_then(|expr| {
-                        if matches!(expr, Expr::AwaitExpression(_))
-                            && self.inline(expr, false, depth + 1, &mut out)
-                        {
-                            return None;
-                        }
-                        if let Expr::ArrayExpression(array) = expr {
-                            nodes = self.analysis.parallel_items(array, &self.scope, depth + 1);
-                            return None;
-                        }
-                        self.analysis
-                            .value(expr, &self.scope, depth + 1, &mut nodes)
-                    });
-                    Expressions {
-                        analysis: self.analysis,
-                        scope: &self.scope,
-                        depth: depth + 1,
-                        out: &mut nodes,
+            match stmt {
+                Stmt::VariableDeclaration(v) => self.declare(v, scope, d, &mut out),
+                Stmt::ExpressionStatement(s) => out.extend(self.expr(&s.expression, scope, d)),
+                Stmt::ReturnStatement(r) => {
+                    if let Some(e) = &r.argument {
+                        self.resolve(e, scope, d, &mut out);
                     }
-                    .visit_binding_pattern(&decl.id);
-                    self.analysis
-                        .bind(&mut self.scope, &decl.id, value, depth + 1);
-                    if let Some(key) = binding(&decl.id) {
-                        if let Some(f) =
-                            init.and_then(|e| self.analysis.local_helper(e, &self.scope))
-                        {
-                            self.analysis.bind_helper(&mut self.scope, key, f);
-                        } else if vars.kind == VariableDeclarationKind::Const
-                            && let Some(expr @ (Expr::TemplateLiteral(_) | Expr::StringLiteral(_))) =
-                                init
-                        {
-                            self.scope.labels.insert(key, expr);
-                        }
-                    }
-                    let ready = self
-                        .analysis
-                        .collect_parallel(&mut self.pending, before, nodes);
-                    self.emit(&mut out, ready);
+                    out.push(exit("return"));
                 }
-                if matches!(stmt, Stmt::VariableDeclaration(_)) {
-                    continue;
+                Stmt::ThrowStatement(t) => {
+                    out.extend(self.expr(&t.argument, scope, d));
+                    out.push(exit("throw"));
+                }
+                Stmt::BlockStatement(b) => out.extend(self.body(&b.body, scope, d)),
+                Stmt::TryStatement(t) => {
+                    let body = self.body(&t.block.body, scope, d);
+                    if let Some(h) = &t.handler {
+                        let handler = self.body(&h.body.body, scope, d);
+                        out.extend(branch(vec![path("try", body), path("catch", handler)]));
+                    } else {
+                        out.extend(body);
+                    }
+                    if let Some(f) = &t.finalizer {
+                        out.extend(branch(vec![path("finally", self.body(&f.body, scope, d))]));
+                    }
+                }
+                Stmt::IfStatement(s) => {
+                    out.extend(self.expr(&s.test, scope, d));
+                    let yes = self.arm(&s.consequent, scope, d);
+                    let no = s
+                        .alternate
+                        .as_ref()
+                        .map(|a| self.arm(a, scope, d))
+                        .unwrap_or_default();
+                    out.extend(branch(vec![path("if", yes), path("else", no)]));
+                }
+                Stmt::SwitchStatement(s) => {
+                    out.extend(self.expr(&s.discriminant, scope, d));
+                    let mut paths = Vec::new();
+                    for (i, c) in s.cases.iter().enumerate() {
+                        if let Some(test) = &c.test {
+                            let test_nodes = self.expr(test, scope, d);
+                            self.partial |= !test_nodes.is_empty();
+                        }
+                        let mut nodes = self.body(&c.consequent, scope, d);
+                        if i + 1 < s.cases.len() && !ends(&nodes) {
+                            nodes.push(exit("fallthrough"));
+                        }
+                        paths.push(path(
+                            if c.test.is_some() { "case" } else { "default" },
+                            nodes,
+                        ));
+                    }
+                    if s.cases.iter().all(|c| c.test.is_some()) {
+                        paths.push(path("skip", vec![]));
+                    }
+                    out.extend(branch(paths));
+                }
+                Stmt::FunctionDeclaration(_)
+                | Stmt::EmptyStatement(_)
+                | Stmt::DebuggerStatement(_) => (),
+                Stmt::ClassDeclaration(c) => self.check_class(c, scope),
+                Stmt::BreakStatement(s) => {
+                    self.partial |= s.label.is_some();
+                    out.push(exit("break"));
+                }
+                Stmt::ContinueStatement(s) => {
+                    self.partial |= s.label.is_some();
+                    out.push(exit("continue"));
+                }
+                Stmt::LabeledStatement(s) => out.extend(self.arm(&s.body, scope, d)),
+                _ => {
+                    let (body, test, update) = match stmt {
+                        Stmt::ForOfStatement(s) => {
+                            out.extend(self.expr(&s.right, scope, d));
+                            (&s.body, None, None)
+                        }
+                        Stmt::ForInStatement(s) => {
+                            out.extend(self.expr(&s.right, scope, d));
+                            (&s.body, None, None)
+                        }
+                        Stmt::WhileStatement(s) => (&s.body, Some(&s.test), None),
+                        Stmt::ForStatement(s) => {
+                            if let Some(init) = &s.init {
+                                if let ForStatementInit::VariableDeclaration(v) = init {
+                                    self.declare(v, scope, d, &mut out);
+                                } else if let Some(e) = init.as_expression() {
+                                    out.extend(self.expr(e, scope, d));
+                                }
+                            }
+                            (&s.body, s.test.as_ref(), s.update.as_ref())
+                        }
+                        Stmt::DoWhileStatement(s) => (&s.body, None, Some(&s.test)),
+                        _ => {
+                            self.partial = true;
+                            continue;
+                        }
+                    };
+                    let mut nodes = test.map(|e| self.expr(e, scope, d)).unwrap_or_default();
+                    nodes.extend(self.arm(body, scope, d));
+                    if let Some(e) = update {
+                        nodes.extend(self.expr(e, scope, d));
+                    }
+                    let mut paths = vec![path("loop", nodes)];
+                    if !matches!(stmt, Stmt::DoWhileStatement(_)) {
+                        paths.push(path("exit", vec![]));
+                    }
+                    out.extend(branch(paths));
                 }
             }
-            if let Stmt::ExpressionStatement(s) = stmt {
-                if !self.inline(&s.expression, false, depth + 1, &mut out) {
-                    let before = self.analysis.awaits;
-                    let nodes = self.analysis.expr(&s.expression, &self.scope, depth + 1);
-                    let ready = self
-                        .analysis
-                        .collect_parallel(&mut self.pending, before, nodes);
-                    self.emit(&mut out, ready);
-                }
-                continue;
+            if ends(&out) {
+                break;
             }
-            self.flush(&mut out);
-            self.statement(stmt, depth + 1, terminal && i + 1 == body.len(), &mut out);
         }
-        self.flush(&mut out);
         out
-    }
-
-    fn flush(&mut self, out: &mut Body<'b>) {
-        let pending = std::mem::take(&mut self.pending);
-        self.emit(out, parallel(pending));
-    }
-
-    fn arm(&mut self, stmt: &'a Stmt<'a>, d: usize, terminal: bool) -> Stmt<'b> {
-        let mut nodes = self.body(std::slice::from_ref(stmt), d, terminal);
-        // Keep the iteration statement directly under a label so Oxc can
-        // resolve "continue label" to the right loop.
-        if nodes.len() == 1
-            && let Some(single) = nodes.pop()
-        {
-            return single;
-        }
-        Stmt::new_block_statement(stmt.span(), nodes, &self.ast)
-    }
-
-    fn statement(&mut self, stmt: &'a Stmt<'a>, d: usize, terminal: bool, out: &mut Body<'b>) {
-        let span = stmt.span();
-        match stmt {
-            Stmt::ClassDeclaration(class) => self.analysis.check_class(class, &self.scope),
-            Stmt::BlockStatement(b) => out.extend(self.body(&b.body, d, terminal)),
-            Stmt::ReturnStatement(_)
-            | Stmt::ThrowStatement(_)
-            | Stmt::BreakStatement(_)
-            | Stmt::ContinueStatement(_) => {
-                let expr = match stmt {
-                    Stmt::ReturnStatement(r) => r.argument.as_ref(),
-                    Stmt::ThrowStatement(t) => Some(&t.argument),
-                    _ => None,
-                };
-                if let Some(e) = expr
-                    && !self.inline(e, matches!(stmt, Stmt::ReturnStatement(_)), d, out)
-                {
-                    let nodes = self.analysis.expr(e, &self.scope, d);
-                    self.emit(out, nodes);
-                }
-                if matches!(stmt, Stmt::ThrowStatement(_))
-                    && !self.regions.iter().any(|r| r.handles(stmt))
-                {
-                    // A helper nested in a larger expression has its own CFG.
-                    // Its exceptional exit cannot be joined to the caller.
-                    self.analysis.partial |= self.nested;
-                }
-                // A terminal return shares the implicit exit, so the common
-                // finalizer can stay outside the branch.
-                if terminal
-                    && matches!(stmt, Stmt::ReturnStatement(_) | Stmt::ThrowStatement(_))
-                    && !self
-                        .regions
-                        .iter()
-                        .any(|r| r.handles(stmt) || matches!(r, Region::Call(..)))
-                {
-                    return;
-                }
-                self.jump(stmt, d, out);
-            }
-            Stmt::IfStatement(s) => {
-                let nodes = self.analysis.expr(&s.test, &self.scope, d);
-                self.emit(out, nodes);
-                let yes = self.arm(&s.consequent, d, terminal);
-                // A failed precondition before any workflow work has no
-                // diagram of its own. Preserve every locally caught throw.
-                if s.alternate.is_none()
-                    && matches!(s.consequent.get_one_child(), Some(Stmt::ThrowStatement(_)))
-                    && self.steps.is_empty()
-                    && !self
-                        .regions
-                        .iter()
-                        .rev()
-                        .take_while(|r| !matches!(r, Region::Call(..)))
-                        .any(|r| matches!(r, Region::Catch | Region::Finally(_)))
-                {
-                    return;
-                }
-                let no = s.alternate.as_ref().map(|a| self.arm(a, d, terminal));
-                out.push(Stmt::new_if_statement(
-                    span,
-                    Expr::new_null_literal(span, &self.ast),
-                    yes,
-                    no,
-                    &self.ast,
-                ));
-            }
-            Stmt::SwitchStatement(s) => {
-                // Oxc links every test to every later test. Bound that quadratic
-                // work by the maximum number of paths the wire format permits.
-                if s.cases.len() + usize::from(s.cases.iter().all(|c| c.test.is_some())) > 64 {
-                    self.analysis.partial = true;
-                    return;
-                }
-                let nodes = self.analysis.expr(&s.discriminant, &self.scope, d);
-                self.emit(out, nodes);
-                let mut cases = ArenaVec::new_in(&self.ast);
-                self.regions.push(Region::Switch);
-                for c in &s.cases {
-                    let test = c.test.as_ref().map(|e| {
-                        self.check_unmodeled(e, d);
-                        Expr::new_null_literal(c.span, &self.ast)
-                    });
-                    let body = self.body(&c.consequent, d, false);
-                    cases.push(SwitchCase::new(c.span, test, body, &self.ast));
-                }
-                self.regions.pop();
-                out.push(Stmt::new_switch_statement(
-                    span,
-                    Expr::new_null_literal(span, &self.ast),
-                    cases,
-                    &self.ast,
-                ));
-            }
-            Stmt::TryStatement(s) => {
-                // Oxc attaches a Finalize edge to *every* protected block.
-                // Keep cleanup on normal completion and on jumps leaving
-                // this region so we retain the right continuation afterward.
-                if let Some(f) = &s.finalizer {
-                    self.regions.push(Region::Finally(&f.body));
-                }
-                if s.handler.is_some() {
-                    self.regions.push(Region::Catch);
-                }
-                let body = self.body(&s.block.body, d, terminal);
-                if let Some(handler) = &s.handler {
-                    self.regions.pop();
-                    let caught = self.body(&handler.body.body, d, terminal);
-                    out.push(Stmt::new_try_statement(
-                        span,
-                        BlockStatement::boxed(s.block.span, body, &self.ast),
-                        Some(CatchClause::boxed(
-                            handler.span,
-                            None,
-                            BlockStatement::boxed(handler.body.span, caught, &self.ast),
-                            &self.ast,
-                        )),
-                        None,
-                        &self.ast,
-                    ));
-                } else {
-                    out.extend(body);
-                }
-                if let Some(f) = &s.finalizer {
-                    self.regions.pop();
-                    out.extend(self.body(&f.body, d, terminal));
-                }
-            }
-            Stmt::LabeledStatement(s) => {
-                self.regions.push(Region::Label(s.label.name.as_str()));
-                let arm = self.arm(&s.body, d, terminal);
-                self.regions.pop();
-                out.push(Stmt::new_labeled_statement(
-                    span,
-                    s.label.clone_in(self.ast.allocator()),
-                    arm,
-                    &self.ast,
-                ));
-            }
-            _ => {
-                let (body, input) = match stmt {
-                    Stmt::ForOfStatement(s) => (&s.body, Some(&s.right)),
-                    Stmt::ForInStatement(s) => (&s.body, Some(&s.right)),
-                    Stmt::WhileStatement(s) => (&s.body, Some(&s.test)),
-                    Stmt::DoWhileStatement(s) => {
-                        self.check_unmodeled(&s.test, d);
-                        (&s.body, None)
-                    }
-                    Stmt::ForStatement(s) => {
-                        if let Some(e) = s.init.as_ref().and_then(ForStatementInit::as_expression) {
-                            let nodes = self.analysis.expr(e, &self.scope, d);
-                            self.emit(out, nodes);
-                        }
-                        if let Some(update) = &s.update {
-                            self.check_unmodeled(update, d);
-                        }
-                        (&s.body, s.test.as_ref())
-                    }
-                    _ => return,
-                };
-                if let Some(input) = input {
-                    let nodes = self.analysis.expr(input, &self.scope, d);
-                    self.emit(out, nodes);
-                }
-                self.regions.push(Region::Loop);
-                let arm = self.arm(body, d, false);
-                self.regions.pop();
-                if matches!(stmt, Stmt::DoWhileStatement(_)) {
-                    out.push(Stmt::new_do_while_statement(
-                        span,
-                        arm,
-                        Expr::new_null_literal(span, &self.ast),
-                        &self.ast,
-                    ));
-                    return;
-                }
-                out.push(Stmt::new_while_statement(
-                    span,
-                    Expr::new_null_literal(span, &self.ast),
-                    arm,
-                    &self.ast,
-                ));
-            }
-        }
-    }
-
-    // A case test or loop update can run conditionally. Do not silently
-    // present the result as complete when it contains workflow work.
-    fn check_unmodeled(&mut self, e: &'a Expr<'a>, d: usize) {
-        if !self.analysis.expr(e, &self.scope, d).is_empty() {
-            self.analysis.partial = true;
-        }
-    }
-
-    fn jump(&mut self, stmt: &'a Stmt<'a>, d: usize, out: &mut Body<'b>) {
-        if self.regions.last().is_some_and(|r| !r.handles(stmt))
-            && let Some(mut region) = self.regions.pop()
-        {
-            if let Region::Finally(cleanup) = region {
-                self.regions.push(Region::Cleanup);
-                out.extend(self.body(cleanup, d, false));
-                self.regions.pop();
-            }
-            // A jump in a copied finalizer can override the pending jump.
-            // Its lexical target in the reduced AST may differ from JS.
-            if matches!(region, Region::Cleanup)
-                && (matches!(stmt, Stmt::BreakStatement(_) | Stmt::ContinueStatement(_))
-                    || (matches!(stmt, Stmt::ThrowStatement(_))
-                        && self.regions.iter().any(|r| r.handles(stmt))))
-            {
-                self.analysis.partial = true;
-            }
-            if let Region::Call(_, caller) = &mut region {
-                std::mem::swap(&mut self.scope, caller);
-            }
-            self.jump(stmt, d + 1, out);
-            if let Region::Call(_, caller) = &mut region {
-                std::mem::swap(&mut self.scope, caller);
-            }
-            self.regions.push(region);
-            return;
-        }
-        let jump = match stmt {
-            Stmt::BreakStatement(_) | Stmt::ContinueStatement(_) => {
-                stmt.clone_in(self.ast.allocator())
-            }
-            // A copied finalizer can sit inside the try it just left.
-            // An uncaught throw exits the workflow, bypassing that handler.
-            Stmt::ThrowStatement(_) if self.regions.is_empty() => {
-                Stmt::new_return_statement(stmt.span(), None, &self.ast)
-            }
-            Stmt::ThrowStatement(_) => Stmt::new_throw_statement(
-                stmt.span(),
-                Expr::new_null_literal(stmt.span(), &self.ast),
-                &self.ast,
-            ),
-            _ => match self.regions.last() {
-                Some(Region::Call(id, _)) => {
-                    Stmt::new_break_statement(stmt.span(), Some(self.call_label(*id)), &self.ast)
-                }
-                _ => Stmt::new_return_statement(stmt.span(), None, &self.ast),
-            },
-        };
-        out.push(jump);
     }
 }

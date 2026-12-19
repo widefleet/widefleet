@@ -1,12 +1,11 @@
 mod control;
-mod project;
 mod values;
 use super::{Module, Node, Nodes, Path, StepLabel, SymbolId};
 use oxc_ast::ast::{
-    Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentPattern,
-    AssignmentTargetPropertyIdentifier, AssignmentTargetWithDefault, AwaitExpression,
-    BindingPattern, CallExpression, Class, ConditionalExpression, Expression as Expr,
-    FormalParameters, LogicalExpression, LogicalOperator,
+    Argument, AssignmentExpression, AssignmentPattern, AssignmentTargetPropertyIdentifier,
+    AssignmentTargetWithDefault, AwaitExpression, BindingPattern, CallExpression, Class,
+    ConditionalExpression, Expression as Expr, FormalParameters, LogicalExpression,
+    LogicalOperator,
 };
 use oxc_ast_visit::VisitJs;
 use oxc_semantic::IsGlobalReference;
@@ -53,9 +52,10 @@ struct Analysis<'a> {
     // 'this' dispatches on the exported class. 'super' starts at the
     // parent of the lexical method owner stored in Scope.
     receiver: &'a Class<'a>,
-    awaits: usize,
-    awaits_at_step_start: usize,
+
     active: BTreeSet<u32>,
+    escaped: BTreeSet<u32>,
+    next_id: u32,
     remaining: usize,
     partial: bool,
 }
@@ -76,9 +76,10 @@ pub(super) fn inspect<'a>(module: &'a Module<'a>, class: &'a Class<'a>) -> Optio
     let mut analysis = Analysis {
         module,
         receiver,
-        awaits: 0,
-        awaits_at_step_start: 0,
+
         active: BTreeSet::from([run.span.start]),
+        escaped: BTreeSet::new(),
+        next_id: 0,
         remaining: 8192,
         partial: false,
     };
@@ -94,7 +95,7 @@ fn branch(mut paths: Vec<Path>) -> Nodes {
     if !paths.iter().any(|p| !p.nodes.is_empty()) {
         return vec![];
     }
-    if paths.len() == 1 && paths[0].label != "loop" {
+    if paths.len() == 1 && matches!(paths[0].label, "case" | "default" | "skip") {
         return paths.remove(0).nodes;
     }
     vec![Node::Branch { paths }]
@@ -147,16 +148,6 @@ fn step_label(expr: &Expr<'_>) -> Option<StepLabel> {
     })
 }
 
-fn parallel(groups: Vec<Nodes>) -> Nodes {
-    branch(
-        groups
-            .into_iter()
-            .filter(|v| !v.is_empty())
-            .map(|v| path("parallel", v))
-            .collect(),
-    )
-}
-
 fn conditional(label: &'static str, nodes: Nodes) -> Nodes {
     branch(vec![path(label, nodes), path("skip", vec![])])
 }
@@ -189,29 +180,25 @@ impl<'a> VisitJs<'a> for Expressions<'a, '_> {
         let value = self
             .analysis
             .argument(self.alloc(e), self.scope, self.depth, self.out);
-        self.analysis.partial |= value.is_some();
+        // An unused call still has a visible start. Losing a reference in
+        // an opaque expression (for example a conditional alias) loses its join.
+        self.analysis.partial |= match value {
+            Some(Value::Task(..)) => !matches!(e, Expr::CallExpression(_)),
+            Some(_) => true,
+            None => false,
+        };
     }
 
     fn visit_await_expression(&mut self, e: &AwaitExpression<'a>) {
-        self.visit_expression(&e.argument);
-        self.analysis.awaits += 1;
+        self.analysis
+            .resolve(self.alloc(&e.argument), self.scope, self.depth, self.out);
     }
 
     fn visit_call_expression(&mut self, c: &CallExpression<'a>) {
         let c = self.alloc(c);
-        let callee = self
-            .analysis
-            .value(&c.callee, self.scope, self.depth, self.out);
-        let nodes = self.analysis.call(c, callee, self.scope, self.depth);
-        if c.optional
-            || c.callee
-                .as_member_expression()
-                .is_some_and(|m| m.optional())
-        {
-            self.out.extend(conditional("if", nodes));
-        } else {
-            self.out.extend(nodes);
-        }
+        let mut out = vec![];
+        self.analysis.call(c, self.scope, self.depth, &mut out);
+        self.out.extend(conditional("if", out));
     }
 
     fn visit_logical_expression(&mut self, e: &LogicalExpression<'a>) {
@@ -329,72 +316,83 @@ impl<'a> Analysis<'a> {
         self.value(e, scope, depth, out)
     }
 
-    // A caller can start several promises before suspending.
-    fn collect_parallel(
-        &mut self,
-        pending: &mut Vec<Nodes>,
-        before: usize,
-        mut nodes: Nodes,
-    ) -> Nodes {
-        if self.awaits == before {
-            if !nodes.is_empty() {
-                pending.push(nodes);
+    // A start stays at its call site. Only the value consumed by this
+    // await (or returned by this function) can complete it.
+    fn resolve(&mut self, e: &'a Expr<'a>, scope: &Scope<'a>, depth: usize, out: &mut Nodes) {
+        let before = out.len();
+        match self.value(e, scope, depth, out) {
+            Some(Value::Task(mode, ids)) => {
+                if mode == "await"
+                    && out.len() > before
+                    && matches!(out.last(), Some(Node::Start { id, .. }) if ids.as_slice() == [*id])
+                {
+                    if let Some(Node::Start { nodes, .. }) = out.pop() {
+                        out.extend(nodes);
+                    }
+                } else {
+                    out.push(Node::Wait { mode, ids });
+                }
             }
-            return vec![];
+            Some(_) => self.partial = true,
+            None => {}
         }
-        // Earlier promises may outlive this await.
-        self.partial |= !pending.is_empty() && !nodes.is_empty();
-        // In step.do(await name(), ...), suspension precedes the call.
-        // Leave the final step open, keeping its prerequisites in order.
-        if self.awaits_at_step_start == self.awaits
-            && !matches!(nodes.last(), Some(Node::Branch { .. }))
-            && let Some(step) = nodes.pop()
-        {
-            let mut ready = parallel(std::mem::take(pending));
-            ready.extend(nodes);
-            pending.push(vec![step]);
-            return ready;
-        }
-        pending.push(nodes);
-        parallel(std::mem::take(pending))
     }
 
-    fn parallel_items(
-        &mut self,
-        group: &'a ArrayExpression<'a>,
-        scope: &Scope<'a>,
-        depth: usize,
-    ) -> Nodes {
-        let mut out = vec![];
-        let mut pending = vec![];
-        for expr in group.elements.iter().filter_map(|item| match item {
-            ArrayExpressionElement::SpreadElement(s) => Some(&s.argument),
-            _ => item.as_expression(),
-        }) {
-            let before = self.awaits;
-            let nodes = self.expr(expr, scope, depth);
-            out.extend(self.collect_parallel(&mut pending, before, nodes));
-        }
-        out.extend(parallel(pending));
-        out
+    fn start(&mut self, nodes: Nodes, out: &mut Nodes) -> Value<'a> {
+        self.next_id += 1;
+        let id = self.next_id;
+        out.push(Node::Start { id, nodes });
+        Value::Task("await", vec![id])
     }
 
     fn call(
         &mut self,
         c: &'a CallExpression<'a>,
-        callee: Option<Value<'a>>,
         scope: &Scope<'a>,
         depth: usize,
-    ) -> Nodes {
+        out: &mut Nodes,
+    ) -> Option<Value<'a>> {
         let args = &c.arguments;
-        let mut out = vec![];
+        if let Some(m) = c.callee.as_member_expression() {
+            let key = m.static_property_name().and_then(|v| v.as_str());
+            if let Some(mode) = ["all", "allSettled", "race", "any"]
+                .into_iter()
+                .find(|mode| Some(*mode) == key)
+                && m.object()
+                    .is_global_reference_name("Promise".into(), &self.module.scoping)
+                && let [arg] = args.as_slice()
+                && let Some(e) = arg.as_expression()
+            {
+                return match self.value(e, scope, depth, out) {
+                    Some(Value::List(ids)) if ids.iter().all(|id| !self.escaped.contains(id)) => {
+                        Some(Value::Task(mode, ids))
+                    }
+                    Some(_) => {
+                        self.partial = true;
+                        None
+                    }
+                    None => None,
+                };
+            }
+            if matches!(key, Some("then" | "catch" | "finally")) {
+                let value = self.argument(m.object(), scope, depth, out);
+                let params = self.arguments(c, scope, depth, out);
+                self.partial |= params.iter().any(|arg| arg.value.is_some());
+                if matches!(value, Some(Value::Task(..))) {
+                    return value;
+                }
+                self.partial |= value.is_some();
+                return None;
+            }
+        }
+        let callee = self.value(&c.callee, scope, depth, out);
         if let Some(Value::Method(key)) = callee {
             // Evaluate argument expressions, never the step callback's body.
             for arg in args {
                 if let Argument::SpreadElement(spread) = arg {
                     out.extend(self.expr(&spread.argument, scope, depth));
                 } else if let Some(e) = arg.as_expression() {
-                    self.partial |= self.value(e, scope, depth, &mut out).is_some();
+                    self.partial |= self.value(e, scope, depth, out).is_some();
                 }
             }
             let label = args
@@ -403,28 +401,20 @@ impl<'a> Analysis<'a> {
                 .and_then(|expr| label_expr(self.module, expr, scope))
                 .and_then(step_label)
                 .unwrap_or_default();
-            out.push(match key {
+            let node = match key {
                 "do" => Node::Do(label),
                 "sleep" => Node::Sleep(label),
                 "sleepUntil" => Node::SleepUntil(label),
                 "waitForEvent" => Node::WaitForEvent(label),
                 _ => {
                     self.partial = true;
-                    return out;
+                    return None;
                 }
-            });
-            self.awaits_at_step_start = self.awaits;
-            return out;
+            };
+            return Some(self.start(vec![node], out));
         }
         if let Some(m) = c.callee.as_member_expression() {
             let key = m.static_property_name().and_then(|v| v.as_str());
-            if matches!(key, Some("all" | "allSettled" | "race" | "any"))
-                && m.object()
-                    .is_global_reference_name("Promise".into(), &self.module.scoping)
-                && let [Argument::ArrayExpression(group)] = args.as_slice()
-            {
-                return self.parallel_items(group, scope, depth);
-            }
             if matches!(key, Some("map" | "forEach"))
                 && let Some(f) = args
                     .first()
@@ -436,7 +426,7 @@ impl<'a> Analysis<'a> {
                     analysis: self,
                     scope,
                     depth,
-                    out: &mut out,
+                    out,
                 };
                 for arg in &args[1..] {
                     expressions.visit_argument(arg);
@@ -446,21 +436,28 @@ impl<'a> Analysis<'a> {
                     self.partial = true;
                 }
                 out.extend(branch(vec![path("loop", nodes), path("exit", vec![])]));
-                return out;
+                return None;
             }
         }
-        let values = self.arguments(c, scope, depth, &mut out);
+        let values = self.arguments(c, scope, depth, out);
         let passed = values.iter().any(|arg| arg.value.is_some());
         if let Some((f, owner)) = self.target(c, scope) {
             if passed || owner.is_none() || c.callee.is_member_expression() {
                 let nodes = self.invoke(f, &values, scope, owner, depth);
                 self.partial |= passed && nodes.is_empty();
-                out.extend(nodes);
+                if !nodes.is_empty() {
+                    return Some(self.start(nodes, out));
+                }
             }
         } else if passed {
+            for input in values {
+                if let Some(Value::List(ids)) = input.value {
+                    self.escaped.extend(ids);
+                }
+            }
             self.partial = true;
         }
-        out
+        None
     }
 
     fn arguments(
@@ -586,8 +583,6 @@ impl<'a> Analysis<'a> {
         let Some((start, scope)) = self.enter_call(f, args, caller, owner, depth) else {
             return vec![];
         };
-        // Awaiting inside an async helper does not suspend its caller.
-        let saved = (self.awaits, self.awaits_at_step_start);
         let nodes = match f {
             Helper::Function(f) => f
                 .body
@@ -596,7 +591,9 @@ impl<'a> Analysis<'a> {
                 .unwrap_or_default(),
             Helper::Arrow(f) => {
                 if let Some(e) = f.get_expression() {
-                    self.expr(e, &scope, depth)
+                    let mut nodes = vec![];
+                    self.resolve(e, &scope, depth, &mut nodes);
+                    nodes
                 } else if let Some(body) = f.body.as_function_body() {
                     self.sequence(&body.statements, scope, depth)
                 } else {
@@ -604,8 +601,15 @@ impl<'a> Analysis<'a> {
                 }
             }
         };
-        (self.awaits, self.awaits_at_step_start) = saved;
+
         self.active.remove(&start);
-        nodes
+        if !super::has_work(&nodes) && !nodes.iter().any(|n| matches!(n, Node::Wait { .. })) {
+            return vec![];
+        }
+        if control::contains_return(&nodes) {
+            branch(vec![path("function", nodes)])
+        } else {
+            nodes
+        }
     }
 }

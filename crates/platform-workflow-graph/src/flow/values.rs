@@ -21,6 +21,8 @@ fn property<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
 #[derive(Clone)]
 pub(super) enum Value<'a> {
     Step,
+    Task(&'static str, Vec<u32>),
+    List(Vec<u32>),
     Method(&'a str),
     Fields(Rc<BTreeMap<&'a str, Value<'a>>>),
 }
@@ -30,7 +32,7 @@ impl<'a> Value<'a> {
         match self {
             Self::Step => Some(Self::Method(key)),
             Self::Fields(fields) => fields.get(key).cloned(),
-            Self::Method(_) => None,
+            Self::Method(_) | Self::Task(..) | Self::List(_) => None,
         }
     }
 }
@@ -137,6 +139,13 @@ impl<'a> Analysis<'a> {
                 });
             }
             let object = object?;
+            // A method such as pop or splice can change which promises
+            // remain in a list. Never reuse its initial contents as a join.
+            if let Value::List(ids) = object {
+                self.escaped.extend(ids);
+                self.partial = true;
+                return None;
+            }
             let Some(key) = m.static_property_name().and_then(|k| k.as_str()) else {
                 self.partial = true;
                 return None;
@@ -182,10 +191,33 @@ impl<'a> Analysis<'a> {
             }
             return (!fields.is_empty()).then(|| Value::Fields(Rc::new(fields)));
         }
-        if let Expr::CallExpression(call) = e
-            && let Some(wrapper) = self.wrapper(call, scope, depth)
-        {
-            return Some(wrapper);
+        if let Expr::ArrayExpression(array) = e {
+            let mut ids = vec![];
+            let mut unknown = false;
+            for item in &array.elements {
+                let Some(expr) = item.as_expression() else {
+                    if let oxc_ast::ast::ArrayExpressionElement::SpreadElement(spread) = item {
+                        out.extend(self.expr(&spread.argument, scope, depth + 1));
+                    }
+                    unknown = true;
+                    continue;
+                };
+                match self.argument(expr, scope, depth + 1, out) {
+                    Some(Value::Task("await", task)) => ids.extend(task),
+                    Some(_) => {
+                        self.partial = true;
+                        unknown = true;
+                    }
+                    None => unknown = true,
+                }
+            }
+            self.partial |= unknown && !ids.is_empty();
+            return (!ids.is_empty() && !unknown).then_some(Value::List(ids));
+        }
+        if let Expr::CallExpression(call) = e {
+            return self
+                .wrapper(call, scope, depth)
+                .or_else(|| self.call(call, scope, depth + 1, out));
         }
         if let Expr::ClassExpression(class) = e {
             self.check_class(class, scope);
