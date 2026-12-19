@@ -976,6 +976,17 @@ it("shares one credential across restarts and retires old credentials on rotatio
     await writeFile(path, replacement);
     await start();
     expect(await active()).toMatchObject([{ tokenHash: hash(replacement) }]);
+    await writeFile(path, key);
+    await start();
+    expect(await active()).toMatchObject([{ tokenHash: hash(replacement) }]);
+
+    await database
+      .update(agents)
+      .set({ enabled: false })
+      .where(eq(agents.tokenHash, hash(replacement)));
+    await writeFile(path, replacement);
+    await start();
+    expect(await active()).toEqual([]);
     expect(await database.select().from(agents)).toHaveLength(3);
   } finally {
     await environment.close();

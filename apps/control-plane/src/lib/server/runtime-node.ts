@@ -2,7 +2,7 @@ import { userConnectionControlPath } from "@platform/contracts";
 import { runtimeManagementRequest, runtimeVersions } from "./runtime-management-node.ts";
 import { getRequestEvent } from "$app/server";
 import { sveltekitCookies } from "better-auth/svelte-kit";
-import { initializeRuntime } from "./runtime-initialization.ts";
+import { initializePreparedRuntime, prepareInstallation } from "./runtime-initialization.ts";
 import { createReporting } from "./reporting.ts";
 import { createRuntime, type Runtime } from "./runtime-services.ts";
 import { httpAppBuilder } from "./app-builder.ts";
@@ -13,9 +13,14 @@ import { runtimeConfigurationSchema } from "./config.ts";
 
 export type { Runtime } from "./runtime-services.ts";
 
+// Share one database pool between the management channel and the server, including during bootstrap.
+let installation: ReturnType<typeof prepareInstallation> | undefined;
+
+export const getInstallation = () => (installation ??= prepareInstallation());
+
 const startRuntime = async () => {
   const { configuration, database, settings, encryption, extension, observation } =
-    await initializeRuntime();
+    await initializePreparedRuntime(await getInstallation());
 
   const storage = createStorage(configuration);
 

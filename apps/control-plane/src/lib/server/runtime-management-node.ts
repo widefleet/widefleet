@@ -1,8 +1,11 @@
 import { runtimeVersion } from "@platform/contracts";
 import { join } from "node:path";
 import { z } from "zod";
-import { readConfiguration, type Configuration } from "./config.ts";
-import { readOptionalFile, runtimeCredential } from "./installation-files.ts";
+import type { Configuration } from "./config.ts";
+import { readOptionalFile } from "./installation-files.ts";
+import { activeRuntime } from "./agents.ts";
+import { installationOrganizationId } from "../organization.ts";
+import type { Database } from "./database.ts";
 import { createExecutorChannel } from "./executor-channel.ts";
 
 const controlKey = async (configuration: Configuration) => {
@@ -20,16 +23,18 @@ const controlKey = async (configuration: Configuration) => {
 
 export let executor: ReturnType<typeof createExecutorChannel> | undefined;
 
-export const openExecutorChannel = async () => {
-  const configuration = readConfiguration();
-
+export const openExecutorChannel = async (configuration: Configuration, database: Database) => {
   if (process.env["PLATFORM_APP_RUNTIME_URL"]) {
     await controlKey(configuration);
 
     return;
   }
 
-  executor = createExecutorChannel(await runtimeCredential(configuration));
+  executor = createExecutorChannel(async (token) => {
+    const runtime = await activeRuntime(database, token);
+
+    return runtime?.organizationId === installationOrganizationId;
+  });
 };
 
 export const runtimeManagementRequest = async (

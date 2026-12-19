@@ -17,7 +17,8 @@ import { installationKeys, runtimeCredential, readOptionalFile } from "./install
 import { initializeInstallation, readInstallation } from "./installation-store.ts";
 import { initializeOrganization } from "./organization.ts";
 import { createSettingsService } from "./settings.ts";
-import { installationRuntime } from "./organization-runtime.ts";
+import { lockOrganizationRuntime } from "./organization-runtime.ts";
+import { installationOrganizationId } from "../organization.ts";
 import { registerRuntime } from "./agents.ts";
 
 const readBootstrap = async (configuration: Configuration) => {
@@ -50,7 +51,7 @@ export const prepareInstallation = async (
     const token = await runtimeCredential(configuration);
     await database.db.transaction(async (transaction) => {
       await initializeInstallation(transaction);
-      const runtime = await installationRuntime(transaction);
+      const runtime = await lockOrganizationRuntime(transaction, installationOrganizationId);
 
       if (runtime.executor === "agent")
         await registerRuntime(transaction, runtime.organizationId, token);
@@ -66,11 +67,15 @@ export const prepareInstallation = async (
 export const initializeRuntime = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
+  createExtension?: Parameters<typeof initializePreparedRuntime>[1],
+) => initializePreparedRuntime(await prepareInstallation(input, migrationsFolder), createExtension);
+
+export const initializePreparedRuntime = async (
+  { keys, configuration, database }: Awaited<ReturnType<typeof prepareInstallation>>,
   createExtension: (
     context: RuntimeExtensionContext,
   ) => RuntimeExtension | Promise<RuntimeExtension> = createRuntimeExtension,
 ) => {
-  const { keys, configuration, database } = await prepareInstallation(input, migrationsFolder);
   const observation = createProductAnalytics(configuration);
   database.db.$client.on("error", (error) => observation.exception(error));
 

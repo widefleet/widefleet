@@ -5,7 +5,7 @@ import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, gt, inArray, lt, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agentTokenHash } from "./agents.ts";
+import { activeRuntime } from "./agents.ts";
 import { z } from "zod";
 import type { Database } from "./database.ts";
 import { enqueueAppRemoval } from "./apps.ts";
@@ -25,7 +25,7 @@ import { readDocumentation } from "./artifact-documentation.ts";
 import { readSkills } from "./artifact-skills.ts";
 import type { ArtifactStorage } from "./storage.ts";
 import type { SourceBackend } from "./source-backend.ts";
-import { transact, type Transaction } from "./transactions.ts";
+import { readOnly, transact, type Transaction } from "./transactions.ts";
 
 const leasedJob = async (
   transaction: Transaction,
@@ -64,11 +64,8 @@ export const createJobService = (
   source?: SourceBackend,
 ) => ({
   authenticate: (token: string) =>
-    transact(database, async (transaction) => {
-      const [agent] = await transaction
-        .select({ id: agents.id })
-        .from(agents)
-        .where(and(eq(agents.tokenHash, agentTokenHash(token)), eq(agents.enabled, true)));
+    readOnly(database, async (connection) => {
+      const agent = await activeRuntime(connection, token);
 
       if (!agent)
         return Result.err(
@@ -78,7 +75,7 @@ export const createJobService = (
           }),
         );
 
-      return Result.ok(agent);
+      return Result.ok({ id: agent.id });
     }),
   // The app access rule version the agent publishes: 1 for groups, 2 for groups and people.
   claim: (agentId: string, accessRules = 0) =>
