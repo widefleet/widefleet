@@ -5,6 +5,7 @@ mod schedule;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Class, ClassElement, Declaration, Expression, Function, Statement};
+use oxc_ast_visit::VisitJs;
 use oxc_parser::{ParseOptions, Parser};
 use oxc_semantic::{Scoping, SemanticBuilder, SymbolId};
 use oxc_span::{GetSpan, SourceType};
@@ -21,12 +22,16 @@ enum Node {
     WaitForEvent(StepLabel),
     Call {
         definition: u32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        terminal: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         name: Option<String>,
         nodes: Nodes,
     },
     Ref {
         definition: u32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        terminal: bool,
     },
     Parallel {
         lanes: Vec<Lane>,
@@ -245,7 +250,8 @@ fn has_work(nodes: &[Node]) -> bool {
         Node::Block(Block { paths, .. }) => paths.iter().any(|p| has_work(&p.nodes)),
         Node::Call { nodes, .. } | Node::Start { nodes, .. } => has_work(nodes),
         Node::Parallel { lanes } => lanes.iter().any(|l| has_work(&l.nodes)),
-        Node::Exit { .. } | Node::Wait { .. } | Node::Barrier => false,
+        // A helper can wait on a task started by its caller.
+        Node::Exit { .. } | Node::Barrier => false,
         _ => true,
     })
 }
@@ -276,13 +282,58 @@ fn bounded(nodes: &[Node], depth: usize, remaining: &mut usize) -> bool {
     })
 }
 
+// Building scopes for thousands of unrelated initialization callbacks can
+// exhaust the WASM heap. Only skip expressions that cannot reference a
+// declaration we follow. Oxc resolves shadowing and writes in the rest.
+fn retain_module_references(program: &mut oxc_ast::ast::Program<'_>) {
+    #[derive(Default)]
+    struct References<'a> {
+        names: BTreeSet<&'a str>,
+        found: bool,
+    }
+
+    impl<'a> VisitJs<'a> for References<'a> {
+        fn visit_identifier_reference(&mut self, id: &oxc_ast::ast::IdentifierReference<'a>) {
+            self.found |= self.names.contains(id.name.as_str());
+        }
+    }
+
+    let mut refs = References::default();
+    for stmt in &program.body {
+        let decl = match stmt {
+            Statement::ExportDeclaration(e) => &e.declaration,
+            _ => match stmt.as_declaration() {
+                Some(d) => d,
+                None => continue,
+            },
+        };
+        if let Declaration::VariableDeclaration(vars) = decl {
+            for var in &vars.declarations {
+                if let Some(id) = var.id.get_binding_identifier() {
+                    refs.names.insert(id.name.as_str());
+                }
+            }
+        } else if let Some(id) = decl.id() {
+            refs.names.insert(id.name.as_str());
+        }
+    }
+    program.body.retain(|stmt| {
+        let Statement::ExpressionStatement(expr) = stmt else {
+            return true;
+        };
+        refs.found = false;
+        refs.visit_expression(&expr.expression);
+        refs.found
+    });
+}
+
 pub const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Produce the optional, versioned upload part. Unsupported input or a diagram
 /// outside the display budget must not prevent the Worker from being deployed.
 pub fn extract<'a>(source: &[u8], classes: impl IntoIterator<Item = &'a str>) -> Option<Vec<u8>> {
     let names = classes.into_iter().collect::<BTreeSet<_>>();
-    if names.is_empty() || names.len() > 128 || source.len() > MAX_SOURCE_BYTES {
+    if names.is_empty() || names.len() > 32 || source.len() > MAX_SOURCE_BYTES {
         return None;
     }
     let allocator = Allocator::default();
@@ -299,13 +350,7 @@ pub fn extract<'a>(source: &[u8], classes: impl IntoIterator<Item = &'a str>) ->
     if !result.diagnostics.is_empty() {
         return None;
     }
-    // Keep declarations and direct writes to their bindings. Resolving scopes
-    // inside unrelated top-level calls can exhaust the 32 MiB WASM heap.
-    result.program.body.retain(|stmt| {
-        stmt.is_declaration()
-            || stmt.is_module_declaration()
-            || matches!(stmt, Statement::ExpressionStatement(s) if s.expression.is_assignment())
-    });
+    retain_module_references(&mut result.program);
     let scoping = SemanticBuilder::new()
         .with_build_nodes(false)
         .build(&result.program)

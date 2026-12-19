@@ -528,7 +528,11 @@ fn nested_exits_never_duplicate_the_continuation() -> Result<(), Box<dyn std::er
         let source = format!("export class Job{{run(e,s){{ {body} s.do('z',f) }} }}");
         let g = graph(&source, "Job")?;
         assert_eq!(occurrences(&g["nodes"]), steps, "{body}");
-        assert_eq!(g["partial"], body.contains("outer:"), "{body}");
+        assert_eq!(
+            g["partial"],
+            body.contains("outer:") || body.contains("of s.do(") || body.contains("throw s.do("),
+            "{body}"
+        );
         for action in exits.split_whitespace() {
             assert!(g.to_string().contains(action), "{body}");
         }
@@ -655,7 +659,7 @@ fn preserves_optional_access_and_conditional_defaults() -> Result<(), Box<dyn st
         let g = graph(&source, "Job")?;
         assert_eq!(occurrences(&g["nodes"]), "abc", "{usage}");
         assert_eq!(g["nodes"][1]["paths"][1]["label"], "skip", "{usage}");
-        assert_eq!(g["partial"], false, "{usage}");
+        assert_eq!(g["partial"], usage.contains("x = s.do("), "{usage}");
     }
     Ok(())
 }
@@ -1087,5 +1091,121 @@ fn keeps_call_site_arguments_and_only_public_step_options() -> Result<(), Box<dy
     );
     assert_eq!(n[1]["nodes"][0]["name"], "two");
     assert!(!g.to_string().contains("secret"));
+    Ok(())
+}
+
+#[test]
+fn distinguishes_discarded_calls_from_lost_task_values() -> Result<(), Box<dyn std::error::Error>> {
+    for usage in [
+        "let p; try { p = s.do('a',f); await s.do('b',f) } finally { await p }",
+        "const p = e.x ? s.do('a',f) : s.do('b',f); await s.do('c',f); await p",
+        "this.pending = s.do('a',f); await this.pending",
+        "const jobs={};jobs[e.n]=s.do('a',f);await jobs[e.n]",
+        "function* gen(s){yield s.do('a',f)} for(const p of gen(s))await p",
+        "return e.x && s.do('a',f)",
+        "await s?.do('a',f)",
+        "const x = s.do('a',f).promise;await x",
+    ] {
+        let g = graph(
+            &format!("export class Job{{async run(e,s){{{usage}}}}}"),
+            "Job",
+        )?;
+        assert_eq!(g["partial"], true, "{usage} {g}");
+    }
+    for usage in ["s.do('a',f)", "void s.do('a',f)", "s.do('a',f),void 0"] {
+        let g = graph(
+            &format!("export class Job{{async run(e,s){{{usage}}}}}"),
+            "Job",
+        )?;
+        assert_eq!(g["partial"], false, "{usage}");
+        assert_eq!(g["nodes"][0]["kind"], "start");
+    }
+    Ok(())
+}
+
+#[test]
+fn keeps_conditional_waits_inside_a_helper() -> Result<(), Box<dyn std::error::Error>> {
+    let g = graph(
+        "export class Job{async run(e,s){const p=s.do('a',f); const join=async()=>{if(e.x) await p}; await join()}}",
+        "Job",
+    )?;
+    let n = &g["nodes"];
+    assert_eq!(n[0]["kind"], "start");
+    let wait = &n[1]["nodes"][0]["paths"][0]["nodes"][0];
+    assert_eq!(wait["kind"], "wait");
+    assert_eq!(wait["ids"][0], n[0]["id"]);
+    assert_eq!(g["partial"], false);
+    Ok(())
+}
+
+#[test]
+fn tracks_joins_of_mapped_tasks_but_not_for_each() -> Result<(), Box<dyn std::error::Error>> {
+    for usage in [
+        "await Promise.all(e.items.map(i=>s.do(`item-${i}`,f)))",
+        "const tasks=e.items.map(async i=>{await s.do('work',f)});await Promise.all(tasks)",
+    ] {
+        let g = graph(
+            &format!("export class Job{{async run(e,s){{{usage};await s.do('end',f)}}}}"),
+            "Job",
+        )?;
+        assert_eq!(g["partial"], false, "{usage}");
+        let lane = &g["nodes"][0]["lanes"][0];
+        assert_eq!(lane["mode"], "all");
+        assert_eq!(lane["nodes"][0]["kind"], "map");
+        assert_eq!(g["nodes"][1]["name"], "end");
+    }
+    let g = graph(
+        "export class Job{async run(e,s){e.items.forEach(async i=>await s.do('work',f))}}",
+        "Job",
+    )?;
+    assert_eq!(g["partial"], true);
+    assert_eq!(g["nodes"][0]["kind"], "map");
+    Ok(())
+}
+
+#[test]
+fn respects_top_level_mutations_during_specialization() -> Result<(), Box<dyn std::error::Error>> {
+    let g = graph(
+        "const names=['a','b'];names.push('c');export class Job{async run(e,s){for(const n of names)await s.do(n,f)}}",
+        "Job",
+    )?;
+    assert_eq!(g["nodes"][0]["kind"], "loop");
+    for mutation in ["if (globalThis.x) h=other", "(()=>{h=other})()"] {
+        let g = graph(
+            &format!(
+                "let h=async s=>s.do('a',f);{mutation};export class Job{{async run(e,s){{await h(s);await s.do('z',f)}}}}"
+            ),
+            "Job",
+        )?;
+        assert_eq!(g["partial"], true);
+        assert_eq!(occurrences(&g["nodes"]), "z");
+    }
+    Ok(())
+}
+
+#[test]
+fn only_an_awaited_unconditional_throw_ends_the_caller() -> Result<(), Box<dyn std::error::Error>> {
+    for (usage, want) in [
+        ("await fail(s);await s.do('z',f)", "a"),
+        ("fail(s);await s.do('z',f)", "az"),
+        (
+            "try{await fail(s);await s.do('z',f)}catch{await s.do('b',f)}",
+            "ab",
+        ),
+        ("await maybe(s);await s.do('z',f)", "az"),
+    ] {
+        let g = graph(
+            &format!(
+                "async function fail(s){{await s.do('a',f);throw Error()}}
+        async function maybe(s){{if(ok)return;await s.do('a',f);throw Error()}}
+        export class Job{{async run(e,s){{{usage}}}}}"
+            ),
+            "Job",
+        )?;
+        assert_eq!(occurrences(&g["nodes"]), want, "{usage}");
+        if want == "a" {
+            assert_eq!(g["nodes"][0]["terminal"], true);
+        }
+    }
     Ok(())
 }

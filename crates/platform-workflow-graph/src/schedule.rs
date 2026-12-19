@@ -124,11 +124,17 @@ pub(super) fn share(
     for node in nodes {
         match node {
             Node::Call {
-                definition, nodes, ..
+                definition,
+                terminal,
+                nodes,
+                ..
             } => {
                 let key = (*definition, serde_json::to_vec(nodes)?);
                 if let Some(&id) = definitions.get(&key) {
-                    *node = Node::Ref { definition: id };
+                    *node = Node::Ref {
+                        definition: id,
+                        terminal: *terminal,
+                    };
                 } else {
                     share(nodes, definitions)?;
                     *definition = definitions.len() as u32 + 1;

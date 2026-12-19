@@ -10,8 +10,28 @@ fn exit(action: &'static str) -> Node {
 fn ends(nodes: &[Node]) -> bool {
     matches!(
         nodes.last(),
-        Some(Node::Exit { .. } | Node::Block(Block { terminal: true, .. }))
+        Some(
+            Node::Exit { .. }
+                | Node::Block(Block { terminal: true, .. })
+                | Node::Call { terminal: true, .. }
+        )
     )
+}
+
+// A return resumes the caller. Even a final throw can be bypassed by
+// an earlier return, so only propagate a proven exceptional exit.
+pub(super) fn throws(nodes: &[Node]) -> bool {
+    let Some((last, prefix)) = nodes.split_last() else {
+        return false;
+    };
+    if prefix.iter().any(|n| matches!(n, Node::Block(_))) {
+        return false;
+    }
+    match last {
+        Node::Exit { action: "throw" } | Node::Call { terminal: true, .. } => true,
+        Node::Block(b) if b.kind == Kind::If => b.paths.iter().all(|p| throws(&p.nodes)),
+        _ => false,
+    }
 }
 
 // A break only leaves its own switch. A fallthrough inherits the next case's
@@ -114,7 +134,7 @@ impl<'a> Analysis<'a> {
             }
             match stmt {
                 Stmt::VariableDeclaration(v) => self.declare(v, scope, d, &mut out),
-                Stmt::ExpressionStatement(s) => out.extend(self.expr(&s.expression, scope, d)),
+                Stmt::ExpressionStatement(s) => self.discard(&s.expression, scope, d, &mut out),
                 Stmt::ReturnStatement(r) => {
                     if let Some(e) = &r.argument {
                         self.resolve(e, scope, d, &mut out);

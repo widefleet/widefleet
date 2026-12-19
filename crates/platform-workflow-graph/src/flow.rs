@@ -190,13 +190,10 @@ impl<'a> VisitJs<'a> for Expressions<'a, '_> {
         let value = self
             .analysis
             .argument(self.alloc(e), self.scope, self.depth, self.out);
-        // An unused call still has a visible start. Losing a reference in
-        // an opaque expression (for example a conditional alias) loses its join.
-        self.analysis.partial |= match value {
-            Some(Value::Task(..)) => !matches!(e, Expr::CallExpression(_)),
-            Some(_) => true,
-            None => false,
-        };
+        // Value consumers (await, return, bindings and known arguments) go
+        // through value() directly. The generic visitor cannot pair a task
+        // with a later wait, even when it recognizes the original call.
+        self.analysis.partial |= value.is_some();
     }
 
     fn visit_await_expression(&mut self, e: &AwaitExpression<'a>) {
@@ -211,7 +208,10 @@ impl<'a> VisitJs<'a> for Expressions<'a, '_> {
     fn visit_call_expression(&mut self, c: &CallExpression<'a>) {
         let c = self.alloc(c);
         let mut out = vec![];
-        self.analysis.call(c, self.scope, self.depth, &mut out);
+        self.analysis.partial |= self
+            .analysis
+            .call(c, self.scope, self.depth, &mut out)
+            .is_some();
         self.out.extend(conditional("if", out));
     }
 
@@ -289,6 +289,17 @@ impl<'a> Analysis<'a> {
             self.partial = true;
         } else {
             scope.helpers.insert(symbol, f);
+        }
+    }
+
+    // A standalone call or an explicitly discarded result has no later
+    // consumer. Keep its start without claiming that the caller waited.
+    fn discard(&mut self, e: &'a Expr<'a>, scope: &Scope<'a>, depth: usize, out: &mut Nodes) {
+        if matches!(e, Expr::CallExpression(_)) {
+            let value = self.value(e, scope, depth, out);
+            self.partial |= !matches!(value, Some(Value::Task(..)) | None);
+        } else {
+            out.extend(self.expr(e, scope, depth));
         }
     }
 
@@ -406,11 +417,17 @@ impl<'a> Analysis<'a> {
         }
     }
 
-    fn start(&mut self, nodes: Nodes, out: &mut Nodes) -> Value<'a> {
+    fn start(&mut self, nodes: Nodes, out: &mut Nodes) -> u32 {
         self.next_id += 1;
-        let id = self.next_id;
-        out.push(Node::Start { id, nodes });
-        Value::Task("await", vec![id])
+        out.push(Node::Start {
+            id: self.next_id,
+            nodes,
+        });
+        self.next_id
+    }
+
+    fn task(&mut self, nodes: Nodes, out: &mut Nodes) -> Value<'a> {
+        Value::Task("await", vec![self.start(nodes, out)])
     }
 
     fn call(
@@ -484,7 +501,7 @@ impl<'a> Analysis<'a> {
                         vec![Node::Wait { mode, ids }]
                     };
                     work.extend(block(Kind::Chain, paths, None));
-                    return Some(self.start(work, out));
+                    return Some(self.task(work, out));
                 }
                 let params = self.arguments(c, scope, depth, out);
                 self.partial |= params.iter().any(|arg| arg.value.is_some());
@@ -514,12 +531,7 @@ impl<'a> Analysis<'a> {
                     depth,
                 );
                 if !nodes.is_empty() {
-                    self.next_id += 1;
-                    ids.push(self.next_id);
-                    out.push(Node::Start {
-                        id: self.next_id,
-                        nodes,
-                    });
+                    ids.push(self.start(nodes, out));
                 }
             }
             return (!ids.is_empty()).then_some(Value::List(ids));
@@ -551,7 +563,7 @@ impl<'a> Analysis<'a> {
                     return None;
                 }
             };
-            return Some(self.start(vec![node], out));
+            return Some(self.task(vec![node], out));
         }
         if let Some(m) = c.callee.as_member_expression() {
             let key = m.static_property_name().and_then(|v| v.as_str());
@@ -572,14 +584,19 @@ impl<'a> Analysis<'a> {
                     expressions.visit_argument(arg);
                 }
                 let nodes = self.invoke(f, &[], scope, None, depth);
-                if !nodes.is_empty() {
-                    self.partial = true;
-                }
-                out.extend(block(
+                let mapped = block(
                     Kind::Map,
                     vec![path("loop", nodes), path("exit", vec![])],
                     None,
-                ));
+                );
+                if !mapped.is_empty() {
+                    if key == Some("map") {
+                        return Some(Value::List(vec![self.start(mapped, out)]));
+                    }
+                    // forEach discards callback promises.
+                    self.partial = true;
+                    out.extend(mapped);
+                }
                 return None;
             }
         }
@@ -612,7 +629,7 @@ impl<'a> Analysis<'a> {
                 }
                 self.partial |= passed && nodes.is_empty();
                 if !nodes.is_empty() {
-                    return Some(self.start(nodes, out));
+                    return Some(self.task(nodes, out));
                 }
             }
         } else if passed {
@@ -769,7 +786,7 @@ impl<'a> Analysis<'a> {
         };
 
         self.active.remove(&start);
-        if !super::has_work(&nodes) && !nodes.iter().any(|n| matches!(n, Node::Wait { .. })) {
+        if !super::has_work(&nodes) {
             return vec![];
         }
         // Single-step forwarders carry no additional structure. Keep more
@@ -789,6 +806,7 @@ impl<'a> Analysis<'a> {
             Helper::Arrow(_) => None,
         };
         vec![Node::Call {
+            terminal: control::throws(&nodes),
             definition,
             name,
             nodes,

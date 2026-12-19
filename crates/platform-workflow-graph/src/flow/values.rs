@@ -123,6 +123,12 @@ impl<'a> Analysis<'a> {
         if !self.enter(depth) {
             return None;
         }
+        if let Expr::UnaryExpression(u) = e
+            && e.is_void()
+        {
+            self.discard(&u.argument, scope, depth + 1, out);
+            return None;
+        }
         if let Expr::Identifier(_) = e {
             return scope.values.get(&self.module.symbol(e)?).cloned();
         }
@@ -139,6 +145,10 @@ impl<'a> Analysis<'a> {
                 });
             }
             let object = object?;
+            if matches!(object, Value::Task(..)) {
+                self.partial = true;
+                return None;
+            }
             // A method such as pop or splice can change which promises
             // remain in a list. Never reuse its initial contents as a join.
             if let Value::List(ids) = object {
@@ -197,7 +207,7 @@ impl<'a> Analysis<'a> {
             && let Some((last, prefix)) = sequence.expressions.split_last()
         {
             for item in prefix {
-                out.extend(self.expr(item, scope, depth + 1));
+                self.discard(item, scope, depth + 1, out);
             }
             return self.value(last, scope, depth + 1, out);
         }
