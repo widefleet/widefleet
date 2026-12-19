@@ -1,7 +1,7 @@
 ---
 title: Install Widefleet on Kubernetes
 description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
-lastModified: 2026-12-17
+lastModified: 2026-12-19
 ---
 
 One Helm release serves all your team's apps. You manage the cluster and
@@ -86,6 +86,14 @@ controlPlane:
 runtimeReplicas: 2
 ```
 
+To create the owner automatically on a new installation, add your address at
+the top level of `values.yaml`. Skip this step if you use `bootstrapSecret`
+or prefer the setup form.
+
+```yaml
+ownerEmail: owner@example.com
+```
+
 ### Start Widefleet
 
 ```sh
@@ -94,16 +102,34 @@ kubectl -n widefleet get pods -o wide
 ```
 
 Check that `wf-control`, `wf-builder` and two `wf-runtime` pods are ready.
-Open `https://platform.example.test` using your management hostname and
-create the owner account. Enter your organization, name and email address,
-then request a sign-in code. This example sends codes to the control plane
+
+### Sign in as the owner
+
+**With `ownerEmail`**, open the private setup link for your release. The
+following command prints the link for `wf`.
+
+```sh
+kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d
+echo
+```
+
+Anyone with this link can claim the owner account. Open it within one hour
+of initialization and choose **Create passkey**. Your workspace opens and
+the link expires. Upgrading the chart does not renew the link.
+
+**With the setup form**, open `https://platform.example.test` using your
+management hostname. Enter your organization, name and email address,
+then request a sign-in code.
+
+You can also use an email code if the link expires or you need to verify
+your address to open an app. This example sends codes to the control plane
 log. Limit log access to administrators.
 
 ```sh
 kubectl -n widefleet logs deploy/wf-control -c control --since=5m
 ```
 
-Enter the code to finish setup.
+Enter the code to sign in.
 
 ## Enable deployments
 

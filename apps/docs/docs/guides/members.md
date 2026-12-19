@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
 description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-12-04
+lastModified: 2026-12-19
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -12,6 +12,22 @@ ask an Owner or Admin for an invitation.
 
 Administrators connecting a provider for the first time should follow
 [Set up company sign-in](/guides/company-sign-in).
+
+## Sign in with a passkey
+
+Use your fingerprint, face, device PIN or security key to sign in to Widefleet.
+You can also use your passkey when the CLI opens your browser.
+
+1. Sign in with your personal Widefleet account and open **Your account**.
+2. Under **Passkeys**, choose **Add passkey** and follow your device's prompts.
+3. Check that the new passkey appears in the list. Choose **Rename** to give it
+   a name you recognize, such as “Work laptop”.
+
+Next time, choose **Sign in with a passkey** on the same Widefleet site.
+If your organization requires company sign-in, continue with its provider.
+
+To replace a passkey, add the new one and test it in a private window before
+choosing **Remove** next to the old one.
 
 ## Join with your company email
 
