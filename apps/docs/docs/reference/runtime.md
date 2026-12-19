@@ -1,10 +1,10 @@
 ---
 title: Application runtime
 description: "How Widefleet runs each app as a separate worker: runtime versions, activation and recovery, D1, R2 and KV support, and the app APIs available today."
-lastModified: 2026-12-04
+lastModified: 2026-12-19
 ---
 
-The installation's celld runtime runs apps and previews as separate Dynamic Workers. The installer manages one node. Apps and agents belong directly to an organization with one execution configuration. Registering, disabling or replacing an agent does not change that ownership. A replacement agent reuses the same Docker host, persistent node state, routing directory and runtime storage.
+Widefleet runs each app and preview in its own worker. Your organization’s apps share a runtime that connects to the control plane automatically. On Kubernetes, you can [add replicas](/self-hosting/kubernetes#add-capacity) without registering each one.
 
 ## Versions and updates
 
@@ -23,7 +23,7 @@ The control plane keeps package bytes in Object Storage and only checksums/versi
 
 If an update returns `409: Runtime versions are immutable`, the installation already stores different bytes under that version. This can happen when a source checkout builds a modified runtime without changing its version, including changes to bundled license notices. Use a matching published platform build or a newly versioned runtime release; do not overwrite stored packages or edit their checksums. `runtime rollback` selects the installation's existing package, not the download from GitHub.
 
-Widefleet 0.7.24 includes app runtime 0.7.24 and celld 0.6.3-widefleet.2. Use matching control-plane, agent and CLI releases. The platform checks runtime compatibility before activation.
+Use matching control plane, runtime and CLI releases.
 
 Runtime 0.2.1 forwards incoming HTTP request cancellation explicitly to the loaded app. If the client disconnects before response headers, the app's `request.signal` is aborted. App code must pass that signal to any downstream requests it wants to cancel, for example `env.SERVICE.fetch(url, { signal: request.signal })`. A timeout after a fetch has returned still needs explicit cancellation of the response body.
 
@@ -51,7 +51,7 @@ The [celld/Cloudflare comparison](/reference/runtime-compatibility) separates na
 | Dynamic capacity | celld has a native limit of 256 loaded dynamic instances per process, with at most 255 from one loader generation. The limit counts loaded instances; unreferenced instances are eligible for collection.                                      |
 | Scaling          | One managed node initially; no automatic node provisioning or load balancing. A node failure affects all apps on it.                                                                                                                           |
 
-[App Workflows](/guides/workflows) require a compatible agent and runtime with Workflow support. Native Durable Object namespaces inside dynamic apps are not part of this app contract. [App services](/guides/app-services) use the same app runtime and resource declarations. The trusted loader enforces [backend network permissions and browser CSP](/guides/network).
+[App Workflows](/guides/workflows) require a runtime with Workflow support. Native Durable Object namespaces inside dynamic apps are not part of this app contract. [App services](/guides/app-services) use the same app runtime and resource declarations. The trusted loader enforces [backend network permissions and browser CSP](/guides/network).
 
 ## App removal
 
