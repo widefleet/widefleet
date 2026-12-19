@@ -1,7 +1,7 @@
 ---
 title: Install Widefleet with Docker Compose
 description: Run Widefleet on one Linux server, publish your first app and give colleagues access through company sign-in.
-lastModified: 2026-12-17
+lastModified: 2026-12-19
 ---
 
 Your colleagues can publish apps from their own computers without server
@@ -118,18 +118,8 @@ read it with the following command.
 docker compose --env-file release-images.env --env-file "$WF_ENV" logs --since=5m control-plane
 ```
 
-Enter the code within five minutes to sign in as the owner.
-
-## Enable deployments
-
-In **Settings → Agents**, register an agent. Copy its one-time token into
-`PLATFORM_AGENT_TOKEN` in `$WF_ENV`. Apply the token to the runtime.
-
-```sh
-docker compose --env-file release-images.env --env-file "$WF_ENV" up -d --no-deps runtime
-```
-
-Refresh **Settings → Agents** and check that **Last seen** shows a recent time.
+Enter the code within five minutes to sign in as the owner. Compose connects
+the runtime automatically, so you can deploy your first app right away.
 
 ## Deploy your first app
 
