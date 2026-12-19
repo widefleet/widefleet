@@ -52,7 +52,6 @@ struct Analysis<'a> {
     // 'this' dispatches on the exported class. 'super' starts at the
     // parent of the lexical method owner stored in Scope.
     receiver: &'a Class<'a>,
-
     active: BTreeSet<u32>,
     escaped: BTreeSet<u32>,
     next_id: u32,
@@ -76,7 +75,6 @@ pub(super) fn inspect<'a>(module: &'a Module<'a>, class: &'a Class<'a>) -> Optio
     let mut analysis = Analysis {
         module,
         receiver,
-
         active: BTreeSet::from([run.span.start]),
         escaped: BTreeSet::new(),
         next_id: 0,
@@ -91,12 +89,9 @@ fn path(label: &'static str, nodes: Nodes) -> Path {
     Path { label, nodes }
 }
 
-fn branch(mut paths: Vec<Path>) -> Nodes {
+fn branch(paths: Vec<Path>) -> Nodes {
     if !paths.iter().any(|p| !p.nodes.is_empty()) {
         return vec![];
-    }
-    if paths.len() == 1 && matches!(paths[0].label, "case" | "default" | "skip") {
-        return paths.remove(0).nodes;
     }
     vec![Node::Branch { paths }]
 }

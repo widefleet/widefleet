@@ -191,6 +191,16 @@ impl<'a> Analysis<'a> {
             }
             return (!fields.is_empty()).then(|| Value::Fields(Rc::new(fields)));
         }
+        // Minifiers often combine a statement and a return into a comma
+        // expression. Only its last operand supplies the returned promise.
+        if let Expr::SequenceExpression(sequence) = e
+            && let Some((last, prefix)) = sequence.expressions.split_last()
+        {
+            for item in prefix {
+                out.extend(self.expr(item, scope, depth + 1));
+            }
+            return self.value(last, scope, depth + 1, out);
+        }
         if let Expr::ArrayExpression(array) = e {
             let mut ids = vec![];
             let mut unknown = false;

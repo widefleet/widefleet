@@ -117,7 +117,11 @@ impl<'a> Analysis<'a> {
                         out.extend(body);
                     }
                     if let Some(f) = &t.finalizer {
+                        let leaving = ends(&out);
                         out.extend(branch(vec![path("finally", self.body(&f.body, scope, d))]));
+                        if leaving {
+                            break;
+                        }
                     }
                 }
                 Stmt::IfStatement(s) => {
@@ -150,7 +154,16 @@ impl<'a> Analysis<'a> {
                     if s.cases.iter().all(|c| c.test.is_some()) {
                         paths.push(path("skip", vec![]));
                     }
-                    out.extend(branch(paths));
+                    if let [only] = paths.as_mut_slice() {
+                        // A lone default always runs. Its break exits the
+                        // switch, not the surrounding block.
+                        if matches!(only.nodes.last(), Some(Node::Exit { action: "break" })) {
+                            only.nodes.pop();
+                        }
+                        out.append(&mut only.nodes);
+                    } else {
+                        out.extend(branch(paths));
+                    }
                 }
                 Stmt::FunctionDeclaration(_)
                 | Stmt::EmptyStatement(_)

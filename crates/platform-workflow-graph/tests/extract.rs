@@ -469,6 +469,12 @@ fn nested_exits_never_duplicate_the_continuation() -> Result<(), Box<dyn std::er
         ),
         ("for(const i of s.do('a',f)){s.do('b',f)}", "abz", ""),
         (
+            "try{return s.do('a',f)}finally{s.do('b',f)}",
+            "ab",
+            "return",
+        ),
+        ("switch(e.a){default:s.do('a',f);break}", "az", ""),
+        (
             "for(let step=s;e.ready;){step.do('x',f);break}",
             "xz",
             "break",
@@ -945,5 +951,23 @@ fn opaque_consumers_never_invent_an_await() -> Result<(), Box<dyn std::error::Er
         assert_eq!(g["nodes"][1]["kind"], "start");
         assert_eq!(g["nodes"][2]["name"], "c");
     }
+    Ok(())
+}
+
+#[test]
+fn minified_returns_keep_the_last_promises_identity() -> Result<(), Box<dyn std::error::Error>> {
+    let a = graph(
+        "export class Job{async run(e,s){await s.do('a',f);return s.do('b',f)}}",
+        "Job",
+    )?;
+    let b = graph(
+        "export class Job{async run(e,s){return await s.do('a',f),s.do('b',f)}}",
+        "Job",
+    )?;
+    assert_eq!(a, b);
+    assert_eq!(
+        a["nodes"],
+        json!([{"kind":"do","name":"a"},{"kind":"do","name":"b"}])
+    );
     Ok(())
 }
