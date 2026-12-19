@@ -19,6 +19,11 @@ import { organizationMemberLimit } from "./organization.ts";
 import { personalSocialAccounts, socialProviders, validateSocialUser } from "./social-sign-in.ts";
 import { signInPicture, type SavePicture } from "./sign-in-picture.ts";
 
+export const lastLoginCookie = {
+  cookieName: "platform.last_used_login_method",
+  maxAge: 30 * 24 * 60 * 60,
+};
+
 export const cliClientId = "platform-cli";
 
 export const cliScopes = [
@@ -88,7 +93,8 @@ export const authenticationOptions = (
     image ? new URL(image, configuration.PLATFORM_URL).href : undefined;
 
   const providers = socialProviders(configuration);
-  const https = configuration.PLATFORM_URL.startsWith("https://");
+  const portal = new URL(configuration.PLATFORM_URL);
+  const https = portal.protocol === "https:";
 
   if (publicSignup && (!sendEmail || configuration.LOGIN_CODE_DELIVERY !== "email"))
     throw new Error("Public signup requires email delivery");
@@ -351,13 +357,23 @@ export const authenticationOptions = (
     plugins: [
       personalSocialAccounts,
       passkey({
-        rpID: new URL(configuration.PLATFORM_URL).hostname,
-        origin: new URL(configuration.PLATFORM_URL).origin,
+        rpID: portal.hostname,
+        origin: portal.origin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
       }),
+      {
+        id: "passkey-site",
+        schema: {
+          passkey: {
+            fields: {
+              rpId: { type: "string", input: false, defaultValue: () => portal.hostname },
+            },
+          },
+        },
+      },
       ...(savePicture ? [signInPicture(savePicture)] : []),
       lastLoginMethod({
-        cookieName: "platform.last_used_login_method",
+        ...lastLoginCookie,
         beforeStoreCookie: (context) => Boolean(context.context.newSession),
         customResolveMethod: (context) => {
           if (context.path.startsWith("/sso/callback/")) return "sso";

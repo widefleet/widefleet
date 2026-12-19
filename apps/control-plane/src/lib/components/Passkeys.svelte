@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Passkey } from "@better-auth/passkey";
+  import { page } from "$app/state";
   import { authClient } from "#lib/auth-client";
   import { Button } from "@platform/ui/button";
   import { Input } from "@platform/ui/input";
@@ -48,8 +50,11 @@
     }
   };
 
+  const hostname = (key: Passkey & { rpId?: string }) => key.rpId;
+
   const remove = async (id: string) => {
-    const lastKey = $passkeys.data?.length === 1;
+    const current = $passkeys.data?.filter((key) => hostname(key) === page.url.hostname);
+    const lastKey = current?.length === 1 && current[0]?.id === id;
     const result = await authClient.passkey.deletePasskey({ id });
 
     if (!result.error && lastKey && authClient.isLastUsedLoginMethod("passkey"))
@@ -82,6 +87,7 @@
     <ul class="divide-y">
       {#each $passkeys.data as key (key.id)}
         {@const label = key.name || "Passkey"}
+        {@const site = hostname(key)}
         <li class="flex flex-wrap items-center gap-2 py-3 last:pb-0">
           {#if editing === key.id}
             <form
@@ -105,7 +111,11 @@
             <div class="min-w-0 flex-1">
               <p class="text-sm break-words">{label}</p>
               <p class="text-muted-foreground text-xs">
-                Added {dates.format(new Date(key.createdAt))}
+                {#if site && site !== page.url.hostname}
+                  For {site} only
+                {:else}
+                  Added {dates.format(new Date(key.createdAt))}
+                {/if}
               </p>
             </div>
             {#if removing === key.id}

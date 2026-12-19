@@ -22,11 +22,12 @@ describe("Managing personal passkeys", () => {
       ),
     );
 
-  const addKeys = (ids: string[]) =>
+  const addKeys = (ids: string[], rpId = "localhost") =>
     environment.database.db.insert(passkey).values(
       ids.map((id) => ({
         id,
         userId: environment.ownerId,
+        rpId,
         credentialID: id,
         publicKey: "test",
         counter: 0,
@@ -44,6 +45,19 @@ describe("Managing personal passkeys", () => {
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
     });
   });
+
+  it("only counts passkeys registered for the current portal after a hostname change", async () => {
+    const { ownerId, users, auth } = environment;
+    const { headers } = await users.login({ userId: ownerId });
+    await addKeys(["old"], "old.example.test");
+    await addKeys(["current"]);
+    const remove = (id: string) => auth.api.deletePasskey({ headers, body: { id } });
+
+    await expect(remove("current")).rejects.toMatchObject({ body: { code: "LAST_PASSKEY" } });
+    await expect(remove("old")).resolves.toEqual({ status: true });
+    await environment.database.db.delete(passkey).where(eq(passkey.id, "current"));
+  });
+
   it("keeps one personal sign-in method even when two passkeys are removed together", async () => {
     const { ownerId, users, database, auth } = environment;
     const { headers } = await users.login({ userId: ownerId });

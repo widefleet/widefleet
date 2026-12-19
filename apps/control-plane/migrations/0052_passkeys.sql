@@ -3,6 +3,7 @@ CREATE TABLE "passkey" (
   "name" text,
   "public_key" text NOT NULL,
   "user_id" text NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE,
+  "rp_id" text NOT NULL,
   "credential_id" text NOT NULL UNIQUE,
   "counter" bigint NOT NULL,
   "device_type" text NOT NULL,

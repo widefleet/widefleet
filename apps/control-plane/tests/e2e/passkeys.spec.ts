@@ -7,7 +7,7 @@ import { appCallbackUrl } from "../../src/lib/server/app-sign-in.ts";
 import { appLoginClientId, registerAppLogin } from "../../src/lib/server/app-login-client.ts";
 import { organizationSettings } from "../../src/lib/server/schema.ts";
 import { eq } from "drizzle-orm";
-import { member, ssoProvider } from "../../src/lib/server/auth-schema.ts";
+import { member, passkey, ssoProvider } from "../../src/lib/server/auth-schema.ts";
 import { createTestEnvironment } from "../environment.ts";
 
 test("offer the last used passkey without a click and protect the only sign-in method", async ({
@@ -77,12 +77,49 @@ test("offer the last used passkey without a click and protect the only sign-in m
         secure: false,
       })),
     );
+    await context.addCookies([
+      {
+        name: "platform.last_used_login_method",
+        value: "email-otp",
+        url: configuration.PLATFORM_URL,
+      },
+    ]);
     await page.goto("/widefleet/account");
     await page.getByRole("button", { name: "Add passkey" }).click();
     await page.getByRole("button", { name: "Rename", exact: true }).click();
     await page.getByLabel("Passkey name").fill("My laptop");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("My laptop")).toBeVisible();
+    expect(await database.db.select({ rpId: passkey.rpId }).from(passkey)).toEqual([
+      { rpId: "localhost" },
+    ]);
+    await context.clearCookies({ name: /session_token/ });
+
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+
+      if (path.endsWith("generate-authenticate-options") || path.includes("send-verification-otp"))
+        requests.push(path);
+    });
+    await page.addInitScript(() => {
+      if (location.search.includes("device")) {
+        Object.defineProperty(navigator.credentials, "get", {
+          value: () => Promise.reject(new DOMException("Cancelled", "NotAllowedError")),
+        });
+      }
+    });
+    const options = page.waitForResponse("**/api/auth/passkey/generate-authenticate-options");
+    await page.goto("/sign-in?next=/device&email=member%40example.test");
+    await options;
+    await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toBeEnabled();
+    await expect(page.getByText(/Passkey sign-in did not finish/)).toHaveCount(0);
+    expect(requests).toEqual(["/api/auth/passkey/generate-authenticate-options"]);
+
+    await page.goto("/sign-in?next=%2Fwidefleet%2Faccount");
+    await expect(page.getByText("My laptop")).toBeVisible();
+    expect(requests).toHaveLength(2);
+
     await context.clearCookies();
     await environment.database.db
       .update(organizationSettings)
@@ -104,37 +141,13 @@ test("offer the last used passkey without a click and protect the only sign-in m
     await expect(page.getByText(/Add another passkey before removing/)).toBeVisible();
     await expect(page.getByText("My laptop")).toBeVisible();
 
-    const requests: string[] = [];
-    page.on("request", (request) => {
-      const path = new URL(request.url()).pathname;
-
-      if (path.endsWith("generate-authenticate-options") || path.includes("send-verification-otp"))
-        requests.push(path);
-    });
+    requests.length = 0;
     await page.getByRole("button", { name: /^Account:/ }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toContainText(
       "Last used",
     );
     expect(requests).toEqual([]);
-
-    await page.addInitScript(() => {
-      if (location.search.includes("device")) {
-        Object.defineProperty(navigator.credentials, "get", {
-          value: () => Promise.reject(new DOMException("Cancelled", "NotAllowedError")),
-        });
-      }
-    });
-    const options = page.waitForResponse("**/api/auth/passkey/generate-authenticate-options");
-    await page.goto("/sign-in?next=/device&email=member%40example.test");
-    await options;
-    await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toBeEnabled();
-    await expect(page.getByText(/Passkey sign-in did not finish/)).toHaveCount(0);
-    expect(requests).toEqual(["/api/auth/passkey/generate-authenticate-options"]);
-
-    await page.goto("/sign-in?next=%2Fwidefleet%2Faccount");
-    await expect(page.getByText("My laptop")).toBeVisible();
-    expect(requests).toHaveLength(2);
 
     // An app sign-in must return to the requesting app, not the portal.
     await registerAppLogin(database.db, configuration, encryption, "widefleet");
@@ -159,7 +172,7 @@ test("offer the last used passkey without a click and protect the only sign-in m
     const destination = new URL(page.url());
     expect(destination.searchParams.get("state")).toBe("app-login");
     expect(destination.searchParams.get("code")).toBeTruthy();
-    expect(requests).toHaveLength(3);
+    expect(requests).toEqual(["/api/auth/passkey/generate-authenticate-options"]);
 
     await context.clearCookies({ name: /session_token/ });
     await database.db.delete(member).where(eq(member.userId, person.id));

@@ -20,6 +20,7 @@ import {
   cliResourcePolicy,
   cliScopes,
   companySsoRequired,
+  lastLoginCookie,
 } from "./auth-options.ts";
 import { availableSocialProviders } from "./social-sign-in.ts";
 import * as authSchema from "./auth-schema.ts";
@@ -85,19 +86,23 @@ export const createAuthentication = (
       await database.transaction(async (tx) => {
         // Serialize concurrent removals so they cannot each count the other key.
         const keys = await tx
-          .select({ id: passkey.id })
+          .select({ id: passkey.id, rpId: passkey.rpId })
           .from(passkey)
           .where(eq(passkey.userId, userId))
           .orderBy(passkey.id)
           .for("update");
 
-        if (!keys.some((key) => key.id === id))
+        const target = keys.find((key) => key.id === id);
+
+        if (!target)
           throw new APIError("NOT_FOUND", {
             code: "PASSKEY_NOT_FOUND",
             message: "Passkey not found",
           });
 
-        if (keys.length === 1) {
+        const rpId = new URL(configuration.PLATFORM_URL).hostname;
+
+        if (target.rpId === rpId && !keys.some((key) => key.id !== id && key.rpId === rpId)) {
           const providers = availableSocialProviders(configuration).map(
             (provider) => "widefleet-" + provider,
           );
@@ -166,11 +171,19 @@ export const createAuthentication = (
     hooks: {
       ...settings.hooks,
       after: createAuthMiddleware(async (context) => {
-        const error = context.context.returned;
+        const result = context.context.returned;
+
+        // Adding a passkey normally keeps the current session, so lastLoginMethod skips it.
+        if (context.path === "/passkey/verify-registration" && !(result instanceof APIError))
+          context.setCookie(lastLoginCookie.cookieName, "passkey", {
+            ...context.context.authCookies.sessionToken.attributes,
+            httpOnly: false,
+            maxAge: lastLoginCookie.maxAge,
+          });
 
         // Direct auth.api calls throw to the page/API handler instead.
-        if (context.request && error instanceof APIError && error.statusCode >= 500)
-          reportException(error);
+        if (context.request && result instanceof APIError && result.statusCode >= 500)
+          reportException(result);
       }),
     },
     disabledPaths: [...settings.disabledPaths, ...managedPluginPaths],
