@@ -19,29 +19,29 @@ runtime=$(sed -nE 's|^PLATFORM_RUNTIME_IMAGE=(docker.io/widefleet/runtime@sha256
 wf() { kubectl -n widefleet "$@"; }
 kubectl create namespace widefleet --dry-run=client -o yaml | kubectl apply -f -
 wf create serviceaccount widefleet-storage --dry-run=client -o yaml | wf apply -f -
-storage=(--set-string "storage.provider=$PROVIDER,storage.serviceAccountName=widefleet-storage")
-database=()
+values=(--set-string "storage.provider=$PROVIDER,storage.serviceAccountName=widefleet-storage")
 case "$PROVIDER" in
   s3)
-    storage+=(--set-string "storage.region=$AWS_REGION,storage.endpoint=https://s3.$AWS_REGION.amazonaws.com")
+    values+=(--set-string "storage.region=$AWS_REGION,storage.endpoint=https://s3.$AWS_REGION.amazonaws.com")
     curl -fsSL --retry 3 "https://truststore.pki.rds.amazonaws.com/$AWS_REGION/$AWS_REGION-bundle.pem" -o postgres-ca.pem
-    database+=(--from-file=postgres-ca.pem)
+    wf create configmap widefleet-database-ca --from-file=postgres-ca.pem --dry-run=client -o yaml | wf apply -f -
+    values+=(--set-string database.caConfigMap=widefleet-database-ca)
     ;;
   azure)
-    storage+=(--set-string "storage.azureAccount=$AZURE_ACCOUNT")
+    values+=(--set-string "storage.azureAccount=$AZURE_ACCOUNT")
     wf annotate serviceaccount widefleet-storage "azure.workload.identity/client-id=$STORAGE_CLIENT_ID" --overwrite
     ;;
   *) exit 1 ;;
 esac
 printf %s "$DATABASE_URL" > DATABASE_URL
 unset DATABASE_URL
-wf create secret generic widefleet-credentials --from-file=DATABASE_URL "${database[@]}" --dry-run=client -o yaml | wf apply --server-side -f -
+wf create secret generic widefleet-credentials --from-file=DATABASE_URL --dry-run=client -o yaml | wf apply --server-side -f -
 jq -n --arg email "$OWNER_EMAIL" '{owner:{email:$email,name:"Administrator"}}' > bootstrap.json
 wf create secret generic widefleet-bootstrap --from-file=bootstrap.json --dry-run=client -o yaml | wf apply --server-side -f -
 
 helm upgrade --install wf "$root/infra/helm/widefleet" --namespace widefleet --wait --timeout 20m \
   --set-string "images.controlPlane=$control,images.runtime=$runtime" \
   --set-string "platformHost=$PLATFORM_HOST,appDomain=$APP_DOMAIN" \
-  --set-string "storage.artifacts=$STORAGE_NAME,storage.fleets=$STORAGE_NAME" "${storage[@]}" \
+  --set-string "storage.artifacts=$STORAGE_NAME,storage.fleets=$STORAGE_NAME" "${values[@]}" \
   --set-string 'bootstrapSecret=widefleet-bootstrap' \
   --set-string controlPlane.env.LOGIN_CODE_DELIVERY=console --set ingress.enabled=false

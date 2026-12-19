@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { runtimeConfigurationSchema } from "../src/lib/server/config.ts";
-import { createDatabase } from "../src/lib/server/database.ts";
+import { createNodeDatabase } from "../src/lib/server/database-node.ts";
 import { readInstallationKeyring } from "../src/lib/server/installation-files.ts";
 import { createSecretEncryption } from "../src/lib/server/secret-encryption.ts";
 import {
@@ -21,6 +21,8 @@ const command = z
 const configuration = runtimeConfigurationSchema
   .pick({
     DATABASE_URL: true,
+    DATABASE_AUTH: true,
+    CLOUD_SQL_INSTANCE: true,
     PLATFORM_STATE_DIRECTORY: true,
     PLATFORM_ENCRYPTION_KEYS: true,
     PLATFORM_ENCRYPTION_KEYS_FILE: true,
@@ -37,7 +39,7 @@ if (!keyring)
 
 const encryption = createSecretEncryption({ keyring });
 
-const database = createDatabase(configuration, 2);
+const database = await createNodeDatabase(configuration, 2);
 
 try {
   const result =

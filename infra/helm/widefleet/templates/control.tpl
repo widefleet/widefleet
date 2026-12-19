@@ -11,6 +11,9 @@ spec:
       storage: {{ .Values.controlPlane.size | quote }}
 ---
 {{- end }}
+{{- if and .Values.database.auth (or (not .Values.controlPlane.serviceAccountName) (eq .Values.controlPlane.serviceAccountName (default "default" .Values.storage.serviceAccountName))) }}
+{{- fail "Use a dedicated controlPlane.serviceAccountName for database authentication" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,11 +27,11 @@ spec:
     metadata:
       labels:
         app: {{ .Release.Name }}-control
-        {{- if eq .Values.storage.provider "azure" }}
+        {{- if or (eq .Values.storage.provider "azure") (eq .Values.database.auth "azure") }}
         azure.workload.identity/use: "true"
         {{- end }}
     spec:
-      {{- with .Values.storage.serviceAccountName }}
+      {{- with (default .Values.storage.serviceAccountName .Values.controlPlane.serviceAccountName) }}
       serviceAccountName: {{ . | quote }}
       {{- end }}
       automountServiceAccountToken: false
@@ -44,16 +47,14 @@ spec:
       volumes:
         - name: config
           secret: {secretName: {{ include "widefleet.connection" . }}}
-        - name: database-ca
-          secret:
-            secretName: {{ .Values.credentialsSecret }}
-            optional: true
-            items:
-              - {key: postgres-ca.pem, path: postgres-ca.pem}
         - name: platform
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-control" .Release.Name) .Values.controlPlane.existingClaim }}
         {{- if .Values.bootstrapSecret }}
         - name: bootstrap
           secret: {secretName: {{ .Values.bootstrapSecret }}}
+        {{- end }}
+        {{- if .Values.database.caConfigMap }}
+        - name: database-ca
+          configMap: {name: {{ .Values.database.caConfigMap | quote }}}
         {{- end }}

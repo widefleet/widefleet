@@ -5,7 +5,7 @@ images:
 platformHost: ""
 appDomain: ""
 runtimeReplicas: 2
-# DATABASE_URL, optional postgres-ca.pem, plus S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY for static S3 credentials.
+# DATABASE_URL, plus S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY for static S3 credentials
 credentialsSecret: widefleet-credentials
 # For GitOps, use a Secret with a runtime-token key. Generate its value once
 # with printf "runtime_widefleet.%s" "$(openssl rand -hex 32)".
@@ -14,7 +14,8 @@ connectionSecret: ""
 bootstrapSecret: ""
 storage:
   provider: s3
-  # Existing ServiceAccount for EKS Pod Identity, Azure Workload Identity or GKE.
+  # Runtime and storage setup ServiceAccount for EKS, AKS or GKE.
+  # Setup checks both storage locations and creates missing S3 buckets.
   # Leave empty to read S3 keys from credentialsSecret.
   serviceAccountName: ""
   azureAccount: ""
@@ -22,7 +23,17 @@ storage:
   region: us-east-1
   artifacts: platform-artifacts
   fleets: platform-fleets
+database:
+  # For workload identity, use aws, azure or gcp and a passwordless PostgreSQL URL.
+  auth: ""
+  url: ""
+  # GCP instance connection name (project:region:instance).
+  instance: ""
+  # ConfigMap containing postgres-ca.pem (RDS regional CA bundle).
+  caConfigMap: ""
 controlPlane:
+  # Identity with access to PostgreSQL and artifact storage.
+  serviceAccountName: ""
   existingClaim: ""
   size: 1Gi
   env: {}

@@ -12,6 +12,8 @@ it.skipIf(helm.error && !process.env["CI"]).each([
   ["azure", "storage", "AZURE_STORAGE_CONTAINER", "FLEET_AZURE_CONTAINER"],
   ["gcs", "storage", "GCS_BUCKET", "FLEET_GCS_BUCKET"],
 ])("renders %s with service account '%s'", (provider, account, artifact, fleet) => {
+  const ca = account && provider !== "azure" ? "widefleet-database-ca" : "";
+
   const output = execFileSync(
     "helm",
     [
@@ -27,7 +29,7 @@ it.skipIf(helm.error && !process.env["CI"]).each([
       "--set",
       "storage.endpoint=https://storage.example.test,storage.azureAccount=example",
       "--set",
-      `storage.provider=${provider},storage.serviceAccountName=${account}`,
+      `storage.provider=${provider},storage.serviceAccountName=${account},database.caConfigMap=${ca}`,
     ],
     { cwd: chart, encoding: "utf8" },
   );
@@ -61,6 +63,11 @@ it.skipIf(helm.error && !process.env["CI"]).each([
       name === "wf-control" || name === "wf-runtime",
     );
 
+    const mountsCa = name === "wf-control" && ca !== "";
+    expect(volumes.includes('"configMap":{"name":"widefleet-database-ca"}')).toBe(mountsCa);
+    expect(JSON.stringify(pod).includes("/etc/widefleet/database")).toBe(mountsCa);
+    expect(env.includes('"name":"DATABASE_URL"')).toBe(name === "wf-control");
+
     if (builder) {
       expect(env).not.toContain("STORAGE_PROVIDER");
       continue;
@@ -70,6 +77,5 @@ it.skipIf(helm.error && !process.env["CI"]).each([
     expect(env.includes(`"name":"${artifact}"`)).toBe(name !== "wf-runtime");
     expect(env.includes("S3_ACCESS_KEY_ID")).toBe(!identity);
     expect(env.includes("S3_SECRET_ACCESS_KEY")).toBe(!identity);
-    expect(JSON.stringify(pod).includes("postgres-ca.pem")).toBe(name === "wf-control");
   }
 });

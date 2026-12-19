@@ -47,9 +47,23 @@ seccompProfile: {type: RuntimeDefault}
 image: {{ required "Set images.controlPlane" .Values.images.controlPlane | quote }}
 securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
 env:
+  {{- if .Values.database.auth }}
+  {{- if not (has .Values.database.auth (list "aws" "azure" "gcp")) }}
+  {{- fail "Set database.auth to aws, azure or gcp" }}
+  {{- end }}
+  - name: DATABASE_AUTH
+    value: {{ .Values.database.auth | quote }}
+  - name: DATABASE_URL
+    value: {{ required "Set database.url" .Values.database.url | quote }}
+  {{- if eq .Values.database.auth "gcp" }}
+  - name: CLOUD_SQL_INSTANCE
+    value: {{ required "Set database.instance" .Values.database.instance | quote }}
+  {{- end }}
+  {{- else }}
   - name: DATABASE_URL
     valueFrom:
       secretKeyRef: {name: {{ .Values.credentialsSecret }}, key: DATABASE_URL}
+  {{- end }}
   - name: PLATFORM_URL
     value: https://{{ required "Set platformHost" .Values.platformHost }}
   - name: APP_DOMAIN
@@ -69,7 +83,9 @@ env:
 
 {{- define "widefleet.controlMounts" -}}
 volumeMounts:
+  {{- if .Values.database.caConfigMap }}
   - {name: database-ca, mountPath: /etc/widefleet/database, readOnly: true}
+  {{- end }}
   - {name: platform, mountPath: /var/lib/widefleet}
   - {name: config, mountPath: /var/lib/widefleet/runtime, readOnly: true}
   {{- if .Values.bootstrapSecret }}

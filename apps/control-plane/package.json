@@ -60,11 +60,13 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1146.0",
+    "@aws-sdk/rds-signer": "3.1146.0",
     "@azure/identity": "4.13.3",
     "@azure/storage-blob": "12.34.0",
     "@better-auth/core": "1.7.27",
     "@better-auth/oauth-provider": "1.7.27",
     "@better-auth/sso": "1.7.27",
+    "@google-cloud/cloud-sql-connector": "1.11.3",
     "@google-cloud/storage": "8.2.0",
     "@jridgewell/trace-mapping": "0.3.31",
     "@noble/hashes": "2.4.0",
