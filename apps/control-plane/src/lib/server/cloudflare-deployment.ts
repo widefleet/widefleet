@@ -1,6 +1,6 @@
 import { appUrl } from "./apps.ts";
 import { configuredSecretEncryption } from "./secret-encryption.ts";
-import { appSecretDelivery } from "./app-secrets.ts";
+import { appSecretDelivery, confirmAppSecrets } from "./app-secrets.ts";
 import { readCloudflareAppSecretKey } from "./cloudflare-runtime-package.ts";
 import { checkServiceConsumers } from "./app-services.ts";
 import { resolveCloudflareCapabilities } from "./cloudflare-capabilities.ts";
@@ -273,13 +273,16 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
 
             await checkServiceConsumers(transaction, app, metadata.entrypoints ?? []);
 
-            if (app.secretRevision > 0) {
-              const delivery = await appSecretDelivery(
-                encryption,
-                app,
-                await readCloudflareAppSecretKey(bindings),
-              );
+            const delivery =
+              app.secretRevision > 0
+                ? await appSecretDelivery(
+                    encryption,
+                    app,
+                    await readCloudflareAppSecretKey(bindings),
+                  )
+                : null;
 
+            if (delivery) {
               const response = await runtime.fetch(
                 `https://runtime.internal/.well-known/widefleet/${delivery.kind === "change" ? "app-secret-changes" : "app-secrets"}`,
                 {
@@ -517,6 +520,9 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
                 capabilityError: null,
               })
               .where(eq(apps.id, app.id));
+
+            if (delivery)
+              await confirmAppSecrets(transaction, app.id, app.secretRevision, delivery.kind);
 
             if (command.kind === "deploy") {
               await transaction

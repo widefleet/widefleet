@@ -47,6 +47,7 @@ import {
 } from "../../src/lib/server/schema.ts";
 import { keySet, keyVersion } from "../keyring.fixture.ts";
 import { recipientKey, sealFor } from "@platform/contracts/keyring";
+import { storedAppSecrets } from "../../src/lib/server/app-secrets.ts";
 
 const resourceName = (appId: string, kind: string, name: string) =>
   `r${createHash("sha256").update(`${appId}/${kind}/${name}`).digest("hex").slice(0, 40)}`;
@@ -2358,11 +2359,12 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           ).json(),
         );
 
-      const redeploy = async (version: string, revision: number, token: string) => {
-        await environment.database.db
-          .update(apps)
-          .set({ secretRevision: revision, secrets: { TOKEN: token } })
-          .where(eq(apps.id, target.appId));
+      const redeploy = async (version: string, revision?: number, token?: string) => {
+        if (revision !== undefined && token !== undefined)
+          await environment.database.db
+            .update(apps)
+            .set({ secretRevision: revision, secrets: { TOKEN: token } })
+            .where(eq(apps.id, target.appId));
 
         const deployment = await seedDeployment(environment.database.db, {
           appId: target.appId,
@@ -2390,6 +2392,24 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         secret: "synthetic-sealed",
       });
 
+      // The runtime confirmed the revision, so the control plane keeps the name only.
+      const held = async () =>
+        (await environment.database.db.select().from(apps).where(eq(apps.id, target.appId)))[0];
+
+      expect(await held()).toMatchObject({
+        secrets: { TOKEN: null },
+        secretRevision: 3,
+        appliedSecretRevision: 3,
+      });
+
+      // New code reads the value the runtime keeps.
+      await completed((await redeploy("kept")).command.id);
+      expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toEqual({
+        version: "kept",
+        secret: "synthetic-sealed",
+      });
+      expect(await held()).toMatchObject({ secrets: { TOKEN: null }, appliedSecretRevision: 3 });
+
       // A runtime from before sealed secrets cannot open the value, so the deployment is
       // rejected and the serving version stays.
       runtimePublishesSecretKey = false;
@@ -2401,11 +2421,11 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           .poll(() => nativeStatus(rejected.command.id), { timeout: 30_000 })
           .toBe("errored");
         expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toEqual({
-          version: "three",
+          version: "kept",
           secret: "synthetic-sealed",
         });
 
-        // It still receives the values the control plane encrypted itself.
+        // It still receives the values the control plane encrypted itself, which stay stored.
         const earlier = await redeploy(
           "five",
           5,
@@ -2425,6 +2445,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           version: "five",
           secret: "synthetic-earlier-runtime",
         });
+        expect(storedAppSecrets.parse((await held())?.secrets)["TOKEN"]).not.toBeNull();
       } finally {
         runtimePublishesSecretKey = true;
       }

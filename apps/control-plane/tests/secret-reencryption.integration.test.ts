@@ -89,6 +89,8 @@ describe("re-encryption", () => {
           TOKEN: await older.encrypt({ kind: "app-secret", ...app, name: "TOKEN" }, "token"),
           OTHER: await earlier.encrypt({ kind: "app-secret", ...app, name: "OTHER" }, "other"),
           SEALED: sealed,
+          // A value that only the runtime holds.
+          HELD: null,
         },
         secretRevision: 1,
       })
@@ -156,6 +158,7 @@ describe("re-encryption", () => {
 
     expect(saved?.secretRevision).toBe(1);
     expect(values["SEALED"]).toBe(sealed);
+    expect(values["HELD"]).toBeNull();
     expect(
       await encryption.decrypt(
         { kind: "app-secret", ...app, name: "TOKEN" },

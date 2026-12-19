@@ -1,6 +1,6 @@
 import { appUrl } from "./apps.ts";
 import { finishAppRemoval } from "./app-removal.ts";
-import { appSecretDelivery } from "./app-secrets.ts";
+import { appSecretDelivery, confirmAppSecrets } from "./app-secrets.ts";
 import type { RecipientKey } from "@platform/contracts/keyring";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
@@ -215,7 +215,7 @@ export const createJobService = (
           access,
           network,
           capabilities,
-          // Only the revision: packages reads the values from the app and
+          // Only the revision: packages reads the secrets from the app and
           // replaces it with the revision it delivers.
           appSecrets: app ? { appId: app.id, revision: app.secretRevision } : null,
           attempt: sql`${jobs.attempt} + 1`,
@@ -327,15 +327,18 @@ export const createJobService = (
             .where(eq(apps.id, lease.value.appId))
         : [];
 
-      if (app)
-        await transaction
-          .update(jobs)
-          .set({ appSecrets: { appId: app.id, revision: app.secretRevision } })
-          .where(eq(jobs.id, jobId));
-
       const delivery = app
         ? await appSecretDelivery(encryption, app, appSecretKey ?? null)
         : undefined;
+
+      // Completion confirms what this attempt delivered, and nothing without a delivery.
+      if (app && delivery)
+        await transaction
+          .update(jobs)
+          .set({
+            appSecrets: { appId: app.id, revision: app.secretRevision, delivered: delivery.kind },
+          })
+          .where(eq(jobs.id, jobId));
 
       const [artifact] = lease.value.deploymentId
         ? await transaction
@@ -652,11 +655,13 @@ export const createJobService = (
           result.outcome === "succeeded" &&
           lease.deploymentId
         ) {
-          const secrets = z.object({ revision: z.number() }).parse(lease.appSecrets);
-          await transaction
-            .update(apps)
-            .set({ appliedSecretRevision: secrets.revision })
-            .where(eq(apps.id, app.id));
+          const secrets = z
+            .object({ revision: z.number(), delivered: z.enum(["change", "values"]).optional() })
+            .parse(lease.appSecrets);
+
+          // The applied revision names what the runtime holds, which later changes build on.
+          if (secrets.delivered)
+            await confirmAppSecrets(transaction, app.id, secrets.revision, secrets.delivered);
         }
 
         if (lease.kind !== "delete" && lease.capabilities) {
