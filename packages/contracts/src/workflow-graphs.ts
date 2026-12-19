@@ -71,12 +71,15 @@ const block = z
 
 const call = z.strictObject({
   kind: z.literal("call"),
+  terminal: z.literal(true).optional(),
   definition: z.int().positive().max(8192),
   name: graphName.max(64).optional(),
   nodes: children.min(1),
 });
 
-const reference = call.pick({ definition: true }).extend({ kind: z.literal("ref") });
+const reference = call
+  .pick({ definition: true, terminal: true })
+  .extend({ kind: z.literal("ref") });
 
 const barrier = z.strictObject({ kind: z.literal("barrier") });
 
@@ -197,6 +200,8 @@ const diagram = z.custom<WorkflowNode[]>((input) => {
 
         pending.push({ nodes: parsed.data.nodes, depth: group.depth + 1 });
       } else if (parsed.data.kind === "start") {
+        // Each start ID belongs to one occurrence. A shared definition
+        // containing a start would duplicate it at every reference.
         if (starts.has(parsed.data.id)) return false;
         starts.add(parsed.data.id);
         pending.push({ nodes: parsed.data.nodes, depth: group.depth + 1 });
@@ -221,7 +226,7 @@ export const workflowGraphs = z
         }),
       )
       .min(1)
-      .max(128)
+      .max(32)
       .refine(
         (items) => new Set(items.map((item) => item.class_name)).size === items.length,
         "Duplicate workflow class",

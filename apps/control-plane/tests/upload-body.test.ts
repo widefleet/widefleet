@@ -99,6 +99,14 @@ describe("App multipart upload", () => {
     expect(result.modules).toHaveLength(1);
     body.append(contract.workflowGraphPart, file(graphs), "again.json");
     expect((await read(request(body))).isErr()).toBe(true);
+    body.set(
+      contract.workflowGraphPart,
+      new Blob([new Uint8Array(contract.workflowGraphMaxBytes + 1)]),
+      "graphs.json",
+    );
+    expect((await read(request(body))).isErr()).toBe(true);
+    body.set(contract.workflowGraphPart, new Blob(["{"]), "graphs.json");
+    expect((await read(request(body))).unwrap().graphs).toBeUndefined();
     let deep: contract.WorkflowNode = { kind: "do", name: "test" };
 
     for (let i = 0; i < 80; i++)
@@ -125,7 +133,10 @@ describe("App multipart upload", () => {
       })),
     ]) {
       body.set(contract.workflowGraphPart, file(invalid), "graphs.json");
-      expect((await read(request(body))).isErr()).toBe(true);
+      expect(contract.workflowGraphs.safeParse(invalid).success).toBe(false);
+      const worker = (await read(request(body))).unwrap();
+      expect(worker.graphs).toBeUndefined();
+      expect(worker.modules).toEqual(result.modules);
     }
   });
 
@@ -157,6 +168,13 @@ describe("App multipart upload", () => {
     const ref = { kind: "ref", definition: 1 };
     const call = { kind: "call", definition: 1, nodes: steps(2) };
     expect(valid([call, ref])).toBe(true);
+    expect(
+      valid([
+        { ...call, terminal: true },
+        { ...ref, terminal: true },
+      ]),
+    ).toBe(true);
+    expect(valid([{ ...call, nodes: [start] }, ref])).toBe(false);
     expect(valid([call, call])).toBe(false);
     expect(valid([ref, ...steps(1)])).toBe(false);
     expect(valid([{ ...call, nodes: [ref, ...steps(1)] }])).toBe(false);

@@ -216,6 +216,14 @@ afterAll(async () => {
   await rm(checkouts, { recursive: true, force: true });
 });
 
+it("keeps a valid bundle when only its workflow graph is incompatible", async () => {
+  const built = bundleResult.parse(await successfulBundle().json());
+  const result = bundleResult.parse({ ...built, workflowGraphs: { format: 2, workflows: [] } });
+  expect(result.workflowGraphs).toBeUndefined();
+  expect(result.worker).toBe(built.worker);
+  expect(bundleResult.safeParse({ ...built, worker: null }).success).toBe(false);
+});
+
 it("stores the builder's workflow diagrams with a template deployment", async () => {
   const built = bundleResult.parse(await successfulBundle().json());
 

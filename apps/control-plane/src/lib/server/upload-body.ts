@@ -14,6 +14,16 @@ import type { WorkerModule } from "./worker-modules.ts";
 
 const encoder = new TextEncoder();
 
+// Keep multipart limits strict. A diagram from a different analyzer
+// version can be unusable even when the worker is valid.
+function optionalGraph(text: string) {
+  try {
+    return workflowGraphs.safeParse(JSON.parse(text)).data;
+  } catch {
+    return undefined;
+  }
+}
+
 export const readBody = (request: Request | Response, limit: number) =>
   Result.tryPromise({
     try: async () => {
@@ -132,9 +142,7 @@ export const parseWorkerUpload = <T>(request: Request, metadataSchema: z.ZodType
         )
           throw new Error("Invalid workflow graph file");
 
-        const graphs = graphPart
-          ? workflowGraphs.parse(JSON.parse(await graphPart.text()))
-          : undefined;
+        const graphs = graphPart ? optionalGraph(await graphPart.text()) : undefined;
 
         const modules: WorkerModule[] = [];
 

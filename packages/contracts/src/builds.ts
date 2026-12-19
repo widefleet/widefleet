@@ -66,7 +66,7 @@ export const bundleResult = z.strictObject({
   /** The original entry module, which documentation checks. */
   entry: buildSourcePath,
   metadata: builtWorker,
-  workflowGraphs: workflowGraphs.optional(),
+  workflowGraphs: workflowGraphs.optional().catch(undefined),
   warnings: z.array(z.string()),
 });
 

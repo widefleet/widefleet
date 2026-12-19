@@ -1717,11 +1717,10 @@ describe("Platform API with PostgreSQL and RustFS", () => {
 
     if (withGraph) {
       expect((await send("fetch", "Other")).status).toBe(400);
-      expect((await send("a\ud800b")).status).toBe(400);
     }
 
     const deployment = contract.deployment.parse(
-      await (await send(withGraph ? "fetch" : undefined)).json(),
+      await (await send(withGraph ? "fetch" : "a\ud800b")).json(),
     );
 
     expect((await send(withGraph ? "fetch" : undefined)).status).toBe(200);
