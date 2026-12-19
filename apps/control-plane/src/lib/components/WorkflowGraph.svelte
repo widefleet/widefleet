@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { singleHandler, workflowLayout, type GraphPath as Path } from "#lib/workflow-layout";
+  import { ends, workflowLayout, type GraphPath as Path } from "#lib/workflow-layout";
   import { Button } from "@platform/ui/button";
   import Box from "@lucide/svelte/icons/box";
   import Timer from "@lucide/svelte/icons/timer";
@@ -40,7 +40,14 @@
     if (!main.nodes.length) return { main: side, side: main };
 
     // Route a single handler around the try block instead of reserving a full column.
-    if (side.ends || longPath(main)) return singleHandler(paths);
+    if (
+      main.label === "try" &&
+      side.label === "catch" &&
+      longPath(main) &&
+      side.nodes.length <= 2 &&
+      !side.nodes.some((node) => node.kind === "branch")
+    )
+      return { main, side };
 
     return null;
   }
@@ -69,7 +76,8 @@
 
 {#snippet bypass(main: Path, side: Path)}
   {@const handler = side.nodes.length > 0}
-  {@const paired = handler && main.nodes.at(-1)?.kind !== "branch"}
+  {@const tail = main.nodes.at(-1)?.kind === "exit" ? 2 : 1}
+  {@const paired = handler && main.nodes.at(-tail)?.kind !== "branch"}
   <div class="relative flex min-w-44 flex-col items-center self-stretch px-3">
     <div
       class={`border-muted-foreground/45 absolute inset-y-0 right-0 left-1/2 rounded-tr-xl border-t-2 border-r-2 ${handler ? "" : "rounded-br-xl border-b-2"}`}
@@ -84,32 +92,36 @@
     {@render label(main.label)}
     {#if handler}
       <div class="bg-muted-foreground/45 h-4 w-0.5"></div>
-      {@render sequence(paired ? main.nodes.slice(0, -1) : main.nodes)}
+      {@render sequence(paired ? main.nodes.slice(0, -tail) : main.nodes)}
     {:else}
       {@render body(main)}
     {/if}
   </div>
   {#if handler}
     <div class="outcomes grid grid-cols-2">
-      <div class="path border-muted-foreground/45 relative flex flex-col items-center px-1 py-4">
+      <div
+        class={[
+          "path border-muted-foreground/45 relative flex flex-col items-center px-1 py-4",
+          ends(main.nodes) && "terminal",
+          !paired && ends(main.nodes) && "invisible",
+        ]}
+      >
         <div class="bg-muted-foreground/45 h-8 w-0.5"></div>
         {#if paired}
-          {@render sequence(main.nodes.slice(-1))}
+          {@render sequence(main.nodes.slice(-tail))}
         {/if}
-        <div class="bg-muted-foreground/45 w-0.5 flex-1"></div>
+        {#if !ends(main.nodes)}<div class="bg-muted-foreground/45 w-0.5 flex-1"></div>{/if}
       </div>
       <div
         class={[
           "path border-muted-foreground/45 relative flex flex-col items-center px-1 py-4",
-          side.ends && "terminal",
+          ends(side.nodes) && "terminal",
         ]}
       >
         {@render label(side.label)}
         <div class="bg-muted-foreground/45 h-2.5 w-0.5"></div>
         {@render sequence(side.nodes)}
-        {#if side.ends}
-          <div class="bg-muted-foreground/70 size-2 rounded-full" title="End"></div>
-        {:else}
+        {#if !ends(side.nodes)}
           <div class="bg-muted-foreground/45 w-0.5 flex-1"></div>
         {/if}
       </div>
@@ -119,41 +131,88 @@
 
 {#snippet sequence(steps: WorkflowNode[])}
   {#each steps as step (step)}
-    {#if step.kind === "branch"}
+    {#if step.kind === "exit"}
+      <span
+        class="bg-background text-muted-foreground rounded-full border px-2 py-0.5 text-xs font-medium"
+        >{step.action}</span
+      >
+    {:else if step.kind === "start"}
+      <div
+        class="border-muted-foreground/45 flex flex-col items-center rounded-xl border border-dashed px-3 pt-2"
+      >
+        {@render label("Start #" + step.id)}
+        <div class="bg-muted-foreground/45 h-3 w-0.5"></div>
+        {@render sequence(step.nodes)}
+      </div>
+    {:else if step.kind === "wait"}
+      <span
+        class="border-border bg-background text-muted-foreground max-w-56 rounded-xl border px-2 py-0.5 text-center text-xs"
+      >
+        {step.mode === "await" ? "Await" : "Promise." + step.mode} #{step.ids.join(", #")}
+      </span>
+    {:else if step.kind === "branch"}
       {@const compact = compactBranch(step.paths)}
-      {#if step.paths[0]?.label === "loop" && (step.paths.length === 1 || compact?.side.label === "exit")}
+      {@const first = step.paths[0]}
+      {@const group = first && ["all", "race", "any", "allSettled"].includes(first.label)}
+      {@const guard = compact?.main.nodes[0]}
+      {#if compact && !compact.side.nodes.length && compact.main.nodes.length === 1 && guard?.kind === "exit"}
+        <div class="guard text-muted-foreground flex items-center text-xs">
+          {@render label(compact.main.label)}
+          <div class="bg-muted-foreground/45 h-0.5 w-3"></div>
+          {@render label(guard.action)}
+        </div>
+      {:else if first?.label === "function" && step.paths.length === 1}
+        <div class="helper border-muted-foreground/50 relative flex flex-col items-center px-2">
+          <span
+            class="text-muted-foreground bg-background absolute -left-1 -translate-y-1/2 px-1 text-xs"
+            >helper</span
+          >
+          {@render body(first)}
+        </div>
+      {:else if first && !group && (step.paths.length === 1 || (first.label === "loop" && compact?.side.label === "exit"))}
         <div
           class="border-muted-foreground/45 relative mt-2.5 flex flex-col items-center rounded-xl border border-dashed px-2"
         >
           <span
             class="border-border bg-background text-muted-foreground -mt-3 flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
-            ><Repeat2 class="size-3" />{step.paths.length === 1 ? "do…while" : "loop"}</span
+            >{#if first.label === "loop"}<Repeat2 class="size-3" />{step.paths.length === 1
+                ? "do…while"
+                : "loop"}{:else}{first.label}{/if}</span
           >
-          {@render body(step.paths[0])}
+          {@render body(first)}
         </div>
       {:else}
         <div class="relative flex flex-col items-center">
           <span
             class="bg-muted-foreground absolute -top-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-[1px]"
           ></span>
-          {#if compact}
+          {#if group && first}
+            {@render label("Promise." + first.label)}
+            <div class="bg-muted-foreground/45 h-3 w-0.5"></div>
+          {/if}
+          {#if compact && !group}
             {@render bypass(compact.main, compact.side)}
           {:else}
             <div class="fork flex">
               {#each step.paths as path (path)}
                 <div
-                  class="path border-muted-foreground/45 relative flex min-w-16 flex-col items-center px-3 py-4"
+                  class={[
+                    "path border-muted-foreground/45 relative flex min-w-16 flex-col items-center px-3 py-4",
+                    ends(path.nodes) && "terminal",
+                  ]}
                 >
-                  {@render label(path.label)}
+                  {#if !group}{@render label(path.label)}{/if}
                   {@render body(path)}
-                  <div class="bg-muted-foreground/45 w-0.5 flex-1"></div>
+                  {#if !ends(path.nodes)}<div
+                      class="bg-muted-foreground/45 w-0.5 flex-1"
+                    ></div>{/if}
                 </div>
               {/each}
             </div>
           {/if}
-          <span
-            class="bg-muted-foreground absolute -bottom-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-[1px]"
-          ></span>
+          {#if !ends([step])}<span
+              class="bg-muted-foreground absolute -bottom-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-[1px]"
+            ></span>{/if}
         </div>
       {/if}
     {:else}
@@ -176,7 +235,9 @@
         </span>
       </div>
     {/if}
-    <div class="bg-muted-foreground/45 h-5 w-0.5"></div>
+    {#if ends([step])}<div class="h-4"></div>{:else}<div
+        class="bg-muted-foreground/45 h-5 w-0.5"
+      ></div>{/if}
   {/each}
 {/snippet}
 
@@ -221,7 +282,10 @@
         <div class="bg-muted-foreground/70 size-2 rounded-full" title="Start"></div>
         <div class="bg-muted-foreground/45 h-5 w-0.5"></div>
         {@render sequence(layout)}
-        <div class="bg-muted-foreground/70 size-2 rounded-full" title="End"></div>
+        {#if !ends(layout)}<div
+            class="bg-muted-foreground/70 size-2 rounded-full"
+            title="End"
+          ></div>{/if}
       </div>
     </div>
   {:else}
@@ -238,6 +302,30 @@
       transparent 1px
     );
     background-size: 16px 16px;
+  }
+
+  .helper {
+    border-left-width: 1px;
+    min-width: 12rem;
+  }
+
+  .helper::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 0.75rem;
+    border-bottom: 1px solid;
+    border-color: inherit;
+  }
+
+  .guard {
+    padding-left: 5.5rem;
+  }
+
+  .guard > :last-child {
+    width: 4.75rem;
+    text-align: center;
   }
 
   /* Wrap wide parallel paths before shrinking the entire diagram. */
@@ -301,7 +389,11 @@
     width: clamp(17rem, 100cqw - 4rem, 25rem);
   }
 
-  .path.terminal::after {
+  .fork .path.terminal:not(:first-child, :last-child)::after {
+    background: none;
+  }
+
+  .path.terminal:is(:first-child, :last-child)::after {
     display: none;
   }
 

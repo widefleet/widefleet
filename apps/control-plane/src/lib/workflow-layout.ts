@@ -2,70 +2,85 @@ import type { WorkflowNode } from "@platform/contracts";
 
 type Branch = Extract<WorkflowNode, { kind: "branch" }>;
 
-export type GraphPath = Branch["paths"][number] & { ends?: true };
+export type GraphPath = Branch["paths"][number];
 
-export function singleHandler(paths: GraphPath[]) {
-  const [main, side] = paths;
-
-  if (
-    paths.length === 2 &&
-    main?.label === "try" &&
-    side?.label === "catch" &&
-    side.nodes.length === 1 &&
-    side.nodes[0]?.kind !== "branch"
-  ) {
-    return { main, side };
-  }
-
-  return null;
-}
-
-function splitTail(path: GraphPath) {
-  const last = path.nodes.at(-1);
-
-  const handler = last?.kind === "branch" && singleHandler(last.paths);
-
-  if (handler && handler.main.nodes.length > 1) {
-    const { main, side } = handler;
-
-    const end: GraphPath = { ...side, ends: true };
-
-    const fork: Branch = {
-      kind: "branch",
-      paths: [{ ...main, nodes: main.nodes.slice(0, -1) }, end],
-    };
-
-    return { label: path.label, head: [...path.nodes.slice(0, -1), fork], tail: main.nodes.at(-1) };
-  }
-
-  return { label: path.label, head: path.nodes.slice(0, -1), tail: last };
-}
-
-// An early return from a helper can repeat the caller's continuation.
-// Only fold identical final branches. A catch that skips the continuation
-// must keep its own endpoint, so never do this inside a loop or mid-sequence.
-export function workflowLayout(nodes: WorkflowNode[]): WorkflowNode[] {
+export function ends(nodes: WorkflowNode[]): boolean {
   const last = nodes.at(-1);
 
-  if (last?.kind !== "branch" || last.paths[0]?.label !== "if") return nodes;
+  if (last?.kind === "exit" || last?.kind === "start") return true;
 
-  const paths = last.paths.map((path) => ({ ...path, nodes: workflowLayout(path.nodes) }));
+  return (
+    last?.kind === "branch" &&
+    last.paths[0]?.label !== "function" &&
+    last.paths.every((path) => ends(path.nodes))
+  );
+}
 
-  const arms = paths.map(splitTail);
+// Only collapse adjacent starts consumed together exactly once. A later
+// wait, even inside another block, still needs the numbered start it names.
+export function workflowLayout(nodes: WorkflowNode[]) {
+  const uses = new Map<number, number>();
 
-  const tail = arms[0]?.tail;
-
-  const prefix = nodes.slice(0, -1);
-
-  if (tail?.kind === "branch" && arms.some(({ head }) => head.length)) {
-    const key = JSON.stringify(tail);
-
-    if (arms.every((arm) => JSON.stringify(arm.tail) === key)) {
-      const heads = arms.map(({ label, head }) => ({ label, nodes: head }));
-
-      return [...prefix, { ...last, paths: heads }, tail];
+  function count(steps: WorkflowNode[]) {
+    for (const node of steps) {
+      if (node.kind === "wait") {
+        for (const id of node.ids) uses.set(id, (uses.get(id) ?? 0) + 1);
+      } else if (node.kind === "start") count(node.nodes);
+      else if (node.kind === "branch") for (const path of node.paths) count(path.nodes);
     }
   }
 
-  return [...prefix, { ...last, paths }];
+  count(nodes);
+
+  function layout(steps: WorkflowNode[]): WorkflowNode[] {
+    const out: WorkflowNode[] = [];
+
+    for (const step of steps) {
+      if (step.kind === "branch") {
+        out.push({
+          kind: "branch",
+          paths: step.paths.map((path) => ({ ...path, nodes: layout(path.nodes) })),
+        });
+      } else if (step.kind === "start") {
+        out.push({ ...step, nodes: layout(step.nodes) });
+      } else if (step.kind === "wait") {
+        const starts = out.slice(-step.ids.length).filter((node) => node.kind === "start");
+
+        if (
+          starts.length !== step.ids.length ||
+          (step.mode !== "await" && starts.length === 1) ||
+          !starts.every((node) => uses.get(node.id) === 1 && step.ids.includes(node.id))
+        ) {
+          out.push(step);
+          continue;
+        }
+
+        out.splice(-starts.length);
+        const mode = step.mode;
+
+        if (mode === "await" && starts[0]) out.push(...starts[0].nodes);
+        else if (mode !== "await")
+          out.push({
+            kind: "branch",
+            paths: starts.map((node) => ({ label: mode, nodes: node.nodes })),
+          });
+      } else out.push(step);
+    }
+
+    return out;
+  }
+
+  // A helper that makes up the entire workflow has no caller continuation.
+  const [only] = nodes;
+
+  if (
+    nodes.length === 1 &&
+    only?.kind === "branch" &&
+    only.paths.length === 1 &&
+    only.paths[0]?.label === "function"
+  ) {
+    return layout(only.paths[0].nodes);
+  }
+
+  return layout(nodes);
 }

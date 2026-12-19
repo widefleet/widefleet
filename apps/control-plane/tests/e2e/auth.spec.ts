@@ -2740,7 +2740,35 @@ test("updates a deployed Workflow graph and refreshes the run list only on reque
     workflowGraphs: {
       format: 1,
       workflows: [
-        { class_name: "Example", partial: false, nodes: [{ kind: "do", name: "publish" }] },
+        {
+          class_name: "Example",
+          partial: false,
+          nodes: [
+            { kind: "start", id: 1, nodes: [{ kind: "do", name: "prepare" }] },
+            {
+              kind: "branch",
+              paths: [
+                {
+                  label: "try",
+                  nodes: [
+                    { kind: "start", id: 2, nodes: [{ kind: "sleep", name: "timeout" }] },
+                    { kind: "start", id: 3, nodes: [{ kind: "waitForEvent", name: "review" }] },
+                    { kind: "wait", mode: "race", ids: [2, 3] },
+                  ],
+                },
+                {
+                  label: "catch",
+                  nodes: [
+                    { kind: "do", name: "report" },
+                    { kind: "exit", action: "throw" },
+                  ],
+                },
+              ],
+            },
+            { kind: "wait", mode: "await", ids: [1] },
+            { kind: "do", name: "publish" },
+          ],
+        },
       ],
     },
   });
@@ -2758,6 +2786,12 @@ test("updates a deployed Workflow graph and refreshes the run list only on reque
     .where(eq(apps.id, record.id));
   await page.getByRole("button", { name: "Refresh app" }).click();
   await expect(graph.getByText("publish", { exact: true })).toBeVisible();
+
+  for (const label of ["Start #1", "Promise.race", "throw", "Await #1"]) {
+    await expect(graph.getByText(label, { exact: true })).toBeVisible();
+  }
+
+  await expect(graph.getByText("Start #2")).toHaveCount(0);
   await expect(graph.getByText("build", { exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Runs", exact: true }).click();
