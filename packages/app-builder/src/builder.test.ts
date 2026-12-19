@@ -1025,15 +1025,68 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
           partial: false,
           nodes: [
             {
-              kind: "branch",
-              paths: [
-                { label: "try", nodes: [{ kind: "do", name: "build" }] },
-                { label: "catch", nodes: [{ kind: "do", name: "record-failure" }] },
+              kind: "call",
+              definition: 1,
+              name: "build",
+              nodes: [
+                {
+                  kind: "try",
+                  paths: [
+                    { label: "try", nodes: [{ kind: "do", name: "build" }] },
+                    { label: "catch", nodes: [{ kind: "do", name: "record-failure" }] },
+                  ],
+                },
               ],
             },
           ],
         },
-        { class_name: "Reminder", partial: false, nodes: [{ kind: "sleep", name: "wait" }] },
+        {
+          class_name: "Reminder",
+          partial: false,
+          nodes: [{ kind: "sleep", name: "wait", duration: "100 ms" }],
+        },
+      ],
+    });
+  });
+
+  it("retains lane dependencies and shared helper calls in the uploaded graph", async () => {
+    const graphs = await bundleJob(`async function verify(step) {
+        await step.do("check", {retries: {limit: 2, delay: "3 seconds"}}, f);
+        await step.do("confirm", f);
+      }
+      export class Job {
+        async run(event, step) {
+          const left = step.do("left", f);
+          const right = step.do("right", f);
+          await verify(step);
+          await verify(step);
+          await Promise.all([left, right]);
+        }
+      }`);
+
+    expect(graphs?.workflows[0]).toMatchObject({
+      partial: false,
+      nodes: [
+        {
+          kind: "parallel",
+          lanes: [
+            { mode: "all", starts: 0, resolves: 3, nodes: [{ name: "left" }] },
+            { mode: "all", starts: 0, resolves: 3, nodes: [{ name: "right" }] },
+            {
+              mode: "work",
+              starts: 0,
+              resolves: 1,
+              nodes: [
+                {
+                  kind: "call",
+                  definition: 1,
+                  nodes: [{ name: "check", retries: 2, delay: "3 seconds" }, { name: "confirm" }],
+                },
+              ],
+            },
+            { mode: "work", starts: 1, resolves: 2, nodes: [{ kind: "ref", definition: 1 }] },
+          ],
+        },
       ],
     });
   });
@@ -1057,9 +1110,10 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       class_name: "Job",
       partial: false,
       nodes: [
-        { kind: "start", id: 1, nodes: [{ kind: "sleep", name: "timeout" }] },
+        { kind: "start", id: 1, nodes: [{ kind: "sleep", name: "timeout", duration: "100 ms" }] },
+        { kind: "barrier" },
         {
-          kind: "branch",
+          kind: "try",
           paths: [
             {
               label: "try",
@@ -1100,7 +1154,7 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
           { kind: "do", name: "load" },
           { kind: "do", name: "key" },
           {
-            kind: "branch",
+            kind: "if",
             paths: [
               { label: "fallback", nodes: [{ kind: "do", name: "store" }] },
               { label: "skip", nodes: [] },

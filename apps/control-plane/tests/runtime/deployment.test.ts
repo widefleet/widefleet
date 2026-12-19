@@ -2565,9 +2565,9 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         workflow_name: "example",
         class_name: "Example",
         graph: [
-          { kind: "do", name: "validate" },
+          { kind: "do", name: "validate", retries: 2, delay: "10 ms" },
           { kind: "do", name: "write" },
-          { kind: "waitForEvent", name: "continue" },
+          { kind: "waitForEvent", name: "continue", eventType: "continue", timeout: "5 minutes" },
           { kind: "do", name: "read" },
         ],
       },

@@ -434,7 +434,11 @@ describeCli("App services CLI", { timeout: 30_000 }, () => {
         format: 1,
         workflows: [
           { class_name: "Job", partial: false, nodes: [{ kind: "do", name: "sync" }] },
-          { class_name: "Reminder", partial: false, nodes: [{ kind: "sleep", name: "wait" }] },
+          {
+            class_name: "Reminder",
+            partial: false,
+            nodes: [{ kind: "sleep", name: "wait", duration: "100 ms" }],
+          },
         ],
       });
 
