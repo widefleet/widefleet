@@ -23,11 +23,10 @@ You can also use your passkey when the CLI opens your browser.
 3. Check that the new passkey appears in the list. Choose **Rename** to give it
    a name you recognize, such as “Work laptop”.
 
-Choose **Sign in with a passkey** on your next visit. Once you've signed in
-with a passkey, Widefleet remembers that choice in this browser and opens the
-passkey prompt automatically on return visits, including CLI sign-in. Cancel
-the prompt to choose another method. If your organization requires company
-sign-in, continue with its provider.
+After you add or use a passkey, Widefleet opens the passkey prompt on your
+next visit in this browser, including when you sign in from the CLI. Cancel
+to choose another method. You can also choose **Sign in with a passkey**
+yourself. If your organization requires company sign-in, use its provider.
 
 To replace a passkey, add the new one and test it in a private window before
 choosing **Remove** next to the old one. To remove your last passkey, you
@@ -35,8 +34,9 @@ need another personal sign-in method, such as a linked Google or Microsoft
 account or email codes delivered to your verified address.
 
 **Moving to a new Widefleet hostname?** Test another personal sign-in method
-before the move. Use it on the new site, then add a passkey there. Passkeys
-are tied to the hostname where you registered them.
+before the move. Use it on the new site, then add a passkey there. Under
+**Passkeys**, you can identify old keys by their hostname. They only work
+on that site.
 
 ## Join with your company email
 
