@@ -194,7 +194,8 @@ unset token
 Keep the link private. Anyone who opens it within one hour of initialization
 can register the owner's first passkey. Choose **Create passkey** and follow
 your device's prompts. Once your workspace opens, you can remove the override
-and file. For future visits, choose [Sign in with a passkey](/guides/members#sign-in-with-a-passkey).
+and file. See [Sign in with a passkey](/guides/members#sign-in-with-a-passkey)
+for return visits and changing your hostname.
 
 ## Company sign-in
 
