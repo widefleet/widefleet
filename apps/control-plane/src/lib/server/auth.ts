@@ -6,7 +6,6 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import type { JSONWebKeySet } from "jose";
 import { installationOrganizationId } from "../organization.ts";
 import { betterAuth } from "better-auth";
 import type { sveltekitCookies } from "better-auth/svelte-kit";
@@ -30,6 +29,7 @@ import { createAuthenticationAdmission } from "./auth-admission.ts";
 import type { OrganizationAccess } from "./application-context.ts";
 import { companySsoOrigins, companySsoPlugin } from "./company-sso.ts";
 import { pluginAuthentication, managedPluginPaths } from "./plugin-authentication.ts";
+import { accessTokenVerifier, type VerifiedAccessToken } from "./access-token.ts";
 import { cliLoginPlugin, createCliLogin } from "./cli-login.ts";
 import { configuredSecretEncryption, type SecretEncryption } from "./secret-encryption.ts";
 import { createMcpCliLogin, mcpCliLoginPlugin, type CliLoginSettings } from "./mcp-cli-login.ts";
@@ -90,7 +90,7 @@ export const createAuthentication = (
   // Installations pass their service; the fallback reads only the configuration.
   const encryption = options.encryption ?? configuredSecretEncryption(configuration);
 
-  let readKeys: () => Promise<JSONWebKeySet> = async () => {
+  let verifyToken: (token: string) => Promise<VerifiedAccessToken> = async () => {
     throw new Error("Authentication is initializing");
   };
 
@@ -98,7 +98,7 @@ export const createAuthentication = (
     database,
     configuration,
     encryption,
-    () => readKeys(),
+    (token) => verifyToken(token),
     options.organizationAccess,
     options.authentication?.allowUser,
   );
@@ -306,7 +306,7 @@ export const createAuthentication = (
     },
   });
 
-  readKeys = () => auth.api.getJwks();
+  verifyToken = accessTokenVerifier(auth, configuration);
 
   return auth;
 };
