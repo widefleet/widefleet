@@ -2391,7 +2391,7 @@ const workflowResponse =
     const queued = and(eq(jobs.appId, appId), eq(jobs.kind, "workflows"), eq(jobs.state, "queued"));
 
     await expect(
-      page.getByText("Requested — waiting for the agent.", { exact: true }),
+      page.getByText("Requested — waiting for the runtime.", { exact: true }),
     ).toBeVisible();
 
     const [job] = await environment.database.db
@@ -2407,7 +2407,9 @@ const workflowResponse =
   };
 
 const failWorkflowRequest = async (page: Page, appId: string, message: string) => {
-  await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Requested — waiting for the runtime.", { exact: true }),
+  ).toBeVisible();
   await environment.database.db
     .update(jobs)
     .set({
@@ -2876,7 +2878,7 @@ test("checks a Workflow run only when opened or manually refreshed", async ({ pa
   expect(await workflowRequests(record.id)).toHaveLength(6);
 });
 
-test("submits a selective Workflow restart and waits for the agent's confirmation", async ({
+test("submits a selective Workflow restart and waits for the runtime's confirmation", async ({
   page,
 }) => {
   const record = await openWorkflowApp(page, "workflow-restart-ui");
@@ -2901,7 +2903,9 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
   await page.getByLabel("Occurrence", { exact: true }).fill("2");
   await page.getByLabel("Step type", { exact: true }).selectOption("waitForEvent");
   await page.getByRole("button", { name: "Restart from a step", exact: true }).click();
-  await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Requested — waiting for the runtime.", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Run workflow", exact: true })).toBeDisabled();
   await expect(page.getByLabel("Step name", { exact: true })).toHaveCount(0);
 

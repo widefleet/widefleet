@@ -2644,13 +2644,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       expect(await page.getByLabel("Parameters (JSON)").inputValue()).toBe("{}");
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await page.getByText("Request details").click();
-      await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
+      await page.getByText("Requested — waiting for the runtime.", { exact: true }).waitFor();
       const pendingOperation = await page.getByText("Operation:", { exact: false }).textContent();
 
       await page.getByRole("link", { name: "Status", exact: true }).click();
       await page.getByRole("heading", { name: "App address", exact: true }).waitFor();
       await page.getByRole("link", { name: "Workflows", exact: true }).click();
-      await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
+      await page.getByText("Requested — waiting for the runtime.", { exact: true }).waitFor();
       await page.getByText("Request details").click();
       expect(await page.getByText("Operation:", { exact: false }).textContent()).toBe(
         pendingOperation,

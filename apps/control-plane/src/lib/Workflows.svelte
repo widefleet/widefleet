@@ -140,7 +140,7 @@
     untrack(() => void run({ action: "list", workflow: name }));
   });
 
-  // Only check the existing request until the agent has answered it.
+  // Only check the existing request until the runtime has answered it.
   // A new list or status request would start another management job.
   $effect(() => {
     const current = operation;
@@ -562,8 +562,8 @@
             {submitting
               ? "Submitting request…"
               : operation?.state === "queued"
-                ? "Requested — waiting for the agent."
-                : "The agent is processing this request."}
+                ? "Requested — waiting for the runtime."
+                : "The runtime is processing this request."}
           </p>
         {/if}
         {#if view && operation}
