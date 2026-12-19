@@ -1,6 +1,7 @@
-//! Static diagrams for bundled ES modules. Only literal step labels, fixed
-//! control-flow labels and requested export names cross the upload boundary.
+//! Static diagrams for bundled ES modules. Project only workflow metadata,
+//! never source slices, arbitrary option objects or callback bodies.
 mod flow;
+mod schedule;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Class, ClassElement, Declaration, Expression, Function, Statement};
@@ -18,15 +19,85 @@ enum Node {
     Sleep(StepLabel),
     SleepUntil(StepLabel),
     WaitForEvent(StepLabel),
-    Branch { paths: Vec<Path> },
-    Exit { action: &'static str },
-    Start { id: u32, nodes: Nodes },
-    Wait { mode: &'static str, ids: Vec<u32> },
+    Call {
+        definition: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        nodes: Nodes,
+    },
+    Ref {
+        definition: u32,
+    },
+    Parallel {
+        lanes: Vec<Lane>,
+    },
+    Barrier,
+    Exit {
+        action: &'static str,
+    },
+    Start {
+        id: u32,
+        nodes: Nodes,
+    },
+    Wait {
+        mode: &'static str,
+        ids: Vec<u32>,
+    },
+    #[serde(untagged)]
+    Block(Block),
+}
+
+#[derive(Serialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum Kind {
+    If,
+    Switch,
+    Try,
+    Loop,
+    Chain,
+    Map,
+}
+
+#[derive(Serialize)]
+struct Block {
+    kind: Kind,
+    paths: Vec<Path>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    condition: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    terminal: bool,
+}
+
+#[derive(Serialize)]
+struct Lane {
+    starts: usize,
+    resolves: usize,
+    mode: &'static str,
+    nodes: Nodes,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Options {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    event_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retries: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delay: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backoff: Option<&'static str>,
 }
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StepLabel {
+    #[serde(flatten)]
+    options: Options,
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     name_prefix: Option<String>,
@@ -171,9 +242,10 @@ fn returned<'a>(body: &'a [Statement<'a>]) -> Option<&'a Expression<'a>> {
 
 fn has_work(nodes: &[Node]) -> bool {
     nodes.iter().any(|n| match n {
-        Node::Branch { paths } => paths.iter().any(|p| has_work(&p.nodes)),
-        Node::Start { nodes, .. } => has_work(nodes),
-        Node::Exit { .. } | Node::Wait { .. } => false,
+        Node::Block(Block { paths, .. }) => paths.iter().any(|p| has_work(&p.nodes)),
+        Node::Call { nodes, .. } | Node::Start { nodes, .. } => has_work(nodes),
+        Node::Parallel { lanes } => lanes.iter().any(|l| has_work(&l.nodes)),
+        Node::Exit { .. } | Node::Wait { .. } | Node::Barrier => false,
         _ => true,
     })
 }
@@ -184,9 +256,17 @@ fn bounded(nodes: &[Node], depth: usize, remaining: &mut usize) -> bool {
     }
     *remaining -= nodes.len();
     nodes.iter().all(|node| match node {
-        Node::Start { nodes, .. } => bounded(nodes, depth + 1, remaining),
+        Node::Parallel { lanes } => {
+            lanes.len() <= 64
+                && lanes
+                    .iter()
+                    .all(|l| bounded(&l.nodes, depth + 1, remaining))
+        }
+        Node::Call { nodes, .. } | Node::Start { nodes, .. } => {
+            bounded(nodes, depth + 1, remaining)
+        }
         Node::Wait { ids, .. } => !ids.is_empty() && ids.len() <= 64,
-        Node::Branch { paths } => {
+        Node::Block(Block { paths, .. }) => {
             paths.len() <= 64
                 && paths
                     .iter()
@@ -262,6 +342,13 @@ pub fn extract<'a>(source: &[u8], classes: impl IntoIterator<Item = &'a str>) ->
         if !has_work(&nodes) || !bounded(&nodes, 0, &mut 512) {
             continue;
         }
+        let mut nodes = schedule::project(nodes);
+        if !bounded(&nodes, 0, &mut 512) {
+            continue;
+        }
+        // Count expanded work first. Sharing must never let a small payload
+        // request an unbounded amount of rendering work.
+        schedule::share(&mut nodes, &mut std::collections::BTreeMap::new()).ok()?;
         let diagram = Diagram {
             class_name,
             nodes,

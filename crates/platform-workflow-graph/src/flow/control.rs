@@ -8,28 +8,43 @@ fn exit(action: &'static str) -> Node {
 }
 
 fn ends(nodes: &[Node]) -> bool {
-    match nodes.last() {
-        Some(Node::Exit { .. }) => true,
-        Some(Node::Branch { paths })
-            if matches!(
-                paths.first().map(|p| p.label),
-                Some("if" | "try" | "finally")
-            ) =>
-        {
-            paths.iter().all(|p| ends(&p.nodes))
-        }
-        _ => false,
-    }
+    matches!(
+        nodes.last(),
+        Some(Node::Exit { .. } | Node::Block(Block { terminal: true, .. }))
+    )
 }
 
-pub(super) fn contains_return(nodes: &[Node]) -> bool {
+// A break only leaves its own switch. A fallthrough inherits the next case's
+// outcome. Keep return/throw separate from local jumps, even inside an if.
+fn breaks_switch(nodes: &[Node]) -> bool {
     nodes.iter().any(|n| match n {
-        Node::Exit { action: "return" } => true,
-        Node::Branch { paths } => paths
-            .iter()
-            .any(|p| p.label != "function" && contains_return(&p.nodes)),
+        Node::Exit { action: "break" } => true,
+        Node::Block(Block {
+            kind: Kind::If | Kind::Try,
+            paths,
+            ..
+        }) => paths.iter().any(|p| breaks_switch(&p.nodes)),
         _ => false,
     })
+}
+
+fn try_exits(paths: &[Path], test: impl Fn(&[Node]) -> bool) -> bool {
+    paths.iter().any(|p| p.label == "finally" && test(&p.nodes))
+        || paths
+            .iter()
+            .filter(|p| p.label != "finally")
+            .all(|p| test(&p.nodes))
+}
+
+pub(super) fn terminal(kind: Kind, paths: &[Path]) -> bool {
+    match kind {
+        Kind::If => paths.iter().all(|p| ends(&p.nodes)),
+        Kind::Switch => paths
+            .iter()
+            .all(|p| ends(&p.nodes) && !breaks_switch(&p.nodes)),
+        Kind::Try => try_exits(paths, ends),
+        Kind::Loop | Kind::Map | Kind::Chain => false,
+    }
 }
 
 impl<'a> Analysis<'a> {
@@ -67,7 +82,10 @@ impl<'a> Analysis<'a> {
             if let Some(key) = binding(&decl.id) {
                 if let Some(f) = self.local_helper(init, scope) {
                     self.bind_helper(scope, key, f);
-                } else if matches!(init, Expr::TemplateLiteral(_) | Expr::StringLiteral(_)) {
+                } else if matches!(
+                    init,
+                    Expr::TemplateLiteral(_) | Expr::StringLiteral(_) | Expr::ArrayExpression(_)
+                ) {
                     scope.labels.insert(key, init);
                 }
             }
@@ -109,20 +127,14 @@ impl<'a> Analysis<'a> {
                 }
                 Stmt::BlockStatement(b) => out.extend(self.body(&b.body, scope, d)),
                 Stmt::TryStatement(t) => {
-                    let body = self.body(&t.block.body, scope, d);
+                    let mut paths = vec![path("try", self.body(&t.block.body, scope, d))];
                     if let Some(h) = &t.handler {
-                        let handler = self.body(&h.body.body, scope, d);
-                        out.extend(branch(vec![path("try", body), path("catch", handler)]));
-                    } else {
-                        out.extend(body);
+                        paths.push(path("catch", self.body(&h.body.body, scope, d)));
                     }
                     if let Some(f) = &t.finalizer {
-                        let leaving = ends(&out);
-                        out.extend(branch(vec![path("finally", self.body(&f.body, scope, d))]));
-                        if leaving {
-                            break;
-                        }
+                        paths.push(path("finally", self.body(&f.body, scope, d)));
                     }
+                    out.extend(block(Kind::Try, paths, None));
                 }
                 Stmt::IfStatement(s) => {
                     out.extend(self.expr(&s.test, scope, d));
@@ -132,7 +144,11 @@ impl<'a> Analysis<'a> {
                         .as_ref()
                         .map(|a| self.arm(a, scope, d))
                         .unwrap_or_default();
-                    out.extend(branch(vec![path("if", yes), path("else", no)]));
+                    out.extend(block(
+                        Kind::If,
+                        vec![path("if", yes), path("else", no)],
+                        metadata::condition(&s.test),
+                    ));
                 }
                 Stmt::SwitchStatement(s) => {
                     out.extend(self.expr(&s.discriminant, scope, d));
@@ -162,7 +178,11 @@ impl<'a> Analysis<'a> {
                         }
                         out.append(&mut only.nodes);
                     } else {
-                        out.extend(branch(paths));
+                        out.extend(block(
+                            Kind::Switch,
+                            paths,
+                            metadata::condition(&s.discriminant),
+                        ));
                     }
                 }
                 Stmt::FunctionDeclaration(_)
@@ -181,6 +201,32 @@ impl<'a> Analysis<'a> {
                 _ => {
                     let (body, test, update) = match stmt {
                         Stmt::ForOfStatement(s) => {
+                            if let oxc_ast::ast::ForStatementLeft::VariableDeclaration(v) = &s.left
+                                && let Some(id) =
+                                    v.declarations.first().and_then(|v| binding(&v.id))
+                                && let Some(items) = self.literal_list(&s.right, scope)
+                            {
+                                if items.is_empty() {
+                                    continue;
+                                }
+                                let mut expanded = vec![];
+                                for item in items {
+                                    let mut local = scope.clone();
+                                    local.labels.insert(id, item);
+                                    let body = self.arm(&s.body, &mut local, d);
+                                    if ends(&body)
+                                        || body.iter().any(|n| matches!(n, Node::Block(_)))
+                                    {
+                                        expanded.clear();
+                                        break;
+                                    }
+                                    expanded.extend(body);
+                                }
+                                if !expanded.is_empty() {
+                                    out.extend(expanded);
+                                    continue;
+                                }
+                            }
                             out.extend(self.expr(&s.right, scope, d));
                             (&s.body, None, None)
                         }
@@ -214,7 +260,7 @@ impl<'a> Analysis<'a> {
                     if !matches!(stmt, Stmt::DoWhileStatement(_)) {
                         paths.push(path("exit", vec![]));
                     }
-                    out.extend(branch(paths));
+                    out.extend(block(Kind::Loop, paths, test.and_then(metadata::condition)));
                 }
             }
             if ends(&out) {

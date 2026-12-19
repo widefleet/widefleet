@@ -1,6 +1,7 @@
 mod control;
+mod metadata;
 mod values;
-use super::{Module, Node, Nodes, Path, StepLabel, SymbolId};
+use super::{Block, Kind, Module, Node, Nodes, Path, StepLabel, SymbolId};
 use oxc_ast::ast::{
     Argument, AssignmentExpression, AssignmentPattern, AssignmentTargetPropertyIdentifier,
     AssignmentTargetWithDefault, AwaitExpression, BindingPattern, CallExpression, Class,
@@ -54,6 +55,7 @@ struct Analysis<'a> {
     receiver: &'a Class<'a>,
     active: BTreeSet<u32>,
     escaped: BTreeSet<u32>,
+    definitions: BTreeMap<u32, u32>,
     next_id: u32,
     remaining: usize,
     partial: bool,
@@ -77,6 +79,7 @@ pub(super) fn inspect<'a>(module: &'a Module<'a>, class: &'a Class<'a>) -> Optio
         receiver,
         active: BTreeSet::from([run.span.start]),
         escaped: BTreeSet::new(),
+        definitions: BTreeMap::new(),
         next_id: 0,
         remaining: 8192,
         partial: false,
@@ -89,11 +92,17 @@ fn path(label: &'static str, nodes: Nodes) -> Path {
     Path { label, nodes }
 }
 
-fn branch(paths: Vec<Path>) -> Nodes {
+fn block(kind: Kind, paths: Vec<Path>, condition: Option<String>) -> Nodes {
     if !paths.iter().any(|p| !p.nodes.is_empty()) {
         return vec![];
     }
-    vec![Node::Branch { paths }]
+    let terminal = control::terminal(kind, &paths);
+    vec![Node::Block(Block {
+        kind,
+        paths,
+        condition,
+        terminal,
+    })]
 }
 
 fn label_expr<'a>(
@@ -132,11 +141,13 @@ fn step_label(expr: &Expr<'_>) -> Option<StepLabel> {
     // interpolation expressions or inventing a name for selective restart.
     Some(if dynamic {
         StepLabel {
+            options: Default::default(),
             name: None,
             name_prefix: (!text.trim().is_empty()).then(|| text.to_owned()),
         }
     } else {
         StepLabel {
+            options: Default::default(),
             name: Some(text.to_owned()),
             name_prefix: None,
         }
@@ -144,7 +155,11 @@ fn step_label(expr: &Expr<'_>) -> Option<StepLabel> {
 }
 
 fn conditional(label: &'static str, nodes: Nodes) -> Nodes {
-    branch(vec![path(label, nodes), path("skip", vec![])])
+    block(
+        Kind::If,
+        vec![path(label, nodes), path("skip", vec![])],
+        None,
+    )
 }
 
 // Oxc visits eager subexpressions in order. Intercept only calls and
@@ -185,8 +200,12 @@ impl<'a> VisitJs<'a> for Expressions<'a, '_> {
     }
 
     fn visit_await_expression(&mut self, e: &AwaitExpression<'a>) {
+        let before = self.out.len();
         self.analysis
             .resolve(self.alloc(&e.argument), self.scope, self.depth, self.out);
+        if self.out.len() == before {
+            self.out.push(Node::Barrier);
+        }
     }
 
     fn visit_call_expression(&mut self, c: &CallExpression<'a>) {
@@ -238,16 +257,20 @@ impl<'a> VisitJs<'a> for Expressions<'a, '_> {
     fn visit_conditional_expression(&mut self, e: &ConditionalExpression<'a>) {
         self.visit_expression(&e.test);
         let e = self.alloc(e);
-        self.out.extend(branch(vec![
-            path(
-                "if",
-                self.analysis.expr(&e.consequent, self.scope, self.depth),
-            ),
-            path(
-                "else",
-                self.analysis.expr(&e.alternate, self.scope, self.depth),
-            ),
-        ]));
+        self.out.extend(block(
+            Kind::If,
+            vec![
+                path(
+                    "if",
+                    self.analysis.expr(&e.consequent, self.scope, self.depth),
+                ),
+                path(
+                    "else",
+                    self.analysis.expr(&e.alternate, self.scope, self.depth),
+                ),
+            ],
+            metadata::condition(&e.test),
+        ));
     }
 }
 
@@ -279,6 +302,39 @@ impl<'a> Analysis<'a> {
         }
         .visit_expression(e);
         out
+    }
+
+    // Only expand a literal array or an unmodified binding read solely
+    // at this site. A const array can still be mutated or escape.
+    fn literal_list(&self, expr: &'a Expr<'a>, scope: &Scope<'a>) -> Option<Vec<&'a Expr<'a>>> {
+        let expr = if let Some(id) = self.module.symbol(expr) {
+            if self.module.reassigned(id)
+                || self.module.scoping.get_resolved_references(id).count() != 1
+            {
+                return None;
+            }
+            scope
+                .labels
+                .get(&id)
+                .copied()
+                .or_else(|| self.module.variable(id))?
+        } else {
+            expr
+        };
+        let Expr::ArrayExpression(array) = expr else {
+            return None;
+        };
+        if array.elements.len() > 64 {
+            return None;
+        }
+        array
+            .elements
+            .iter()
+            .map(|item| {
+                let e = item.as_expression()?;
+                matches!(e, Expr::StringLiteral(_)).then_some(e)
+            })
+            .collect()
     }
 
     fn global_helper(&self, symbol: SymbolId) -> Option<Helper<'a>> {
@@ -314,6 +370,23 @@ impl<'a> Analysis<'a> {
     // A start stays at its call site. Only the value consumed by this
     // await (or returned by this function) can complete it.
     fn resolve(&mut self, e: &'a Expr<'a>, scope: &Scope<'a>, depth: usize, out: &mut Nodes) {
+        // A minifier may turn two returns into a single conditional
+        // expression. Resolve the selected value within each arm.
+        if let Expr::ConditionalExpression(test) = e {
+            if !self.enter(depth) {
+                return;
+            }
+            out.extend(self.expr(&test.test, scope, depth + 1));
+            let (mut yes, mut no) = (vec![], vec![]);
+            self.resolve(&test.consequent, scope, depth + 1, &mut yes);
+            self.resolve(&test.alternate, scope, depth + 1, &mut no);
+            out.extend(block(
+                Kind::If,
+                vec![path("if", yes), path("else", no)],
+                metadata::condition(&test.test),
+            ));
+            return;
+        }
         let before = out.len();
         match self.value(e, scope, depth, out) {
             Some(Value::Task(mode, ids)) => {
@@ -370,15 +443,86 @@ impl<'a> Analysis<'a> {
                 };
             }
             if matches!(key, Some("then" | "catch" | "finally")) {
+                let first = out.len();
                 let value = self.argument(m.object(), scope, depth, out);
+                if let Some(Value::Task(mode, ids)) = value {
+                    let mut paths = vec![];
+                    for (i, arg) in args.iter().enumerate() {
+                        let action = match (key, i) {
+                            (Some("then"), 0) => "then",
+                            (Some("catch"), 0) | (Some("then"), 1) => "catch",
+                            (Some("finally"), 0) => "finally",
+                            _ => {
+                                self.partial = true;
+                                continue;
+                            }
+                        };
+                        let Some(expr) = arg.as_expression() else {
+                            self.partial = true;
+                            continue;
+                        };
+                        let nodes = if let Some(f) = self.local_helper(expr, scope) {
+                            self.invoke(f, &[], scope, None, depth)
+                        } else {
+                            self.partial |= self.argument(expr, scope, depth, out).is_some();
+                            vec![]
+                        };
+                        paths.push(path(action, nodes));
+                    }
+                    if paths.iter().all(|p| p.nodes.is_empty()) {
+                        return Some(Value::Task(mode, ids));
+                    }
+                    let mut work = if out.len() > first
+                        && mode == "await"
+                        && matches!(out.last(),Some(Node::Start{id,..}) if ids.as_slice()==[*id])
+                    {
+                        let Some(Node::Start { nodes, .. }) = out.pop() else {
+                            return None;
+                        };
+                        nodes
+                    } else {
+                        vec![Node::Wait { mode, ids }]
+                    };
+                    work.extend(block(Kind::Chain, paths, None));
+                    return Some(self.start(work, out));
+                }
                 let params = self.arguments(c, scope, depth, out);
                 self.partial |= params.iter().any(|arg| arg.value.is_some());
-                if matches!(value, Some(Value::Task(..))) {
-                    return value;
-                }
                 self.partial |= value.is_some();
                 return None;
             }
+        }
+        if let Some(m) = c.callee.as_member_expression()
+            && m.static_property_name()
+                .is_some_and(|k| k.as_str() == Some("map"))
+            && let [arg] = args.as_slice()
+            && let Some(f) = arg
+                .as_expression()
+                .and_then(|e| self.local_helper(e, scope))
+            && let Some(items) = self.literal_list(m.object(), scope)
+        {
+            let mut ids = vec![];
+            for item in items {
+                let nodes = self.invoke(
+                    f,
+                    &[CallInput {
+                        value: None,
+                        label: Some(item),
+                    }],
+                    scope,
+                    None,
+                    depth,
+                );
+                if !nodes.is_empty() {
+                    self.next_id += 1;
+                    ids.push(self.next_id);
+                    out.push(Node::Start {
+                        id: self.next_id,
+                        nodes,
+                    });
+                }
+            }
+            return (!ids.is_empty()).then_some(Value::List(ids));
         }
         let callee = self.value(&c.callee, scope, depth, out);
         if let Some(Value::Method(key)) = callee {
@@ -390,12 +534,13 @@ impl<'a> Analysis<'a> {
                     self.partial |= self.value(e, scope, depth, out).is_some();
                 }
             }
-            let label = args
+            let mut label = args
                 .first()
                 .and_then(|a| a.as_expression())
                 .and_then(|expr| label_expr(self.module, expr, scope))
                 .and_then(step_label)
                 .unwrap_or_default();
+            label.options = metadata::options(key, args);
             let node = match key {
                 "do" => Node::Do(label),
                 "sleep" => Node::Sleep(label),
@@ -430,7 +575,11 @@ impl<'a> Analysis<'a> {
                 if !nodes.is_empty() {
                     self.partial = true;
                 }
-                out.extend(branch(vec![path("loop", nodes), path("exit", vec![])]));
+                out.extend(block(
+                    Kind::Map,
+                    vec![path("loop", nodes), path("exit", vec![])],
+                    None,
+                ));
                 return None;
             }
         }
@@ -438,7 +587,29 @@ impl<'a> Analysis<'a> {
         let passed = values.iter().any(|arg| arg.value.is_some());
         if let Some((f, owner)) = self.target(c, scope) {
             if passed || owner.is_none() || c.callee.is_member_expression() {
-                let nodes = self.invoke(f, &values, scope, owner, depth);
+                let mut nodes = self.invoke(f, &values, scope, owner, depth);
+                if let [Node::Call { name, .. }] = nodes.as_mut_slice()
+                    && name.is_none()
+                {
+                    let identifier = c
+                        .callee
+                        .get_identifier_reference()
+                        .map(|id| id.name.as_str())
+                        .or_else(|| {
+                            c.callee
+                                .as_member_expression()?
+                                .static_property_name()?
+                                .as_str()
+                        });
+                    *name = identifier
+                        .filter(|n| {
+                            n.len() > 1
+                                && n.len() <= 64
+                                && n.chars()
+                                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$'))
+                        })
+                        .map(str::to_owned);
+                }
                 self.partial |= passed && nodes.is_empty();
                 if !nodes.is_empty() {
                     return Some(self.start(nodes, out));
@@ -601,10 +772,26 @@ impl<'a> Analysis<'a> {
         if !super::has_work(&nodes) && !nodes.iter().any(|n| matches!(n, Node::Wait { .. })) {
             return vec![];
         }
-        if control::contains_return(&nodes) {
-            branch(vec![path("function", nodes)])
-        } else {
-            nodes
+        // Single-step forwarders carry no additional structure. Keep more
+        // complex calls scoped, sharing definition identity across call sites.
+        if nodes.len() == 1 && !matches!(nodes[0], Node::Block(_) | Node::Exit { .. }) {
+            return nodes;
         }
+        let next = self.definitions.len() as u32 + 1;
+        let definition = *self.definitions.entry(start).or_insert(next);
+        let name = match f {
+            Helper::Function(f) => {
+                f.id.as_ref()
+                    .map(|id| id.name.as_str())
+                    .filter(|s| s.len() > 1 && s.len() <= 64)
+                    .map(str::to_owned)
+            }
+            Helper::Arrow(_) => None,
+        };
+        vec![Node::Call {
+            definition,
+            name,
+            nodes,
+        }]
     }
 }

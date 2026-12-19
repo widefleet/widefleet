@@ -25,10 +25,10 @@ fn recognizes_bundled_factories_and_never_enters_step_callbacks()
     assert_eq!(
         graph(source, "Build")?,
         json!({"class_name":"Build","partial":false,"nodes":[
-            {"kind":"branch","paths":[
+            {"kind":"try","paths":[
                 {"label":"try","nodes":[{"kind":"do","name":"build"}]},
-                {"label":"catch","nodes":[{"kind":"do","name":"record-failure"},{"kind":"exit","action":"throw"}]}
-            ]},{"kind":"branch","paths":[{"label":"finally","nodes":[{"kind":"sleep","name":"cooldown"}]}]}
+                {"label":"catch","nodes":[{"kind":"do","name":"record-failure"},{"kind":"exit","action":"throw"}]},
+                {"label":"finally","nodes":[{"kind":"sleep","name":"cooldown","duration":"100 ms"}]}]}
         ]})
     );
     Ok(())
@@ -54,7 +54,7 @@ fn follows_aliases_closures_helpers_and_inheritance() -> Result<(), Box<dyn std:
     assert_eq!(
         graph(source, "Orders")?["nodes"],
         json!([
-            {"kind":"do","name":"load"},{"kind":"waitForEvent","name":"approval"},{"kind":"sleepUntil","name":null}
+            {"kind":"do","name":"load"},{"kind":"waitForEvent","name":"approval","eventType":"private"},{"kind":"sleepUntil","name":null,"duration":"42"}
         ])
     );
     Ok(())
@@ -78,12 +78,10 @@ fn distinguishes_parallel_steps_from_awaited_sequences() -> Result<(), Box<dyn s
             format!("export class Jobs {{ async run(e,s) {{ {group}; await s.do('done',f) }} }}");
         let g = graph(&source, "Jobs")?;
         let n = &g["nodes"];
-        for (i, name) in ["a", "b"].iter().enumerate() {
-            assert_eq!(n[i]["kind"], "start", "{group}");
-            assert_eq!(n[i]["nodes"], json!([{"kind":"do","name":name}]), "{group}");
-        }
         if group.contains("push") {
             assert_eq!(g["partial"], true);
+            assert_eq!(n[0]["kind"], "start");
+            assert_eq!(n[1]["kind"], "start");
             assert_eq!(n[2]["name"], "done");
         } else {
             let mode = group
@@ -91,14 +89,18 @@ fn distinguishes_parallel_steps_from_awaited_sequences() -> Result<(), Box<dyn s
                 .nth(1)
                 .and_then(|m| m.split('(').next())
                 .ok_or("missing mode")?;
-            assert_eq!(
-                n[2],
-                json!({"kind":"wait","ids":[n[0]["id"],n[1]["id"]],"mode":mode}),
-                "{group}"
-            );
-            assert_eq!(n[3]["name"], "done");
+            assert_eq!(n[0]["kind"], "parallel", "{group}");
+            for (i, name) in ["a", "b"].iter().enumerate() {
+                assert_eq!(
+                    n[0]["lanes"][i],
+                    json!({"starts":0,"resolves":1,"mode":mode,"nodes":[{"kind":"do","name":name}]}),
+                    "{group}"
+                );
+            }
+            assert_eq!(n[1]["name"], "done");
             assert_eq!(g["partial"], false, "{group}");
         }
+        assert_eq!(occurrences(n), "abdone");
     }
     Ok(())
 }
@@ -175,7 +177,7 @@ fn stops_recursive_calls_and_keeps_caller_variables_local() -> Result<(), Box<dy
     assert_eq!(diagram["partial"], true);
     assert_eq!(
         diagram["nodes"],
-        json!([{"kind":"do","name":"visit"},{"kind":"do","name":"end"}])
+        json!([{"kind":"call","definition":1,"name":"visit","nodes":[{"kind":"do","name":"visit"}]},{"kind":"do","name":"end"}])
     );
     Ok(())
 }
@@ -197,14 +199,15 @@ fn only_continuing_paths_reach_the_next_step() -> Result<(), Box<dyn std::error:
         let source =
             format!("export class Job {{async run(e,s){{ {condition} await s.do('ship',f) }} }}");
         assert_eq!(
-            graph(&source, "Job")?["nodes"],
+            graph(&source, "Job")?["nodes"][0]["paths"],
             json!([
-                {"kind":"branch","paths":[
                     {"label":first,"nodes":[{"kind":"do","name":"charge"}]},
                     {"label":second,"nodes":[{"kind":"do","name":"refund"},{"kind":"exit","action":(if first=="try" {"throw"}else{"return"})}]}
-                ]},{"kind":"do","name":"ship"}
             ])
         );
+        let graph = graph(&source, "Job")?;
+        assert_eq!(graph["nodes"][0]["kind"], first);
+        assert_eq!(graph["nodes"][1]["name"], "ship");
     }
     let g = graph(
         "export class Job{run(e,s){if(e.skip){s.do('skip',f);return}else{s.do('charge',f)}s.do('ship',f)}}",
@@ -260,10 +263,10 @@ fn finally_runs_before_continuing_and_before_returning() -> Result<(), Box<dyn s
     );
     assert_eq!(paths[1]["nodes"], json!([{"kind":"do","name":"retry"}]));
     assert_eq!(
-        g["nodes"][1]["paths"],
-        json!([{"label":"finally","nodes":[{"kind":"do","name":"close"}]}])
+        paths[2],
+        json!({"label":"finally","nodes":[{"kind":"do","name":"close"}]})
     );
-    assert_eq!(g["nodes"][2]["name"], "save");
+    assert_eq!(g["nodes"][1]["name"], "save");
     Ok(())
 }
 
@@ -311,10 +314,10 @@ fn traces_forwarding_methods_through_contexts_and_destructuring()
         graph(source, "Job")?,
         json!({
             "class_name":"Job", "partial":false,
-            "nodes":[{"kind":"do","name":"claim"},{"kind":"branch","paths":[
-                {"label":"try","nodes":[{"kind":"sleep","name":"backoff"},{"kind":"do","name":"build"},{"kind":"do","name":"publish"}]},
+            "nodes":[{"kind":"call","definition":2,"name":"start","nodes":[{"kind":"do","name":"claim"},{"kind":"try","paths":[
+                {"label":"try","nodes":[{"kind":"call","definition":1,"name":"build","nodes":[{"kind":"sleep","name":"backoff","duration":"100 ms"},{"kind":"do","name":"build"}]},{"kind":"do","name":"publish"}]},
                 {"label":"catch","nodes":[{"kind":"do","name":"record failure"},{"kind":"exit","action":"throw"}]}
-            ]}]
+            ]}]}]
         })
     );
     Ok(())
@@ -353,7 +356,7 @@ fn dynamic_labels_only_include_the_literal_prefix() -> Result<(), Box<dyn std::e
         graph(source, "Job")?["nodes"],
         json!([
             {"kind":"do","name":null,"namePrefix":"update "},
-            {"kind":"sleep","name":null},
+            {"kind":"sleep","name":null,"duration":"10 ms"},
             {"kind":"waitForEvent","name":null}
         ])
     );
@@ -436,14 +439,20 @@ fn occurrences(nodes: &Value) -> String {
         .into_iter()
         .flatten()
         .map(|n| match n["kind"].as_str() {
-            Some("branch") => n["paths"]
+            Some("parallel") => n["lanes"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .map(|p| occurrences(&p["nodes"]))
                 .collect(),
-            Some("start") => occurrences(&n["nodes"]),
-            Some("wait" | "exit") => String::new(),
+            Some("if" | "switch" | "chain" | "loop" | "map" | "try") => n["paths"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| occurrences(&p["nodes"]))
+                .collect(),
+            Some("start" | "call") => occurrences(&n["nodes"]),
+            Some("wait" | "exit" | "barrier") => String::new(),
             _ => n["name"].as_str().unwrap_or("?").to_owned(),
         })
         .collect()
@@ -533,7 +542,7 @@ fn helper_returns_are_scoped_to_the_helper() -> Result<(), Box<dyn std::error::E
         export class Job{async run(e,s){await work(e,s);await s.do('d',f)}}";
     let g = graph(source, "Job")?;
     assert_eq!(occurrences(&g["nodes"]), "abcd");
-    assert_eq!(g["nodes"][0]["paths"][0]["label"], "function");
+    assert_eq!(g["nodes"][0]["kind"], "call");
     assert_eq!(g["nodes"][1]["name"], "d");
     Ok(())
 }
@@ -568,7 +577,7 @@ fn distinguishes_step_bindings_in_loops_catches_and_closures()
     assert_eq!(g["partial"], false);
     assert_eq!(
         g["nodes"],
-        json!([{"kind":"branch","paths":[{"label":"try","nodes":[{"kind":"do","name":"load"}]},{"label":"catch","nodes":[]}]},{"kind":"do","name":"save"}])
+        json!([{"kind":"try","paths":[{"label":"try","nodes":[{"kind":"do","name":"load"}]},{"label":"catch","nodes":[]}]},{"kind":"do","name":"save"}])
     );
     Ok(())
 }
@@ -704,7 +713,7 @@ fn helper_throws_reach_the_callers_handler_and_returns_resume()
             async function relay(p){{return pay(p)}} export class Job {{async run(e,s){{ {usage} }} }}");
         let g = graph(&source, "Job")?;
         assert_eq!(occurrences(&g["nodes"]), want, "{usage} {g}");
-        for marker in ["function", "return", "throw"] {
+        for marker in ["call", "return", "throw"] {
             assert!(g.to_string().contains(marker));
         }
         assert_eq!(g["partial"], false, "{usage}");
@@ -747,7 +756,7 @@ fn inherited_methods_dispatch_on_the_exported_class() -> Result<(), Box<dyn std:
     assert_eq!(
         g["nodes"],
         json!([
-            {"kind":"do","name":"base"}, {"kind":"do","name":"custom"}, {"kind":"do","name":"finish"}
+            {"kind":"call","definition":1,"name":"prepare","nodes":[{"kind":"do","name":"base"}, {"kind":"do","name":"custom"}]}, {"kind":"do","name":"finish"}
         ])
     );
     assert_eq!(g["partial"], false);
@@ -796,12 +805,15 @@ fn groups_started_promises_across_chains_and_helpers() -> Result<(), Box<dyn std
     let g = graph(source, "Job")?;
     let n = &g["nodes"];
     assert_eq!(occurrences(n), "timeouteventabdone");
-    assert_eq!(
-        n[3],
-        json!({"kind":"wait","mode":"race","ids":[n[1]["id"],n[0]["id"],n[2]["id"]]})
+    let lanes = n[0]["lanes"].as_array().ok_or("no lanes")?;
+    assert_eq!(lanes.len(), 3);
+    assert!(
+        lanes
+            .iter()
+            .all(|l| l["mode"] == "race" && l["starts"] == 0 && l["resolves"] == 1)
     );
-    assert_eq!(occurrences(&n[2]["nodes"]), "ab");
-    assert_eq!(n[4]["name"], "done");
+    assert_eq!(occurrences(&lanes[2]["nodes"]), "ab");
+    assert_eq!(n[1]["name"], "done");
     assert_eq!(g["partial"], false);
     Ok(())
 }
@@ -816,10 +828,10 @@ fn awaiting_a_step_argument_does_not_await_the_step() -> Result<(), Box<dyn std:
             format!("export class Job {{async run(e,s){{ {usage}; await s.do('done',f) }} }}");
         let g = graph(&source, "Job")?;
         let n = &g["nodes"];
-        assert_eq!(n[0]["nodes"][0]["namePrefix"], "item ");
-        assert_eq!(n[1]["nodes"][0]["name"], "b");
-        assert_eq!(n[2]["mode"], "all");
-        assert_eq!(n[3]["name"], "done");
+        assert_eq!(n[0]["lanes"][0]["nodes"][0]["namePrefix"], "item ");
+        assert_eq!(n[0]["lanes"][1]["nodes"][0]["name"], "b");
+        assert_eq!(n[0]["lanes"][0]["mode"], "all");
+        assert_eq!(n[1]["name"], "done");
         assert_eq!(g["partial"], false);
     }
     let g = graph(
@@ -831,7 +843,7 @@ fn awaiting_a_step_argument_does_not_await_the_step() -> Result<(), Box<dyn std:
         "Job",
     )?;
     assert_eq!(g["nodes"][0]["name"], "options");
-    assert_eq!(g["nodes"][3]["mode"], "all");
+    assert_eq!(g["nodes"][1]["lanes"][0]["mode"], "all");
     assert_eq!(occurrences(&g["nodes"]), "optionsab");
     assert_eq!(g["partial"], false);
     Ok(())
@@ -849,7 +861,7 @@ fn marks_do_while_without_an_empty_bypass() -> Result<(), Box<dyn std::error::Er
     assert_eq!(
         g["nodes"][0]["paths"],
         json!([
-            {"label":"loop","nodes":[{"kind":"do","name":"poll"},{"kind":"sleep","name":"wait"}]}
+            {"label":"loop","nodes":[{"kind":"do","name":"poll"},{"kind":"sleep","name":"wait","duration":"10 ms"}]}
         ])
     );
     assert_eq!(occurrences(&g["nodes"]), "pollwaitdone");
@@ -883,9 +895,10 @@ fn keeps_staggered_waits_and_early_do_while_exits_local() -> Result<(), Box<dyn 
     }}",
         "Job",
     )?;
-    assert_eq!(g["nodes"][0]["kind"], "start");
-    assert_eq!(g["nodes"][1]["name"], "b");
-    assert_eq!(g["nodes"][2]["ids"], json!([g["nodes"][0]["id"]]));
+    assert_eq!(g["nodes"][0]["kind"], "parallel");
+    assert_eq!(g["nodes"][0]["lanes"][0]["resolves"], 2);
+    assert_eq!(g["nodes"][0]["lanes"][1]["nodes"][0]["name"], "b");
+    assert_eq!(g["nodes"][0]["lanes"][1]["resolves"], 1);
     assert_eq!(g["partial"], false);
     let g = graph(
         "export class Job {async run(e,s){
@@ -904,29 +917,42 @@ fn joins_reference_their_actual_bindings() -> Result<(), Box<dyn std::error::Err
     for (body, expected) in [
         (
             "const a=s.do('a',f); await e.id(); const b=s.do('b',f); await Promise.all([a,b])",
-            json!([{"kind":"wait","mode":"all","ids":[1,2]}]),
+            json!([["a", 0, 2, "all"], ["", 0, 1, "work"], ["b", 1, 2, "all"]]),
         ),
         (
             "const a=s.do('a',f); const alias=a; const tasks=[alias,s.do('b',f)]; await Promise.allSettled(tasks)",
-            json!([{"kind":"wait","mode":"allSettled","ids":[1,2]}]),
+            json!([["a", 0, 1, "allSettled"], ["b", 0, 1, "allSettled"]]),
         ),
         (
             "const a=s.do('a',f); {const a=s.do('b',f); await a} await a",
-            json!([{"kind":"wait","mode":"await","ids":[2]},{"kind":"wait","mode":"await","ids":[1]}]),
+            json!([["a", 0, 2, "await"], ["b", 0, 1, "await"]]),
         ),
         (
             "const a=s.do('a',f), b=s.do('b',f); await a; await s.do('c',f); await b",
-            json!([{"kind":"wait","mode":"await","ids":[1]},{"kind":"do","name":"c"},{"kind":"wait","mode":"await","ids":[2]}]),
+            json!([
+                ["a", 0, 1, "await"],
+                ["b", 0, 3, "await"],
+                ["c", 1, 2, "work"]
+            ]),
         ),
     ] {
         let g = graph(
             &format!("export class Job{{async run(e,s){{{body}}}}}"),
             "Job",
         )?;
-        let n = g["nodes"].as_array().ok_or("missing nodes")?;
-        assert_eq!(n[0]["nodes"][0]["name"], "a");
-        assert_eq!(n[1]["nodes"][0]["name"], "b");
-        assert_eq!(json!(&n[2..]), expected, "{body}");
+        let lanes = g["nodes"][0]["lanes"].as_array().ok_or("no lanes")?;
+        let rows: Vec<_> = lanes
+            .iter()
+            .map(|l| {
+                json!([
+                    occurrences(&l["nodes"]),
+                    l["starts"],
+                    l["resolves"],
+                    l["mode"]
+                ])
+            })
+            .collect();
+        assert_eq!(json!(rows), expected, "{body}");
         assert_eq!(g["partial"], false);
     }
     Ok(())
@@ -969,5 +995,97 @@ fn minified_returns_keep_the_last_promises_identity() -> Result<(), Box<dyn std:
         a["nodes"],
         json!([{"kind":"do","name":"a"},{"kind":"do","name":"b"}])
     );
+    Ok(())
+}
+
+#[test]
+fn switch_exits_distinguish_break_from_aborting_the_workflow()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (arm, tail) in [
+        ("return s.do('a',f)", false),
+        ("throw await s.do('a',f)", false),
+        ("await s.do('a',f)", false),
+        ("await s.do('a',f);break", true),
+        ("if(e.stop)break;return s.do('a',f)", true),
+    ] {
+        let g = graph(
+            &format!(
+                "export class Job{{async run(e,s){{switch(e.kind){{case 1:{arm};default:return s.do('b',f)}}await s.do('tail',f)}}}}"
+            ),
+            "Job",
+        )?;
+        assert_eq!(g["nodes"][0]["kind"], "switch");
+        assert_eq!(g["nodes"][0]["terminal"] == true, !tail);
+        assert_eq!(occurrences(&g["nodes"]).contains("tail"), tail);
+    }
+    Ok(())
+}
+
+#[test]
+fn tracks_chained_callbacks_and_keeps_reused_inputs() -> Result<(), Box<dyn std::error::Error>> {
+    let g = graph(
+        "export class Job{async run(e,s){const a=s.do('a',f);await a.then(()=>s.do('b',f)).catch(()=>s.do('c',f)).finally(()=>s.do('d',f));await a}}",
+        "Job",
+    )?;
+    assert_eq!(occurrences(&g["nodes"]), "abcd");
+    assert_eq!(g["partial"], false);
+    assert_eq!(g["nodes"][0]["kind"], "start");
+    assert_eq!(g["nodes"][1]["ids"][0], g["nodes"][0]["id"]);
+    assert_eq!(g["nodes"][5]["ids"][0], g["nodes"][0]["id"]);
+    for (i, key) in ["then", "catch", "finally"].iter().enumerate() {
+        assert_eq!(g["nodes"][i + 2]["paths"][0]["label"], *key);
+    }
+    Ok(())
+}
+
+#[test]
+fn static_lists_are_specialized_without_executing_code() -> Result<(), Box<dyn std::error::Error>> {
+    let g = graph(
+        "export class Job{async run(e,s){const names=['a','b'];for(const n of names)await s.do(n,f);await Promise.all(['c','d'].map(n=>s.do(n,f)));for(const n of [])await s.do('never',f)}}",
+        "Job",
+    )?;
+    assert_eq!(occurrences(&g["nodes"]), "abcd");
+    assert_eq!(g["nodes"][2]["kind"], "parallel");
+    let g = graph(
+        "export class Job{async run(e,s){const names=['private'];names.pop();for(const n of names)await s.do(n,f)}}",
+        "Job",
+    )?;
+    assert!(!g.to_string().contains("private"));
+    Ok(())
+}
+
+#[test]
+fn preserves_nested_concurrent_lanes_and_opaque_await_boundaries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let g=graph("export class Job{async run(e,s){
+      const first=async()=>{const a=s.do('a',f),b=s.do('b',f);await s.waitForEvent('c',{type:'approve',timeout:'1 hour'});await s.do('d',f);return Promise.all([a,b])};
+      const second=async()=>Promise.all([s.do('e',f),s.do('f',f)]);
+      await Promise.all([first(),second()]);await s.sleep('g',1000)
+    }}","Job")?;
+    assert_eq!(occurrences(&g["nodes"]), "abcdefg");
+    let first = &g["nodes"][0]["lanes"][0]["nodes"][0];
+    assert_eq!(first["name"], "first");
+    let lanes = &first["nodes"][0]["lanes"];
+    assert_eq!(lanes[0]["resolves"], 3);
+    assert_eq!(lanes[2]["nodes"][0]["eventType"], "approve");
+    assert_eq!(lanes[3]["starts"], 1);
+    assert_eq!(g["nodes"][1]["duration"], "1000 ms");
+    Ok(())
+}
+
+#[test]
+fn keeps_call_site_arguments_and_only_public_step_options() -> Result<(), Box<dyn std::error::Error>>
+{
+    let g=graph("async function task(s,n){await s.do(n,{retries:{limit:3,delay:'2 seconds',backoff:'linear'},timeout:1000,other:'secret'},f);await s.sleep('pause',10)}
+    export class Job{async run(e,s){await task(s,'one');await task(s,'two');await task(s,'one');if(e.token==='secret')return s.do('stop',f)}}","Job")?;
+    let n = &g["nodes"];
+    assert_ne!(n[0]["definition"], n[1]["definition"]);
+    assert_eq!(n[2], json!({"kind":"ref","definition":n[0]["definition"]}));
+    assert_eq!(
+        n[0]["nodes"][0],
+        json!({"kind":"do","name":"one","retries":3,"delay":"2 seconds","backoff":"linear","timeout":"1000 ms"})
+    );
+    assert_eq!(n[1]["nodes"][0]["name"], "two");
+    assert!(!g.to_string().contains("secret"));
     Ok(())
 }
