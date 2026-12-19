@@ -2,8 +2,12 @@ import { expect, test } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
+import { enrollCompanyUser } from "../../src/lib/server/organization.ts";
+import { appCallbackUrl } from "../../src/lib/server/app-sign-in.ts";
+import { appLoginClientId, registerAppLogin } from "../../src/lib/server/app-login-client.ts";
 import { organizationSettings } from "../../src/lib/server/schema.ts";
-import { ssoProvider } from "../../src/lib/server/auth-schema.ts";
+import { eq } from "drizzle-orm";
+import { member, ssoProvider } from "../../src/lib/server/auth-schema.ts";
 import { createTestEnvironment } from "../environment.ts";
 
 test("offer the last used passkey without a click and protect the only sign-in method", async ({
@@ -54,7 +58,17 @@ test("offer the last used passkey without a click and protect the only sign-in m
         automaticPresenceSimulation: true,
       },
     });
-    const login = await environment.users.login({ userId: environment.owner.id });
+    const { database, configuration, encryption, users } = environment;
+
+    const person = users.createUser({
+      name: "Test member",
+      email: "member@example.test",
+      emailVerified: true,
+    });
+
+    await users.saveUser(person);
+    await enrollCompanyUser(database.db, person.id);
+    const login = await users.login({ userId: person.id });
     await context.addCookies(
       login.cookies.map((cookie) => ({
         ...cookie,
@@ -112,7 +126,7 @@ test("offer the last used passkey without a click and protect the only sign-in m
       }
     });
     const options = page.waitForResponse("**/api/auth/passkey/generate-authenticate-options");
-    await page.goto("/sign-in?next=/device&email=owner%40example.test");
+    await page.goto("/sign-in?next=/device&email=member%40example.test");
     await options;
     await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toBeEnabled();
     await expect(page.getByText(/Passkey sign-in did not finish/)).toHaveCount(0);
@@ -121,6 +135,40 @@ test("offer the last used passkey without a click and protect the only sign-in m
     await page.goto("/sign-in?next=%2Fwidefleet%2Faccount");
     await expect(page.getByText("My laptop")).toBeVisible();
     expect(requests).toHaveLength(2);
+
+    // An app sign-in must return to the requesting app, not the portal.
+    await registerAppLogin(database.db, configuration, encryption, "widefleet");
+    const callback = appCallbackUrl(configuration, "widefleet");
+    await page.route(callback + "**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "App callback" }),
+    );
+    await context.clearCookies({ name: /session_token/ });
+
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: appLoginClientId("widefleet"),
+      redirect_uri: callback,
+      scope: "openid profile email offline_access",
+      state: "app-login",
+      code_challenge: "zMTu4U_d3LvcnIJF0MLJksW3cZ-uah6k4pEKpX9Ay6s",
+      code_challenge_method: "S256",
+    });
+
+    await page.goto("/api/auth/oauth2/authorize?" + query);
+    await expect(page.getByText("App callback")).toBeVisible();
+    const destination = new URL(page.url());
+    expect(destination.searchParams.get("state")).toBe("app-login");
+    expect(destination.searchParams.get("code")).toBeTruthy();
+    expect(requests).toHaveLength(3);
+
+    await context.clearCookies({ name: /session_token/ });
+    await database.db.delete(member).where(eq(member.userId, person.id));
+    const denied = page.waitForResponse("**/api/auth/passkey/verify-authentication");
+    await page.goto("/sign-in");
+    expect((await denied).status()).toBe(403);
+    expect((await context.cookies()).some(({ name }) => name.endsWith(".session_token"))).toBe(
+      false,
+    );
   } finally {
     if (server.kill()) await once(server, "exit");
     await environment.close();

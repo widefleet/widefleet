@@ -360,8 +360,6 @@ export const authenticationOptions = (
         cookieName: "platform.last_used_login_method",
         beforeStoreCookie: (context) => Boolean(context.context.newSession),
         customResolveMethod: (context) => {
-          if (context.path === "/passkey/verify-authentication") return "passkey";
-
           if (context.path.startsWith("/sso/callback/")) return "sso";
 
           if (

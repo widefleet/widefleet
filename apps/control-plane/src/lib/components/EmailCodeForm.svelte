@@ -5,7 +5,7 @@
   import { REGEXP_ONLY_DIGITS } from "bits-ui";
   import { isHttpError } from "@sveltejs/kit";
   import { authClientExtension } from "#auth-client-extension";
-  import { authClient } from "#lib/auth-client";
+  import { authClient, oauthRedirect } from "#lib/auth-client";
   import { findSignInDestination } from "#lib/sign-in.remote";
   import { goto } from "$app/navigation";
   import Feedback from "#shadcn/components/Feedback.svelte";
@@ -83,8 +83,6 @@
       unmount?.();
     };
   });
-
-  const oauthRedirect = z.object({ redirect: z.literal(true), url: z.url() });
 
   // Addresses on a domain with required company SSO continue there, as from the email field.
   const companySso = z.object({ code: z.literal("COMPANY_SSO_REQUIRED"), providerId: z.string() });

@@ -5,6 +5,7 @@ import {
 } from "@better-auth/oauth-provider/client";
 import { passkeyClient } from "@better-auth/passkey/client";
 import { ssoClient } from "@better-auth/sso/client";
+import { z } from "zod";
 import { createAuthClient } from "better-auth/svelte";
 import {
   organizationClient,
@@ -27,6 +28,9 @@ export const authClient = createAuthClient({
     organizationClient({ ac: organizationAccess, roles: organizationRoles }),
   ],
 });
+
+// Better Auth already navigates to the OAuth client for this response.
+export const oauthRedirect = z.object({ redirect: z.literal(true), url: z.url() });
 
 // Keep an explicit sign-out from immediately prompting for the same passkey.
 export const signedOutUrl = () =>

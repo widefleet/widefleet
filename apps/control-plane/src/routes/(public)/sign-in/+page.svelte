@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { authClient } from "#lib/auth-client";
+  import { authClient, oauthRedirect } from "#lib/auth-client";
   import { resetClientContext } from "#lib/analytics-client";
   import EmailCodeForm from "#shadcn/components/EmailCodeForm.svelte";
   import AuthLayout from "@platform/ui/auth-layout";
@@ -75,7 +75,7 @@
       const result = await authClient.signIn.passkey();
 
       if (!result.error) {
-        window.location.assign(data.next);
+        if (!oauthRedirect.safeParse(result.data).success) window.location.assign(data.next);
 
         return;
       }
