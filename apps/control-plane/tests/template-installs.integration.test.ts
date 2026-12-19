@@ -216,6 +216,44 @@ afterAll(async () => {
   await rm(checkouts, { recursive: true, force: true });
 });
 
+it("keeps a valid bundle when only its workflow graph is incompatible", async () => {
+  const built = bundleResult.parse(await successfulBundle().json());
+  const result = bundleResult.parse({ ...built, workflowGraphs: { format: 2, workflows: [] } });
+  expect(result.workflowGraphs).toBeUndefined();
+  expect(result.worker).toBe(built.worker);
+  expect(bundleResult.safeParse({ ...built, worker: null }).success).toBe(false);
+});
+
+it("stores the builder's workflow diagrams with a template deployment", async () => {
+  const built = bundleResult.parse(await successfulBundle().json());
+
+  const workflowGraphs = {
+    format: 1,
+    workflows: [{ class_name: "Job", partial: false, nodes: [{ kind: "do", name: "sync" }] }],
+  };
+
+  bundleResponse = () =>
+    Response.json({
+      ...built,
+      worker: worker + "export class Job { run(e, s) { return s.do('sync', async () => 1) } }",
+      metadata: {
+        ...built.metadata,
+        bindings: [{ type: "workflow", name: "JOBS", workflow_name: "jobs", class_name: "Job" }],
+      },
+      workflowGraphs,
+    });
+
+  const response = await install(await runtimeWith(builder), "github", { name: "template-jobs" });
+  expect(response.status).toBe(200);
+  const { deployment } = contract.templateInstall.parse(await response.json());
+
+  const artifact = await environment.database.db.query.artifacts.findFirst({
+    where: (artifacts, { eq }) => eq(artifacts.id, deployment.artifactId),
+  });
+
+  expect(artifact?.workflowGraphs).toEqual(workflowGraphs);
+});
+
 it("builds a template's sources and deploys them as the CLI would", async () => {
   const runtime = await runtimeWith(builder);
 

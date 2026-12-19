@@ -16,6 +16,7 @@ import {
   requiredSecrets,
   serviceDocumentation,
   workerConfiguration,
+  workflowGraphs,
 } from "./index.ts";
 import { networkDeclaration } from "./network.ts";
 
@@ -65,6 +66,7 @@ export const bundleResult = z.strictObject({
   /** The original entry module, which documentation checks. */
   entry: buildSourcePath,
   metadata: builtWorker,
+  workflowGraphs: workflowGraphs.optional().catch(undefined),
   warnings: z.array(z.string()),
 });
 
