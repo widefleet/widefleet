@@ -13,7 +13,9 @@ import {
 } from "../../src/lib/server/auth-schema.ts";
 import { apps, artifacts, deployments, organizationRuntimes } from "../../src/lib/server/schema.ts";
 import { hashAsset } from "../../src/lib/server/asset-hash.ts";
-import { workerMetadata } from "@platform/contracts";
+import { appSecretContext, workerMetadata } from "@platform/contracts";
+import { createSealing, parseKeyring, sealedForRecipient } from "@platform/contracts/keyring";
+import { keySet, keyVersion } from "../keyring.fixture.ts";
 import { seedDeployment } from "../cloudflare-deployment.fixture.ts";
 import { storedAppSecrets } from "../../src/lib/server/app-secrets.ts";
 import {
@@ -327,6 +329,125 @@ test("returns MCP sign-in directly for a person with one organization", async ({
     expect(target.pathname).toBe("/oauth/organization");
     expect(target.searchParams.get("state")).toBe(state);
     expect(target.searchParams.get("organization")).toBe(alpha);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`seals a secret in the browser so the control plane never receives the value`, async ({
+  browser,
+}) => {
+  const { person, alpha, context } = await organizationSession(browser);
+
+  try {
+    const id = crypto.randomUUID();
+    await environment.database.db.insert(apps).values({
+      id,
+      organizationId: alpha,
+      ownerId: person.id,
+      slug: "sealed-secrets",
+      displayName: "Sealed secrets",
+      hostname: `sealed-secrets-${alpha}.apps.localhost`,
+    });
+
+    const runtime = createSealing(parseKeyring(keySet(keyVersion("runtime")), "test"), "runtime");
+    const page = await context.newPage();
+
+    // Records every request body the page sends, including the binary form submissions that
+    // the browser's request log does not expose.
+    await page.addInitScript(() => {
+      const send = globalThis.fetch;
+
+      Object.assign(globalThis, {
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          sessionStorage.setItem(
+            `sent-${crypto.randomUUID()}`,
+            await new Response(init?.body ?? null).text(),
+          );
+
+          return send(input, init);
+        },
+      });
+    });
+
+    const sent = () =>
+      page.evaluate(() =>
+        Array.from(
+          { length: sessionStorage.length },
+          (_, index) => sessionStorage.getItem(sessionStorage.key(index) ?? "") ?? "",
+        ),
+      );
+
+    const save = async (name: string, value: string) => {
+      // Before the page hydrates, the browser submits the form itself.
+      await page.waitForLoadState("networkidle");
+      await page.getByLabel("Name", { exact: true }).fill(name);
+      await page.getByLabel("Value", { exact: true }).fill(value);
+      await page.getByRole("button", { name: "Save secret", exact: true }).click();
+      await expect(page.getByText(name, { exact: true })).toBeVisible();
+      await expect(page.getByLabel("Value", { exact: true })).toBeEnabled();
+      await expect(page.getByLabel("Value", { exact: true })).toHaveValue("");
+
+      const [saved] = await environment.database.db.select().from(apps).where(eq(apps.id, id));
+
+      return storedAppSecrets.parse(saved?.secrets)[name] ?? "";
+    };
+
+    // Until the runtime published a key, the page sends the value and the control plane
+    // encrypts it.
+    await page.goto(`/${alpha}/apps/${id}/secrets`);
+    expect(sealedForRecipient(await save("EARLIER", "plain line"))).toBe(false);
+    expect((await sent()).some((body) => body.includes("plain line"))).toBe(true);
+
+    await environment.database.db
+      .update(organizationRuntimes)
+      .set({ appSecretKey: await runtime.recipientKey("app-secret-delivery") })
+      .where(eq(organizationRuntimes.organizationId, alpha));
+    await page.reload();
+
+    const value = "-----BEGIN FIXTURE-----\nsealed line\n-----END FIXTURE-----";
+    const stored = await save("TOKEN", value);
+
+    // Only the runtime's keyring opens what the browser sent: the value as the hydrated form
+    // submits it.
+    expect(sealedForRecipient(stored)).toBe(true);
+    expect(
+      new TextDecoder().decode(
+        await runtime.receive("app-secret-delivery", appSecretContext(id, "TOKEN"), stored),
+      ),
+    ).toBe(value);
+    expect((await sent()).some((body) => body.includes(stored))).toBe(true);
+    expect((await sent()).some((body) => body.includes("sealed line"))).toBe(false);
+
+    // A browser that runs no script cannot seal. Its form has no field for the value, so
+    // submitting it sends none and saves nothing.
+    const plain = await browser.newContext({
+      javaScriptEnabled: false,
+      storageState: await context.storageState(),
+    });
+
+    try {
+      const unscripted = await plain.newPage();
+      const bodies: string[] = [];
+
+      unscripted.on("request", (request) => bodies.push(request.postData() ?? ""));
+      await unscripted.goto(`/${alpha}/apps/${id}/secrets`);
+      await unscripted.getByLabel("Name", { exact: true }).fill("UNSCRIPTED");
+      await unscripted.getByLabel("Value", { exact: true }).fill("unscripted line");
+      await unscripted.getByRole("button", { name: "Save secret", exact: true }).click();
+      await expect(unscripted.getByText("Enter a value", { exact: true })).toBeVisible();
+      expect(bodies.some((body) => body.includes("UNSCRIPTED"))).toBe(true);
+      expect(bodies.some((body) => body.includes("unscripted line"))).toBe(false);
+
+      const [kept] = await environment.database.db.select().from(apps).where(eq(apps.id, id));
+
+      expect(Object.keys(storedAppSecrets.parse(kept?.secrets)).sort()).toEqual([
+        "EARLIER",
+        "TOKEN",
+      ]);
+    } finally {
+      await plain.close();
+    }
   } finally {
     await context.close();
   }

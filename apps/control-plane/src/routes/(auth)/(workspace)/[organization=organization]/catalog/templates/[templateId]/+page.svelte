@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { getTemplate, installTemplate } from "#lib/catalog.remote";
+  import { tick } from "svelte";
+  import { getTemplate, installTemplate, reserveTemplateApp } from "#lib/catalog.remote";
+  import { sealAppSecret } from "#lib/secret-sealing";
   import { Button } from "@platform/ui/button";
   import { Input } from "@platform/ui/input";
   import { Label } from "@platform/ui/label";
@@ -11,7 +13,7 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import { getWorkspaceContext } from "#lib/workspace-context";
-  import { appNamePlaceholder, appSlug } from "@platform/contracts";
+  import { appNamePlaceholder, appSecretValue, appSlug } from "@platform/contracts";
   import { toast } from "@platform/ui/sonner";
   import { failureMessage } from "#lib/sso-setup.svelte";
 
@@ -39,24 +41,79 @@
   const withAppHost = (html: string) =>
     html.replaceAll(escapeHtml(template.appHost), escapeHtml(appHost));
 
+  // Where the runtime published a key, the values stay in fields that have no name and so are
+  // never part of a submission. The form submits what this browser sealed from them instead.
+  const entered = $state<Record<string, string>>({});
+
+  let sealed = $state<Record<string, string>>({});
+
+  const failed = (description: string) =>
+    toast.error(`Could not install ${template.name}.`, { description });
+
+  const issues = () =>
+    (installTemplate.fields.allIssues() ?? []).map((issue) => issue.message).join(" ");
+
   // A failed install keeps what was entered and says why in a toast.
-  const install = installTemplate.enhance(async ({ submit, fields }) => {
+  const install = installTemplate.enhance(async (form) => {
+    const key = template.sealingKey;
+
     try {
-      if (await submit()) return;
-      toast.error(`Could not install ${template.name}.`, {
-        description: (fields.allIssues() ?? []).map((issue) => issue.message).join(" "),
+      if (!key) {
+        if (!(await form.submit())) failed(issues());
+
+        return;
+      }
+
+      const values = template.requiredSecrets.map(
+        (secret) => [secret, entered[secret] ?? ""] as const,
+      );
+
+      for (const [secret, value] of values) {
+        const issue = appSecretValue.safeParse(value).error?.issues[0];
+
+        if (issue) {
+          failed(`${secret}: ${issue.message}`);
+
+          return;
+        }
+      }
+
+      // A sealed value names its app, so the app exists before its secrets are sealed. The
+      // install then continues that app.
+      const { appId } = await reserveTemplateApp({
+        organizationId: workspace.organizationId,
+        name: installTemplate.fields.name.value() || template.id,
       });
+
+      sealed = Object.fromEntries(
+        await Promise.all(
+          values.map(
+            async ([secret, value]) =>
+              [secret, await sealAppSecret(key, appId, secret, value)] as const,
+          ),
+        ),
+      );
+
+      // The submission above was read before the values were sealed. Submitting the form again
+      // reads it as it is now, with the sealed values.
+      await tick();
+
+      try {
+        if (!(await installTemplate.submit())) failed(issues());
+      } finally {
+        sealed = {};
+      }
     } catch (cause) {
-      toast.error(`Could not install ${template.name}.`, {
-        description: failureMessage(cause, "Try again."),
-      });
+      failed(failureMessage(cause, "Try again."));
     }
   });
 
   // The install saves these secrets first, so it waits for every value.
   const secretsEntered = $derived(
     template.requiredSecrets.every((secret) =>
-      Boolean(installTemplate.fields._secrets[secret]?.value()),
+      Boolean(
+        template.sealingKey ? entered[secret] : installTemplate.fields._secrets[secret]?.value(),
+      ),
     ),
   );
 </script>
@@ -72,7 +129,9 @@
   />
 {/snippet}
 
-<!-- The field appears when the template's name is taken. -->
+<!-- The field appears when the template's name is taken. While an install is pending it is
+  read-only rather than disabled: the form is submitted again with the sealed secrets, and a
+  disabled field would be left out of that submission. -->
 {#snippet nameField(classes: string, id?: string)}
   <Input
     {...installTemplate.fields.name.as("text")}
@@ -82,8 +141,8 @@
     required
     maxlength={48}
     pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
-    class={classes}
-    disabled={installTemplate.pending > 0}
+    class={`${classes} read-only:pointer-events-none read-only:opacity-50`}
+    readonly={installTemplate.pending > 0}
   />
 {/snippet}
 
@@ -151,18 +210,34 @@
           explain where to get them.
         </p>
       </div>
+      {#each Object.entries(sealed) as [secret, value] (secret)}
+        <input {...installTemplate.fields.sealedSecrets[secret]?.as("hidden", value)} />
+      {/each}
       {#each template.secretFields as { name: secret, helpHtml } (secret)}
         <div class="space-y-2">
           <Label for={`secret-${secret}`}><code>{secret}</code></Label>
-          <Input
-            {...installTemplate.fields._secrets[secret]?.as("password")}
-            id={`secret-${secret}`}
-            aria-describedby={helpHtml ? `secret-help-${secret}` : undefined}
-            autocomplete="new-password"
-            spellcheck={false}
-            required
-            disabled={installTemplate.pending > 0}
-          />
+          {#if template.sealingKey}
+            <Input
+              type="password"
+              bind:value={entered[secret]}
+              id={`secret-${secret}`}
+              aria-describedby={helpHtml ? `secret-help-${secret}` : undefined}
+              autocomplete="new-password"
+              spellcheck={false}
+              required
+              disabled={installTemplate.pending > 0}
+            />
+          {:else}
+            <Input
+              {...installTemplate.fields._secrets[secret]?.as("password")}
+              id={`secret-${secret}`}
+              aria-describedby={helpHtml ? `secret-help-${secret}` : undefined}
+              autocomplete="new-password"
+              spellcheck={false}
+              required
+              disabled={installTemplate.pending > 0}
+            />
+          {/if}
           {#if helpHtml}
             <div id={`secret-help-${secret}`} class="text-muted-foreground">
               <Markdown html={withAppHost(helpHtml)} />

@@ -7,7 +7,9 @@
 // install never replaces a deployed app: it creates the app, or continues an
 // earlier install whose app never received a deployment. The values of the
 // secrets the template requires are saved when that first deployment is
-// published.
+// published. Where the runtime published a key, the client seals them to it,
+// and a sealed value names its app: the client then creates the app first,
+// and the install continues it like an earlier install.
 import * as contract from "@platform/contracts";
 import { decodeBase64 } from "@platform/contracts/builds";
 import { Result } from "better-result";
@@ -62,7 +64,7 @@ export const createTemplateInstalls = (
   >,
   uploads: Pick<ReturnType<typeof createUploadService>, "start" | "putAsset" | "publish">,
   network: Pick<ReturnType<typeof createNetworkService>, "change" | "read">,
-  secrets: Pick<ReturnType<typeof createAppSecrets>, "seal">,
+  secrets: Pick<ReturnType<typeof createAppSecrets>, "install" | "sealingKey">,
   source: Pick<ReturnType<typeof createAppSource>, "supported" | "prepare" | "credential">,
   builder?: AppBuilder,
 ) => ({
@@ -146,8 +148,9 @@ export const createTemplateInstalls = (
       const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];
       const required = declaredSecrets(wrangler && decoder.decode(wrangler));
 
-      const unset = required.filter((secret) => !Object.hasOwn(input.secrets, secret));
-      const unrequired = Object.keys(input.secrets).filter((secret) => !required.includes(secret));
+      const provided = [...Object.keys(input.secrets), ...Object.keys(input.sealedSecrets)];
+      const unset = required.filter((secret) => !provided.includes(secret));
+      const unrequired = provided.filter((secret) => !required.includes(secret));
 
       if (unset.length > 0)
         return yield* new InvalidOperation({
@@ -160,6 +163,33 @@ export const createTemplateInstalls = (
           code: "BAD_REQUEST",
           message: `The template does not require ${unrequired.join(", ")}. Set other secrets after installing.`,
         });
+
+      if (new Set(provided).size < provided.length)
+        return yield* new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: "Provide each secret once, sealed or not",
+        });
+
+      // Checked before the build, which a refused value would waste. Values
+      // sealed to the runtime's key name the app they are for.
+      const sealingKey =
+        required.length > 0 ? yield* Result.await(secrets.sealingKey(principal)) : null;
+
+      if (sealingKey && !existing)
+        return yield* new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: `Seal the template's secrets for the app that receives them: create an app named ${name}, seal each value to the template's sealing key for that app, and install again.`,
+        });
+
+      const sealed =
+        sealingKey && existing
+          ? yield* Result.await(
+              secrets.install(
+                { id: existing.id, organizationId: principal.application.organizationId },
+                input,
+              ),
+            )
+          : undefined;
 
       // The builder bundles the code; static assets are uploaded as the CLI does.
       const { sources, assets } = yield* templateProject(files);
@@ -238,9 +268,10 @@ export const createTemplateInstalls = (
         }
       }
 
-      // The app exists only once its build succeeded, so a failed build leaves
-      // the name free. An app without deployments is an earlier install that
-      // failed to publish, which this one completes.
+      // An install creates its app only once the build succeeded, so a failed
+      // build leaves the name free. An app without deployments is an earlier
+      // install that failed to publish, or one a client created to seal the
+      // template's secrets for it, which this install completes.
       const created = await (existing
         ? apps.resolve(principal, name)
         : apps.create(principal, appInput.data));
@@ -318,10 +349,9 @@ export const createTemplateInstalls = (
       // Publishing checks again, under the app's lock, that the app was not
       // deployed while the template was building, and saves the template's
       // secrets in the same step.
-      const sealed =
-        required.length > 0
-          ? yield* Result.await(secrets.seal(installed, input.secrets))
-          : undefined;
+      const saved =
+        sealed ??
+        (required.length > 0 ? yield* Result.await(secrets.install(installed, input)) : undefined);
 
       const published = await uploads.publish(
         principal,
@@ -330,7 +360,7 @@ export const createTemplateInstalls = (
         documented.documentation,
         modules,
         crypto.randomUUID(),
-        { firstDeployment: true, ...(sealed && { secrets: sealed }) },
+        { firstDeployment: true, ...(saved && { secrets: saved }) },
       );
 
       if (

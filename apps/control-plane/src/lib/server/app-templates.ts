@@ -8,6 +8,7 @@ import {
 } from "@platform/contracts";
 import { Result } from "better-result";
 import { parseJsonc } from "@platform/contracts/jsonc";
+import type { RecipientKey } from "@platform/contracts/keyring";
 import { parse } from "yaml";
 import { z } from "zod";
 import type { Principal } from "./identity.ts";
@@ -178,6 +179,8 @@ export const readTemplate = (
   installable: boolean,
   installed: ReadonlyMap<string, { id: string; hostname: string }>,
   newApp: { hostname: string; taken: boolean },
+  // Read only for a template that requires secrets, which an install seals to it.
+  sealingKey: () => Promise<RecipientKey | null>,
 ) =>
   Result.gen(async function* () {
     const template = yield* Result.await(
@@ -227,6 +230,7 @@ export const readTemplate = (
         prompt: `Set up the ${template.name} app on Widefleet. Read https://widefleet.com/SKILL.md, then run ${cli(principal, configuration)} catalog templates show ${id} and follow its template instructions. Reuse a suitable existing app where possible. Help me finish setup and report its URL and any steps that still need my attention.`,
         installable,
         installedAppId: install?.id ?? null,
+        sealingKey: template.requiredSecrets.length > 0 ? await sealingKey() : null,
       }),
     );
   });

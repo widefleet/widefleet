@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { networkPolicy } from "./network.ts";
+import { recipientKey } from "./recipient-key.ts";
 
 export const templateId = z
   .string()
@@ -31,6 +32,11 @@ export const appTemplate = appTemplateSummary.extend({
   requiredSecrets: z.array(z.string()),
   /** Markdown help keyed by the secret name in Wrangler. */
   secretHelp: z.record(z.string(), z.string()).optional(),
+  /**
+   * The key of the runtime that would run the app. While it is set, an install
+   * provides the required secrets sealed to it, as `sealedSecrets`.
+   */
+  sealingKey: recipientKey.nullable().default(null),
   /**
    * The host `markdown` and `secretHelp` name for the app: the installed app's,
    * or the one an install under the template's ID gets. When that name is taken,

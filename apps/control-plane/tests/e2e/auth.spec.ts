@@ -17,6 +17,7 @@ import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   app,
+  appSecretContext,
   artifact,
   networkPolicy,
   serviceDocumentation,
@@ -38,6 +39,7 @@ import {
   artifacts,
   deployments,
   jobs,
+  organizationRuntimes,
   organizationSettings,
 } from "../../src/lib/server/schema.ts";
 import { apiResource, cliClientId } from "../../src/lib/server/auth-options.ts";
@@ -53,6 +55,8 @@ import { prepareOrganizationInvitation } from "../../src/lib/server/members.ts";
 import { installationOrganizationId } from "../../src/lib/organization.ts";
 import { storedAppSecrets } from "../../src/lib/server/app-secrets.ts";
 import { parseJsonc } from "@platform/contracts/jsonc";
+import { createSealing, parseKeyring } from "@platform/contracts/keyring";
+import { keySet, keyVersion } from "../keyring.fixture.ts";
 import { bundleResult } from "@platform/contracts/builds";
 import { memoryPictures } from "../memory-pictures.fixture.ts";
 
@@ -3899,6 +3903,79 @@ test.describe(`app templates`, () => {
     ).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(name).toHaveValue("qonto");
+
+    // Once the runtime published a key, the page seals the values to it for the app it
+    // creates, and the control plane receives and saves only what the runtime can open.
+    const runtime = createSealing(parseKeyring(keySet(keyVersion("runtime")), "test"), "runtime");
+
+    await environment.database.db
+      .update(organizationRuntimes)
+      .set({ appSecretKey: await runtime.recipientKey("app-secret-delivery") })
+      .where(eq(organizationRuntimes.organizationId, installationOrganizationId));
+
+    try {
+      // Records every request body the page sends, including the binary form submissions
+      // that the browser's request log does not expose.
+      await page.addInitScript(() => {
+        const send = globalThis.fetch;
+
+        Object.assign(globalThis, {
+          fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+            sessionStorage.setItem(
+              `sent-${crypto.randomUUID()}`,
+              await new Response(init?.body ?? null).text(),
+            );
+
+            return send(input, init);
+          },
+        });
+      });
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+      await name.fill("qonto-sealed");
+      await page.getByLabel("QONTO_CLIENT_ID", { exact: true }).fill("synthetic-sealed-id");
+      await page.getByLabel("QONTO_CLIENT_SECRET", { exact: true }).fill("synthetic-sealed-secret");
+      await shoot("template-install-sealed");
+
+      const sent = await Promise.all([
+        page.waitForURL(/\/widefleet\/apps\/[0-9a-f-]+\/deployments$/),
+        page.getByRole("button", { name: "Install", exact: true }).click(),
+      ]).then(() =>
+        page.evaluate(() =>
+          Array.from(
+            { length: sessionStorage.length },
+            (_, index) => sessionStorage.getItem(sessionStorage.key(index) ?? "") ?? "",
+          ),
+        ),
+      );
+
+      const sealedAppId = z.uuid().parse(page.url().split("/").at(-2));
+
+      const [sealedApp] = await environment.database.db
+        .select({ slug: apps.slug, secrets: apps.secrets })
+        .from(apps)
+        .where(eq(apps.id, sealedAppId));
+
+      const sealedSecret = storedAppSecrets.parse(sealedApp?.secrets)["QONTO_CLIENT_SECRET"] ?? "";
+
+      expect(sealedApp?.slug).toBe("qonto-sealed");
+      expect(
+        new TextDecoder().decode(
+          await runtime.receive(
+            "app-secret-delivery",
+            appSecretContext(sealedAppId, "QONTO_CLIENT_SECRET"),
+            sealedSecret,
+          ),
+        ),
+      ).toBe("synthetic-sealed-secret");
+      expect(sent.some((body) => body.includes(sealedSecret))).toBe(true);
+      expect(sent.some((body) => body.includes("synthetic-sealed"))).toBe(false);
+    } finally {
+      await environment.database.db
+        .update(organizationRuntimes)
+        .set({ appSecretKey: null })
+        .where(eq(organizationRuntimes.organizationId, installationOrganizationId));
+    }
   });
 
   test("keeps Manage and the template list usable while templates are unavailable", async ({
@@ -4129,6 +4206,9 @@ test(`personal connections account controls and workspace entry`, async ({ brows
   let statusReads = 0;
   let completion = "";
 
+  // While set, the connector does not answer status requests.
+  let statusHeld: Promise<void> | null = null;
+
   // Stands in for the connector's origin, which completes authorization and
   // returns the browser to its completion URL.
   const connectorServer = createServer((_request, response) => {
@@ -4239,7 +4319,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
         },
       });
     connected.add(files);
-    environment.authControl.userConnection((input) => {
+    environment.authControl.userConnection(async (input) => {
       expect(input.identity.subject).toBe(expectedUser);
 
       if (denied) return new Response(null, { status: 404 });
@@ -4247,6 +4327,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
       if (unavailable && input.appId === files) return new Response(null, { status: 503 });
 
       if (input.operation.action === "status") {
+        await statusHeld;
         statusReads++;
 
         return Response.json({
@@ -4543,16 +4624,12 @@ test(`personal connections account controls and workspace entry`, async ({ brows
     await page.goto("/widefleet/connections");
     await expect(page.getByText("No personal connections available")).toBeVisible();
     denied = false;
-    // The list shows while each connector's status is still loading.
+    // The list shows while each connector's status is still loading. The connector itself
+    // withholds its answer: the server asks it while it renders the page, and a status that is
+    // ready by then arrives with the page, so the browser never asks.
     let releaseStatus = () => {};
 
-    const statusHeld = new Promise<void>((resolve) => (releaseStatus = resolve));
-
-    // Later status requests pass straight through once the first one is released.
-    await page.route("**/getUserConnectionStatus?**", async (route) => {
-      await statusHeld;
-      await route.continue();
-    });
+    statusHeld = new Promise<void>((resolve) => (releaseStatus = resolve));
     await page.goto("/widefleet/connections?success=true");
     await expect(githubRow.getByText("Checking account…", { exact: true })).toBeVisible();
     // The way to the connector's page does not wait for the check.
@@ -4561,6 +4638,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
       `/widefleet/catalog/apps/${github}`,
     );
     releaseStatus();
+    statusHeld = null;
     await expect(githubRow.getByRole("button", { name: "Connect GitHub" })).toBeVisible();
     // Duplicate names retain the hostnames needed to distinguish deployments.
     await environment.database.db
