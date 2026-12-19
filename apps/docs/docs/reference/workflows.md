@@ -53,7 +53,9 @@ without running the app. Each entry in `graph` has a `kind`.
   in `action`.
 - `call` contains the `nodes` of a helper and a numeric `definition`. A `ref`
   with the same `definition` reuses that body at another call site. Different
-  arguments can produce distinct bodies for the same helper.
+  arguments can produce distinct bodies for the same helper. A `terminal`
+  call or reference marks a helper that always throws. An enclosing `catch`
+  can still handle the error.
 - `parallel` contains `lanes`. Each lane has `nodes`, a zero-based start row
   (`starts`) and an exclusive end row (`resolves`). These rows record where
   the code starts and awaits work. They do not measure elapsed time. The
@@ -71,10 +73,13 @@ When restarting from a step, use its full name from the instance history.
 
 **Partial graph** (`graphPartial: true`) means Widefleet could identify only
 some of the flow. For example, a dynamically assembled list of promises can
-leave starts without a known wait. You can still manage runs without a graph. For an older
-deployment, deploy the app again with the current CLI. Bundles over 4 MiB and
-uploads that omit graph data have no graph. Smaller bundles can also exceed
-the memory available to the template builder’s analyzer.
+leave starts without a known wait.
+
+You can still manage runs without a graph. For an older deployment, deploy the
+app again with the current CLI. Widefleet discards a diagram it cannot parse
+or whose format it does not support. Bundles over 4 MiB and uploads that omit
+graph data have no graph. Smaller bundles can also exceed the memory available
+to the template builder’s analyzer.
 
 ## Schedules
 
