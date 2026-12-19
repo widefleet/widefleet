@@ -1,13 +1,13 @@
 ---
 title: Deployments
 description: Preview changes, publish an app update and recover from a failed deployment.
-lastModified: 2026-11-16
+lastModified: 2026-12-19
 ---
 
 Use this guide after [deploying your first app](/getting-started/installation).
 Run commands from that app's project with a current login. The CLI reuses the
 [configured or saved installation](/reference/cli-configuration).
-You need management access to the app and compatible CLI, management and agent builds.
+You need management access to the app.
 
 ## Publish a preview
 
@@ -84,7 +84,7 @@ installation's telemetry services.
 | Symptom                         | Next step                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
 | Local build fails               | Run `pnpm check` and `pnpm build`, fix the reported error, then retry.                |
-| Deployment remains queued       | Ask the operator to check the registered agent and its availability.                  |
+| Deployment remains queued       | Ask the operator to check the runtime logs for connection errors.                     |
 | Activation fails                | Read the deployment events. A rejected update retains the previously serving version. |
 | Preview has a certificate error | Ask the operator to check that DNS and TLS cover the returned preview hostname.       |
 | An external request is denied   | Check `widefleet network` for the selected app or preview; grants are separate.       |
