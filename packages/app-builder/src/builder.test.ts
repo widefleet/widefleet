@@ -1038,6 +1038,50 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     });
   });
 
+  it("keeps a race, its error exit and one shared continuation through bundling", async () => {
+    const graphs = await bundleJob(`export class Job {
+      async run(event, step) {
+        const timeout = step.sleep("timeout", 100);
+        await event.ready();
+        try {
+          await Promise.race([timeout, step.waitForEvent("reply", {})]);
+        } catch (error) {
+          await step.do("report", f);
+          throw error;
+        }
+        await step.do("finish", f);
+      }
+    }`);
+
+    expect(graphs?.workflows[0]).toEqual({
+      class_name: "Job",
+      partial: false,
+      nodes: [
+        { kind: "start", id: 1, nodes: [{ kind: "sleep", name: "timeout" }] },
+        {
+          kind: "branch",
+          paths: [
+            {
+              label: "try",
+              nodes: [
+                { kind: "start", id: 2, nodes: [{ kind: "waitForEvent", name: "reply" }] },
+                { kind: "wait", mode: "race", ids: [1, 2] },
+              ],
+            },
+            {
+              label: "catch",
+              nodes: [
+                { kind: "do", name: "report" },
+                { kind: "exit", action: "throw" },
+              ],
+            },
+          ],
+        },
+        { kind: "do", name: "finish" },
+      ],
+    });
+  });
+
   it("preserves conditional steps and escaped callbacks after bundling", async () => {
     const graphs = await bundleJob(`class WorkerJob {
       async run(event, step) {
@@ -1073,7 +1117,9 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
         'export class Job { run(e, step) { step.do("start", f) } }',
     );
 
-    expect(graphs?.workflows[0]?.nodes).toEqual([{ kind: "do", name: "start" }]);
+    expect(graphs?.workflows[0]?.nodes).toEqual([
+      { kind: "start", id: 1, nodes: [{ kind: "do", name: "start" }] },
+    ]);
   }, 20_000);
 
   it("carries Workflow schedules as Wrangler declares them, as widefleet deploy does", async () => {
