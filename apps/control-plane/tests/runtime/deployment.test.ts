@@ -2328,6 +2328,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         workflow_name: "example",
         class_name: "Example",
         schedules: ["* * * * *"],
+        graph: [{ kind: "do", name: "scheduled" }],
       },
     ]);
   }, 180_000);
@@ -2558,7 +2559,18 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ?.status,
     ).toBe("succeeded");
     expect(JSON.parse((await cli("workflows", "definitions")).stdout)).toEqual([
-      { type: "workflow", name: "WORKFLOW", workflow_name: "example", class_name: "Example" },
+      {
+        type: "workflow",
+        name: "WORKFLOW",
+        workflow_name: "example",
+        class_name: "Example",
+        graph: [
+          { kind: "do", name: "validate", retries: 2, delay: "10 ms" },
+          { kind: "do", name: "write" },
+          { kind: "waitForEvent", name: "continue", eventType: "continue", timeout: "5 minutes" },
+          { kind: "do", name: "read" },
+        ],
+      },
     ]);
 
     const retainedVersions = {

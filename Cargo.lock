@@ -2380,6 +2380,7 @@ dependencies = [
  "platform-app-icons",
  "platform-core",
  "platform-service-docs",
+ "platform-workflow-graph",
  "reqwest",
  "rustix",
  "serde",
