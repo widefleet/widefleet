@@ -1,7 +1,7 @@
 ---
 title: Install Widefleet with Docker Compose
 description: Run Widefleet on one Linux server, publish your first app and give colleagues access through company sign-in.
-lastModified: 2026-12-17
+lastModified: 2026-12-18
 ---
 
 Your colleagues can publish apps from their own computers without server
@@ -18,13 +18,16 @@ newer. Point two DNS records at the host and make ports 80 and 443 available
 to Traefik. Keep the site private during setup. The first person to complete setup
 becomes the owner.
 
-| DNS record              | Use                                                               |
-| ----------------------- | ----------------------------------------------------------------- |
-| `platform.example.test` | Sign in and manage Widefleet                                      |
-| `*.apps.example.test`   | Open apps and previews, sign in to apps and connect AI assistants |
+| DNS record            | Use                                                               |
+| --------------------- | ----------------------------------------------------------------- |
+| `apps.example.test`   | Sign in to Widefleet and find your team's apps                    |
+| `*.apps.example.test` | Open apps and previews, sign in to apps and connect AI assistants |
 
-Use your own domain throughout. Keep the management hostname outside the
-app domain. Prepare a certificate covering both names or use
+For example, colleagues open Widefleet at `apps.example.test` and the notes app
+at `notes.apps.example.test`. You can also keep a separate address for Widefleet,
+such as `platform.example.test`.
+
+Use your own domain and prepare a certificate covering both DNS names or use
 [automatic HTTPS](/self-hosting/external-services#automatic-https-with-cloudflare).
 
 ## Configure Docker Compose
@@ -38,9 +41,15 @@ export WF_ENV="$HOME/widefleet.env"
 test ! -e "$WF_ENV" && install -m 600 infra/deployment.env.example "$WF_ENV"
 ```
 
-Edit `$WF_ENV`. Set `PLATFORM_URL` to your management URL including `https://`,
-`APP_DOMAIN` to the app domain without `*.` and `PLATFORM_DATA_DIRECTORY` to
-an absolute path on the server. The examples use `/srv/app-platform`.
+Edit `$WF_ENV` to match your DNS records. For the example above, set
+
+```dotenv
+PLATFORM_URL=https://apps.example.test
+APP_DOMAIN=apps.example.test
+```
+
+Set `PLATFORM_DATA_DIRECTORY` to an absolute path on the server. The examples
+use `/srv/app-platform`.
 
 By default, `COMPOSE_FILE=infra/compose.yaml` includes PostgreSQL and RustFS.
 Run `openssl rand -hex 32` twice. Use one value for `POSTGRES_PASSWORD` and
@@ -138,7 +147,7 @@ At **Connect and deploy**, run these commands from the project directory
 with your management URL.
 
 ```sh
-widefleet login --url https://platform.example.test
+widefleet login --url https://apps.example.test
 pnpm check
 widefleet deploy
 ```
