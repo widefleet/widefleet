@@ -65,28 +65,30 @@ const startRuntime = async () => {
   return createRuntime(options);
 };
 
+export const reportStartupFailure = async (cause: unknown): Promise<never> => {
+  try {
+    const observation = createProductAnalytics({
+      ...analyticsEnvironmentSchema.parse(process.env),
+      PLATFORM_URL: runtimeConfigurationSchema.shape.PLATFORM_URL.parse(
+        process.env["PLATFORM_URL"],
+      ),
+    });
+
+    observation.exception(cause instanceof Error ? cause : new Error(String(cause)));
+    await observation.close();
+  } catch {
+    // Invalid analytics configuration must not replace the initialization error.
+  }
+
+  throw cause;
+};
+
 let runtime: Promise<Runtime> | undefined;
 
 export const getRuntime = async () => {
   runtime ??= startRuntime()
     .then((resolve) => resolve())
-    .catch(async (cause: unknown) => {
-      try {
-        const observation = createProductAnalytics({
-          ...analyticsEnvironmentSchema.parse(process.env),
-          PLATFORM_URL: runtimeConfigurationSchema.shape.PLATFORM_URL.parse(
-            process.env["PLATFORM_URL"],
-          ),
-        });
-
-        observation.exception(cause instanceof Error ? cause : new Error(String(cause)));
-        await observation.close();
-      } catch {
-        // Invalid analytics configuration must not replace the initialization error.
-      }
-
-      throw cause;
-    });
+    .catch(reportStartupFailure);
 
   return runtime;
 };

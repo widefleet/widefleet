@@ -2,14 +2,14 @@ import { building } from "$app/env";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { createRequestRuntime } from "#server/runtime-services";
 import { executor, openExecutorChannel } from "#server/runtime-management-node";
-import { getRuntime } from "#server/runtime-node";
+import { getRuntime, reportStartupFailure } from "#server/runtime-node";
 import { checkFormOrigin } from "#server/form-origin";
 import { handleSession } from "#server/session";
 import { reportRequestException } from "#server/runtime";
 
 export const init: ServerInit = async () => {
   if (building) return;
-  await openExecutorChannel();
+  await openExecutorChannel().catch(reportStartupFailure);
 
   if (!executor || !process.env["PLATFORM_BOOTSTRAP_FILE"]) {
     await getRuntime();
