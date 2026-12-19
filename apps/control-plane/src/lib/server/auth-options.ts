@@ -3,10 +3,16 @@ import {
   oauthProvider,
   type OAuthClaimExtensionInput,
 } from "@better-auth/oauth-provider";
+import { ownerPasskeyRegistration } from "./owner-passkey.ts";
 import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
 import { emailOTP, jwt, organization, oneTimeToken, lastLoginMethod } from "better-auth/plugins";
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  freshSessionMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { z } from "zod";
 import type { Configuration } from "./config.ts";
 import type { AuthenticationExtension } from "./runtime-extension.ts";
@@ -80,6 +86,9 @@ export const authenticationOptions = (
     savePicture?: SavePicture;
   } = {},
 ) => {
+  const ownerSetup =
+    configuration.PLATFORM_BOOTSTRAP_FILE && configuration.ARTIFACT_STORAGE_PROVIDER !== "r2";
+
   const sendSignInEmail = createSignInEmail(configuration, sendEmail);
 
   const picture = (image: string | null | undefined) =>
@@ -134,13 +143,18 @@ export const authenticationOptions = (
     ],
     hooks: {
       before: createAuthMiddleware(async (context) => {
-        const managesPasskeys = [
+        const registersPasskey = [
           "/passkey/generate-register-options",
           "/passkey/verify-registration",
-          "/passkey/list-user-passkeys",
-          "/passkey/update-passkey",
-          "/passkey/delete-passkey",
         ].includes(context.path);
+
+        const managesPasskeys =
+          registersPasskey ||
+          [
+            "/passkey/list-user-passkeys",
+            "/passkey/update-passkey",
+            "/passkey/delete-passkey",
+          ].includes(context.path);
 
         const accountPaths = [
           "/link-social",
@@ -195,6 +209,13 @@ export const authenticationOptions = (
           (identityOrganizationId !== null || current.session["recovery"] === true)
         )
           throw new APIError("FORBIDDEN", { message: "Use a personal sign-in to manage passkeys" });
+
+        if (current && registersPasskey && ownerSetup) {
+          if (context.headers?.has("x-widefleet-setup"))
+            throw new APIError("FORBIDDEN", { message: "Sign out before using a setup link" });
+          // Enabling sessionless registration disables the plugin's normal freshness guard.
+          await freshSessionMiddleware(context);
+        }
 
         if (current && identityOrganizationId !== null) {
           if (
@@ -333,6 +354,7 @@ export const authenticationOptions = (
     plugins: [
       personalSocialAccounts,
       passkey({
+        registration: ownerSetup ? ownerPasskeyRegistration : undefined,
         rpID: portal.hostname,
         origin: portal.origin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },

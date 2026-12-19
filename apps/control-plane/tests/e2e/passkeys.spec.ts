@@ -1,29 +1,64 @@
-import { expect, test } from "@playwright/test";
+import { createHash, randomBytes } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { installationSettings } from "@platform/contracts";
+import { expect, test, type Page, type CDPSession } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { enrollCompanyUser } from "../../src/lib/server/organization.ts";
 import { appCallbackUrl } from "../../src/lib/server/app-sign-in.ts";
 import { appLoginClientId, registerAppLogin } from "../../src/lib/server/app-login-client.ts";
-import { organizationSettings } from "../../src/lib/server/schema.ts";
+import { installation, organizationSettings } from "../../src/lib/server/schema.ts";
 import { eq } from "drizzle-orm";
-import { member, ssoProvider } from "../../src/lib/server/auth-schema.ts";
+import {
+  member,
+  passkey,
+  ssoProvider,
+  user,
+  verification,
+} from "../../src/lib/server/auth-schema.ts";
 import { createTestEnvironment } from "../environment.ts";
 
-test("offer passkeys through browser autofill and respect account access", async ({
-  context,
-  page,
-}) => {
+const withPortal = async (
+  page: Page,
+  run: (
+    environment: Awaited<ReturnType<typeof createTestEnvironment>>,
+    client: CDPSession,
+    authenticatorId: string,
+  ) => Promise<void>,
+  token?: string,
+) => {
   const environment = await createTestEnvironment();
-  await environment.database.db.update(organizationSettings).set({ ssoRequired: false });
-  await environment.database.db.update(ssoProvider).set({ domainVerified: true });
+  const bootstrap = join(environment.environment.PLATFORM_STATE_DIRECTORY, "bootstrap.json");
+
+  if (token) {
+    await environment.database.db
+      .update(installation)
+      .set({ ownerId: null, usageReporting: false });
+    await environment.database.db
+      .update(organizationSettings)
+      .set({ settings: installationSettings.parse({}), ssoRequired: false });
+    await environment.database.db.delete(ssoProvider);
+    await writeFile(
+      bootstrap,
+      JSON.stringify({
+        owner: { name: "Administrator", email: "first@example.test" },
+        ownerPasskeyHash: createHash("sha256").update(token).digest("hex"),
+      }),
+    );
+  } else {
+    await environment.database.db.update(organizationSettings).set({ ssoRequired: false });
+    await environment.database.db.update(ssoProvider).set({ domainVerified: true });
+  }
 
   const server = spawn(process.execPath, ["build"], {
     cwd: fileURLToPath(new URL("../../", import.meta.url)),
     env: {
       ...process.env,
       ...environment.environment,
-      LOGIN_CODE_DELIVERY: "console",
+      PLATFORM_BOOTSTRAP_FILE: token ? bootstrap : undefined,
+      LOGIN_CODE_DELIVERY: token ? undefined : "console",
       NODE_ENV: "production",
       HOST: "127.0.0.1",
       PORT: "25430",
@@ -46,7 +81,7 @@ test("offer passkeys through browser autofill and respect account access", async
         { timeout: 15000 },
       )
       .toBe(true);
-    const client = await context.newCDPSession(page);
+    const client = await page.context().newCDPSession(page);
     await client.send("WebAuthn.enable");
 
     const { authenticatorId } = await client.send("WebAuthn.addVirtualAuthenticator", {
@@ -59,7 +94,18 @@ test("offer passkeys through browser autofill and respect account access", async
         automaticPresenceSimulation: true,
       },
     });
+    await run(environment, client, authenticatorId);
+  } finally {
+    if (server.kill()) await once(server, "exit");
+    await environment.close();
+  }
+};
 
+test("offer passkeys through browser autofill and respect account access", async ({
+  context,
+  page,
+}) => {
+  await withPortal(page, async (environment, client, authenticatorId) => {
     const { database, configuration, encryption, users } = environment;
 
     const person = users.createUser({
@@ -201,8 +247,71 @@ test("offer passkeys through browser autofill and respect account access", async
     expect((await context.cookies()).some(({ name }) => name.endsWith(".session_token"))).toBe(
       false,
     );
-  } finally {
-    if (server.kill()) await once(server, "exit");
-    await environment.close();
-  }
+  });
+});
+
+test("only a successful owner registration consumes the setup link", async ({ page, context }) => {
+  const token = randomBytes(32).toString("hex");
+  await withPortal(
+    page,
+    async ({ database }) => {
+      const link = "/setup/passkey#token=" + token;
+
+      const options = (key: string) =>
+        page.request.get("/api/auth/passkey/generate-register-options", {
+          headers: { "x-widefleet-setup": key },
+        });
+
+      const [linkRecord] = (await database.db.select().from(verification)).filter((row) =>
+        row.identifier.startsWith("owner-passkey:"),
+      );
+
+      if (!linkRecord) throw new Error("Missing owner setup link");
+      expect(linkRecord.expiresAt.getTime() - linkRecord.createdAt.getTime()).toBeCloseTo(
+        3600000,
+        -4,
+      );
+      const expired = randomBytes(32).toString("hex");
+      await database.db.insert(verification).values({
+        id: crypto.randomUUID(),
+        identifier: "owner-passkey:" + createHash("sha256").update(expired).digest("hex"),
+        value: linkRecord.value,
+        expiresAt: new Date(Date.now() - 60000),
+      });
+      expect((await options(expired)).status()).toBe(401);
+      expect((await options("0".repeat(64))).status()).toBe(401);
+      expect((await options(token)).status()).toBe(200);
+      await page.goto(link);
+      const button = page.getByRole("button", { name: "Create passkey" });
+      await expect(button).toBeEnabled();
+      await expect(page).toHaveURL(/\/setup\/passkey$/);
+      await button.click();
+      await expect(page).toHaveURL(/\/widefleet$/);
+      const [state] = await database.db.select().from(installation);
+
+      const owner = (await database.db.select().from(user)).find(
+        (person) => person.id === state?.ownerId,
+      );
+
+      expect(owner).toMatchObject({ email: "first@example.test", emailVerified: false });
+      expect(
+        (await database.db.select().from(verification)).some(
+          (row) => row.identifier === linkRecord.identifier,
+        ),
+      ).toBe(false);
+      expect((await options(token)).status()).toBe(403);
+      expect((await page.request.get("/api/auth/passkey/generate-register-options")).status()).toBe(
+        200,
+      );
+      await context.clearCookies({ name: /session_token/ });
+      await page.goto(link);
+      await button.click();
+      await expect(page.getByRole("alert")).toContainText("expired or already used");
+      await page.goto("/sign-in?next=/widefleet/account");
+      await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
+      await page.getByRole("button", { name: "Use a passkey" }).click();
+      await expect(page).toHaveURL(/\/widefleet\/account$/);
+    },
+    token,
+  );
 });

@@ -1,19 +1,27 @@
-import type { z } from "zod";
+import { z } from "zod";
 import { bootstrapConfiguration } from "@platform/contracts";
 import type { Authentication } from "./auth.ts";
 import type { createSettingsService } from "./settings.ts";
 import { installationOrganizationId } from "../organization.ts";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Database } from "./database.ts";
 import { readInstallation, installationId } from "./installation-store.ts";
 import { createRecoverySession } from "./recovery.ts";
 import { installation } from "./schema.ts";
+import { verification } from "./auth-schema.ts";
+
+export const installationBootstrap = bootstrapConfiguration.extend({
+  ownerPasskeyHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+});
 
 export const initializeBootstrap = async (
   settings: ReturnType<typeof createSettingsService>,
   auth: Authentication,
   database: Database,
-  input: z.infer<typeof bootstrapConfiguration>,
+  input: z.infer<typeof installationBootstrap>,
 ) => {
   const state = await readInstallation(database);
 
@@ -42,8 +50,20 @@ export const initializeBootstrap = async (
     if (result.error) throw new Error(result.error);
   }
 
-  await database
-    .update(installation)
-    .set({ bootstrapPending: false })
-    .where(eq(installation.id, installationId));
+  await database.transaction(async (tx) => {
+    const [completed] = await tx
+      .update(installation)
+      .set({ bootstrapPending: false })
+      .where(and(eq(installation.id, installationId), eq(installation.bootstrapPending, true)))
+      .returning({ ownerId: installation.ownerId });
+
+    if (completed?.ownerId && input.ownerPasskeyHash) {
+      await tx.insert(verification).values({
+        id: crypto.randomUUID(),
+        identifier: "owner-passkey:" + input.ownerPasskeyHash,
+        value: completed.ownerId,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      });
+    }
+  });
 };

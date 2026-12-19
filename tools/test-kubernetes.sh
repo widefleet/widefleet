@@ -31,15 +31,13 @@ cluster_command rollout status deploy/storage --timeout=90s
 cluster_command create secret generic widefleet-credentials \
   --from-literal=DATABASE_URL=postgres://postgres:pg-local@pg/postgres \
   --from-literal=S3_ACCESS_KEY_ID=local-tests --from-literal=S3_SECRET_ACCESS_KEY=local-tests-only
-cluster_command create secret generic fixture \
-  --from-literal=bootstrap.json='{"owner":{"email":"owner@example.test","name":"Test Owner"}}'
 cat >"$scratch/values.yaml" <<EOF
 images:
   controlPlane: "$PLATFORM_CONTROL_PLANE_IMAGE"
   runtime: "$PLATFORM_RUNTIME_IMAGE"
 platformHost: platform.example.test
 appDomain: apps.example.test
-bootstrapSecret: fixture
+ownerEmail: owner@example.test
 storage:
   endpoint: http://storage:9000
 ingress:
@@ -93,9 +91,13 @@ request() {
 }
 forward_control
 request "$api/settings" | jq -e '.activation.state == "active"'
+setup_url=$(cluster_command get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d)
+[[ $setup_url == https://platform.example.test/setup/passkey#token=?* ]]
+cluster_command exec deploy/wf-control -c control -- sh -ec 'test ! -e /bootstrap/setup-url'
 connection=$(cluster_command get secret wf-connection -o jsonpath='{.data.runtime-token}')
 test -n "$connection"
 install_chart
+test "$setup_url" = "$(cluster_command get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d)"
 test "$connection" = "$(cluster_command get secret wf-connection -o jsonpath='{.data.runtime-token}')"
 # Management stays available when the runtime is offline.
 cluster_command scale deploy/wf-runtime --replicas=0

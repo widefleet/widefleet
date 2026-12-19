@@ -10,6 +10,8 @@ credentialsSecret: widefleet-credentials
 # For GitOps, use a Secret with a runtime-token key. Generate its value once
 # with printf "runtime_widefleet.%s" "$(openssl rand -hex 32)".
 connectionSecret: ""
+# Generate a one-time owner passkey link on first install. Use instead of bootstrapSecret.
+ownerEmail: ""
 # Optional owner and settings bootstrap.json
 bootstrapSecret: ""
 storage:
