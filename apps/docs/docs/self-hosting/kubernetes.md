@@ -59,7 +59,8 @@ openssl rand -hex 32 | sed 's/^/runtime_widefleet./' |
     --from-file=runtime-token=/dev/stdin
 ```
 
-If you rotate this token, restart both deployments so they use the new value.
+To rotate the token, update the Secret with a fresh token and restart both deployments.
+If you roll back the release, keep the current token. Earlier tokens stay disabled.
 For the example release, run `kubectl -n widefleet rollout restart deployment/wf-control deployment/wf-runtime`.
 
 ### Configure the Helm release
