@@ -1,3 +1,4 @@
+import { executionOptions } from "./execution-limits.ts";
 import { accountConnectionPath, nodeCompatibility } from "@platform/contracts";
 import { workerBindings, workerSource, workerTails } from "./worker-definition.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
@@ -10,7 +11,46 @@ import type { ParentEnvironment, PublishedApp } from "./types.ts";
 // version loads again under a new name.
 const names = new Map<string, string>();
 
-export const appWorker = (
+// The loader caches the Worker and its env by version. Bind each outgoing service
+// to the current call depth when creating the entrypoint for this invocation.
+export const serviceBindings = (app: PublishedApp, context: ExecutionContext, depth: number) => {
+  const sourceOrigin = app.origin ?? `https://${app.hostname}`;
+
+  return Object.fromEntries(
+    Object.entries(app.capabilities).map(([name, grant]) => {
+      const props = { ...grant, sourceAppId: app.appId, sourceOrigin, depth };
+      const connectUrl = new URL(`${accountConnectionPath}${name}`, sourceOrigin).href;
+
+      return [
+        name,
+        context.exports.AppService({
+          props: app.metadata.web === false ? props : { ...props, connectUrl },
+        }),
+      ] as const;
+    }),
+  );
+};
+
+export const appEntrypoint = <T extends Rpc.WorkerEntrypointBranded | undefined = undefined>(
+  app: PublishedApp,
+  environment: ParentEnvironment,
+  context: ExecutionContext,
+  options: {
+    name?: string;
+    profile: "http" | "service" | "cron" | "readiness";
+    props?: object;
+    depth?: number;
+  },
+): Fetcher<T> => {
+  const worker = appWorker(app, environment, context);
+
+  return worker.getEntrypoint<T>(options.name === "default" ? undefined : options.name, {
+    ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, options.profile),
+    props: { ...options.props, services: serviceBindings(app, context, options.depth ?? 0) },
+  });
+};
+
+const appWorker = (
   app: PublishedApp,
   environment: ParentEnvironment,
   context: ExecutionContext,
@@ -115,21 +155,6 @@ const appBindings = (
           props: { appId: app.appId, hostname: app.hostname, workflow: binding.workflow_name },
         }),
       );
-
-  for (const [name, grant] of Object.entries(app.capabilities)) {
-    const sourceOrigin = app.origin ?? `https://${app.hostname}`;
-    const props = { ...grant, sourceAppId: app.appId, sourceOrigin };
-
-    // A connector links the app's person here to connect their own account and come back.
-    const connectUrl = new URL(`${accountConnectionPath}${name}`, sourceOrigin).href;
-
-    bindings.set(
-      `WIDEFLEET_SERVICE_${name}`,
-      context.exports.AppService({
-        props: app.metadata.web === false ? props : { ...props, connectUrl },
-      }),
-    );
-  }
 
   return {
     env: Object.fromEntries(bindings),

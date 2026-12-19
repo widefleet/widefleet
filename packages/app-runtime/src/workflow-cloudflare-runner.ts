@@ -21,7 +21,8 @@ import {
   type WorkflowResult,
 } from "./workflow-cloudflare-errors.ts";
 import type { CloudflareWorkflowSteps } from "./workflow-cloudflare.ts";
-import { withAppCaller, withBindings } from "widefleet:bindings";
+import type { AppInvocation } from "./app-context.ts";
+import { appContext, withBindings } from "widefleet:bindings";
 
 const restoredStepErrors = new WeakSet<Error>();
 
@@ -58,10 +59,7 @@ const captureApp = <T>(operation: () => Promise<T>) =>
     }
   });
 
-// The delegation of the person who started the instance, while it lasts; see workflowProps.
-type Properties = { callerProof?: string };
-
-export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>, Properties> {
+export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>, AppInvocation> {
   ready() {
     if (!(ApplicationWorkflow.prototype instanceof WorkflowEntrypoint))
       throw new Error("Workflow classes must extend WorkflowEntrypoint");
@@ -69,12 +67,12 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
     return true;
   }
   run(event: AppEvent, native: Rpc.Stub<CloudflareWorkflowSteps>) {
-    const proof = this.ctx.props.callerProof;
+    const run = appContext(this.ctx.props);
 
     return captureApp(async () => {
       this.ready();
 
-      return withAppCaller(proof, () =>
+      return run(() =>
         new ApplicationWorkflow(this.ctx, withBindings(this.env)).run(event, {
           do(
             name: string,
@@ -92,9 +90,7 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
 
             return value(() =>
               native.do(name, functionConfig.success ? {} : stepConfig(config), (context) =>
-                captureApp(() =>
-                  withAppCaller(proof, () => insideStep.run(true, () => invoke(context))),
-                ),
+                captureApp(() => run(() => insideStep.run(true, () => invoke(context)))),
               ),
             );
           },

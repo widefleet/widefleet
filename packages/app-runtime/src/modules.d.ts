@@ -11,7 +11,7 @@ declare namespace Cloudflare {
 
 declare module "widefleet:bindings" {
   export const withBindings: typeof import("./platform-bindings.ts").withBindings;
-  export const withAppCaller: typeof import("./app-context.ts").withAppCaller;
+  export const appContext: typeof import("./app-context.ts").appContext;
 }
 
 declare module "widefleet:workflow" {

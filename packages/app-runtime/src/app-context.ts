@@ -1,8 +1,29 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { AppService } from "./app-service.ts";
 
-const invocation = new AsyncLocalStorage<string | undefined>();
+export type AppInvocation = {
+  callerProof?: string | undefined;
+  services?: Record<string, Service<AppService>> | undefined;
+};
 
-export const currentAppCaller = () => invocation.getStore();
+const invocation = new AsyncLocalStorage<AppInvocation>();
 
-export const withAppCaller = <T>(proof: string | undefined, operation: () => T) =>
-  invocation.run(proof, operation);
+export const currentAppCaller = () => invocation.getStore()?.callerProof;
+
+export const currentAppService = (name: string) => {
+  const binding = invocation.getStore()?.services?.[name];
+
+  if (!binding) throw new Error("App binding is not initialized");
+
+  return binding;
+};
+
+// Apps may return or persist ctx.props. Keep request-bound service stubs out
+// of that data and capture the delegation before handing control to app code.
+export const appContext = (props: AppInvocation) => {
+  const { callerProof, services } = props;
+
+  delete props.services;
+
+  return <T>(operation: () => T) => invocation.run({ callerProof, services }, operation);
+};
