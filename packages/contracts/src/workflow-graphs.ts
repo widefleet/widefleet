@@ -26,7 +26,12 @@ const label = z.enum([
   "fallback",
   "loop",
   "exit",
-  "parallel",
+  "all",
+  "allSettled",
+  "race",
+  "any",
+  "function",
+  "finally",
   "case",
   "default",
 ]);
@@ -41,20 +46,44 @@ const branch = z.strictObject({
       }),
     )
     .max(64)
-    // A do-while loop has no path that skips its first iteration.
+    // A mandatory loop, a helper boundary and a finalizer have no bypass.
     .refine(
-      (paths) => paths.length >= 2 || (paths[0]?.label === "loop" && paths[0].nodes.length > 0),
+      (paths) =>
+        paths.length >= 2 ||
+        (paths[0] !== undefined &&
+          ["loop", "function", "finally"].includes(paths[0].label) &&
+          paths[0].nodes.length > 0),
     ),
 });
 
+const exit = z.strictObject({
+  kind: z.literal("exit"),
+  action: z.enum(["return", "throw", "break", "continue", "fallthrough"]),
+});
+
+const taskId = z.int().positive().max(8192);
+const start = z.strictObject({
+  kind: z.literal("start"),
+  id: taskId,
+  nodes: z.array(z.unknown()).min(1).max(512),
+});
+const wait = z.strictObject({
+  kind: z.literal("wait"),
+  mode: z.enum(["await", "all", "allSettled", "race", "any"]),
+  ids: z.array(taskId).min(1).max(64),
+});
+
 export type WorkflowNode =
+  | z.infer<typeof exit>
+  | z.infer<typeof wait>
+  | { kind: "start"; id: number; nodes: WorkflowNode[] }
   | z.infer<typeof step>
   | {
       kind: "branch";
       paths: { label: z.infer<typeof label>; nodes: WorkflowNode[] }[];
     };
 
-export const workflowGraphNode = z.discriminatedUnion("kind", [step, branch]);
+export const workflowGraphNode = z.discriminatedUnion("kind", [step, branch, exit, start, wait]);
 
 // Validate one level at a time. Never recurse over an untrusted JSON tree
 // before checking its depth and the dashboard's rendering budget.
@@ -65,6 +94,8 @@ const diagram = z.custom<WorkflowNode[]>((input) => {
   const pending = [{ nodes: root.data, depth: 0 }];
   let remaining = 512;
   let hasStep = false;
+  const starts = new Set<number>();
+  const references = new Set<number>();
 
   while (pending.length) {
     const group = pending.pop();
@@ -82,11 +113,17 @@ const diagram = z.custom<WorkflowNode[]>((input) => {
       if (parsed.data.kind === "branch") {
         for (const path of parsed.data.paths)
           pending.push({ nodes: path.nodes, depth: group.depth + 1 });
-      } else hasStep = true;
+      } else if (parsed.data.kind === "start") {
+        if (starts.has(parsed.data.id)) return false;
+        starts.add(parsed.data.id);
+        pending.push({ nodes: parsed.data.nodes, depth: group.depth + 1 });
+      } else if (parsed.data.kind === "wait") {
+        for (const id of parsed.data.ids) references.add(id);
+      } else if (parsed.data.kind !== "exit") hasStep = true;
     }
   }
 
-  return hasStep;
+  return hasStep && [...references].every((id) => starts.has(id));
 });
 
 export const workflowGraphs = z

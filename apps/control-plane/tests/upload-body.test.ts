@@ -144,6 +144,15 @@ describe("App multipart upload", () => {
       paths: Array.from({ length: count }, () => ({ label: "case", nodes })),
     });
 
+    const start = { kind: "start", id: 1, nodes: steps(1) };
+    const wait = { kind: "wait", mode: "await", ids: [1] };
+    const exit = { kind: "exit", action: "throw" };
+    expect(valid([start, wait, exit])).toBe(true);
+    expect(valid([exit])).toBe(false);
+    expect(valid([start, start])).toBe(false);
+    expect(valid([start, { ...wait, ids: [2] }])).toBe(false);
+    expect(valid([start, { ...exit, action: "arbitrary" }])).toBe(false);
+    expect(valid([{ ...start, nodes: steps(512) }])).toBe(false);
     expect(valid(steps(512))).toBe(true);
     expect(valid(steps(513))).toBe(false);
     expect(valid(steps(512, "🚀".repeat(100)))).toBe(false);
