@@ -30,7 +30,7 @@ import {
   readMcpConfiguration,
 } from "./mcp-organization.ts";
 import { mcpPage } from "#mcp-ui";
-import { usableLogo } from "./ui/pages.ts";
+import { clientLogo } from "./ui/pages.ts";
 import type { ParentEnvironment } from "./types.ts";
 
 const random = () => base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
@@ -225,6 +225,8 @@ export const mcpLoginRequest = async (
     if (url.pathname === "/authorize" && request.method === "GET") {
       const original = await oauth.parseAuthRequest(request);
       const description = await oauth.describeConsent(original);
+      // A metadata document client's host, with its port, for its touch icon.
+      const clientHost = description.clientDomain && new URL(description.clientId).host;
 
       const bound = original.resource
         ? await findResourceOrganization(environment, original.resource)
@@ -245,7 +247,7 @@ export const mcpLoginRequest = async (
             clientName: description.clientName,
             redirectHost: description.redirectHost,
             redirectIsLoopback: description.redirectIsLoopback,
-            clientLogo: usableLogo(description.logoUri),
+            clientLogo: clientLogo(description.logoUri, clientHost),
             organizationName: bound.organizationName ?? bound.organizationSlug,
             providerLabel: bound.provider.label,
           },
@@ -263,7 +265,7 @@ export const mcpLoginRequest = async (
           clientName: description.clientName,
           redirectHost: description.redirectHost,
           redirectIsLoopback: description.redirectIsLoopback,
-          clientLogo: usableLogo(description.logoUri),
+          clientLogo: clientLogo(description.logoUri, clientHost),
           accounts: accounts.map(({ configuration, identity }) => ({
             organizationId: configuration.organizationId,
             organizationName: configuration.organizationName ?? configuration.organizationId,

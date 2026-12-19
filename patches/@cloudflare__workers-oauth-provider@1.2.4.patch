@@ -29,10 +29,20 @@ index 26fea07ff2cba75cf4c1d93e57f0cec518a4a680..1c2e98c1452ac21e07e312f006b6527c
    defaultResource?: string;
    /**
 diff --git a/dist/oauth-provider.js b/dist/oauth-provider.js
-index aaf2a96399dde60629487889449d2364f2ac74ab..fddb978aa5f64a234ec2ea6487e023a23ce415e7 100644
+index aaf2a96399dde60629487889449d2364f2ac74ab..faa8cb9db90b88ac1b0dc40ddbc0c81d959410a3 100644
 --- a/dist/oauth-provider.js
 +++ b/dist/oauth-provider.js
-@@ -2535,12 +2535,13 @@ var OAuthProvider = class {
+@@ -1460,7 +1460,8 @@ function fetchCimdOrigin(metadataUrl, signal) {
+ 			"User-Agent": OUTBOUND_USER_AGENT
+ 		},
+ 		signal,
+-		cache: "no-store"
++		cache: "no-store",
++		redirect: "manual"
+ 	});
+ }
+ async function openCimdCache() {
+@@ -2535,12 +2536,13 @@ var OAuthProvider = class {
  var OAuthAuthorizationServer = class {
  	#impl;
  	constructor(options) {
@@ -47,7 +57,7 @@ index aaf2a96399dde60629487889449d2364f2ac74ab..fddb978aa5f64a234ec2ea6487e023a2
  				authorizeEndpoint,
  				tokenEndpoint,
  				clientRegistrationEndpoint,
-@@ -2618,6 +2619,8 @@ var OAuthProviderImpl = class {
+@@ -2618,6 +2620,8 @@ var OAuthProviderImpl = class {
  			const { authorizationServer: authorizationServer$1, ...commonOptions } = options;
  			this.validateAuthorizationServerIssuer(authorizationServer$1.issuer);
  			this.explicitIssuer = authorizationServer$1.issuer;
@@ -56,7 +66,7 @@ index aaf2a96399dde60629487889449d2364f2ac74ab..fddb978aa5f64a234ec2ea6487e023a2
  			const issuerBase = authorizationServer$1.issuer.replace(/\/+$/, "");
  			normalizedOptions = {
  				...commonOptions,
-@@ -3735,7 +3738,19 @@ var OAuthProviderImpl = class {
+@@ -3735,7 +3739,19 @@ var OAuthProviderImpl = class {
  				resource: audience,
  				props: decryptedProps
  			};
@@ -77,7 +87,7 @@ index aaf2a96399dde60629487889449d2364f2ac74ab..fddb978aa5f64a234ec2ea6487e023a2
  			if (callbackResult) {
  				if (callbackResult.newProps) {
  					grantProps = callbackResult.newProps;
-@@ -4729,7 +4744,7 @@ var OAuthProviderImpl = class {
+@@ -4729,7 +4745,7 @@ var OAuthProviderImpl = class {
  		const distinct = Array.isArray(value) ? [...new Set(value)] : [value];
  		const singular = distinct.length === 1 ? distinct[0] : void 0;
  		if (typeof singular !== "string" || !validateResourceUri(singular)) return void 0;
@@ -86,7 +96,7 @@ index aaf2a96399dde60629487889449d2364f2ac74ab..fddb978aa5f64a234ec2ea6487e023a2
  	}
  	/**
  	* Resolve a client-supplied RFC 8707 resource indicator to a configured resource.
-@@ -5410,16 +5425,18 @@ function base64ToArrayBuffer(base64) {
+@@ -5410,16 +5426,18 @@ function base64ToArrayBuffer(base64) {
  * @param data - The data to encrypt
  * @returns An object containing the encrypted data and the generated key
  */
@@ -109,7 +119,7 @@ index aaf2a96399dde60629487889449d2364f2ac74ab..fddb978aa5f64a234ec2ea6487e023a2
  			name: "AES-GCM",
  			iv
  		}, key, encodedData)),
-@@ -5433,8 +5450,9 @@ async function encryptProps(data) {
+@@ -5433,8 +5451,9 @@ async function encryptProps(data) {
  * @returns The decrypted data object
  */
  async function decryptProps(key, encryptedData) {
