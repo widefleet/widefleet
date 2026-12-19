@@ -149,6 +149,7 @@ describe("App multipart upload", () => {
     const exit = { kind: "exit", action: "throw" };
     expect(valid([start, wait, exit])).toBe(true);
     expect(valid([exit])).toBe(false);
+    expect(valid([start, { ...wait, ids: [1, 1] }])).toBe(false);
     expect(valid([start, start])).toBe(false);
     expect(valid([start, { ...wait, ids: [2] }])).toBe(false);
     expect(valid([start, { ...exit, action: "arbitrary" }])).toBe(false);

@@ -62,16 +62,20 @@ const exit = z.strictObject({
 });
 
 const taskId = z.int().positive().max(8192);
+
 const start = z.strictObject({
   kind: z.literal("start"),
   id: taskId,
   nodes: z.array(z.unknown()).min(1).max(512),
 });
-const wait = z.strictObject({
-  kind: z.literal("wait"),
-  mode: z.enum(["await", "all", "allSettled", "race", "any"]),
-  ids: z.array(taskId).min(1).max(64),
-});
+
+const wait = z
+  .strictObject({
+    kind: z.literal("wait"),
+    mode: z.enum(["await", "all", "allSettled", "race", "any"]),
+    ids: z.array(taskId).min(1).max(64),
+  })
+  .refine((value) => value.mode !== "await" || value.ids.length === 1);
 
 export type WorkflowNode =
   | z.infer<typeof exit>
