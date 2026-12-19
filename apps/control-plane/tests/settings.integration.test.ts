@@ -962,17 +962,17 @@ it("shares one credential across restarts and retires old credentials on rotatio
       tokenHash: crypto.randomUUID(),
     });
     const key = await start();
-    expect(key.length).toBeGreaterThanOrEqual(43);
+    expect(key).toMatch(/^runtime_widefleet\.[A-Za-z0-9_-]{43}$/);
     expect(await start()).toBe(key);
     const active = () => database.select().from(agents).where(eq(agents.enabled, true));
 
-    const hash = (value: string) =>
-      createHash("sha256")
-        .update("runtime_" + value)
-        .digest("hex");
+    const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
     expect(await active()).toMatchObject([{ tokenHash: hash(key) }]);
-    const replacement = "cd".repeat(32);
+    await writeFile(path, key.replace("widefleet", "other"));
+    await expect(start()).rejects.toThrow("Invalid runtime credential");
+    expect(await active()).toMatchObject([{ tokenHash: hash(key) }]);
+    const replacement = "runtime_widefleet." + "cd".repeat(32);
     await writeFile(path, replacement);
     await start();
     expect(await active()).toMatchObject([{ tokenHash: hash(replacement) }]);

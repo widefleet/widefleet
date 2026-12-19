@@ -117,12 +117,43 @@ async fn cluster_key(store: &dyn ObjectStore, prefix: &str, create: bool) -> Res
         .ok_or_else(|| Error::invalid("Invalid runtime control token".into()))
 }
 
+// The organization selects local storage even when the control plane is offline.
+// The entire credential, including this prefix, authenticates the connection.
+fn runtime_organization(token: &str) -> Result<&str> {
+    let (organization, key) = token
+        .strip_prefix("runtime_")
+        .and_then(|value| value.split_once('.'))
+        .ok_or_else(|| Error::invalid("Invalid runtime credential".into()))?;
+    let valid = |value: &str| {
+        value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    };
+    if !(1..=128).contains(&organization.len())
+        || !valid(organization)
+        || key.len() < 32
+        || !valid(key)
+    {
+        return Err(Error::invalid("Invalid runtime credential".into()));
+    }
+    Ok(organization)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let options = Options::parse();
     let storage = options.storage.resolve()?;
     let store = storage.object_store()?;
-    let organization_id = "widefleet".to_owned();
+    let credential = match &options.runtime_token_file {
+        Some(path) => Some(tokio::fs::read_to_string(path).await?.trim().to_owned()),
+        None => None,
+    };
+    let organization_id = match &credential {
+        Some(token) => runtime_organization(token)?,
+        // Standalone tools can open a legacy self-hosted bucket without connecting.
+        None => "widefleet",
+    }
+    .to_owned();
     let prefix = format!("organizations/{organization_id}");
     if matches!(options.command, Some(Action::Rekey)) {
         let key = cluster_key(store.as_ref(), &prefix, false).await?;
@@ -266,16 +297,12 @@ async fn main() -> Result<()> {
         .map(platform_core::http::Api::internal)
         .transpose()?;
     let agent = async {
-        let Some(path) = &options.runtime_token_file else {
+        let Some(token) = credential else {
             return std::future::pending().await;
         };
-        let key = tokio::fs::read_to_string(path).await?;
-        if key.trim().len() < 32 {
-            return Err(Error::invalid("Invalid runtime connection key".into()));
-        }
         let mut config = platform_agent::Configuration::try_parse_from(["platform-runtime"])
             .map_err(|error| Error::invalid(error.to_string()))?;
-        config.token = format!("runtime_{}", key.trim());
+        config.token = token;
         config.runtime_state = options.state.clone();
         config.state = options.state.join("agent");
         config.storage = options.storage.clone();
@@ -324,6 +351,19 @@ async fn stop(child: &mut Child) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credential_selects_one_organization_independently_of_key_rotation() -> Result<()> {
+        for key in ["a".repeat(43), "b".repeat(48)] {
+            let token = format!("runtime_org-42_West.{key}");
+            assert_eq!(runtime_organization(&token)?, "org-42_West");
+            for invalid in ["", ".", "..", "a/b", "other.org", &"a".repeat(129)] {
+                assert!(runtime_organization(&format!("runtime_{invalid}.{key}")).is_err());
+            }
+        }
+        assert!(runtime_organization("runtime_org.short").is_err());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn replicas_share_the_existing_local_key_across_upgrades() -> Result<()> {

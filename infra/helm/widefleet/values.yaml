@@ -7,7 +7,7 @@ appDomain: ""
 runtimeReplicas: 2
 # DATABASE_URL, plus S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY for static S3 credentials
 credentialsSecret: widefleet-credentials
-# Optionally supply a Secret with a runtime-token key for GitOps.
+# Optionally supply a Secret for GitOps. Its runtime-token value is runtime_widefleet. followed by 32 random bytes in hex.
 connectionSecret: ""
 # Optional owner and settings bootstrap.json
 bootstrapSecret: ""

@@ -360,7 +360,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "utf8",
     );
 
-    agentToken = "runtime_" + key;
+    agentToken = key;
     await writeFile(join(state, "runtime-token"), key);
     await startRuntime();
     await publishIdentity();
