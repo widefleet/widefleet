@@ -654,7 +654,7 @@
   </div>
   {#if selected}
     <div class={["min-w-0", !graphOpen && "lg:hidden", !mobileGraph && "max-lg:hidden"]}>
-      {#key selected.workflow_name}
+      {#key selected}
         <WorkflowGraph nodes={selected.graph} partial={selected.graphPartial} />
       {/key}
     </div>

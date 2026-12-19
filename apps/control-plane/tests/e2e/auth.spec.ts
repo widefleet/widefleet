@@ -2262,7 +2262,7 @@ const openWorkflowApp = async (page: Page, slug: string) => {
   const deploymentId = crypto.randomUUID();
 
   const loop = (kind: "while" | "do", ...nodes: WorkflowNode[]): WorkflowNode => ({
-    kind: "branch",
+    kind: "loop",
     paths: [
       { label: "loop", nodes },
       ...(kind === "while" ? [{ label: "exit" as const, nodes: [] }] : []),
@@ -2296,7 +2296,7 @@ const openWorkflowApp = async (page: Page, slug: string) => {
           partial: false,
           nodes: [
             {
-              kind: "branch",
+              kind: "try",
               paths: [
                 { label: "try", nodes: [{ kind: "do", name: "build" }] },
                 { label: "catch", nodes: [{ kind: "do", name: "record-failure" }] },
@@ -2309,7 +2309,7 @@ const openWorkflowApp = async (page: Page, slug: string) => {
           partial: false,
           nodes: [
             loop("while", {
-              kind: "branch",
+              kind: "try",
               paths: [
                 {
                   label: "try",
@@ -2318,7 +2318,7 @@ const openWorkflowApp = async (page: Page, slug: string) => {
                       "do",
                       { kind: "do", name: "parse record" },
                       {
-                        kind: "branch",
+                        kind: "if",
                         paths: [
                           { label: "if", nodes: [{ kind: "sleep", name: "wait for capacity" }] },
                           { label: "else", nodes: [] },
@@ -2338,13 +2338,13 @@ const openWorkflowApp = async (page: Page, slug: string) => {
           partial: true,
           nodes: [
             {
-              kind: "branch",
+              kind: "if",
               paths: [
                 {
                   label: "if",
                   nodes: [
                     {
-                      kind: "branch",
+                      kind: "try",
                       paths: [
                         { label: "try", nodes: [{ kind: "waitForEvent", name: "approval" }] },
                         {
@@ -2472,6 +2472,13 @@ test("shows deployed Workflow branches before the first run and keeps instance q
   await graph.getByRole("button", { name: "Reset zoom" }).click();
   await expect(graph.getByRole("button", { name: "Reset zoom" })).toHaveText("100%");
 
+  await graph.getByRole("button", { name: "Collapse try", exact: true }).press("Enter");
+  await expect(graph.getByText("record-failure", { exact: true })).toHaveCount(0);
+  await graph.getByRole("button", { name: "Expand all" }).click();
+  await expect(graph.getByText("record-failure", { exact: true })).toBeVisible();
+  const file = page.waitForEvent("download");
+  await graph.getByRole("button", { name: "Download SVG" }).click();
+  expect((await file).suggestedFilename()).toBe("workflow.svg");
   expect(await finish({ instances: [], cursor: null })).toEqual({
     action: "list",
     workflow: "example",
@@ -2748,14 +2755,28 @@ test("updates a deployed Workflow graph and refreshes the run list only on reque
           nodes: [
             { kind: "start", id: 1, nodes: [{ kind: "do", name: "prepare" }] },
             {
-              kind: "branch",
+              kind: "try",
               paths: [
                 {
                   label: "try",
                   nodes: [
-                    { kind: "start", id: 2, nodes: [{ kind: "sleep", name: "timeout" }] },
-                    { kind: "start", id: 3, nodes: [{ kind: "waitForEvent", name: "review" }] },
-                    { kind: "wait", mode: "race", ids: [2, 3] },
+                    {
+                      kind: "parallel",
+                      lanes: [
+                        {
+                          starts: 0,
+                          resolves: 1,
+                          mode: "race",
+                          nodes: [{ kind: "sleep", name: "timeout", duration: "100 ms" }],
+                        },
+                        {
+                          starts: 0,
+                          resolves: 1,
+                          mode: "race",
+                          nodes: [{ kind: "waitForEvent", name: "review" }],
+                        },
+                      ],
+                    },
                   ],
                 },
                 {
