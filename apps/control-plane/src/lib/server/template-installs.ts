@@ -62,7 +62,7 @@ export const createTemplateInstalls = (
   >,
   uploads: Pick<ReturnType<typeof createUploadService>, "start" | "putAsset" | "publish">,
   network: Pick<ReturnType<typeof createNetworkService>, "change" | "read">,
-  secrets: Pick<ReturnType<typeof createAppSecrets>, "encrypt">,
+  secrets: Pick<ReturnType<typeof createAppSecrets>, "seal">,
   source: Pick<ReturnType<typeof createAppSource>, "supported" | "prepare" | "credential">,
   builder?: AppBuilder,
 ) => ({
@@ -318,6 +318,11 @@ export const createTemplateInstalls = (
       // Publishing checks again, under the app's lock, that the app was not
       // deployed while the template was building, and saves the template's
       // secrets in the same step.
+      const sealed =
+        required.length > 0
+          ? yield* Result.await(secrets.seal(installed, input.secrets))
+          : undefined;
+
       const published = await uploads.publish(
         principal,
         installed.id,
@@ -325,10 +330,7 @@ export const createTemplateInstalls = (
         documented.documentation,
         modules,
         crypto.randomUUID(),
-        {
-          firstDeployment: true,
-          ...(required.length > 0 && { secrets: await secrets.encrypt(installed, input.secrets) }),
-        },
+        { firstDeployment: true, ...(sealed && { secrets: sealed }) },
       );
 
       if (

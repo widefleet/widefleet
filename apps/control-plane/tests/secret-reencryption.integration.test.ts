@@ -10,7 +10,7 @@ import { readAppLogin } from "../src/lib/server/app-login-client.ts";
 import { storedAppSecrets } from "../src/lib/server/app-secrets.ts";
 import { ssoProvider } from "../src/lib/server/auth-schema.ts";
 import { apps, organizationSettings } from "../src/lib/server/schema.ts";
-import { parseKeyring } from "@platform/contracts/keyring";
+import { createSealing, parseKeyring, sealFor } from "@platform/contracts/keyring";
 import {
   createSecretEncryption,
   type SecretEncryption,
@@ -72,12 +72,23 @@ describe("re-encryption", () => {
     const entry = await seedDeployment(database, { bindings: [] });
     const app = { organizationId: entry.organizationId, appId: entry.appId } as const;
 
+    // A value sealed to the runtime's key uses none of the installation's keys and stays as it is.
+    const sealed = await sealFor(
+      await createSealing(
+        parseKeyring(keySet(keyVersion("runtime")), "test"),
+        "runtime",
+      ).recipientKey("app-secret-delivery"),
+      "context",
+      new TextEncoder().encode("sealed"),
+    );
+
     await database
       .update(apps)
       .set({
         secrets: {
           TOKEN: await older.encrypt({ kind: "app-secret", ...app, name: "TOKEN" }, "token"),
           OTHER: await earlier.encrypt({ kind: "app-secret", ...app, name: "OTHER" }, "other"),
+          SEALED: sealed,
         },
         secretRevision: 1,
       })
@@ -144,6 +155,7 @@ describe("re-encryption", () => {
     const values = storedAppSecrets.parse(saved?.secrets);
 
     expect(saved?.secretRevision).toBe(1);
+    expect(values["SEALED"]).toBe(sealed);
     expect(
       await encryption.decrypt(
         { kind: "app-secret", ...app, name: "TOKEN" },

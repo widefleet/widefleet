@@ -1,6 +1,7 @@
 import { appUrl } from "./apps.ts";
 import { finishAppRemoval } from "./app-removal.ts";
-import { storedAppSecrets } from "./app-secrets.ts";
+import { appSecretDelivery } from "./app-secrets.ts";
+import type { RecipientKey } from "@platform/contracts/keyring";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, gt, inArray, lt, notExists, or, sql } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
   deployments,
   jobReceipts,
   jobs,
+  organizationRuntimes,
 } from "./schema.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { lockOrganizationRuntime } from "./organization-runtime.ts";
@@ -292,59 +294,47 @@ export const createJobService = (
 
       return Result.ok({ recorded: true });
     }),
-  packages: (agentId: string, jobId: string, leaseToken: string) =>
+  /**
+   * `appSecretKey` is the key the agent read from its runtime. An agent or
+   * runtime from before sealed app secrets reports none.
+   */
+  packages: (agentId: string, jobId: string, leaseToken: string, appSecretKey?: RecipientKey) =>
     transact(database, async (transaction) => {
       const lease = await leasedJob(transaction, agentId, jobId, leaseToken);
 
       if (lease.isErr()) return lease;
+
+      // New values are sealed to the key the runtime reported last.
+      if (appSecretKey)
+        await transaction
+          .update(organizationRuntimes)
+          .set({ appSecretKey })
+          .where(eq(organizationRuntimes.organizationId, lease.value.organizationId));
 
       // Deliver the secrets the app has now, not those it had at claim, and
       // record their revision for completion to apply. The job row never
       // holds the values.
       const [app] = lease.value.appId
         ? await transaction
-            .select({ id: apps.id, secrets: apps.secrets, secretRevision: apps.secretRevision })
+            .select({
+              id: apps.id,
+              organizationId: apps.organizationId,
+              secrets: apps.secrets,
+              secretRevision: apps.secretRevision,
+              appliedSecretRevision: apps.appliedSecretRevision,
+            })
             .from(apps)
             .where(eq(apps.id, lease.value.appId))
         : [];
 
-      const secretSnapshot = app
-        ? {
-            appId: app.id,
-            revision: app.secretRevision,
-            values: storedAppSecrets.parse(app.secrets),
-          }
-        : null;
-
-      if (secretSnapshot)
+      if (app)
         await transaction
           .update(jobs)
-          .set({ appSecrets: { appId: secretSnapshot.appId, revision: secretSnapshot.revision } })
+          .set({ appSecrets: { appId: app.id, revision: app.secretRevision } })
           .where(eq(jobs.id, jobId));
 
-      const appSecrets = secretSnapshot
-        ? {
-            ...secretSnapshot,
-            values: Object.fromEntries(
-              await Promise.all(
-                Object.entries(secretSnapshot.values).map(
-                  async ([name, ciphertext]) =>
-                    [
-                      name,
-                      await encryption.decrypt(
-                        {
-                          kind: "app-secret",
-                          organizationId: lease.value.organizationId,
-                          appId: secretSnapshot.appId,
-                          name,
-                        },
-                        ciphertext,
-                      ),
-                    ] as const,
-                ),
-              ),
-            ),
-          }
+      const delivery = app
+        ? await appSecretDelivery(encryption, app, appSecretKey ?? null)
         : undefined;
 
       const [artifact] = lease.value.deploymentId
@@ -368,7 +358,8 @@ export const createJobService = (
         : null;
 
       return Result.ok({
-        appSecrets,
+        ...(delivery?.kind === "values" && { appSecrets: delivery.preparation }),
+        ...(delivery?.kind === "change" && { appSecretChange: delivery.change }),
         serviceDocumentation:
           artifact && documentation ? { artifactId: artifact.id, documentation } : undefined,
         appSkills: artifact && skills ? { artifactId: artifact.id, skills } : undefined,

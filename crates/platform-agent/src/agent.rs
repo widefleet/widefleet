@@ -165,13 +165,19 @@ async fn execute(
         refresh_index(node, job).await;
         return Ok(None);
     }
+    // The control plane seals app secrets to the key the runtime publishes.
+    node.ready().await?;
+    let mut query = vec![("leaseToken", job.lease_token.to_string())];
+    if let Some(key) = node.app_secret_key().await? {
+        query.push(("appSecretKey", key.to_string()));
+    }
     let packages = json::<RuntimePackages>(
         api.authenticated(
             Method::GET,
             &format!("/agent/jobs/{}/packages", job.id),
             &configuration.token,
         )
-        .query(&[("leaseToken", job.lease_token)])
+        .query(&query)
         .send()
         .await?,
     )
@@ -198,7 +204,9 @@ async fn execute(
     )
     .await?;
     node.ready().await?;
-    if let Some(secrets) = &packages.app_secrets
+    if let Some(change) = &packages.app_secret_change {
+        node.runtime_request("app-secret-changes", change).await?;
+    } else if let Some(secrets) = &packages.app_secrets
         && secrets["revision"].as_u64().unwrap_or(0) > 0
     {
         node.runtime_request("app-secrets", secrets).await?;

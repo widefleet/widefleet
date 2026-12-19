@@ -13,6 +13,7 @@ import { validateAccessChange } from "./app-access.ts";
 import { presentDeployment } from "./apps.ts";
 import type { CloudflareBindings } from "./cloudflare-config.ts";
 import { registerCloudflareOperation } from "./cloudflare-operations.ts";
+import { readCloudflareAppSecretKey } from "./cloudflare-runtime-package.ts";
 import type { Database } from "./database.ts";
 import { deploymentCommand, type HostedExecution } from "./deployment-execution.ts";
 import { DatabaseUnavailable, InvalidOperation, StorageUnavailable } from "./errors.ts";
@@ -63,6 +64,12 @@ export const createCloudflareExecution = (
     });
 
   return {
+    appSecretKey: () =>
+      Result.tryPromise({
+        try: () => readCloudflareAppSecretKey(bindings),
+        catch: (cause) =>
+          new StorageUnavailable({ message: "The app runtime is unavailable", cause }),
+      }),
     runtime: createCloudflareRuntimeReleases(bindings, database, storage),
     remove: createCloudflareRemoval(bindings, database),
     connections: {

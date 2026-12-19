@@ -4,6 +4,7 @@ import { OpenAPIGenerator } from "@orpc/openapi";
 import { ORPCError, ValidationError, call, onError, os } from "@orpc/server";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import * as contract from "@platform/contracts";
+import { recipientKey } from "@platform/contracts/keyring";
 import type { Result } from "better-result";
 import { z } from "zod";
 import type { Runtime } from "./runtime.ts";
@@ -1671,10 +1672,38 @@ export const createApi = (runtime: Runtime) => {
       ),
     runtimePackages: agent
       .route({ method: "GET", path: "/agent/jobs/{jobId}/packages" })
-      .input(leaseInput)
+      .input(
+        leaseInput.extend({
+          // The public key the agent's runtime published for app secrets, as JSON.
+          appSecretKey: z
+            .string()
+            .transform((value, context) => {
+              let parsed;
+
+              try {
+                parsed = recipientKey.safeParse(JSON.parse(value));
+              } catch {
+                parsed = recipientKey.safeParse(null);
+              }
+
+              if (parsed.success) return parsed.data;
+              context.addIssue({ code: "custom", message: "Invalid app secret key" });
+
+              return z.NEVER;
+            })
+            .optional(),
+        }),
+      )
       .output(contract.runtimePackages)
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.jobs.packages(context.agent.id, input.jobId, input.leaseToken)),
+        unwrap(
+          await runtime.jobs.packages(
+            context.agent.id,
+            input.jobId,
+            input.leaseToken,
+            input.appSecretKey,
+          ),
+        ),
       ),
     claimJob: agent
       .route({ method: "POST", path: "/agent/jobs/claim" })

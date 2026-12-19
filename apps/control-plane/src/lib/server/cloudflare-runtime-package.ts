@@ -1,4 +1,5 @@
 import * as contract from "@platform/contracts";
+import { recipientKey } from "@platform/contracts/keyring";
 import { z } from "zod";
 import type { CloudflareBindings } from "./cloudflare-config.ts";
 import { InvalidOperation } from "./errors.ts";
@@ -64,3 +65,11 @@ export const readCloudflareRuntimeStatus = async (
   z
     .object({ runtimeVersion: contract.runtimeVersion, keyVersion: z.string() })
     .parse(JSON.parse(await readCloudflareRuntime(bindings)));
+
+/** The public key the runtime Worker published for app secret values, or `null` for an earlier one. */
+export const readCloudflareAppSecretKey = async (
+  bindings: Pick<CloudflareBindings, "APP_RUNTIME">,
+) =>
+  z
+    .object({ appSecretKey: recipientKey.optional() })
+    .parse(JSON.parse(await readCloudflareRuntime(bindings))).appSecretKey ?? null;

@@ -46,6 +46,7 @@ import {
   runtimeReleases,
 } from "../../src/lib/server/schema.ts";
 import { keySet, keyVersion } from "../keyring.fixture.ts";
+import { recipientKey, sealFor } from "@platform/contracts/keyring";
 
 const resourceName = (appId: string, kind: string, name: string) =>
   `r${createHash("sha256").update(`${appId}/${kind}/${name}`).digest("hex").slice(0, 40)}`;
@@ -130,6 +131,8 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
     let runtimeUploadMode = "normal";
     let runtimeUploads = 0;
     let runtimeVersionUnavailable = false;
+    // A runtime Worker from before sealed app secrets publishes no key for them.
+    let runtimePublishesSecretKey = true;
 
     const api = createServer((request, response) => {
       const handle = async () => {
@@ -193,7 +196,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           }
 
           response.setHeader("content-type", "application/json");
-          response.end(JSON.stringify({ runtimeVersion }));
+          response.end(JSON.stringify({ runtimeVersion, runtimePublishesSecretKey }));
         } else if (url.pathname.endsWith("/workers/scripts/fixture-runtime/content")) {
           expect(request.method).toBe("PUT");
 
@@ -730,12 +733,17 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       export class RuntimeManagement extends BaseManagement {
         async fetch(request) {
           const url = new URL(request.url);
-          if (url.pathname === '/.well-known/widefleet/runtime')
-            return nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version', {headers:{authorization:'Bearer local-provisioning-token'}});
+          if (url.pathname === '/.well-known/widefleet/runtime') {
+            const fixture = await nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version', {headers:{authorization:'Bearer local-provisioning-token'}});
+            if (!fixture.ok) return fixture;
+            const {runtimePublishesSecretKey, ...version} = await fixture.json();
+            const {appSecretKey, ...status} = await (await super.fetch(request)).json();
+            return Response.json({...status, ...(runtimePublishesSecretKey && {appSecretKey}), ...version});
+          }
           const response = await super.fetch(request);
           if (url.pathname === '/.well-known/widefleet/ready' && response.ok) {
-            const version = await nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version?readiness', {headers:{authorization:'Bearer local-provisioning-token'}});
-            return Response.json({...await response.json(), ...await version.json()});
+            const {runtimePublishesSecretKey, ...version} = await (await nativeFetch(${JSON.stringify(apiOrigin)} + '/fixture-runtime-version?readiness', {headers:{authorization:'Bearer local-provisioning-token'}})).json();
+            return Response.json({...await response.json(), ...version});
           }
           return response;
         }
@@ -2339,6 +2347,88 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
         .where(eq(apps.id, target.appId));
 
       expect(active).toMatchObject({ appliedSecretRevision: 2, webEnabled: false });
+
+      // A value sealed to the runtime's key, as the control plane stores new ones. Only the
+      // runtime opens it.
+      const { appSecretKey } = z
+        .object({ appSecretKey: recipientKey })
+        .parse(
+          await (
+            await managementFetch("https://runtime.internal/.well-known/widefleet/runtime")
+          ).json(),
+        );
+
+      const redeploy = async (version: string, revision: number, token: string) => {
+        await environment.database.db
+          .update(apps)
+          .set({ secretRevision: revision, secrets: { TOKEN: token } })
+          .where(eq(apps.id, target.appId));
+
+        const deployment = await seedDeployment(environment.database.db, {
+          appId: target.appId,
+          source: serviceSource.replace("'one'", `'${version}'`),
+          bindings: [{ type: "d1", name: "DB", database_name: "data" }],
+          web: false,
+          entrypoints: ["Reader"],
+        });
+
+        await seed(deployment);
+        await dispatch(deployment);
+
+        return deployment;
+      };
+
+      const sealed = await sealFor(
+        appSecretKey,
+        contract.appSecretContext(target.appId, "TOKEN"),
+        new TextEncoder().encode("synthetic-sealed"),
+      );
+
+      await completed((await redeploy("three", 3, sealed)).command.id);
+      expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toEqual({
+        version: "three",
+        secret: "synthetic-sealed",
+      });
+
+      // A runtime from before sealed secrets cannot open the value, so the deployment is
+      // rejected and the serving version stays.
+      runtimePublishesSecretKey = false;
+
+      try {
+        const rejected = await redeploy("four", 4, sealed);
+
+        await expect
+          .poll(() => nativeStatus(rejected.command.id), { timeout: 30_000 })
+          .toBe("errored");
+        expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toEqual({
+          version: "three",
+          secret: "synthetic-sealed",
+        });
+
+        // It still receives the values the control plane encrypted itself.
+        const earlier = await redeploy(
+          "five",
+          5,
+          await environment.encryption.encrypt(
+            {
+              kind: "app-secret",
+              organizationId: target.organizationId,
+              appId: target.appId,
+              name: "TOKEN",
+            },
+            "synthetic-earlier-runtime",
+          ),
+        );
+
+        await completed(earlier.command.id);
+        expect(await (await authenticatedFetch(`https://${source.hostname}/`)).json()).toEqual({
+          version: "five",
+          secret: "synthetic-earlier-runtime",
+        });
+      } finally {
+        runtimePublishesSecretKey = true;
+      }
+
       await bindApp(source.appId, "API", null);
       // HTTP requests reuse a hostname's publication for up to one second.
       await expect

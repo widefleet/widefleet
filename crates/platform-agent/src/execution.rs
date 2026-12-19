@@ -259,11 +259,7 @@ pub async fn prepare(
         Some(artifact) => Some(PublishedApp {
             origin: job.origin.clone(),
             display_name: job.display_name.clone(),
-            secret_revision: packages
-                .app_secrets
-                .as_ref()
-                .and_then(|value| value["revision"].as_u64())
-                .unwrap_or(0),
+            secret_revision: packages.secret_revision(),
             organization_id: Some(job.organization_id.clone()),
             artifact,
             version: uuid::Uuid::new_v4(),
