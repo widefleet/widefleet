@@ -1,3 +1,6 @@
+import { Signer } from "@aws-sdk/rds-signer";
+import { WorkloadIdentityCredential } from "@azure/identity";
+import { createNodeDatabase } from "../../src/lib/server/database-node.ts";
 import { sql } from "drizzle-orm";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -115,6 +118,58 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
         await database.close();
       }
     }, 20_000);
+
+    it.each(["aws", "azure"] as const)(
+      "uses %s credentials for each new TLS connection",
+      async (provider) => {
+        vi.stubEnv("AZURE_TENANT_ID", randomUUID());
+        vi.stubEnv("AZURE_CLIENT_ID", randomUUID());
+        vi.stubEnv("AZURE_FEDERATED_TOKEN_FILE", join(directory, "token"));
+        const aws = vi.spyOn(Signer.prototype, "getAuthToken").mockResolvedValue("fixture-only");
+
+        const azure = vi
+          .spyOn(WorkloadIdentityCredential.prototype, "getToken")
+          .mockResolvedValue({ token: "fixture-only", expiresOnTimestamp: Date.now() + 60000 });
+
+        const url = new URL(databaseUrl);
+        url.password = "";
+
+        try {
+          const pool = await createNodeDatabase({
+            DATABASE_URL: url.href,
+            DATABASE_AUTH: provider,
+          });
+
+          try {
+            for (let i = 0; i < 2; i++) {
+              const client = await pool.db.$client.connect();
+
+              try {
+                expect(
+                  (await client.query("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()"))
+                    .rows,
+                ).toEqual([{ ssl: true }]);
+              } finally {
+                client.release(true);
+              }
+            }
+
+            expect(aws).toHaveBeenCalledTimes(provider === "aws" ? 2 : 0);
+            expect(azure).toHaveBeenCalledTimes(provider === "azure" ? 2 : 0);
+
+            if (provider === "azure")
+              expect(azure).toHaveBeenCalledWith(
+                "https://ossrdbms-aad.database.windows.net/.default",
+              );
+          } finally {
+            await pool.close();
+          }
+        } finally {
+          vi.restoreAllMocks();
+          vi.unstubAllEnvs();
+        }
+      },
+    );
 
     it.each(["untrusted", "hostname", "plaintext"])("rejects %s connections", async (mode) => {
       const url = new URL(databaseUrl);
