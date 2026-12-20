@@ -39,7 +39,6 @@
     platformUrl,
     linked,
     tested,
-    emailSignIn,
     loginFailed,
     activationMessage,
   }: {
@@ -48,7 +47,6 @@
     platformUrl: string;
     linked: boolean;
     tested: boolean;
-    emailSignIn: boolean;
     loginFailed: boolean;
     /** What the sign-in service reports about applying the configuration. */
     activationMessage: string;
@@ -377,31 +375,30 @@
       >
     </section>
 
-    {#if emailSignIn}
-      <section class="rounded-xl border border-destructive/25 p-6" aria-labelledby="remove-title">
-        <h3
-          id="remove-title"
-          class="text-destructive flex items-center gap-2 text-sm font-semibold"
-        >
-          <Trash2 class="size-4" />Remove company SSO
-        </h3>
-        <p class="text-muted-foreground mt-2 text-sm leading-6">
-          Members sign in with Widefleet again, and apps use Widefleet sign-in. The email domains
-          and embedding hosts of this connection are removed.
-        </p>
-        {#if removal.error}<div class="mt-4">
-            <Feedback kind="error">{removal.error}</Feedback>
-          </div>{/if}
-        <details class="mt-5">
-          <summary class="text-sm font-medium">Remove this connection</summary>
-          <div class="mt-4">
-            <Button variant="destructive" disabled={readonly || removal.busy} onclick={remove}
-              ><Trash2 />{removal.busy ? "Removing …" : "Remove company SSO"}</Button
-            >
-          </div>
-        </details>
-      </section>
-    {/if}
+    <section class="rounded-xl border border-destructive/25 p-6" aria-labelledby="remove-title">
+      <h3
+        id="remove-title"
+        class="text-destructive flex items-center gap-2 text-sm font-semibold"
+      >
+        <Trash2 class="size-4" />Remove company SSO
+      </h3>
+      <p class="text-muted-foreground mt-2 text-sm leading-6">
+        Members sign in with Widefleet again, and apps use Widefleet sign-in. The email domains
+        and embedding hosts of this connection are removed. Make sure you can sign in with a
+        passkey or an email code first.
+      </p>
+      {#if removal.error}<div class="mt-4">
+          <Feedback kind="error">{removal.error}</Feedback>
+        </div>{/if}
+      <details class="mt-5">
+        <summary class="text-sm font-medium">Remove this connection</summary>
+        <div class="mt-4">
+          <Button variant="destructive" disabled={readonly || removal.busy} onclick={remove}
+            ><Trash2 />{removal.busy ? "Removing …" : "Remove company SSO"}</Button
+          >
+        </div>
+      </details>
+    </section>
   </div>
 {/if}
 <RestartDialog writer={edits} />

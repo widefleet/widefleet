@@ -19,7 +19,7 @@ import { InvalidOperation } from "./errors.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { installationOrganizationId } from "../organization.ts";
 import { readOrganizationSettings, createInstallationOwner } from "./installation-store.ts";
-import { account, oauthClient, organization } from "./auth-schema.ts";
+import { account, oauthClient, organization, passkey } from "./auth-schema.ts";
 import {
   readSsoConfiguration,
   readSsoProvider,
@@ -357,14 +357,25 @@ const createOrganizationSettingsService = (
     return next;
   };
 
-  const prepare = async (input: z.infer<typeof settingsInput>) => {
+  const prepare = async (input: z.infer<typeof settingsInput>, userId?: string) => {
     const next = parseInput(input);
 
-    if (!emailSignIn && !next.sso && (await readSsoProvider(database, organizationId)))
-      throw new InvalidOperation({
-        code: "BAD_REQUEST",
-        message: "Configure a replacement company login before removing the active provider",
-      });
+    if (!emailSignIn && !next.sso && (await readSsoProvider(database, organizationId))) {
+      const [key] = userId
+        ? await database
+            .select({ id: passkey.id })
+            .from(passkey)
+            .where(eq(passkey.userId, userId))
+            .limit(1)
+        : [];
+
+      if (!key)
+        throw new InvalidOperation({
+          code: "BAD_REQUEST",
+          message:
+            "Register a passkey on your account or enable sign-in codes before removing company SSO.",
+        });
+    }
 
     if (next.directory && !next.directory.clientSecret) {
       const [saved] = await database
@@ -578,7 +589,7 @@ const createOrganizationSettingsService = (
     plan: async (principal: Principal, input: z.infer<typeof settingsInput>) => {
       requireAdmin(principal, organizationId);
 
-      return prepare(input);
+      return prepare(input, principal.id);
     },
     update: async (
       principal: Principal,
@@ -589,7 +600,7 @@ const createOrganizationSettingsService = (
       requireAdmin(principal, organizationId);
       await requireEditable(browser);
       const { acknowledgeRestart, ...next } = settingsUpdate.parse(input);
-      const plan = await prepare(next);
+      const plan = await prepare(next, principal.id);
 
       if (plan.restartRequired && !acknowledgeRestart)
         throw new InvalidOperation({ code: "CONFLICT", message: plan.message });

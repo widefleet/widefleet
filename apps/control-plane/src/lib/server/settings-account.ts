@@ -48,7 +48,6 @@ export const readSettingsAccount = async (
 ) => ({
   view: await runtime.settings.overview(principal),
   ...(await readCompanyAccount(runtime, principal, session)),
-  emailSignIn: runtime.emailSignIn,
   platformUrl: runtime.configuration.PLATFORM_URL,
 });
 

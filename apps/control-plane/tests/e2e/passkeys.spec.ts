@@ -372,6 +372,44 @@ test("only a successful owner registration consumes the setup link", async ({ pa
   );
 });
 
+test("return to passkey sign-in after removing company SSO without email codes", async ({
+  page,
+  context,
+}) => {
+  const token = randomBytes(32).toString("hex");
+  await withPortal(
+    page,
+    async ({ environment }) => {
+      await page.goto("/setup/passkey#token=" + token);
+      await page.getByRole("button", { name: "Create passkey" }).click();
+      await expect(page).toHaveURL(/\/widefleet$/);
+      await page.goto("/widefleet/settings/company-sign-in");
+      const status = page.getByText("Widefleet app sign-in is active.");
+      await expect(status).toBeVisible();
+
+      await page.getByRole("link", { name: "Set up company SSO" }).click();
+      await page.getByRole("button", { name: /^Microsoft Entra/ }).click();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.getByLabel("Company email domain").fill("example.test");
+      await page
+        .getByLabel("Issuer URL")
+        .fill(`${environment.ENTRA_AUTHORITY}/${environment.ENTRA_TENANT_ID}/v2.0`);
+      await page.getByLabel("Client ID", { exact: true }).fill(environment.ENTRA_CLIENT_ID);
+      await page.getByLabel("Client secret", { exact: true }).fill(environment.ENTRA_CLIENT_SECRET);
+      await page.getByRole("button", { name: "Save and continue" }).click();
+      await page.getByRole("link", { name: "Manage connection" }).click();
+
+      await page.getByText("Remove this connection", { exact: true }).click();
+      await page.getByRole("button", { name: "Remove company SSO", exact: true }).click();
+      await expect(status).toBeVisible();
+      await context.clearCookies();
+      await page.goto("/sign-in?next=/widefleet/account");
+      await expect(page).toHaveURL(/\/widefleet\/account$/);
+    },
+    token,
+  );
+});
+
 test("open an app after passkey setup without email delivery or console codes", async ({
   page,
 }) => {

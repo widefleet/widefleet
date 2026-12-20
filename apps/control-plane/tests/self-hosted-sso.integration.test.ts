@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { settingsInput } from "@platform/contracts";
-import { account, member, organization, ssoProvider } from "../src/lib/server/auth-schema.ts";
+import {
+  account,
+  member,
+  organization,
+  passkey,
+  ssoProvider,
+} from "../src/lib/server/auth-schema.ts";
 import { organizationSettings } from "../src/lib/server/schema.ts";
 import { createAuthentication } from "../src/lib/server/auth.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
@@ -89,6 +95,47 @@ describe("Operator-trusted self-hosted SSO", () => {
 
     return { completed, headers, session: await auth.api.getSession({ headers }) };
   };
+
+  it("requires the acting admin's own passkey to remove SSO without sign-in codes", async () => {
+    const { database, settings, users, authControl } = environment;
+    const admin = principal();
+    await linkCompanyAccount(database.db, admin.id);
+    await settings.activateSso(admin);
+    const credential = await organizationCredential(environment, admin);
+    const input = settingsInput.parse({ sso: null });
+
+    const remove = () =>
+      settings.update(admin, { ...input, acknowledgeRestart: false }, false, credential);
+
+    const addPasskey = (id: string) =>
+      database.db.insert(passkey).values({
+        id,
+        userId: id,
+        credentialID: id,
+        publicKey: "test",
+        counter: 0,
+        deviceType: "singleDevice",
+        backedUp: false,
+      });
+
+    const other = users.createUser({ email: "other@example.test", emailVerified: true });
+    await users.saveUser(other);
+    await addPasskey(other.id);
+    await expect(settings.plan(admin, input)).rejects.toThrow("Register a passkey");
+    await expect(remove()).rejects.toThrow("Register a passkey");
+    expect(authControl.read().configuration?.clientId).toBe("app-login");
+
+    await addPasskey(admin.id);
+    await expect(settings.plan(admin, input)).resolves.toBeDefined();
+    await expect(remove()).resolves.toMatchObject({
+      sso: null,
+      ssoRequired: false,
+      activation: { state: "active" },
+    });
+    expect(authControl.read().configuration?.provider).toMatchObject({
+      issuer: origin + "/api/auth",
+    });
+  });
 
   it("activates a domainless provider, publishes app login and provisions stable member identities", async () => {
     await linkCompanyAccount(environment.database.db, principal().id);
