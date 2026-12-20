@@ -50,9 +50,11 @@ spec:
         - name: platform
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-control" .Release.Name) .Values.controlPlane.existingClaim }}
-        {{- if .Values.bootstrapSecret }}
+        {{- if or .Values.bootstrapSecret .Values.ownerEmail }}
         - name: bootstrap
-          secret: {secretName: {{ .Values.bootstrapSecret }}}
+          secret:
+            secretName: {{ default (printf "%s-bootstrap" .Release.Name) .Values.bootstrapSecret | quote }}
+            items: [{key: bootstrap.json, path: bootstrap.json}]
         {{- end }}
         {{- if .Values.database.caConfigMap }}
         - name: database-ca

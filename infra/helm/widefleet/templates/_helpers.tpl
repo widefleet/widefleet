@@ -71,7 +71,7 @@ env:
   - name: PLATFORM_APP_BUILDER_URL
     value: http://{{ .Release.Name }}-builder:8080
   {{- include "widefleet.storage" (dict "values" .Values "prefix" "") | nindent 2 }}
-  {{- if .Values.bootstrapSecret }}
+  {{- if or .Values.bootstrapSecret .Values.ownerEmail }}
   - name: PLATFORM_BOOTSTRAP_FILE
     value: /bootstrap/bootstrap.json
   {{- end }}
@@ -88,7 +88,7 @@ volumeMounts:
   {{- end }}
   - {name: platform, mountPath: /var/lib/widefleet}
   - {name: config, mountPath: /var/lib/widefleet/runtime, readOnly: true}
-  {{- if .Values.bootstrapSecret }}
+  {{- if or .Values.bootstrapSecret .Values.ownerEmail }}
   - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
   {{- end }}
 {{- end -}}

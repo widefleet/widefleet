@@ -21,6 +21,7 @@ import {
   cliScopes,
   companySsoRequired,
 } from "./auth-options.ts";
+import { canRecoverPasskey } from "./recovery.ts";
 import * as authSchema from "./auth-schema.ts";
 import type { Configuration } from "./config.ts";
 import type { Database, DatabaseExecutor } from "./database.ts";
@@ -79,6 +80,7 @@ export const createAuthentication = (
     ...options,
     allowEmail,
     allowUser: options.authentication?.allowUser,
+    canRecoverPasskey: (emailSignIn) => canRecoverPasskey(database, configuration, emailSignIn),
     tokenClaims: async (input) => {
       if (
         options.authentication?.allowUser &&
