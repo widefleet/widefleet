@@ -23,12 +23,12 @@ You can also use your passkey when the CLI opens your browser.
 3. Check that the new passkey appears in the list. Choose **Rename** to give it
    a name you recognize, such as “Work laptop”.
 
-On your next visit, choose your passkey from the browser's suggestions and
-confirm on your device. If the suggestions don't appear, click or tap the
-email field. Some browsers require this even when the field is already focused.
+When a passkey is your only sign-in option, Widefleet opens the browser's
+passkey picker automatically. If you cancel, just signed out or your
+browser needs a click first, choose **Use a passkey**.
 
-If your browser doesn't support passkey autofill or the sign-in page has no
-email field, choose **Use a passkey**. If your organization requires company
+If you also sign in by email, select your passkey from the browser's
+suggestions in the email field. If your organization requires company
 sign-in, use its provider.
 
 To replace a passkey, add the new one and test it in a private window before

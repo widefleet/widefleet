@@ -133,6 +133,19 @@ kubectl -n widefleet logs deploy/wf-control -c control --since=5m
 
 Enter the code to sign in.
 
+### Recover a lost administrator passkey
+
+If passkeys are the only sign-in method, replace `owner@example.com` with
+the existing administrator's email and run this in a private terminal.
+
+```sh
+kubectl -n widefleet exec deploy/wf-control -c control -- node tools/recover.ts owner@example.com
+```
+
+Open the one-use recovery link and choose **Create new passkey** within
+ten minutes. Once you're signed in, remove the lost key under **Your
+account → Passkeys**. The original setup link stays consumed.
+
 ## Enable deployments
 
 Register one agent in **Settings → Agents**. All runtime pods use this registration,
