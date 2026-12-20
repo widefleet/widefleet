@@ -16,13 +16,18 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ .Release.Name }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{ toJson . }}
+  {{- end }}
 spec:
   {{- with .Values.ingress.className }}
   ingressClassName: {{ . | quote }}
   {{- end }}
+  {{- if .Values.ingress.useTlsSecret }}
   tls:
     - hosts: {{ list .Values.platformHost $wildcard | toJson }}
       secretName: {{ required "Set ingress.tlsSecret" .Values.ingress.tlsSecret }}
+  {{- end }}
   rules:
     - host: {{ .Values.platformHost | quote }}
       http:

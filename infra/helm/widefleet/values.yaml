@@ -1,4 +1,4 @@
-# Use matching images from the same release.
+# Published charts pin both images. Set these when installing from source.
 images:
   controlPlane: ""
   runtime: ""
@@ -15,12 +15,16 @@ connectionSecret: ""
 ownerEmail: ""
 # Optional owner and settings bootstrap.json
 bootstrapSecret: ""
+# Create the two named service accounts when storage is already provisioned.
+createServiceAccounts: false
 storage:
+  initialize: true
   provider: s3
   # Runtime and storage setup ServiceAccount for EKS, AKS or GKE.
   # Setup checks both storage locations and creates missing S3 buckets.
   # Leave empty to read S3 keys from credentialsSecret.
   serviceAccountName: ""
+  serviceAccountAnnotations: {}
   azureAccount: ""
   endpoint: ""
   region: us-east-1
@@ -37,10 +41,21 @@ database:
 controlPlane:
   # Identity with access to PostgreSQL and artifact storage.
   serviceAccountName: ""
+  serviceAccountAnnotations: {}
   existingClaim: ""
   size: 1Gi
   env: {}
 ingress:
   enabled: true
   className: ""
+  annotations: {}
+  # Set false when the ingress controller terminates TLS with its own certificate.
+  useTlsSecret: true
   tlsSecret: ""
+# For Gateway API, disable ingress and supply the gateway class.
+gateway:
+  className: ""
+  tlsSecret: ""
+  # GKE terminates TLS with a certificate map and a named global address.
+  certificateMap: ""
+  address: ""

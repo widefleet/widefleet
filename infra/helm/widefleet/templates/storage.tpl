@@ -1,3 +1,4 @@
+{{- if .Values.storage.initialize }}
 # The first serving pod can bootstrap workerd as soon as the bucket exists.
 apiVersion: batch/v1
 kind: Job
@@ -28,3 +29,4 @@ spec:
           env:
             {{- include "widefleet.storage" (dict "values" .Values "prefix" "") | nindent 12 }}
           command: [node, tools/initialize-storage.ts]
+{{- end }}

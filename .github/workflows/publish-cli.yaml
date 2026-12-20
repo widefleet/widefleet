@@ -245,6 +245,8 @@ jobs:
         with:
           name: tested-app-runtime
           path: ${{ env.RELEASE_RUNTIME }}
+      - name: Package the Helm chart with the published image digests
+        run: bash tools/package-helm.sh
       - name: Attach verified downloads and publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
