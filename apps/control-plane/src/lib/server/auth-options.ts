@@ -58,6 +58,7 @@ export const authenticationOptions = (
     initializeResources = false,
     sendEmail,
     allowEmail,
+    canRecoverPasskey,
     allowUser,
     signInLimit,
     domainSsoProvider,
@@ -70,6 +71,7 @@ export const authenticationOptions = (
   }: {
     initializeResources?: boolean;
     sendEmail?: SendEmail;
+    canRecoverPasskey?: (emailSignIn: boolean) => Promise<boolean>;
     allowEmail?: (email: string) => Promise<boolean>;
     allowUser?: AuthenticationExtension["allowUser"];
     signInLimit?: (signIn: SignIn) => Promise<string | null>;
@@ -206,7 +208,9 @@ export const authenticationOptions = (
         if (
           current &&
           managesPasskeys &&
-          (identityOrganizationId !== null || current.session["recovery"] === true)
+          (current.session["recovery"] === true
+            ? !registersPasskey || !(await canRecoverPasskey?.(Boolean(sendSignInEmail)))
+            : identityOrganizationId !== null)
         )
           throw new APIError("FORBIDDEN", { message: "Use a personal sign-in to manage passkeys" });
 

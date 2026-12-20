@@ -6,6 +6,7 @@ import { expect, test, type Page, type CDPSession } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
+import { createRecoveryLink } from "../../src/lib/server/recovery.ts";
 import { enrollCompanyUser } from "../../src/lib/server/organization.ts";
 import { appCallbackUrl } from "../../src/lib/server/app-sign-in.ts";
 import { appLoginClientId, registerAppLogin } from "../../src/lib/server/app-login-client.ts";
@@ -251,6 +252,53 @@ test("offer passkeys through browser autofill and respect account access", async
   });
 });
 
+test("recover a lost passkey and retry a cancelled native sign-in", async ({ page, context }) => {
+  const token = randomBytes(32).toString("hex");
+  await withPortal(
+    page,
+    async ({ auth, configuration, database }, client, authenticatorId) => {
+      await page.goto("/setup/passkey#token=" + token);
+      await page.getByRole("button", { name: "Create passkey" }).click();
+      await expect(page).toHaveURL(/\/widefleet$/);
+
+      await context.clearCookies();
+      await client.send("WebAuthn.clearCredentials", { authenticatorId });
+
+      const recovery = await createRecoveryLink(
+        auth,
+        database.db,
+        configuration,
+        "first@example.test",
+      );
+
+      await page.goto(recovery);
+      const add = page.getByRole("button", { name: "Create new passkey" });
+      await expect(add).toBeEnabled();
+      expect((await page.request.get("/api/auth/passkey/list-user-passkeys")).status()).toBe(403);
+      await add.click();
+      await expect(page).toHaveURL(/\/widefleet$/);
+      expect(await database.db.select().from(passkey)).toHaveLength(2);
+
+      await context.clearCookies();
+      await page.addInitScript(() => {
+        const get = navigator.credentials.get.bind(navigator.credentials);
+        navigator.credentials.get = () => {
+          navigator.credentials.get = get;
+
+          return Promise.reject(new DOMException("Cancelled", "NotAllowedError"));
+        };
+      });
+      const prompt = page.waitForResponse("**/api/auth/passkey/generate-authenticate-options");
+      await page.goto("/sign-in?next=/widefleet/account");
+      await prompt;
+      await page.getByRole("button", { name: "Use a passkey" }).click();
+      await expect(page).toHaveURL(/\/widefleet\/account$/);
+      await expect(page.getByRole("heading", { name: "Passkeys" })).toBeVisible();
+    },
+    token,
+  );
+});
+
 test("only a successful owner registration consumes the setup link", async ({ page, context }) => {
   const token = randomBytes(32).toString("hex");
   await withPortal(
@@ -307,8 +355,14 @@ test("only a successful owner registration consumes the setup link", async ({ pa
       await expect(page.getByRole("alert")).toContainText("invalid or already used");
       await page.goto("/sign-in?next=/widefleet/account");
       await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
-      await page.getByRole("button", { name: "Use a passkey" }).click();
       await expect(page).toHaveURL(/\/widefleet\/account$/);
+
+      await page.getByRole("button", { name: /^Account:/ }).click();
+      await page.getByRole("menuitem", { name: "Sign out" }).click();
+      const retry = page.getByRole("button", { name: "Use a passkey" });
+      await expect(retry).toBeEnabled();
+      await retry.click();
+      await expect(page).toHaveURL(/\/widefleet$/);
     },
     token,
   );

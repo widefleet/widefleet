@@ -56,7 +56,7 @@ describe("Managing personal passkeys", () => {
     expect(await auth.api.listPasskeys({ headers: owner.headers })).toHaveLength(0);
   });
 
-  it("keeps recovery and company credentials out of personal sign-in", async () => {
+  it("blocks passkey management during company sign-in and recovery with SSO configured", async () => {
     const { headers } = await organizationCredential(environment, {
       id: environment.ownerId,
       application: { organizationId: "widefleet" },
