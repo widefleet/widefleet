@@ -86,6 +86,13 @@ ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
 
+If your GitOps tool runs `helm template`, each render generates a new link.
+The installation accepts only the original one. Instead, [generate the token
+and hash once](/self-hosting/external-services#give-the-owner-a-one-time-passkey-link)
+and store `bootstrap.json` in a Kubernetes Secret. Set `bootstrapSecret` to
+its name, omit `ownerEmail` and keep the original link for setup. Use a
+pre-created `connectionSecret` for the runtime token as well.
+
 If you prefer the setup form, omit both `ownerEmail` and `bootstrapSecret`.
 To receive sign-in codes in the control plane log, restrict log access to
 administrators and add this to `values.yaml`:

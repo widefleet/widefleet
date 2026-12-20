@@ -31,15 +31,12 @@ If you also sign in by email, select your passkey from the browser's
 suggestions in the email field. If your organization requires company
 sign-in, use its provider.
 
-To replace a passkey, add the new one and test it in a private window before
-choosing **Remove** next to the old one. To remove your last passkey, you
-need another personal sign-in method, such as a linked Google or Microsoft
-account or email codes delivered to your verified address.
+Before removing a passkey, test another sign-in method in a private window.
+You can remove your last passkey even if that leaves you unable to sign in.
 
-**Moving to a new Widefleet hostname?** Test another personal sign-in method
-before the move. Use it on the new site, then add a passkey there. Under
-**Passkeys**, you can identify old keys by their hostname. They only work
-on that site.
+**Moving to a new Widefleet hostname?** Passkeys only work on the original
+hostname. Test another sign-in method before the move, then use it to sign in
+on the new site and add a new passkey.
 
 ## Join with your company email
 
