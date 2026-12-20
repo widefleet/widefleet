@@ -94,6 +94,7 @@ const withPortal = async (
         automaticPresenceSimulation: true,
       },
     });
+
     await run(environment, client, authenticatorId);
   } finally {
     if (server.kill()) await once(server, "exit");
