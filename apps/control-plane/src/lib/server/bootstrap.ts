@@ -62,7 +62,8 @@ export const initializeBootstrap = async (
         id: crypto.randomUUID(),
         identifier: "owner-passkey:" + input.ownerPasskeyHash,
         value: completed.ownerId,
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        // Better Auth requires an expiry date even for links valid until first use.
+        expiresAt: new Date("9999-12-31T23:59:59Z"),
       });
     }
   });

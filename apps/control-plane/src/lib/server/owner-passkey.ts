@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 const invalidLink = () =>
-  new APIError("UNAUTHORIZED", { message: "This setup link is invalid, expired or already used." });
+  new APIError("UNAUTHORIZED", { message: "This setup link is invalid or already used." });
 
 const identifier = (headers?: Headers) => {
   const token = headers?.get("x-widefleet-setup");

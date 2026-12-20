@@ -268,24 +268,21 @@ test("only a successful owner registration consumes the setup link", async ({ pa
       );
 
       if (!linkRecord) throw new Error("Missing owner setup link");
-      expect(linkRecord.expiresAt.getTime() - linkRecord.createdAt.getTime()).toBeCloseTo(
-        3600000,
-        -4,
-      );
-      const expired = randomBytes(32).toString("hex");
-      await database.db.insert(verification).values({
-        id: crypto.randomUUID(),
-        identifier: "owner-passkey:" + createHash("sha256").update(expired).digest("hex"),
-        value: linkRecord.value,
-        expiresAt: new Date(Date.now() - 60000),
-      });
-      expect((await options(expired)).status()).toBe(401);
+      expect(linkRecord.expiresAt.toISOString()).toBe("9999-12-31T23:59:59.000Z");
       expect((await options("0".repeat(64))).status()).toBe(401);
       expect((await options(token)).status()).toBe(200);
       await page.goto(link);
       const button = page.getByRole("button", { name: "Create passkey" });
       await expect(button).toBeEnabled();
       await expect(page).toHaveURL(/\/setup\/passkey$/);
+      await page.evaluate(() => {
+        navigator.credentials.create = () =>
+          Promise.reject(new DOMException("Cancelled", "NotAllowedError"));
+      });
+      await button.click();
+      await expect(page.getByRole("alert")).toContainText("Passkey setup did not finish");
+      await page.goto("about:blank");
+      await page.goto(link);
       await button.click();
       await expect(page).toHaveURL(/\/widefleet$/);
       const [state] = await database.db.select().from(installation);
@@ -307,7 +304,7 @@ test("only a successful owner registration consumes the setup link", async ({ pa
       await context.clearCookies({ name: /session_token/ });
       await page.goto(link);
       await button.click();
-      await expect(page.getByRole("alert")).toContainText("expired or already used");
+      await expect(page.getByRole("alert")).toContainText("invalid or already used");
       await page.goto("/sign-in?next=/widefleet/account");
       await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
       await page.getByRole("button", { name: "Use a passkey" }).click();

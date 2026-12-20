@@ -38,8 +38,7 @@
         return;
       }
 
-      if (result.error.status === 401)
-        message = "This setup link is invalid, expired or already used.";
+      if (result.error.status === 401) message = "This setup link is invalid or already used.";
 
       if (result.error.status === 403) message = "Sign out before using the setup link.";
     } catch {
