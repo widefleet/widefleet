@@ -20,7 +20,6 @@ import {
   cliResourcePolicy,
   cliScopes,
   companySsoRequired,
-  lastLoginCookie,
 } from "./auth-options.ts";
 import { availableSocialProviders } from "./social-sign-in.ts";
 import * as authSchema from "./auth-schema.ts";
@@ -171,19 +170,11 @@ export const createAuthentication = (
     hooks: {
       ...settings.hooks,
       after: createAuthMiddleware(async (context) => {
-        const result = context.context.returned;
-
-        // Adding a passkey normally keeps the current session, so lastLoginMethod skips it.
-        if (context.path === "/passkey/verify-registration" && !(result instanceof APIError))
-          context.setCookie(lastLoginCookie.cookieName, "passkey", {
-            ...context.context.authCookies.sessionToken.attributes,
-            httpOnly: false,
-            maxAge: lastLoginCookie.maxAge,
-          });
+        const error = context.context.returned;
 
         // Direct auth.api calls throw to the page/API handler instead.
-        if (context.request && result instanceof APIError && result.statusCode >= 500)
-          reportException(result);
+        if (context.request && error instanceof APIError && error.statusCode >= 500)
+          reportException(error);
       }),
     },
     disabledPaths: [...settings.disabledPaths, ...managedPluginPaths],

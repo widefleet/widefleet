@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { member, passkey, ssoProvider } from "../../src/lib/server/auth-schema.ts";
 import { createTestEnvironment } from "../environment.ts";
 
-test("offer the last used passkey without a click and protect the only sign-in method", async ({
+test("offer passkeys through browser autofill and protect the only sign-in method", async ({
   context,
   page,
 }) => {
@@ -48,7 +48,8 @@ test("offer the last used passkey without a click and protect the only sign-in m
       .toBe(true);
     const client = await context.newCDPSession(page);
     await client.send("WebAuthn.enable");
-    await client.send("WebAuthn.addVirtualAuthenticator", {
+
+    const { authenticatorId } = await client.send("WebAuthn.addVirtualAuthenticator", {
       options: {
         protocol: "ctap2",
         transport: "internal",
@@ -58,6 +59,7 @@ test("offer the last used passkey without a click and protect the only sign-in m
         automaticPresenceSimulation: true,
       },
     });
+
     const { database, configuration, encryption, users } = environment;
 
     const person = users.createUser({
@@ -77,13 +79,6 @@ test("offer the last used passkey without a click and protect the only sign-in m
         secure: false,
       })),
     );
-    await context.addCookies([
-      {
-        name: "platform.last_used_login_method",
-        value: "email-otp",
-        url: configuration.PLATFORM_URL,
-      },
-    ]);
     await page.goto("/widefleet/account");
     await page.getByRole("button", { name: "Add passkey" }).click();
     await page.getByRole("button", { name: "Rename", exact: true }).click();
@@ -93,7 +88,7 @@ test("offer the last used passkey without a click and protect the only sign-in m
     expect(await database.db.select({ rpId: passkey.rpId }).from(passkey)).toEqual([
       { rpId: "localhost" },
     ]);
-    await context.clearCookies({ name: /session_token/ });
+    await context.clearCookies();
 
     const requests: string[] = [];
     page.on("request", (request) => {
@@ -102,20 +97,29 @@ test("offer the last used passkey without a click and protect the only sign-in m
       if (path.endsWith("generate-authenticate-options") || path.includes("send-verification-otp"))
         requests.push(path);
     });
+
     await page.addInitScript(() => {
-      if (location.search.includes("device")) {
-        Object.defineProperty(navigator.credentials, "get", {
-          value: () => Promise.reject(new DOMException("Cancelled", "NotAllowedError")),
-        });
-      }
+      const get = navigator.credentials.get.bind(navigator.credentials);
+      navigator.credentials.get = (options) => {
+        if (location.search.includes("device") && options?.mediation === "conditional")
+          return Promise.reject(new DOMException("Cancelled", "NotAllowedError"));
+
+        return get(options);
+      };
     });
     const options = page.waitForResponse("**/api/auth/passkey/generate-authenticate-options");
-    await page.goto("/sign-in?next=/device&email=member%40example.test");
+    await page.goto("/sign-in?next=/device");
     await options;
-    await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toBeEnabled();
+    const email = page.getByLabel("Email", { exact: true });
+    await expect(email).toHaveAttribute("autocomplete", "username webauthn");
+    await expect(email).toBeFocused();
+    await expect(page.getByRole("button", { name: "Continue with email" })).toBeEnabled();
     await expect(page.getByText(/Passkey sign-in did not finish/)).toHaveCount(0);
     expect(requests).toEqual(["/api/auth/passkey/generate-authenticate-options"]);
 
+    await expect(page.getByRole("button", { name: "Use a passkey" })).toBeVisible();
+
+    // A discoverable credential works in a browser with no login history.
     await page.goto("/sign-in?next=%2Fwidefleet%2Faccount");
     await expect(page.getByText("My laptop")).toBeVisible();
     expect(requests).toHaveLength(2);
@@ -125,15 +129,21 @@ test("offer the last used passkey without a click and protect the only sign-in m
       .update(organizationSettings)
       .set({ ssoRequired: true, domainSsoRequired: true });
     await page.goto("/sign-in?organization=widefleet");
-    await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Use a passkey" })).toHaveCount(0);
     await page.goto("/sign-in");
-    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
     await expect(page.getByText("Your organization requires company sign-in.")).toBeVisible();
     await environment.database.db
       .update(organizationSettings)
       .set({ ssoRequired: false, domainSsoRequired: false });
+    // A browser without conditional mediation can still use the standard picker.
+    await page.addInitScript(() => {
+      if (location.search.includes("next=/widefleet/account"))
+        Object.defineProperty(PublicKeyCredential, "isConditionalMediationAvailable", {
+          value: async () => false,
+        });
+    });
     await page.goto("/sign-in?next=/widefleet/account");
-    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await page.getByRole("button", { name: "Use a passkey" }).click();
     await expect(page).toHaveURL(/\/widefleet\/account$/);
     await expect(page.getByText("My laptop")).toBeVisible();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
@@ -141,13 +151,25 @@ test("offer the last used passkey without a click and protect the only sign-in m
     await expect(page.getByText(/Add another passkey before removing/)).toBeVisible();
     await expect(page.getByText("My laptop")).toBeVisible();
 
-    requests.length = 0;
+    // Leave the native picker pending after logout until the user chooses a key.
+    await client.send("WebAuthn.setAutomaticPresenceSimulation", {
+      authenticatorId,
+      enabled: false,
+    });
+    const afterLogout = page.waitForResponse("**/api/auth/passkey/generate-authenticate-options");
     await page.getByRole("button", { name: /^Account:/ }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await expect(page.getByRole("button", { name: /Sign in with a passkey/ })).toContainText(
-      "Last used",
-    );
-    expect(requests).toEqual([]);
+    await afterLogout;
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(email).toBeFocused();
+    await expect(email).toBeEditable();
+    await expect(page.getByRole("button", { name: "Use a passkey" })).toHaveCount(0);
+    await page.goto("about:blank");
+    await client.send("WebAuthn.setAutomaticPresenceSimulation", {
+      authenticatorId,
+      enabled: true,
+    });
+    requests.length = 0;
 
     // An app sign-in must return to the requesting app, not the portal.
     await registerAppLogin(database.db, configuration, encryption, "widefleet");

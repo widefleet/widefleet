@@ -19,11 +19,6 @@ import { organizationMemberLimit } from "./organization.ts";
 import { personalSocialAccounts, socialProviders, validateSocialUser } from "./social-sign-in.ts";
 import { signInPicture, type SavePicture } from "./sign-in-picture.ts";
 
-export const lastLoginCookie = {
-  cookieName: "platform.last_used_login_method",
-  maxAge: 30 * 24 * 60 * 60,
-};
-
 export const cliClientId = "platform-cli";
 
 export const cliScopes = [
@@ -373,7 +368,7 @@ export const authenticationOptions = (
       },
       ...(savePicture ? [signInPicture(savePicture)] : []),
       lastLoginMethod({
-        ...lastLoginCookie,
+        cookieName: "platform.last_used_login_method",
         beforeStoreCookie: (context) => Boolean(context.context.newSession),
         customResolveMethod: (context) => {
           if (context.path.startsWith("/sso/callback/")) return "sso";

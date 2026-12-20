@@ -21,18 +21,15 @@
 
   let message = $state("");
 
+  const offerAutofill = $derived(
+    data.passkeySignIn && data.emailSignIn && data.signedOut && !data.autoStart,
+  );
+
+  let manualPasskey = $state(false);
+
   let lastUsed = $state<string | null>(null);
 
   let sentTo = $state<string | null>(null);
-
-  const autoPasskey = $derived(
-    data.passkeySignIn &&
-      data.signedOut &&
-      !data.error &&
-      typeof PublicKeyCredential !== "undefined" &&
-      location.hash !== "#signed-out" &&
-      authClient.isLastUsedLoginMethod("passkey"),
-  );
 
   // Fall back to the button if the company sign-in returned here right away.
   const automaticStart = $derived(`widefleet.company-sign-in:${data.organizationSlug ?? ""}`);
@@ -48,11 +45,7 @@
   onMount(() => {
     lastUsed = authClient.getLastUsedLoginMethod();
 
-    if (autoPasskey) {
-      void usePasskey(true);
-
-      return;
-    }
+    if (offerAutofill) void usePasskey(true);
 
     // Without an email form, a device request's address continues to company sign-in.
     if ((data.continueAs || (data.autoStart && !data.emailSignIn)) && !recentlyStarted()) {
@@ -66,13 +59,28 @@
     }
   });
 
-  const usePasskey = async (automatic = false) => {
+  const usePasskey = async (autoFill = false) => {
     if (busy) return;
-    busy = "passkey";
-    message = "";
 
     try {
-      const result = await authClient.signIn.passkey();
+      if (autoFill) {
+        if (
+          typeof PublicKeyCredential === "undefined" ||
+          !(await PublicKeyCredential.isConditionalMediationAvailable?.())
+        ) {
+          manualPasskey = true;
+
+          return;
+        }
+
+        if (document.activeElement === document.body)
+          document.getElementById("code-email")?.focus();
+      } else {
+        busy = "passkey";
+        message = "";
+      }
+
+      const result = await authClient.signIn.passkey({ autoFill });
 
       if (!result.error) {
         if (!oauthRedirect.safeParse(result.data).success) window.location.assign(data.next);
@@ -80,22 +88,18 @@
         return;
       }
 
-      if (
-        automatic &&
-        "code" in result.error &&
-        ["AUTH_CANCELLED", "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY"].includes(result.error.code ?? "")
-      )
-        return;
-
-      message =
-        "code" in result.error && result.error.code === "COMPANY_SSO_REQUIRED"
-          ? "Your organization requires company sign-in."
-          : "Passkey sign-in did not finish. Try again or choose another sign-in method.";
+      if ("code" in result.error && result.error.code === "COMPANY_SSO_REQUIRED") {
+        message = "Your organization requires company sign-in.";
+      } else if (!autoFill || result.error.status === 403) {
+        message = "Passkey sign-in did not finish. Try again or choose another sign-in method.";
+      }
     } catch {
-      message = "Could not sign in. Check your connection.";
+      if (!autoFill) message = "Could not sign in. Check your connection.";
     } finally {
-      busy = null;
+      if (!autoFill) busy = null;
     }
+
+    if (autoFill) manualPasskey = true;
   };
 
   const signIn = async () => {
@@ -149,18 +153,6 @@
           >{#if lastUsed === "sso"}<span class="ml-auto text-xs font-normal">Last used</span
             >{/if}<ArrowRight /></Button
         >{/if}
-      {#if data.passkeySignIn}
-        <Button
-          class="mt-5 min-h-11 w-full"
-          variant="outline"
-          onclick={() => usePasskey()}
-          disabled={busy !== null}
-        >
-          <Fingerprint />Sign in with a passkey
-          {#if lastUsed === "passkey"}<span class="ml-auto text-xs font-normal">Last used</span
-            >{/if}
-        </Button>
-      {/if}
       <SocialSignIn
         providers={data.socialProviders}
         next={data.next}
@@ -186,10 +178,21 @@
         organizationSlug={data.organizationSlug}
         codeDelivery={data.codeDelivery}
         publicSignup={data.publicSignup}
-        autoStart={data.autoStart && !autoPasskey}
+        autoStart={data.autoStart}
+        passkeySignIn={data.passkeySignIn}
         focused
         bind:sentTo
       />
+    {/if}
+    {#if data.passkeySignIn && sentTo === null && (!offerAutofill || manualPasskey)}
+      <Button
+        class={data.emailSignIn ? "mt-3 w-full" : "mt-5 min-h-11 w-full"}
+        variant={data.emailSignIn ? "link" : "default"}
+        onclick={() => usePasskey()}
+        disabled={busy !== null}
+      >
+        <Fingerprint />Use a passkey
+      </Button>
     {/if}
   </div>
   {#if data.publicSignup && sentTo === null}<p

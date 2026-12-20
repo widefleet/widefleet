@@ -31,7 +31,3 @@ export const authClient = createAuthClient({
 
 // Better Auth already navigates to the OAuth client for this response.
 export const oauthRedirect = z.object({ redirect: z.literal(true), url: z.url() });
-
-// Keep an explicit sign-out from immediately prompting for the same passkey.
-export const signedOutUrl = () =>
-  authClient.isLastUsedLoginMethod("passkey") ? "/sign-in#signed-out" : "/sign-in";

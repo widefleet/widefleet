@@ -24,6 +24,7 @@
     verifyEmail = false,
     focused = false,
     autoStart = false,
+    passkeySignIn = false,
     sentTo = $bindable(null),
   }: {
     next: string;
@@ -36,6 +37,7 @@
     focused?: boolean;
     // Continues with the given address right away, as if the person had submitted it.
     autoStart?: boolean;
+    passkeySignIn?: boolean;
     sentTo?: string | null;
   } = $props();
 
@@ -281,7 +283,7 @@
         bind:value={email}
         disabled={!ready || busy}
         readonly={sentTo !== null}
-        autocomplete="email"
+        autocomplete={passkeySignIn ? "username webauthn" : "email"}
         placeholder="name@example.com"
         required
         class={focused ? "h-11" : undefined}

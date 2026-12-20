@@ -51,17 +51,6 @@
   };
 
   const hostname = (key: Passkey & { rpId?: string }) => key.rpId;
-
-  const remove = async (id: string) => {
-    const current = $passkeys.data?.filter((key) => hostname(key) === page.url.hostname);
-    const lastKey = current?.length === 1 && current[0]?.id === id;
-    const result = await authClient.passkey.deletePasskey({ id });
-
-    if (!result.error && lastKey && authClient.isLastUsedLoginMethod("passkey"))
-      authClient.clearLastUsedLoginMethod();
-
-    return result;
-  };
 </script>
 
 <section aria-labelledby="passkeys-heading" class="space-y-4 rounded-xl border p-5">
@@ -123,7 +112,8 @@
                 size="sm"
                 variant="destructive"
                 disabled={busy}
-                onclick={() => change(() => remove(key.id))}>Confirm removal</Button
+                onclick={() => change(() => authClient.passkey.deletePasskey({ id: key.id }))}
+                >Confirm removal</Button
               >
               <Button size="sm" variant="ghost" disabled={busy} onclick={() => (removing = null)}
                 >Cancel</Button
