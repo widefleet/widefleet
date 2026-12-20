@@ -10,7 +10,8 @@ credentialsSecret: widefleet-credentials
 # For GitOps, use a Secret with a runtime-token key. Generate its value once
 # with printf "runtime_widefleet.%s" "$(openssl rand -hex 32)".
 connectionSecret: ""
-# Generate a one-time owner passkey link on first install. Use instead of bootstrapSecret.
+# Helm install generates a one-time owner link. For offline rendering (GitOps),
+# use a pre-created bootstrapSecret instead so each sync keeps the same link.
 ownerEmail: ""
 # Optional owner and settings bootstrap.json
 bootstrapSecret: ""

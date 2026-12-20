@@ -205,14 +205,17 @@ export const authenticationOptions = (
           .parse(current?.session["identityOrganizationId"] ?? null);
 
         // A passkey signs into the whole account, even after company access ends.
-        if (
-          current &&
-          managesPasskeys &&
-          (current.session["recovery"] === true
-            ? !registersPasskey || !(await canRecoverPasskey?.(Boolean(sendSignInEmail)))
-            : identityOrganizationId !== null)
-        )
-          throw new APIError("FORBIDDEN", { message: "Use a personal sign-in to manage passkeys" });
+        if (current && managesPasskeys) {
+          const allowed =
+            current.session["recovery"] === true
+              ? registersPasskey && (await canRecoverPasskey?.(Boolean(sendSignInEmail)))
+              : identityOrganizationId === null;
+
+          if (!allowed)
+            throw new APIError("FORBIDDEN", {
+              message: "Use a personal sign-in to manage passkeys",
+            });
+        }
 
         if (current && registersPasskey && ownerSetup) {
           if (context.headers?.has("x-widefleet-setup"))
