@@ -113,17 +113,19 @@ kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | b
 echo
 ```
 
-Anyone with this link can claim the owner account. Open it within one hour
-of initialization and choose **Create passkey**. Your workspace opens and
-the link expires. Upgrading the chart does not renew the link.
+Keep the link private. Anyone with it can claim the owner account.
+Choose **Create passkey** and follow your device's prompts. The link stays
+valid until you successfully register a passkey with it. If you cancel,
+open the same link to try again. Once your workspace opens, you can't
+reuse the link.
 
 **With the setup form**, open `https://platform.example.test` using your
 management hostname. Enter your organization, name and email address,
 then request a sign-in code.
 
-You can also use an email code if the link expires or you need to verify
-your address to open an app. This example sends codes to the control plane
-log. Limit log access to administrators.
+If you need to verify your email address to open an app, sign in with
+an email code. This example sends codes to the control plane log. Limit
+log access to administrators.
 
 ```sh
 kubectl -n widefleet logs deploy/wf-control -c control --since=5m

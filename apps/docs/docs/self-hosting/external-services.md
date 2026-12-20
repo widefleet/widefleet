@@ -191,10 +191,11 @@ printf 'https://platform.example.test/setup/passkey#token=%s\n' "$token"
 unset token
 ```
 
-Keep the link private. Anyone who opens it within one hour of initialization
-can register the owner's first passkey. Choose **Create passkey** and follow
-your device's prompts. Once your workspace opens, you can remove the override
-and file. See [Sign in with a passkey](/guides/members#sign-in-with-a-passkey)
+Keep the link private. Anyone with it can claim the owner account.
+Choose **Create passkey** and follow your device's prompts. If you cancel,
+open the same link to try again. The link stays valid until you successfully
+register a passkey with it. Once your workspace opens, you can remove the
+override and file. See [Sign in with a passkey](/guides/members#sign-in-with-a-passkey)
 for return visits and changing your hostname.
 
 ## Company sign-in
