@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
 description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-12-19
+lastModified: 2026-12-20
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -74,7 +74,10 @@ You can now [deploy an app](/guides/deployments) or open a shared app from Home.
 
 Open an app from **Home** or follow the link a colleague shared with you.
 Sign in with your company account when prompted. If your organization does not
-use company SSO, use your Widefleet login.
+use company SSO, you can use your Widefleet passkey as soon as you're a
+member. You don't need an email code to open an app. Until you verify your
+email address, apps can identify you by your user ID but don't receive
+your address.
 
 You stay signed in as you use apps, while Widefleet automatically checks that
 you still have access. You may need to sign in again after seven days without

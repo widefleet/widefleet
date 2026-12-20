@@ -1,7 +1,7 @@
 ---
 title: Install Widefleet on Kubernetes
 description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
-lastModified: 2026-12-19
+lastModified: 2026-12-20
 ---
 
 One Helm release serves all your team's apps. You manage the cluster and
@@ -64,8 +64,10 @@ into `values.yaml`. Use the names of the buckets you prepared. The example uses
 one bucket for both purposes. To manage them separately, set `artifacts` to the
 deployment bucket and `fleets` to the runtime bucket.
 
-If your cluster has several ingress controllers, set `ingress.className` to the
-one that serves your hosts.
+Replace `owner@example.com` with the first owner's email address. If you already
+supply an owner in `bootstrapSecret`, omit `ownerEmail`. If your cluster has
+several ingress controllers, set `ingress.className` to the one that serves
+your hosts.
 
 ```yaml
 images:
@@ -80,18 +82,18 @@ storage:
   region: us-east-1
   artifacts: widefleet
   fleets: widefleet
-controlPlane:
-  env:
-    LOGIN_CODE_DELIVERY: console
+ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
 
-To create the owner automatically on a new installation, add your address at
-the top level of `values.yaml`. Skip this step if you use `bootstrapSecret`
-or prefer the setup form.
+If you prefer the setup form, omit both `ownerEmail` and `bootstrapSecret`.
+To receive sign-in codes in the control plane log, restrict log access to
+administrators and add this to `values.yaml`:
 
 ```yaml
-ownerEmail: owner@example.com
+controlPlane:
+  env:
+    LOGIN_CODE_DELIVERY: console
 ```
 
 ### Start Widefleet
@@ -117,15 +119,13 @@ Keep the link private. Anyone with it can claim the owner account.
 Choose **Create passkey** and follow your device's prompts. The link stays
 valid until you successfully register a passkey with it. If you cancel,
 open the same link to try again. Once your workspace opens, you can't
-reuse the link.
+reuse the link. You can open apps you have access to with your passkey.
+You don't need to configure email delivery or read a code from the logs.
 
 **With the setup form**, open `https://platform.example.test` using your
 management hostname. Enter your organization, name and email address,
-then request a sign-in code.
-
-If you need to verify your email address to open an app, sign in with
-an email code. This example sends codes to the control plane log. Limit
-log access to administrators.
+then request a sign-in code. If you enabled console delivery, read it from
+the control plane log. Keep the output private.
 
 ```sh
 kubectl -n widefleet logs deploy/wf-control -c control --since=5m

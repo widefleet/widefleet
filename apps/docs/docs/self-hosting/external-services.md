@@ -1,7 +1,7 @@
 ---
 title: Docker Compose options
 description: Use managed PostgreSQL and object storage, set up automatic HTTPS with Cloudflare DNS or create the owner account automatically with Docker Compose.
-lastModified: 2026-12-19
+lastModified: 2026-12-20
 ---
 
 Keep the services you already operate and let Compose run the rest. For example,
@@ -173,8 +173,10 @@ succeeds you can remove the override and file. For later changes, use
 
 ### Give the owner a one-time passkey link
 
-To sign in without reading an email code, generate a token before the first
-start. Run these commands in a private terminal.
+The owner can sign in and open permitted apps with a passkey. If you don't
+need sign-in codes in the logs, remove `LOGIN_CODE_DELIVERY=console` from
+your environment file. Before the first start, generate a token in a private
+terminal.
 
 ```sh
 token=$(openssl rand -hex 32)

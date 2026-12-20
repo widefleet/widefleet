@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-12-04
+lastModified: 2026-12-20
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -12,10 +12,13 @@ Management permissions do not bypass the running app's access rules.
 The same rules apply to [MCP clients](/guides/mcp): everyone who may open an app
 can use its published service methods.
 
-Platform 0.4.0 applies these rules to the app's organization.
-Without a company IdP, Widefleet admits verified organization members and supplies no
-company group claims; use an empty group list for that mode. With company SSO, the
-app IdP registration determines who can authenticate. See [published app sign-in](/guides/members#opening-published-apps)
+Without company SSO, Widefleet checks membership in the app's organization.
+Members can sign in with a passkey before verifying their email address.
+Apps receive the member's ID. Widefleet omits unverified addresses from
+app requests and directory searches.
+
+With company SSO, the app's identity provider determines who can authenticate.
+See [published app sign-in](/guides/members#opening-published-apps)
 for the sign-in experience and [membership checks](#when-membership-changes-take-effect) for access changes.
 
 Each original app has one group list shared automatically with all its previews.
