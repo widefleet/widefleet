@@ -267,7 +267,7 @@ export const mcpLoginRequest = async (
           accounts: accounts.map(({ configuration, identity }) => ({
             organizationId: configuration.organizationId,
             organizationName: configuration.organizationName ?? configuration.organizationId,
-            name: identity.name || identity.email,
+            name: identity.name || identity.email || identity.id,
           })),
           organizations: (await rememberedOrganizations(request, environment))
             .filter((configuration) => !signedIn.has(configuration.organizationId))

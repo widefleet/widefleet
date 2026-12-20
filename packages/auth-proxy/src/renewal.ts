@@ -82,7 +82,8 @@ export const sessionRenewal = (verified: () => CompanyAuthorization | undefined)
         const user = {
           ...current.user,
           name: renewal.authorization.identity.name,
-          email: renewal.authorization.identity.email,
+          email: renewal.authorization.identity.email ?? current.user.email,
+          emailVerified: renewal.authorization.identity.email !== null,
           appAuthorization: renewal.authorization,
         };
 

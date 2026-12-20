@@ -32,7 +32,7 @@ export const mcpAccess = mcpClaims.shape.mcp.extend({
   expiresAt: z.number(),
   provider: mcpGrant.shape.provider,
   // The company email, for the CLI and browser logins; apps receive the identity without it.
-  email: z.email(),
+  email: z.email().nullable(),
 });
 
 export const readMcpLogin = async (environment: ParentEnvironment) => {

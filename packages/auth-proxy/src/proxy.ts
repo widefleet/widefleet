@@ -475,7 +475,8 @@ export const createAuthProxy = (input: AuthConfiguration, apps: Apps) => {
 
       headers.set("x-auth-request-user", user.data.id);
       headers.set("x-auth-request-preferred-username", user.data.name);
-      headers.set("x-auth-request-email", user.data.email);
+
+      if (user.data.email) headers.set("x-auth-request-email", user.data.email);
       headers.set("x-auth-request-groups", user.data.groups.join(","));
 
       if (user.data.picture)

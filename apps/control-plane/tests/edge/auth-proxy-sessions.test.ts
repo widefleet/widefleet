@@ -364,6 +364,7 @@ describe("Auth proxy session lifecycle", () => {
     "expired",
     "missing-issued-at",
     "missing-expiry",
+    "email",
     "nonce",
   ])("rejects a refreshed ID token with invalid %s", async (failure) => {
     idp.settings.failure = failure;

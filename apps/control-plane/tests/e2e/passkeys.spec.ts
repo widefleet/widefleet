@@ -1,3 +1,5 @@
+import { createAuthProxy } from "@platform/auth-proxy";
+import { memoryPictures } from "../memory-pictures.fixture.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -365,6 +367,109 @@ test("only a successful owner registration consumes the setup link", async ({ pa
       await expect(retry).toBeEnabled();
       await retry.click();
       await expect(page).toHaveURL(/\/widefleet$/);
+    },
+    token,
+  );
+});
+
+test("return to passkey sign-in after removing company SSO without email codes", async ({
+  page,
+  context,
+}) => {
+  const token = randomBytes(32).toString("hex");
+  await withPortal(
+    page,
+    async ({ environment }) => {
+      await page.goto("/setup/passkey#token=" + token);
+      await page.getByRole("button", { name: "Create passkey" }).click();
+      await expect(page).toHaveURL(/\/widefleet$/);
+      await page.goto("/widefleet/settings/company-sign-in");
+      const status = page.getByText("Widefleet app sign-in is active.");
+      await expect(status).toBeVisible();
+
+      await page.getByRole("link", { name: "Set up company SSO" }).click();
+      await page.getByRole("button", { name: /^Microsoft Entra/ }).click();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.getByLabel("Company email domain").fill("example.test");
+      await page
+        .getByLabel("Issuer URL")
+        .fill(`${environment.ENTRA_AUTHORITY}/${environment.ENTRA_TENANT_ID}/v2.0`);
+      await page.getByLabel("Client ID", { exact: true }).fill(environment.ENTRA_CLIENT_ID);
+      await page.getByLabel("Client secret", { exact: true }).fill(environment.ENTRA_CLIENT_SECRET);
+      await page.getByRole("button", { name: "Save and continue" }).click();
+      await page.getByRole("link", { name: "Manage connection" }).click();
+
+      await page.getByText("Remove this connection", { exact: true }).click();
+      await page.getByRole("button", { name: "Remove company SSO", exact: true }).click();
+      await expect(status).toBeVisible();
+      await context.clearCookies();
+      await page.goto("/sign-in?next=/widefleet/account");
+      await expect(page).toHaveURL(/\/widefleet\/account$/);
+    },
+    token,
+  );
+});
+
+test("open an app after passkey setup without email delivery or console codes", async ({
+  page,
+}) => {
+  const token = randomBytes(32).toString("hex");
+  await withPortal(
+    page,
+    async ({ authControl, database }) => {
+      await page.goto("/setup/passkey#token=" + token);
+      await page.getByRole("button", { name: "Create passkey" }).click();
+      await expect(page).toHaveURL(/\/widefleet$/);
+
+      const configuration = authControl.read().configuration;
+
+      if (!configuration) throw new Error("Missing app sign-in configuration");
+      const [state] = await database.db.select().from(installation);
+      const app = "https://notes.apps.localhost/";
+
+      const proxy = createAuthProxy(configuration, {
+        pictures: memoryPictures(),
+        resolve: async (hostname) => ({
+          revision: 0,
+          groups: hostname === "notes.apps.localhost" ? [] : ["private"],
+        }),
+        fetch: async (request, caller) =>
+          Response.json({
+            subject: caller.subject,
+            email: request.headers.get("x-auth-request-email"),
+          }),
+      });
+
+      const cookies = (response: Response) =>
+        response.headers
+          .getSetCookie()
+          .filter((value) => !value.includes("Max-Age=0"))
+          .map((value) => value.split(";")[0])
+          .join("; ");
+
+      const start = new URL("start", configuration.redirectUrl);
+      start.searchParams.set("rd", app);
+      const started = await proxy.fetch(new Request(start));
+      const authorize = started.headers.get("location");
+
+      if (!authorize) throw new Error("Missing authorization URL");
+      const approved = await page.request.get(authorize, { maxRedirects: 0 });
+      const callback = approved.headers()["location"];
+
+      if (!callback?.startsWith(configuration.redirectUrl + "?"))
+        throw new Error("Missing app callback");
+
+      const completed = await proxy.fetch(
+        new Request(callback, { headers: { cookie: cookies(started) } }),
+      );
+
+      expect(completed.headers.get("location")).toBe(app);
+      const headers = { cookie: cookies(completed), "x-auth-request-email": "forged@example.test" };
+      const opened = await proxy.fetch(new Request(app, { headers }));
+      expect(await opened.json()).toEqual({ subject: state?.ownerId, email: null });
+      expect(
+        (await proxy.fetch(new Request("https://private.apps.localhost/", { headers }))).status,
+      ).toBe(403);
     },
     token,
   );
