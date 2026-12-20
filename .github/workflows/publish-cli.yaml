@@ -245,6 +245,10 @@ jobs:
         with:
           name: tested-app-runtime
           path: ${{ env.RELEASE_RUNTIME }}
+      - name: Package the CloudFormation template
+        run: |
+          python3 tools/package-aws.py
+          (cd "$RELEASE_IMAGES" && sha256sum widefleet-aws.yaml > widefleet-aws.yaml.sha256)
       - name: Attach verified downloads and publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
