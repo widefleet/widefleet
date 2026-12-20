@@ -319,6 +319,8 @@ test("only a successful owner registration consumes the setup link", async ({ pa
       expect(linkRecord.expiresAt.toISOString()).toBe("9999-12-31T23:59:59.000Z");
       expect((await options("0".repeat(64))).status()).toBe(401);
       expect((await options(token)).status()).toBe(200);
+      await page.goto("/setup/passkey");
+      await expect(page.getByRole("alert")).toContainText("Open the full setup link");
       await page.goto(link);
       const button = page.getByRole("button", { name: "Create passkey" });
       await expect(button).toBeEnabled();

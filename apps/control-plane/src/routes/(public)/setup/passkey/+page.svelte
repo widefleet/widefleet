@@ -7,11 +7,15 @@
 
   let token = $state<string | null>();
 
-  onMount(() => {
+  function readSetupLink() {
     token = new URLSearchParams(location.hash.slice(1)).get("token");
     replaceState(location.pathname, {});
-  });
+  }
+
+  onMount(readSetupLink);
 </script>
+
+<svelte:window onhashchange={readSetupLink} />
 
 <svelte:head>
   <title>Set up Widefleet</title>
