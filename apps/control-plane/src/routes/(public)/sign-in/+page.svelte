@@ -8,6 +8,7 @@
   import Fingerprint from "@lucide/svelte/icons/fingerprint-pattern";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import type { PageData } from "./$types";
+  import { replaceState } from "$app/navigation";
   import { onMount } from "svelte";
   import SocialSignIn from "#shadcn/components/SocialSignIn.svelte";
 
@@ -23,6 +24,10 @@
 
   const offerAutofill = $derived(
     data.passkeySignIn && data.emailSignIn && data.signedOut && !data.autoStart,
+  );
+
+  const passkeyOnly = $derived(
+    data.passkeySignIn && !data.emailSignIn && !data.provider && !data.socialProviders.length,
   );
 
   let manualPasskey = $state(false);
@@ -45,7 +50,16 @@
   onMount(() => {
     lastUsed = authClient.getLastUsedLoginMethod();
 
-    if (offerAutofill) void usePasskey(true);
+    const justSignedOut = location.hash === "#signed-out";
+
+    if (justSignedOut) replaceState(location.pathname + location.search, {});
+
+    if (offerAutofill) void usePasskey("autofill");
+    else if (passkeyOnly && data.signedOut && !data.error && !justSignedOut) {
+      void usePasskey("prompt");
+
+      return;
+    } else manualPasskey = true;
 
     // Without an email form, a device request's address continues to company sign-in.
     if ((data.continueAs || (data.autoStart && !data.emailSignIn)) && !recentlyStarted()) {
@@ -59,8 +73,9 @@
     }
   });
 
-  const usePasskey = async (autoFill = false) => {
+  const usePasskey = async (mode: "autofill" | "prompt" | "manual" = "manual") => {
     if (busy) return;
+    const autoFill = mode === "autofill";
 
     try {
       if (autoFill) {
@@ -90,16 +105,16 @@
 
       if ("code" in result.error && result.error.code === "COMPANY_SSO_REQUIRED") {
         message = "Your organization requires company sign-in.";
-      } else if (!autoFill || result.error.status === 403) {
+      } else if (mode === "manual" || result.error.status === 403) {
         message = "Passkey sign-in did not finish. Try again or choose another sign-in method.";
       }
     } catch {
-      if (!autoFill) message = "Could not sign in. Check your connection.";
+      if (mode === "manual") message = "Could not sign in. Check your connection.";
     } finally {
       if (!autoFill) busy = null;
     }
 
-    if (autoFill) manualPasskey = true;
+    manualPasskey = true;
   };
 
   const signIn = async () => {
@@ -184,7 +199,7 @@
         bind:sentTo
       />
     {/if}
-    {#if data.passkeySignIn && sentTo === null && (!offerAutofill || manualPasskey)}
+    {#if data.passkeySignIn && sentTo === null && manualPasskey}
       <Button
         class={data.emailSignIn ? "mt-3 w-full" : "mt-5 min-h-11 w-full"}
         variant={data.emailSignIn ? "link" : "default"}
