@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnvironment, organizationCredential } from "./environment.ts";
-import { createAuthentication } from "../src/lib/server/auth.ts";
-import { eq } from "drizzle-orm";
-import { account, passkey, user } from "../src/lib/server/auth-schema.ts";
+import { passkey } from "../src/lib/server/auth-schema.ts";
 import { createRecoverySession } from "../src/lib/server/recovery.ts";
 
 describe("Managing personal passkeys", () => {
@@ -22,20 +20,6 @@ describe("Managing personal passkeys", () => {
       ),
     );
 
-  const addKeys = (ids: string[], rpId = "localhost") =>
-    environment.database.db.insert(passkey).values(
-      ids.map((id) => ({
-        id,
-        userId: environment.ownerId,
-        rpId,
-        credentialID: id,
-        publicKey: "test",
-        counter: 0,
-        deviceType: "singleDevice",
-        backedUp: false,
-      })),
-    );
-
   it("requires a personal sign-in and pins user verification to the portal", async () => {
     expect((await registration(new Headers())).status).toBe(401);
     const { headers } = await environment.users.login({ userId: environment.ownerId });
@@ -46,80 +30,30 @@ describe("Managing personal passkeys", () => {
     });
   });
 
-  it("only counts passkeys registered for the current portal after a hostname change", async () => {
-    const { ownerId, users, auth } = environment;
-    const { headers } = await users.login({ userId: ownerId });
-    await addKeys(["old"], "old.example.test");
-    await addKeys(["current"]);
-    const remove = (id: string) => auth.api.deletePasskey({ headers, body: { id } });
-
-    await expect(remove("current")).rejects.toMatchObject({ body: { code: "LAST_PASSKEY" } });
-    await expect(remove("old")).resolves.toEqual({ status: true });
-    await environment.database.db.delete(passkey).where(eq(passkey.id, "current"));
-  });
-
-  it("keeps one personal sign-in method even when two passkeys are removed together", async () => {
-    const { ownerId, users, database, auth } = environment;
-    const { headers } = await users.login({ userId: ownerId });
-    const ids = ["first", "second"];
-    await addKeys(ids);
-    const remove = (id: string) => auth.api.deletePasskey({ headers, body: { id } });
-    await expect(remove("not-mine")).rejects.toMatchObject({ body: { code: "PASSKEY_NOT_FOUND" } });
-    const results = await Promise.allSettled(ids.map(remove));
-    expect(results).toContainEqual({ status: "fulfilled", value: { status: true } });
-    expect(results.find((result) => result.status === "rejected")).toMatchObject({
-      reason: { body: { code: "LAST_PASSKEY" } },
-    });
-    const keys = await auth.api.listPasskeys({ headers });
-    expect(keys).toHaveLength(1);
-    const id = keys[0]?.id;
-
-    if (!id) throw new Error("Missing remaining passkey");
-
-    await database.db.insert(account).values({
-      id: "linked",
+  it("allows only the owner to remove a passkey, even the last one", async () => {
+    const { users, ownerId, auth, database } = environment;
+    const other = users.createUser({ name: "Other", email: "other@example.test" });
+    await users.saveUser(other);
+    await database.db.insert(passkey).values({
+      id: "only-key",
       userId: ownerId,
-      providerId: "widefleet-google",
-      accountId: "test",
-    });
-    await expect(remove(id)).rejects.toMatchObject({ body: { code: "LAST_PASSKEY" } });
-
-    const linked = createAuthentication(
-      {
-        ...environment.configuration,
-        GOOGLE_CLIENT_ID: "test",
-        GOOGLE_CLIENT_SECRET: "test",
-      },
-      database.db,
-    );
-
-    await expect(linked.api.deletePasskey({ headers, body: { id } })).resolves.toEqual({
-      status: true,
-    });
-    expect(await auth.api.listPasskeys({ headers })).toHaveLength(0);
-  });
-
-  it("accepts verified email delivery as a replacement, but not a setup address alone", async () => {
-    const { ownerId, users, database, configuration } = environment;
-
-    const auth = createAuthentication(configuration, database.db, {
-      sendEmail: async () => {
-        throw new Error("Removing a passkey must not send email");
-      },
+      credentialID: "credential",
+      publicKey: "test",
+      counter: 0,
+      deviceType: "singleDevice",
+      backedUp: false,
     });
 
-    const id = "email-test";
-    await addKeys([id]);
+    const owner = await users.login({ userId: ownerId });
+    const stranger = await users.login({ userId: other.id });
 
-    const remove = async () => {
-      const { headers } = await users.login({ userId: ownerId });
+    const remove = (headers: Headers) =>
+      auth.api.deletePasskey({ headers, body: { id: "only-key" } });
 
-      return auth.api.deletePasskey({ headers, body: { id } });
-    };
-
-    await expect(remove()).rejects.toMatchObject({ body: { code: "LAST_PASSKEY" } });
-    await database.db.update(user).set({ emailVerified: true }).where(eq(user.id, ownerId));
-    await expect(remove()).resolves.toEqual({ status: true });
+    await expect(remove(stranger.headers)).rejects.toMatchObject({ status: "UNAUTHORIZED" });
+    expect(await auth.api.listPasskeys({ headers: owner.headers })).toHaveLength(1);
+    await expect(remove(owner.headers)).resolves.toEqual({ status: true });
+    expect(await auth.api.listPasskeys({ headers: owner.headers })).toHaveLength(0);
   });
 
   it("keeps recovery and company credentials out of personal sign-in", async () => {

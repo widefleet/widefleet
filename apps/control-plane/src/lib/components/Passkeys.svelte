@@ -1,6 +1,4 @@
 <script lang="ts">
-  import type { Passkey } from "@better-auth/passkey";
-  import { page } from "$app/state";
   import { authClient } from "#lib/auth-client";
   import { Button } from "@platform/ui/button";
   import { Input } from "@platform/ui/input";
@@ -32,8 +30,6 @@
       if (error) {
         if (error.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED")
           toast.error("This device already has a passkey for your account.");
-        else if (error.code === "LAST_PASSKEY")
-          toast.error("Add another passkey before removing your only personal sign-in method.");
         else if (error.status === 401 || error.status === 403)
           toast.error("Sign in again before changing your passkeys.");
         else toast.error("Passkey change did not finish. Try again.");
@@ -49,8 +45,6 @@
       busy = false;
     }
   };
-
-  const hostname = (key: Passkey & { rpId?: string }) => key.rpId;
 </script>
 
 <section aria-labelledby="passkeys-heading" class="space-y-4 rounded-xl border p-5">
@@ -76,7 +70,6 @@
     <ul class="divide-y">
       {#each $passkeys.data as key (key.id)}
         {@const label = key.name || "Passkey"}
-        {@const site = hostname(key)}
         <li class="flex flex-wrap items-center gap-2 py-3 last:pb-0">
           {#if editing === key.id}
             <form
@@ -100,8 +93,8 @@
             <div class="min-w-0 flex-1">
               <p class="text-sm break-words">{label}</p>
               <p class="text-muted-foreground text-xs">
-                {#if site && site !== page.url.hostname}
-                  For {site} only
+                {#if removing === key.id}
+                  Make sure you can sign in without this passkey.
                 {:else}
                   Added {dates.format(new Date(key.createdAt))}
                 {/if}

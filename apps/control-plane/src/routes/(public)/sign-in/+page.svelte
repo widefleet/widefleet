@@ -9,7 +9,7 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import type { PageData } from "./$types";
   import { replaceState } from "$app/navigation";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import SocialSignIn from "#shadcn/components/SocialSignIn.svelte";
 
   let { data }: { data: PageData } = $props();
@@ -79,14 +79,7 @@
 
     try {
       if (autoFill) {
-        if (
-          typeof PublicKeyCredential === "undefined" ||
-          !(await PublicKeyCredential.isConditionalMediationAvailable?.())
-        ) {
-          manualPasskey = true;
-
-          return;
-        }
+        await tick();
 
         if (document.activeElement === document.body)
           document.getElementById("code-email")?.focus();

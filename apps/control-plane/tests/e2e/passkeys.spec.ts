@@ -7,10 +7,10 @@ import { appCallbackUrl } from "../../src/lib/server/app-sign-in.ts";
 import { appLoginClientId, registerAppLogin } from "../../src/lib/server/app-login-client.ts";
 import { organizationSettings } from "../../src/lib/server/schema.ts";
 import { eq } from "drizzle-orm";
-import { member, passkey, ssoProvider } from "../../src/lib/server/auth-schema.ts";
+import { member, ssoProvider } from "../../src/lib/server/auth-schema.ts";
 import { createTestEnvironment } from "../environment.ts";
 
-test("offer passkeys through browser autofill and protect the only sign-in method", async ({
+test("offer passkeys through browser autofill and respect account access", async ({
   context,
   page,
 }) => {
@@ -85,9 +85,6 @@ test("offer passkeys through browser autofill and protect the only sign-in metho
     await page.getByLabel("Passkey name").fill("My laptop");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("My laptop")).toBeVisible();
-    expect(await database.db.select({ rpId: passkey.rpId }).from(passkey)).toEqual([
-      { rpId: "localhost" },
-    ]);
     await context.clearCookies();
 
     const requests: string[] = [];
@@ -147,8 +144,8 @@ test("offer passkeys through browser autofill and protect the only sign-in metho
     await expect(page).toHaveURL(/\/widefleet\/account$/);
     await expect(page.getByText("My laptop")).toBeVisible();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
-    await page.getByRole("button", { name: "Confirm removal" }).click();
-    await expect(page.getByText(/Add another passkey before removing/)).toBeVisible();
+    await expect(page.getByText("Make sure you can sign in without this passkey.")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByText("My laptop")).toBeVisible();
 
     // Leave the native picker pending after logout until the user chooses a key.

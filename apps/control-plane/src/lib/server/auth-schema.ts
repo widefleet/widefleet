@@ -36,7 +36,6 @@ export const passkey = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    rpId: text("rp_id").notNull(),
     credentialID: text("credential_id").notNull().unique(),
     counter: bigint("counter", { mode: "number" }).notNull(),
     deviceType: text("device_type").notNull(),
