@@ -71,10 +71,13 @@ export const createAuthentication = (
     configuration,
   );
 
+  const allowEmail = options.allowEmail ?? admission.allowEmail;
+
   const settings = authenticationOptions(configuration, {
     ...admission,
     savePicture: (userId, picture) => saveUserPicture(database, userId, picture),
     ...options,
+    allowEmail,
     allowUser: options.authentication?.allowUser,
     tokenClaims: async (input) => {
       if (
@@ -290,11 +293,16 @@ export const createAuthentication = (
 
               // Every personal sign-in method ends here, including ones without a check
               // of their own. Recovery and other organizations' SSO stay available.
-              const company = subject
-                ? await admission.domainSsoProvider(subject.email.toLowerCase())
-                : null;
+              const email = subject?.email.toLowerCase();
+              const company = email ? await admission.domainSsoProvider(email) : null;
 
               if (company) throw companySsoRequired(company.providerId);
+
+              if (
+                context?.path === "/passkey/verify-authentication" &&
+                (!email || !(await allowEmail(email)))
+              )
+                throw new APIError("FORBIDDEN", { message: "This account is unavailable" });
             }
 
             return {
