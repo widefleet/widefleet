@@ -164,22 +164,19 @@ const createOrganizationSettingsService = (
         if (publish) await lockSettings(transaction);
         const current = await readCurrent(transaction);
 
-        let fallback =
-          !current.identity && emailSignIn
-            ? await readAppLogin(transaction, configuration, encryption, organizationId)
-            : null;
+        let identity = current.identity;
 
-        if (publish && emailSignIn && !current.identity) {
-          await registerAppLogin(transaction, configuration, encryption, organizationId);
-          fallback = await readAppLogin(transaction, configuration, encryption, organizationId);
-        }
-
-        if (publish && current.identity)
+        // Preserve the existing fallback policy if a required provider loses trust.
+        if (!identity && !current.errors.length && (!current.sso?.required || emailSignIn)) {
+          if (publish)
+            await registerAppLogin(transaction, configuration, encryption, organizationId);
+          identity = await readAppLogin(transaction, configuration, encryption, organizationId);
+        } else if (publish) {
           await transaction
             .update(oauthClient)
             .set({ disabled: true })
             .where(eq(oauthClient.clientId, appLoginClientId(organizationId)));
-        const identity = current.identity ?? fallback;
+        }
 
         let expectedRevision = "";
 
@@ -363,7 +360,7 @@ const createOrganizationSettingsService = (
   const prepare = async (input: z.infer<typeof settingsInput>) => {
     const next = parseInput(input);
 
-    if (!emailSignIn && !next.sso)
+    if (!emailSignIn && !next.sso && (await readSsoProvider(database, organizationId)))
       throw new InvalidOperation({
         code: "BAD_REQUEST",
         message: "Configure a replacement company login before removing the active provider",

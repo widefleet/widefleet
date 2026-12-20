@@ -142,9 +142,8 @@ export const createAuthenticationAdmission = (
     const organizationId = client.data.organizationId;
 
     const [current] = await database
-      .select({ emailVerified: user.emailVerified })
+      .select({ id: member.id })
       .from(member)
-      .innerJoin(user, eq(user.id, member.userId))
       .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId)));
 
     // Recovery cannot authorize long-lived access, so a reference never comes from it.
@@ -155,7 +154,7 @@ export const createAuthenticationAdmission = (
     });
 
     if (
-      !current?.emailVerified ||
+      !current ||
       (limit !== null && limit !== organizationId) ||
       !(await access.filterOrganizations([{ id: organizationId }])).includes(organizationId) ||
       (

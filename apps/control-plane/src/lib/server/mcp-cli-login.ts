@@ -156,7 +156,8 @@ export const createCompanyAdmission = (
   const createCompanyAccount = async (login: CompanyLogin, accounts: Accounts) => {
     const { identity, sso } = await settings.resolve(login.organizationId);
 
-    if (!identity || !sso || providerIssuer(identity.provider) !== login.issuer) return null;
+    if (!identity || !sso || !login.email || providerIssuer(identity.provider) !== login.issuer)
+      return null;
     const email = login.email.toLowerCase();
 
     if (await pendingInvitation(login.organizationId, email)) return null;
@@ -206,7 +207,8 @@ export const createCompanyAdmission = (
     if (current) return true;
     const { identity } = await settings.resolve(login.organizationId);
 
-    if (!identity || (await pendingInvitation(login.organizationId, login.email))) return false;
+    if (!identity || !login.email || (await pendingInvitation(login.organizationId, login.email)))
+      return false;
 
     try {
       await admitCompanyMember(database, login.organizationId, userId);

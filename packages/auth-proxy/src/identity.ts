@@ -27,7 +27,7 @@ const groups = z.array(
 export const proxyIdentity = accessContext.extend({
   id: claim.min(1).refine((value) => value === value.trim()),
   name: claim,
-  email: z.email(),
+  email: z.email().nullable(),
   // The version of the person's picture copy, when their sign-in reported one.
   picture: z
     .string()
@@ -110,8 +110,17 @@ export const providerIdentity = async (
   // tolerates a trailing slash in the saved OIDC URL without changing that check.
   const tokenIssuer = provider.type === "oidc" ? claims.iss?.replace(/\/$/, "") : claims.iss;
 
-  if (tokenIssuer !== issuer(provider) || claims["email_verified"] === false)
-    throw new Error("The company identity is not trusted");
+  if (tokenIssuer !== issuer(provider)) throw new Error("The company identity is not trusted");
+
+  // Only Widefleet issues app tokens bound to a specific organization. Its
+  // subject identifies the member even before they confirm their address.
+  const organizationClaim = provider.type === "oidc" && provider.organizationClaim;
+
+  if (organizationClaim && claims[organizationClaim] !== organizationId)
+    throw new Error("The identity belongs to a different organization");
+
+  if (!organizationClaim && claims["email_verified"] === false)
+    throw new APIError("UNAUTHORIZED", { message: "The company identity is not trusted" });
 
   // Google names the managing Workspace's primary domain in `hd`, also for an address on one
   // of its secondary domains. Both domains must be company domains of the organization.
@@ -126,13 +135,6 @@ export const providerIdentity = async (
     throw new APIError("UNAUTHORIZED", {
       message: "The identity is not a verified Workspace account in this domain",
     });
-
-  if (
-    provider.type === "oidc" &&
-    provider.organizationClaim &&
-    claims[provider.organizationClaim] !== organizationId
-  )
-    throw new Error("The identity belongs to a different organization");
 
   const subject =
     provider.type === "entra"
@@ -156,12 +158,14 @@ export const providerIdentity = async (
           : []
         : groups.parse(claims[groupClaim] ?? []);
 
+  const email = z.email().parse(claims[provider.type === "oidc" ? provider.emailClaim : "email"]);
+
   const identity = proxyIdentity.parse({
     id: subject,
     name: claims[provider.type === "oidc" ? provider.nameClaim : "name"] ?? "",
-    email: claims[provider.type === "oidc" ? provider.emailClaim : "email"],
+    email: organizationClaim && claims["email_verified"] !== true ? null : email,
     groups: membership,
   });
 
-  return { claims, identity };
+  return { claims, identity, email };
 };

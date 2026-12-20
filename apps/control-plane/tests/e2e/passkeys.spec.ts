@@ -1,3 +1,5 @@
+import { createAuthProxy } from "@platform/auth-proxy";
+import { memoryPictures } from "../memory-pictures.fixture.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -365,6 +367,71 @@ test("only a successful owner registration consumes the setup link", async ({ pa
       await expect(retry).toBeEnabled();
       await retry.click();
       await expect(page).toHaveURL(/\/widefleet$/);
+    },
+    token,
+  );
+});
+
+test("open an app after passkey setup without email delivery or console codes", async ({
+  page,
+}) => {
+  const token = randomBytes(32).toString("hex");
+  await withPortal(
+    page,
+    async ({ authControl, database }) => {
+      await page.goto("/setup/passkey#token=" + token);
+      await page.getByRole("button", { name: "Create passkey" }).click();
+      await expect(page).toHaveURL(/\/widefleet$/);
+
+      const configuration = authControl.read().configuration;
+
+      if (!configuration) throw new Error("Missing app sign-in configuration");
+      const [state] = await database.db.select().from(installation);
+      const app = "https://notes.apps.localhost/";
+
+      const proxy = createAuthProxy(configuration, {
+        pictures: memoryPictures(),
+        resolve: async (hostname) => ({
+          revision: 0,
+          groups: hostname === "notes.apps.localhost" ? [] : ["private"],
+        }),
+        fetch: async (request, caller) =>
+          Response.json({
+            subject: caller.subject,
+            email: request.headers.get("x-auth-request-email"),
+          }),
+      });
+
+      const cookies = (response: Response) =>
+        response.headers
+          .getSetCookie()
+          .filter((value) => !value.includes("Max-Age=0"))
+          .map((value) => value.split(";")[0])
+          .join("; ");
+
+      const start = new URL("start", configuration.redirectUrl);
+      start.searchParams.set("rd", app);
+      const started = await proxy.fetch(new Request(start));
+      const authorize = started.headers.get("location");
+
+      if (!authorize) throw new Error("Missing authorization URL");
+      const approved = await page.request.get(authorize, { maxRedirects: 0 });
+      const callback = approved.headers()["location"];
+
+      if (!callback?.startsWith(configuration.redirectUrl + "?"))
+        throw new Error("Missing app callback");
+
+      const completed = await proxy.fetch(
+        new Request(callback, { headers: { cookie: cookies(started) } }),
+      );
+
+      expect(completed.headers.get("location")).toBe(app);
+      const headers = { cookie: cookies(completed), "x-auth-request-email": "forged@example.test" };
+      const opened = await proxy.fetch(new Request(app, { headers }));
+      expect(await opened.json()).toEqual({ subject: state?.ownerId, email: null });
+      expect(
+        (await proxy.fetch(new Request("https://private.apps.localhost/", { headers }))).status,
+      ).toBe(403);
     },
     token,
   );

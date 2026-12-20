@@ -10,7 +10,7 @@ import {
   createAppUserIdentity,
 } from "../src/lib/server/app-user-identity.ts";
 import { registerAppLogin } from "../src/lib/server/app-login-client.ts";
-import { account, organization, ssoProvider, user } from "../src/lib/server/auth-schema.ts";
+import { account, member, organization, ssoProvider, user } from "../src/lib/server/auth-schema.ts";
 import type { Principal } from "../src/lib/server/identity.ts";
 import { organizationRuntimes, organizationSettings } from "../src/lib/server/schema.ts";
 import { createTestEnvironment } from "./environment.ts";
@@ -253,8 +253,11 @@ describe("App identity of management accounts", () => {
       name: "Example User",
     });
 
-    // App sign-in through Widefleet admits only verified addresses.
     await environment.database.db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    expect(await identify(principal(id))).toMatchObject({ subject: id });
+    await environment.database.db
+      .delete(member)
+      .where(and(eq(member.userId, id), eq(member.organizationId, organizationId)));
     await expect(identify(principal(id))).rejects.toMatchObject({ statusCode: 403 });
   });
 
