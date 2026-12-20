@@ -13,6 +13,7 @@ const tools = fileURLToPath(new URL("../../../../tools/", import.meta.url));
 
 const assets = [
   "widefleet-0.3.0.tgz",
+  "azuredeploy.json",
   "widefleet-linux-x64-gnu-0.3.0.tgz",
   "widefleet-darwin-arm64-0.3.0.tgz",
   "widefleet-darwin-x64-0.3.0.tgz",
@@ -198,12 +199,9 @@ it("does not create a release when GitHub lookup fails", async () => {
   }
 });
 
-it.each([
-  { asset: "widefleet-images-0.3.0.env", uploaded: 18 },
-  { asset: "release.json", uploaded: 20 },
-])(
-  "resumes a failed upload of $asset without publishing an incomplete release",
-  async ({ asset, uploaded }) => {
+it.each(["azuredeploy.json", "widefleet-images-0.3.0.env", "release.json", "widefleet-aws.yaml"])(
+  "resumes a failed upload of %s without publishing an incomplete release",
+  async (asset) => {
     const { directory, run } = await fixture();
 
     try {
@@ -212,7 +210,7 @@ it.each([
       expect(JSON.parse(await readFile(join(directory, "metadata.json"), "utf8"))).toMatchObject({
         isDraft: true,
       });
-      expect(await readdir(join(directory, "remote"))).toHaveLength(uploaded);
+      expect(await readdir(join(directory, "remote"))).toHaveLength(assets.indexOf(asset) * 2);
       expect(await readFile(join(directory, "gh.log"), "utf8")).not.toContain("release edit");
       await run("publish-github-release.sh");
       expect(JSON.parse(await readFile(join(directory, "metadata.json"), "utf8"))).toMatchObject({
@@ -249,6 +247,7 @@ it.each([
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
   "release.json",
   "widefleet-aws.yaml",
+  "azuredeploy.json",
 ])("keeps the release in draft if %s has an invalid checksum", async (asset) => {
   const { directory, local, run } = await fixture();
 

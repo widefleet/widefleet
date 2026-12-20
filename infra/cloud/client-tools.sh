@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Embedded in the disposable AWS and Azure installers at release time.
 set -euo pipefail
 umask 077
