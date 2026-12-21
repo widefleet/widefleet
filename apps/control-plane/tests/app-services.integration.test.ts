@@ -741,23 +741,11 @@ describe("App service connections", () => {
     ).toMatchObject({ error: { code: "NOT_FOUND" } });
   });
 
-  it("rejects cycles through desired or still-active connections", async () => {
+  it("connects two apps to each other but not an app to itself", async () => {
     const a = await app(["Reader"]);
     const b = await app(["Reader"]);
     (await services().bind(principal, a.id, "B", { app: b.id, entrypoint: "Reader" })).unwrap();
-    expect(
-      await services().bind(principal, b.id, "A", { app: a.id, entrypoint: "Reader" }),
-    ).toMatchObject({ error: { code: "CONFLICT" } });
-    await environment.database.db
-      .update(apps)
-      .set({
-        capabilities: {},
-        appliedCapabilities: { revision: 1, grants: { B: { app: b.id, entrypoint: "Reader" } } },
-      })
-      .where(eq(apps.id, a.id));
-    expect(
-      await services().bind(principal, b.id, "A", { app: a.id, entrypoint: "Reader" }),
-    ).toMatchObject({ error: { code: "CONFLICT" } });
+    (await services().bind(principal, b.id, "A", { app: a.id, entrypoint: "Reader" })).unwrap();
     expect(
       await services().bind(principal, a.id, "SELF", { app: a.id, entrypoint: "Reader" }),
     ).toMatchObject({ error: { code: "CONFLICT" } });

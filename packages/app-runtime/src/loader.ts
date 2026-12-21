@@ -45,7 +45,7 @@ import { z } from "zod";
 import { workflowJson } from "./workflow-json.ts";
 import { workflowCatalog } from "./workflow-catalog.ts";
 import { organizationIdentifier, workflowRequest } from "@platform/contracts";
-import { appWorker, workerCode } from "./worker.ts";
+import { appEntrypoint, workerCode } from "./worker.ts";
 import { browserPolicy } from "./csp.ts";
 import { serveAsset } from "./assets.ts";
 import { preparePage, publicPaths, servePublic } from "./web-app.ts";
@@ -191,12 +191,10 @@ const dispatchApp = async (
 
   if (url.pathname === "/.well-known/widefleet/ready") {
     try {
-      await appWorker(app, environment, context)
-        .getEntrypoint<Events>(
-          "Events",
-          executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-        )
-        .ready();
+      await appEntrypoint<Events>(app, environment, context, {
+        name: "Events",
+        profile: "readiness",
+      }).ready();
 
       for (const binding of app.metadata.bindings) {
         if (binding.type !== "workflow") continue;
@@ -301,16 +299,14 @@ const dispatchApp = async (
       )
     : undefined;
 
-  const response = await appWorker(app, environment, context)
-    .getEntrypoint(undefined, {
-      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
-      props: {
-        caller: authenticated ? callerProps(authenticated.caller) : null,
-        callerApp: null,
-        callerProof: proof,
-      },
-    })
-    .fetch(request);
+  const response = await appEntrypoint(app, environment, context, {
+    profile: "http",
+    props: {
+      caller: authenticated ? callerProps(authenticated.caller) : null,
+      callerApp: null,
+      callerProof: proof,
+    },
+  }).fetch(request);
 
   return browserPolicy(
     preparePage(app, response),
@@ -514,12 +510,10 @@ export default {
 
           if (await organizationBlocked(environment, app)) return;
 
-          const result = await appWorker(app, environment, context)
-            .getEntrypoint<Events>(
-              "Events",
-              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
-            )
-            .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime });
+          const result = await appEntrypoint<Events>(app, environment, context, {
+            name: "Events",
+            profile: "cron",
+          }).runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime });
 
           if (result.error && !result.noRetry) throw new Error(result.error);
         }),

@@ -1,3 +1,4 @@
+import { serviceBindings } from "./worker.ts";
 import { readApp } from "./catalog.ts";
 import { callerProps, signAppCaller } from "./app-caller.ts";
 import type { ParentEnvironment, PublishedApp } from "./types.ts";
@@ -42,17 +43,20 @@ export const workflowProps = async (
   start: Start,
   app: PublishedApp,
   environment: ParentEnvironment,
+  context: ExecutionContext,
 ) => {
   const { starter } = start;
+  const services = serviceBindings(app, context, 0);
 
-  if (!starter) return { caller: null, callerApp: null };
+  if (!starter) return { caller: null, callerApp: null, services };
 
   if (starter.expiresAt <= Date.now())
-    return { caller: callerProps(starter.caller), callerApp: null };
+    return { caller: callerProps(starter.caller), callerApp: null, services };
 
   return {
     caller: callerProps(starter.caller),
     callerApp: null,
+    services,
     callerProof: await signAppCaller(
       environment.WIDEFLEET_CONTROL_TOKEN,
       app.appId,
