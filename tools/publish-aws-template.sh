@@ -19,6 +19,7 @@ curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?}" \
 # A retry can reuse a previous upload, but must never replace it.
 aws s3api put-object --bucket "$AWS_TEMPLATE_BUCKET" --key "$key" --body "$template" \
   --if-none-match '*' >/dev/null || echo "Checking for an identical upload" >&2
-curl -fsS --retry 3 --max-time 60 "$url" | cmp "$template" -
+aws s3api get-object --bucket "$AWS_TEMPLATE_BUCKET" --key "$key" "$work/uploaded.yaml" >/dev/null
+cmp "$template" "$work/uploaded.yaml"
 printf 'https://%s.console.aws.amazon.com/cloudformation/home?region=%s#/stacks/create/review?stackName=Widefleet&templateURL=%s\n' \
   "$AWS_REGION" "$AWS_REGION" "$(jq -rn --arg url "$url" '$url | @uri')"
