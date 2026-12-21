@@ -7,6 +7,7 @@ export default defineMeta({
     "index",
     "installation",
     "kubernetes",
+    "cloud",
     "company-setup",
     "external-services",
     "maintenance",
