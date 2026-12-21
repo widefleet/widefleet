@@ -1,7 +1,7 @@
 ---
 title: Install Widefleet on Kubernetes
 description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
-lastModified: 2026-12-17
+lastModified: 2026-12-19
 ---
 
 One Helm release serves all your team's apps. You manage the cluster and
@@ -35,7 +35,8 @@ access to setup until you create the owner account.
 
 ### Create the namespace and secrets
 
-Set `DATABASE_URL`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in your shell.
+For password authentication, set `DATABASE_URL` in your shell. To [use a cloud identity](#connect-to-postgresql-without-a-stored-password), omit the `--from-literal=DATABASE_URL` line below.
+Set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in your shell.
 Use your certificate chain and private key in the TLS command.
 
 ```sh
@@ -134,6 +135,89 @@ note and its photo, [connect company sign-in](/guides/company-sign-in) and
 
 The wildcard DNS record and certificate also cover [previews](/reference/previews)
 such as `review-notes.apps.example.test`.
+
+## Connect to PostgreSQL without a stored password
+
+On EKS, AKS or GKE, Widefleet can sign in to PostgreSQL with the control
+plane's cloud identity. Use this option in place of the `DATABASE_URL` key
+in `widefleet-credentials`. Keep any keys you use for object storage.
+
+Create a Kubernetes ServiceAccount named `widefleet-control` in the
+`widefleet` namespace. Link it to a dedicated cloud identity with access to
+deployment artifacts. Give its database user permission to create and update
+tables and indexes in the Widefleet database.
+
+Use a separate identity for the runtime pods and storage setup job. If you
+store deployment artifacts separately from app data, give the storage
+identity permission to check that the artifact bucket or container exists.
+It doesn't need to read the artifacts.
+
+Add the settings for your provider to the [Helm values](#configure-the-helm-release).
+Merge the `controlPlane` entries with your existing settings.
+
+### Amazon RDS for PostgreSQL
+
+Enable [IAM database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.DBAccounts.html)
+and grant `rds_iam` to the PostgreSQL user. Give the EKS Pod Identity role
+`rds-db:connect` for that user. Use the RDS endpoint and region for your instance.
+Download the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
+for that region and mount it for certificate verification.
+
+```sh
+kubectl -n widefleet create configmap widefleet-rds-ca --from-file=postgres-ca.pem=us-east-1-bundle.pem
+```
+
+```yaml
+controlPlane:
+  serviceAccountName: widefleet-control
+  env:
+    AWS_REGION: us-east-1
+database:
+  auth: aws
+  caConfigMap: widefleet-rds-ca
+  url: postgres://widefleet@db.example.us-east-1.rds.amazonaws.com/widefleet?sslrootcert=/etc/widefleet/database/postgres-ca.pem
+```
+
+### Azure Database for PostgreSQL
+
+Use AKS Workload Identity and [create a PostgreSQL role for your managed identity](https://learn.microsoft.com/en-us/azure/postgresql/security/security-connect-with-managed-identity).
+Use that role name as the username in the URL.
+
+```yaml
+controlPlane:
+  serviceAccountName: widefleet-control
+database:
+  auth: azure
+  url: postgres://widefleet-control@myserver.postgres.database.azure.com/widefleet
+```
+
+### Google Cloud SQL for PostgreSQL
+
+Enable [IAM database authentication](https://docs.cloud.google.com/sql/docs/postgres/iam-logins)
+and add the Google service account as a database user. Give it the Cloud SQL
+Client and Cloud SQL Instance User roles. The cluster needs access to the
+instance's private IP. Widefleet uses the Cloud SQL connector for TLS.
+
+For `widefleet-control@example.iam.gserviceaccount.com`, omit
+`.gserviceaccount.com` and encode `@` as `%40`. Keep `cloudsql` as the URL
+host and set `instance` to your instance connection name.
+
+```yaml
+controlPlane:
+  serviceAccountName: widefleet-control
+database:
+  auth: gcp
+  instance: example:us-central1:mydb
+  url: postgres://widefleet-control%40example.iam@cloudsql/widefleet
+```
+
+### Verify the connection
+
+[Start Widefleet](#start-widefleet) and check that `wf-control` becomes ready.
+If it stays unavailable, run `kubectl -n widefleet logs deploy/wf-control -c control`.
+For a login error, check the database username and the identity linked to
+`widefleet-control`. For a schema permission error, check the role's grants
+in the target database.
 
 ## Scale and operate
 
