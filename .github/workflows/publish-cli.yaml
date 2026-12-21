@@ -145,10 +145,7 @@ jobs:
             RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
       - name: Build the Azure portal template from the release source
         run: |
-          curl -fsSL --retry 3 https://github.com/Azure/bicep/releases/download/v0.48.1/bicep-linux-x64 -o "$RUNNER_TEMP/bicep"
-          echo "b09ec25a9d376c1f8e33ede6ed22b587f915ad68488d5db77a6f9541748c7f6e  $RUNNER_TEMP/bicep" | sha256sum -c
-          chmod +x "$RUNNER_TEMP/bicep"
-          "$RUNNER_TEMP/bicep" build infra/cloud/azure/main.bicep --outfile "$RUNNER_TEMP/cli/azuredeploy.json"
+          bash tools/package-azure.sh "$RUNNER_TEMP/cli/azuredeploy.json"
           (cd "$RUNNER_TEMP/cli" && sha256sum azuredeploy.json > azuredeploy.json.sha256)
       - name: Package the CloudFormation template
         run: |
