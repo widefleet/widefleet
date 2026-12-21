@@ -88,6 +88,29 @@ it.skipIf(helm.error && !process.env["CI"]).each([
 });
 
 it.skipIf(helm.error && !process.env["CI"])(
+  "rejects duplicate service accounts even with password authentication",
+  () => {
+    const result = spawnSync(
+      "helm",
+      [
+        "template",
+        "wf",
+        ".",
+        "--kube-version",
+        "1.33.0",
+        "--set",
+        "storage.initialize=false,createServiceAccounts=true,storage.serviceAccountName=shared,controlPlane.serviceAccountName=shared",
+        "--set",
+        "appDomain=apps.example.test,platformHost=wf.example.test,storage.endpoint=https://storage.example.test,ingress.enabled=false,images.runtime=runtime,images.controlPlane=control",
+      ],
+      { cwd: chart, encoding: "utf8" },
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("Set distinct storage and control plane service account names");
+  },
+);
+
+it.skipIf(helm.error && !process.env["CI"])(
   "uses the chart app version for all cloud images",
   async () => {
     const directory = await mkdtemp(join(tmpdir(), "widefleet-chart-"));

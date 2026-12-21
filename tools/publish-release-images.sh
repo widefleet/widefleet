@@ -4,15 +4,16 @@ set -euo pipefail
 components=(runtime control-plane)
 
 # Check all destinations and existing bytes before the first push.
-for component in "${components[@]}"; do
-  package="$component"
+for package in widefleet "${components[@]}"; do
   curl --fail --silent --show-error --retry 3 --connect-timeout 15 --max-time 60 \
     "https://hub.docker.com/v2/namespaces/widefleet/repositories/$package" \
     | jq -e --arg package "$package" '
         .name == $package and .namespace == "widefleet" and .is_private == false
       '
+done
+for component in "${components[@]}"; do
   bash tools/recover-release-image.sh "$component"
-  test "$(docker image inspect "docker.io/widefleet/$package:$VERSION" --format '{{.Id}}')" \
+  test "$(docker image inspect "docker.io/widefleet/$component:$VERSION" --format '{{.Id}}')" \
     = "$(cat "$RELEASE_IMAGES/$component.id")"
 done
 
