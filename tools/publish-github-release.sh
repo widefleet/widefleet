@@ -7,7 +7,7 @@ cli=${CLI_RELEASE_DIRECTORY:?}
 images=${RELEASE_IMAGES:?}
 runtime=${RELEASE_RUNTIME:?}
 
-assets=("$cli/widefleet-$VERSION.tgz" "$cli/azuredeploy.json")
+assets=("$cli/widefleet-$VERSION.tgz" "$cli/azuredeploy.json" "$cli/widefleet-aws.yaml")
 for platform in linux-x64-gnu darwin-arm64 darwin-x64 win32-x64-msvc; do
   assets+=("$cli/widefleet-$platform-$VERSION.tgz")
 done
@@ -19,7 +19,7 @@ for asset in "${assets[@]}"; do
 done
 (
   cd "$images"
-  sha256sum --check "widefleet-images-$VERSION.env.sha256" widefleet-aws.yaml.sha256
+  sha256sum --check "widefleet-images-$VERSION.env.sha256"
 )
 (
   cd "$runtime"
@@ -27,7 +27,7 @@ done
   jq -e --arg version "$VERSION" '.version == $version' release.json
 )
 
-assets+=("$images/widefleet-images-$VERSION.env" "$runtime/release.json" "$images/widefleet-aws.yaml")
+assets+=("$images/widefleet-images-$VERSION.env" "$runtime/release.json")
 attachments=()
 for asset in "${assets[@]}"; do
   attachments+=("$asset" "$asset.sha256")

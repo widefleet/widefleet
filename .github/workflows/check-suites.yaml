@@ -60,6 +60,9 @@ jobs:
       - name: Install browser
         if: matrix.suite == 'integration' || matrix.suite == 'rust-runtime' || matrix.suite == 'cloudflare'
         run: pnpm exec playwright install --with-deps chromium
+      - name: Build the Azure portal template
+        if: matrix.suite == 'source'
+        run: bash tools/package-azure.sh "$RUNNER_TEMP/azuredeploy.json"
       - name: Check source
         if: matrix.suite == 'source'
         run: pnpm check

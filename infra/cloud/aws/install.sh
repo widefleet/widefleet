@@ -54,6 +54,11 @@ helm upgrade --install wf "$chart" "${values[@]}" \
   --set ingress.className=widefleet,ingress.useTlsSecret=false \
   --set-json 'ingress.annotations={"alb.ingress.kubernetes.io/listen-ports":"[{\"HTTPS\":443}]","alb.ingress.kubernetes.io/target-type":"ip","alb.ingress.kubernetes.io/success-codes":"200-499"}'
 kubectl wait -n widefleet ingress/wf --for=jsonpath='{.status.loadBalancer.ingress[0].hostname}' --timeout=10m
-kubectl get -n widefleet ingress/wf -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' > /tmp/hostname
-setup_url > /tmp/setup-url
-test -s /tmp/setup-url
+host=$(kubectl get -n widefleet ingress/wf -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+setup_url > setup-url
+test -s setup-url
+aws elbv2 describe-load-balancers --output json |
+  jq -e --arg host "$host" --rawfile url setup-url '
+    .LoadBalancers[] | select(.DNSName == $host and .CanonicalHostedZoneId)
+    | {Hostname: .DNSName, HostedZoneId: .CanonicalHostedZoneId, SetupUrl: $url}
+  ' > /tmp/response.json

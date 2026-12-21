@@ -14,6 +14,7 @@ const tools = fileURLToPath(new URL("../../../../tools/", import.meta.url));
 const assets = [
   "widefleet-0.3.0.tgz",
   "azuredeploy.json",
+  "widefleet-aws.yaml",
   "widefleet-linux-x64-gnu-0.3.0.tgz",
   "widefleet-darwin-arm64-0.3.0.tgz",
   "widefleet-darwin-x64-0.3.0.tgz",
@@ -24,7 +25,6 @@ const assets = [
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
   "widefleet-images-0.3.0.env",
   "release.json",
-  "widefleet-aws.yaml",
 ];
 
 const attachmentCount = assets.length * 2;
@@ -295,7 +295,7 @@ it("rejects a runtime from another version even with a valid checksum", async ()
   }
 });
 
-it("publishes the AWS link only for an identical public template and preserves draft notes", async () => {
+it("verifies the AWS template with the release role and preserves draft notes", async () => {
   const { directory, run } = await fixture();
 
   const environment = {
@@ -315,11 +315,8 @@ it("publishes the AWS link only for an identical public template and preserves d
     await writeFile(
       join(directory, "curl"),
       `#!/bin/bash
-case "\${!#}" in
-  'https://example.test/oidc?job=release&audience=sts.amazonaws.com') echo '{"value":"identity"}' ;;
-  '${url}') cat "$FIXTURE/object" ;;
-  *) exit 1 ;;
-esac
+test "\${!#}" = 'https://example.test/oidc?job=release&audience=sts.amazonaws.com' || exit 1
+echo '{"value":"identity"}'
 `,
       { mode: 0o755 },
     );
@@ -329,9 +326,14 @@ esac
 set -eu
 test "$(cat "$AWS_WEB_IDENTITY_TOKEN_FILE")" = identity
 test "$AWS_ROLE_ARN" = "$AWS_TEMPLATE_ROLE_ARN"
-test "$*" = "s3api put-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml --body $RELEASE_IMAGES/widefleet-aws.yaml --if-none-match *"
+if [[ "$2" == get-object ]]; then
+  test "$*" = "s3api get-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml $7"
+  cp "$FIXTURE/object" "$7"
+  exit
+fi
+test "$*" = "s3api put-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml --body $CLI_RELEASE_DIRECTORY/widefleet-aws.yaml --if-none-match *"
 test ! -f "$FIXTURE/object"
-cp "$RELEASE_IMAGES/widefleet-aws.yaml" "$FIXTURE/object"
+cp "$CLI_RELEASE_DIRECTORY/widefleet-aws.yaml" "$FIXTURE/object"
 `,
       { mode: 0o755 },
     );
