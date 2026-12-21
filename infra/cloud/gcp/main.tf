@@ -19,10 +19,6 @@ provider "google" {
   region  = var.region
 }
 
-data "google_project" "current" {
-  project_id = var.project_id
-}
-
 resource "google_project_service" "api" {
   for_each           = toset(["compute", "container", "servicenetworking", "sqladmin", "storage", "dns", "certificatemanager", "iam", "iamcredentials"])
   service            = "${each.key}.googleapis.com"
@@ -113,7 +109,7 @@ resource "google_storage_bucket_iam_member" "storage" {
   for_each   = toset(["roles/storage.objectUser", "roles/storage.legacyBucketReader"])
   bucket     = google_storage_bucket.wf.name
   role       = each.key
-  member     = "principal://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${var.project_id}.svc.id.goog/subject/ns/widefleet/sa/widefleet-storage"
+  member     = "principal://iam.googleapis.com/projects/${google_storage_bucket.wf.project_number}/locations/global/workloadIdentityPools/${var.project_id}.svc.id.goog/subject/ns/widefleet/sa/widefleet-storage"
 }
 
 resource "google_storage_bucket_iam_member" "control" {

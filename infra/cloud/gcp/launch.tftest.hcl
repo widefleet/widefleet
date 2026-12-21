@@ -4,7 +4,7 @@ mock_provider "google" {
   mock_data "google_dns_managed_zone" { defaults = { dns_name = "example.test." } }
   mock_resource "google_container_cluster" { defaults = { master_auth = [{ cluster_ca_certificate = "Y2E=" }] } }
   mock_resource "google_certificate_manager_dns_authorization" { defaults = { dns_resource_record = [{ name = "_acme.example.test.", type = "CNAME", data = "example.test." }] } }
-  mock_data "google_project" { defaults = { number = "123456789" } }
+  mock_resource "google_storage_bucket" { defaults = { project_number = 123456789 } }
   mock_data "google_client_openid_userinfo" { defaults = { email = "installer@example.iam.gserviceaccount.com" } }
 }
 mock_provider "helm" {}
@@ -34,6 +34,10 @@ run "install" {
   assert {
     condition     = google_sql_user.wf.type == "CLOUD_IAM_SERVICE_ACCOUNT" && google_sql_user.installer.name == "installer@example.iam"
     error_message = "Use IAM database authentication."
+  }
+  assert {
+    condition     = startswith(google_storage_bucket_iam_member.storage["roles/storage.objectUser"].member, "principal://iam.googleapis.com/projects/123456789/")
+    error_message = "Grant bucket access to the runtime identity in the deployment project."
   }
   assert {
     condition     = google_container_cluster.wf.deletion_protection && google_sql_database_instance.postgres.deletion_protection

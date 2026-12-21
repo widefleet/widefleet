@@ -40,8 +40,10 @@ resource "google_sql_database_instance" "postgres" {
 }
 
 resource "google_sql_database" "wf" {
-  name     = "widefleet"
-  instance = google_sql_database_instance.postgres.name
+  # PostgreSQL cannot drop the role while this database still grants it privileges.
+  depends_on = [google_sql_user.wf]
+  name       = "widefleet"
+  instance   = google_sql_database_instance.postgres.name
 }
 
 resource "google_service_account" "control" {
