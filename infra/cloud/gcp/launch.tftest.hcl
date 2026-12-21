@@ -1,0 +1,38 @@
+mock_provider "google" {
+  mock_resource "google_compute_network" { defaults = { id = "projects/example/global/networks/widefleet" } }
+  mock_resource "google_service_account" { defaults = { name = "projects/example/serviceAccounts/control@example.iam.gserviceaccount.com", email = "control@example.iam.gserviceaccount.com" } }
+  mock_data "google_dns_managed_zone" { defaults = { dns_name = "example.test." } }
+  mock_resource "google_container_cluster" { defaults = { master_auth = [{ cluster_ca_certificate = "Y2E=" }] } }
+  mock_resource "google_certificate_manager_dns_authorization" { defaults = { dns_resource_record = [{ name = "_acme.example.test.", type = "CNAME", data = "example.test." }] } }
+  mock_data "google_project" { defaults = { number = "123456789" } }
+  mock_data "google_client_openid_userinfo" { defaults = { email = "installer@example.iam.gserviceaccount.com" } }
+}
+mock_provider "helm" {}
+mock_provider "kubernetes" {
+  mock_data "kubernetes_secret_v1" { defaults = { data = { "setup-url" = "https://apps.example.test/setup/passkey#token=test" } } }
+}
+variables {
+  project_id  = "widefleet-demo-project"
+  region      = "us-central1"
+  dns_zone    = "example"
+  owner_email = "owner@example.test"
+}
+run "install" {
+  command = apply
+  assert {
+    condition     = helm_release.wf.repository == "oci://registry-1.docker.io/widefleet" && helm_release.wf.chart == "widefleet" && helm_release.wf.version == local.version
+    error_message = "Install the matching Helm chart from Docker Hub."
+  }
+  assert {
+    condition     = output.setup_url == "https://apps.example.test/setup/passkey#token=test" && yamldecode(helm_release.wf.values[0]).database.url == "postgres://control%40example.iam@cloudsql/widefleet"
+    error_message = "Use the chart's setup link and the control identity for Cloud SQL."
+  }
+  assert {
+    condition     = length(google_dns_record_set.gateway) == 2 && output.platform_url == "https://apps.example.test"
+    error_message = "The portal and app wildcard must point at the gateway."
+  }
+  assert {
+    condition     = google_sql_user.wf.type == "CLOUD_IAM_SERVICE_ACCOUNT" && google_sql_user.installer.name == "installer@example.iam"
+    error_message = "Use IAM database authentication."
+  }
+}
