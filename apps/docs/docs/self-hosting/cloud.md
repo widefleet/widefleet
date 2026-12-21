@@ -36,10 +36,14 @@ Restrict access before deploying. The link works once and has no time limit.
 
 ## AWS
 
-1. [Download the CloudFormation template](https://github.com/widefleet/widefleet/releases/latest/download/widefleet-aws.yaml).
-2. In [CloudFormation](https://console.aws.amazon.com/cloudformation/home), choose a region that supports EKS Auto Mode. Create a stack and upload `widefleet-aws.yaml`.
+1. In the [Widefleet release](https://github.com/widefleet/widefleet/releases/latest), choose **Launch on AWS**. Sign in to the AWS account where you want Widefleet to run.
+2. Check the region in CloudFormation. Choose a region that supports EKS Auto Mode.
 3. Choose your **HostedZone**, set **PlatformHost** to a dedicated subdomain such as `apps.example.com` and enter **OwnerEmail**.
 4. Review the IAM roles and create the stack. AWS Certificate Manager validates both addresses through Route 53.
+
+If the release has no launch link, download `widefleet-aws.yaml` from its assets.
+In [CloudFormation](https://console.aws.amazon.com/cloudformation/home), create a stack,
+upload the file and use the same settings.
 
 When the stack reaches `CREATE_COMPLETE`, open **Outputs → SetupUrl** and [set up your passkey](#sign-in-and-publish-an-app). Keep **Widefleet** for subsequent visits.
 If the installation fails, check **Events** for the first failed resource. For a failed **Release**, open the CodeBuild run named in the event.

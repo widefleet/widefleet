@@ -71,8 +71,8 @@ for the chosen version. Use the names of the buckets you prepared. The example u
 one bucket for both purposes. To manage them separately, set `artifacts` to the
 deployment bucket and `fleets` to the runtime bucket.
 
-If your cluster has several ingress controllers, set `ingress.className` to the
-one that serves your hosts.
+Set `ownerEmail` to the first administrator's email address. If your cluster has
+several ingress controllers, set `ingress.className` to the one that serves your hosts.
 
 ```yaml
 platformHost: platform.example.test
@@ -84,11 +84,14 @@ storage:
   region: us-east-1
   artifacts: widefleet
   fleets: widefleet
-controlPlane:
-  env:
-    LOGIN_CODE_DELIVERY: console
+ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
+
+If your GitOps tool runs `helm template`, each render generates a new setup
+link. Only the first link works. Use a pre-created Secret containing
+`bootstrap.json` instead. Set `bootstrapSecret` to its name, omit `ownerEmail`
+and keep the original setup link.
 
 ### Start Widefleet
 
@@ -99,16 +102,19 @@ kubectl -n widefleet get pods -o wide
 ```
 
 Check that `wf-control`, `wf-builder` and two `wf-runtime` pods are ready.
-Open `https://platform.example.test` using your management hostname and
-create the owner account. Enter your organization, name and email address,
-then request a sign-in code. This example sends codes to the control plane
-log. Limit log access to administrators.
+
+### Sign in as the owner
+
+With `ownerEmail`, Helm creates a private setup link. Read it in a private terminal.
 
 ```sh
-kubectl -n widefleet logs deploy/wf-control -c control --since=5m
+kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d
+echo
 ```
 
-Enter the code to finish setup.
+Anyone with the link can claim the owner account. Open it and choose **Create
+passkey**. Follow your device's prompts. If you cancel, reopen the same link.
+It works once and stays valid until you register the passkey.
 
 ## Verify the first deployment
 
