@@ -105,6 +105,7 @@ it.skipIf(helm.error && !process.env["CI"])(
       ],
       { cwd: chart, encoding: "utf8" },
     );
+
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("Set distinct storage and control plane service account names");
   },
