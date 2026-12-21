@@ -1,7 +1,7 @@
 ---
 title: Install Widefleet on Kubernetes
 description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
-lastModified: 2026-12-17
+lastModified: 2026-12-20
 ---
 
 One Helm release serves all your team's apps. You manage the cluster and
@@ -64,8 +64,10 @@ into `values.yaml`. Use the names of the buckets you prepared. The example uses
 one bucket for both purposes. To manage them separately, set `artifacts` to the
 deployment bucket and `fleets` to the runtime bucket.
 
-If your cluster has several ingress controllers, set `ingress.className` to the
-one that serves your hosts.
+Replace `owner@example.com` with the first owner's email address. If you already
+supply an owner in `bootstrapSecret`, omit `ownerEmail`. If your cluster has
+several ingress controllers, set `ingress.className` to the one that serves
+your hosts.
 
 ```yaml
 images:
@@ -80,10 +82,25 @@ storage:
   region: us-east-1
   artifacts: widefleet
   fleets: widefleet
+ownerEmail: owner@example.com
+runtimeReplicas: 2
+```
+
+If your GitOps tool runs `helm template`, each render generates a new link.
+The installation accepts only the original one. Instead, [generate the token
+and hash once](/self-hosting/external-services#give-the-owner-a-one-time-passkey-link)
+and store `bootstrap.json` in a Kubernetes Secret. Set `bootstrapSecret` to
+its name, omit `ownerEmail` and keep the original link for setup. Use a
+pre-created `connectionSecret` for the runtime token as well.
+
+If you prefer the setup form, omit both `ownerEmail` and `bootstrapSecret`.
+To receive sign-in codes in the control plane log, restrict log access to
+administrators and add this to `values.yaml`:
+
+```yaml
 controlPlane:
   env:
     LOGIN_CODE_DELIVERY: console
-runtimeReplicas: 2
 ```
 
 ### Start Widefleet
@@ -94,16 +111,47 @@ kubectl -n widefleet get pods -o wide
 ```
 
 Check that `wf-control`, `wf-builder` and two `wf-runtime` pods are ready.
-Open `https://platform.example.test` using your management hostname and
-create the owner account. Enter your organization, name and email address,
-then request a sign-in code. This example sends codes to the control plane
-log. Limit log access to administrators.
+
+### Sign in as the owner
+
+**With `ownerEmail`**, open the private setup link for your release. The
+following command prints the link for `wf`.
+
+```sh
+kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d
+echo
+```
+
+Keep the link private. Anyone with it can claim the owner account.
+Choose **Create passkey** and follow your device's prompts. The link stays
+valid until you successfully register a passkey with it. If you cancel,
+open the same link to try again. Once your workspace opens, you can't
+reuse the link. You can open apps you have access to with your passkey.
+You don't need to configure email delivery or read a code from the logs.
+
+**With the setup form**, open `https://platform.example.test` using your
+management hostname. Enter your organization, name and email address,
+then request a sign-in code. If you enabled console delivery, read it from
+the control plane log. Keep the output private.
 
 ```sh
 kubectl -n widefleet logs deploy/wf-control -c control --since=5m
 ```
 
-Enter the code to finish setup.
+Enter the code to sign in.
+
+### Recover a lost administrator passkey
+
+If passkeys are the only sign-in method, replace `owner@example.com` with
+the existing administrator's email and run this in a private terminal.
+
+```sh
+kubectl -n widefleet exec deploy/wf-control -c control -- node tools/recover.ts owner@example.com
+```
+
+Open the one-use recovery link and choose **Create new passkey** within
+ten minutes. Once you're signed in, remove the lost key under **Your
+account → Passkeys**. The original setup link stays consumed.
 
 ## Enable deployments
 

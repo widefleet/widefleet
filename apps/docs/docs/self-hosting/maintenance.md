@@ -1,7 +1,7 @@
 ---
 title: Maintain a Compose installation
 description: Back up and restore your Widefleet server, install updates, rotate encryption keys and recover administrator access.
-lastModified: 2026-12-17
+lastModified: 2026-12-20
 ---
 
 Run these commands from the Widefleet checkout you used to
@@ -65,7 +65,15 @@ If you cannot sign in, replace `admin@example.com` with an existing owner or adm
 docker compose --env-file release-images.env --env-file "$WF_ENV" exec control-plane node tools/recover.ts admin@example.com
 ```
 
-Open the one-use link privately. You have ten minutes to correct the settings in the browser. Test company sign-in in a separate browser profile. The recovery session cannot authorize a CLI login.
+Open the one-use link privately within ten minutes. The recovery session
+cannot authorize a CLI login.
+
+If passkeys are the only sign-in method on this installation, choose
+**Create new passkey**. Confirm on your device to sign in. Under **Your
+account → Passkeys**, remove the lost key.
+
+For company sign-in, correct the settings and test them in a separate
+browser profile before recovery access expires.
 
 ## Rotate encryption keys
 

@@ -1,7 +1,7 @@
 ---
 title: Docker Compose options
 description: Use managed PostgreSQL and object storage, set up automatic HTTPS with Cloudflare DNS or create the owner account automatically with Docker Compose.
-lastModified: 2026-12-17
+lastModified: 2026-12-20
 ---
 
 Keep the services you already operate and let Compose run the rest. For example,
@@ -164,10 +164,41 @@ services:
       - /absolute/private/bootstrap.json:/run/widefleet/bootstrap.json:ro
 ```
 
-Start Compose and sign in with the owner's email address. If setup fails,
+For a [passkey link](#give-the-owner-a-one-time-passkey-link), generate the
+token below before starting Compose. Otherwise, start Compose and sign in
+with the owner's email address. If setup fails,
 keep the file mounted, fix the reported error and start again. Once setup
 succeeds you can remove the override and file. For later changes, use
 [company sign-in settings](/reference/company-sign-in#export-and-apply-settings).
+
+### Give the owner a one-time passkey link
+
+The owner can sign in and open permitted apps with a passkey. If you don't
+need sign-in codes in the logs, remove `LOGIN_CODE_DELIVERY=console` from
+your environment file. Before the first start, generate a token in a private
+terminal.
+
+```sh
+token=$(openssl rand -hex 32)
+printf '%s' "$token" | openssl dgst -sha256 -r
+```
+
+Copy the first 64 characters of the output into a top-level
+`"ownerPasskeyHash"` field alongside `"owner"` in `bootstrap.json`. Start
+Compose with the override above. Replace the hostname with your Widefleet
+hostname and print the link in the same terminal.
+
+```sh
+printf 'https://platform.example.test/setup/passkey#token=%s\n' "$token"
+unset token
+```
+
+Keep the link private. Anyone with it can claim the owner account.
+Choose **Create passkey** and follow your device's prompts. If you cancel,
+open the same link to try again. The link stays valid until you successfully
+register a passkey with it. Once your workspace opens, you can remove the
+override and file. See [Sign in with a passkey](/guides/members#sign-in-with-a-passkey)
+for return visits and changing your hostname.
 
 ## Company sign-in
 
