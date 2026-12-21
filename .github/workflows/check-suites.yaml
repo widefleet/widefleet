@@ -63,6 +63,15 @@ jobs:
       - name: Build the Azure portal template
         if: matrix.suite == 'source'
         run: bash tools/package-azure.sh "$RUNNER_TEMP/azuredeploy.json"
+      - name: Test the Google Cloud deployment with mock providers
+        if: matrix.suite == 'source'
+        working-directory: infra/cloud/gcp
+        run: |
+          curl -fsSL --retry 3 https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip -o "$RUNNER_TEMP/terraform.zip"
+          echo "1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437  $RUNNER_TEMP/terraform.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/terraform" init -backend=false -lockfile=readonly
+          "$RUNNER_TEMP/terraform" test
       - name: Check source
         if: matrix.suite == 'source'
         run: pnpm check
