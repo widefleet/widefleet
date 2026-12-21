@@ -43,7 +43,7 @@ export const getAppDetails = query(appQuery, async ({ appId, search, organizatio
 export const getAppSource = query(appTarget, async ({ appId, organizationId }) => {
   const { runtime, principal } = await remoteContext({ organizationId });
 
-  return queryValue(await runtime.source.read(principal, appId));
+  return queryValue(await runtime.source.read(principal, appId, "installation"));
 });
 
 const accessInput = appQuery.extend({

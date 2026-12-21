@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { Database } from "./database.ts";
 import type { Principal } from "./identity.ts";
-import { sourceOperation, type SourceBackend } from "./source-backend.ts";
+import { installationUrl, sourceOperation, type SourceBackend } from "./source-backend.ts";
 import { appVisibility, managedApp } from "./apps.ts";
 import { apps, artifacts, deployments } from "./schema.ts";
 import { InvalidOperation, StorageUnavailable } from "./errors.ts";
@@ -51,8 +51,17 @@ export const sourceTarget = async (
   });
 };
 
+/**
+ * Which address a caller gets for a repository: the Git backend's, which every
+ * client can use, or the installation's own, for clients that ask for it.
+ */
+export type GitAddress = "backend" | "installation";
+
 export const createAppSource = (database: Database, backend?: SourceBackend) => {
-  const prepare = (principal: Principal, appId: string) =>
+  const address = (source: SourceBackend, url: string, gitAddress: GitAddress) =>
+    gitAddress === "installation" ? installationUrl(source, url) : url;
+
+  const prepare = (principal: Principal, appId: string, gitAddress: GitAddress) =>
     transact(database, async (transaction) => {
       const target = await sourceTarget(transaction, principal, appId);
 
@@ -86,7 +95,11 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
 
       return Result.ok({
         organizationId: principal.application.organizationId,
-        repository: contract.sourceRepository.parse({ ...repository, branch, commit }),
+        repository: contract.sourceRepository.parse({
+          url: address(backend, repository.url, gitAddress),
+          branch,
+          commit,
+        }),
         preview: app.parentId !== null,
       });
     });
@@ -117,7 +130,7 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
         preview: app?.parentId != null,
       });
     },
-    read: async (principal: Principal, appId: string) => {
+    read: async (principal: Principal, appId: string, gitAddress: GitAddress = "backend") => {
       const snapshot = await transact(database, async (transaction) => {
         const target = await sourceTarget(transaction, principal, appId, false);
 
@@ -161,7 +174,9 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
           contract.appSource.parse({
             supported: true,
             available: commit !== null,
-            repository: repository ? { ...repository, branch, commit } : null,
+            repository: repository
+              ? { url: address(backend, repository.url, gitAddress), branch, commit }
+              : null,
             deployed,
           }),
         );
@@ -179,7 +194,11 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
         );
       }
     },
-    credential: (principal: Principal, appId: string, scope: "read" | "write") =>
+    /**
+     * `url` is the repository address Git uses. It must be one of the app's
+     * addresses, and the credential carries it.
+     */
+    credential: (principal: Principal, appId: string, scope: "read" | "write", url?: string) =>
       transact(database, async (transaction) => {
         const target = await sourceTarget(transaction, principal, appId);
 
@@ -194,7 +213,17 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
           );
         const credential = await sourceOperation(() => backend.credential(target.value.id, scope));
 
-        return Result.ok(contract.sourceCredential.parse(credential));
+        if (url === undefined) return Result.ok(contract.sourceCredential.parse(credential));
+
+        if (url !== credential.url && url !== installationUrl(backend, credential.url))
+          return Result.err(
+            new InvalidOperation({
+              code: "BAD_REQUEST",
+              message: "This Git address is not the app's repository",
+            }),
+          );
+
+        return Result.ok(contract.sourceCredential.parse({ ...credential, url }));
       }),
   };
 
@@ -202,7 +231,7 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
     ...source,
     /** Whether this installation stores source code in Git repositories. */
     supported: Boolean(backend),
-    prepare: async (principal: Principal, appId: string) => {
+    prepare: async (principal: Principal, appId: string, gitAddress: GitAddress = "backend") => {
       if (!backend) {
         const status = await source.deploymentTarget(principal, { appId });
 
@@ -217,7 +246,7 @@ export const createAppSource = (database: Database, backend?: SourceBackend) => 
         );
       }
 
-      return prepare(principal, appId);
+      return prepare(principal, appId, gitAddress);
     },
   };
 };
