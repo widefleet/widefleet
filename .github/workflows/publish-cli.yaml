@@ -143,12 +143,17 @@ jobs:
             "CLI_NPM_PACKAGE=$RUNNER_TEMP/cli/widefleet-$VERSION.tgz" \
             PLATFORM_USAGE_REPORTING=false PLATFORM_CRASH_REPORTING=false WIDEFLEET_TELEMETRY_DISABLED=1 \
             RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
+      - name: Package the CloudFormation template
+        run: |
+          python3 tools/package-aws.py > "$RUNNER_TEMP/cli/widefleet-aws.yaml"
+          (cd "$RUNNER_TEMP/cli" && sha256sum widefleet-aws.yaml > widefleet-aws.yaml.sha256)
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: tested-cli
           path: |
             ${{ runner.temp }}/cli/*.tgz*
             ${{ runner.temp }}/cli/*.tar.gz*
+            ${{ runner.temp }}/cli/widefleet-aws.yaml*
           if-no-files-found: error
           retention-days: 3
           overwrite: true
@@ -246,10 +251,6 @@ jobs:
         with:
           name: tested-app-runtime
           path: ${{ env.RELEASE_RUNTIME }}
-      - name: Package the CloudFormation template
-        run: |
-          python3 tools/package-aws.py
-          (cd "$RELEASE_IMAGES" && sha256sum widefleet-aws.yaml > widefleet-aws.yaml.sha256)
       - name: Attach verified downloads and publish the draft
         env:
           GH_TOKEN: ${{ github.token }}

@@ -13,6 +13,7 @@ const tools = fileURLToPath(new URL("../../../../tools/", import.meta.url));
 
 const assets = [
   "widefleet-0.3.0.tgz",
+  "widefleet-aws.yaml",
   "widefleet-linux-x64-gnu-0.3.0.tgz",
   "widefleet-darwin-arm64-0.3.0.tgz",
   "widefleet-darwin-x64-0.3.0.tgz",
@@ -23,7 +24,6 @@ const assets = [
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
   "widefleet-images-0.3.0.env",
   "release.json",
-  "widefleet-aws.yaml",
 ];
 
 const attachmentCount = assets.length * 2;
@@ -199,8 +199,8 @@ it("does not create a release when GitHub lookup fails", async () => {
 });
 
 it.each([
-  { asset: "widefleet-images-0.3.0.env", uploaded: 18 },
-  { asset: "release.json", uploaded: 20 },
+  { asset: "widefleet-images-0.3.0.env", uploaded: 20 },
+  { asset: "release.json", uploaded: 22 },
 ])(
   "resumes a failed upload of $asset without publishing an incomplete release",
   async ({ asset, uploaded }) => {
@@ -332,9 +332,9 @@ if [[ "$2" == get-object ]]; then
   cp "$FIXTURE/object" "$7"
   exit
 fi
-test "$*" = "s3api put-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml --body $RELEASE_IMAGES/widefleet-aws.yaml --if-none-match *"
+test "$*" = "s3api put-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml --body $CLI_RELEASE_DIRECTORY/widefleet-aws.yaml --if-none-match *"
 test ! -f "$FIXTURE/object"
-cp "$RELEASE_IMAGES/widefleet-aws.yaml" "$FIXTURE/object"
+cp "$CLI_RELEASE_DIRECTORY/widefleet-aws.yaml" "$FIXTURE/object"
 `,
       { mode: 0o755 },
     );

@@ -122,6 +122,7 @@ Resources:
     Properties:
       RoleArn: !GetAtt ClusterRole.Arn
       AccessConfig: { AuthenticationMode: API }
+      UpgradePolicy: { SupportType: STANDARD }
       BootstrapSelfManagedAddons: false
       ComputeConfig:
         Enabled: true
@@ -269,6 +270,9 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
+                Action: elasticloadbalancing:DescribeLoadBalancers
+                Resource: "*"
+              - Effect: Allow
                 Action: eks:DescribeCluster
                 Resource: !GetAtt Cluster.Arn
               - Effect: Allow
@@ -313,26 +317,29 @@ Resources:
               commands:
                 - |
                   set -eo pipefail
+                  umask 077
                   if [[ $OPERATION == Delete ]]; then
                     # Rollback must also work if the requested release could not be downloaded.
                     aws eks update-kubeconfig --name "$CLUSTER"
                     kubectl delete ingress wf -n widefleet --ignore-not-found --timeout=10m
+                    echo '{}' > /tmp/response.json
                   else
                     bash <<'INSTALL'
                   # INSTALLER
                   INSTALL
                   fi
+                  mv /tmp/response.json /tmp/success.json
               finally:
                 - |
                   python3 - <<'PY'
                   import json, os, pathlib, urllib.request
                   response = json.loads(os.environ["CALLBACK"])
                   url = response.pop("ResponseURL")
-                  response["Status"] = "SUCCESS" if os.environ["CODEBUILD_BUILD_SUCCEEDING"] == "1" else "FAILED"
+                  result = pathlib.Path("/tmp/success.json")
+                  response["Status"] = "SUCCESS" if result.exists() else "FAILED"
                   response["Reason"] = "See CodeBuild " + os.environ["CODEBUILD_BUILD_ID"]
-                  host = pathlib.Path("/tmp/hostname")
-                  if host.exists() and response["Status"] == "SUCCESS":
-                      response["Data"] = {"Hostname": host.read_text().strip(), "SetupUrl": pathlib.Path("/tmp/setup-url").read_text()}
+                  if result.exists():
+                      response["Data"] = json.loads(result.read_text())
                   urllib.request.urlopen(urllib.request.Request(url, json.dumps(response).encode(), {"Content-Type": ""}, method="PUT"))
                   PY
   TriggerRole:
@@ -373,8 +380,8 @@ Resources:
               try:
                   boto3.client("codebuild").start_build(projectName=project, idempotencyToken=event["RequestId"],
                       environmentVariablesOverride=[dict(name=k, value=v) for k,v in variables.items()])
-              except Exception:
-                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, project)
+              except Exception as error:
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, project, reason=str(error)[:512])
   Release:
     Type: Custom::Widefleet
     DependsOn: [InstallerAccess, PodIdentity, ControlPodIdentity, BucketAccess]
@@ -391,13 +398,17 @@ Resources:
       HostedZoneId: !Ref HostedZone
       RecordSets:
         - Name: !Ref PlatformHost
-          Type: CNAME
-          TTL: "300"
-          ResourceRecords: [!GetAtt Release.Hostname]
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt Release.Hostname
+            HostedZoneId: !GetAtt Release.HostedZoneId
+            EvaluateTargetHealth: false
         - Name: !Sub "*.${PlatformHost}"
-          Type: CNAME
-          TTL: "300"
-          ResourceRecords: [!GetAtt Release.Hostname]
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt Release.Hostname
+            HostedZoneId: !GetAtt Release.HostedZoneId
+            EvaluateTargetHealth: false
 Outputs:
   Widefleet:
     Value: !Sub "https://${PlatformHost}"

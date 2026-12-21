@@ -5,7 +5,7 @@ test "${GITHUB_REPOSITORY:?}" = widefleet/widefleet
 [[ ${RELEASE_TAG:?} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 export AWS_ROLE_ARN=${AWS_TEMPLATE_ROLE_ARN:?} AWS_REGION=${AWS_TEMPLATE_REGION:?}
 key="cloudformation/$RELEASE_TAG/widefleet-aws.yaml"
-template="${RELEASE_IMAGES:?}/widefleet-aws.yaml"
+template="${CLI_RELEASE_DIRECTORY:?}/widefleet-aws.yaml"
 url="https://s3.$AWS_REGION.amazonaws.com/${AWS_TEMPLATE_BUCKET:?}/$key"
 
 # The AWS CLI exchanges GitHub's short-lived identity for the release role.
