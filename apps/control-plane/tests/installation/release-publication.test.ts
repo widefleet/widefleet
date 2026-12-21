@@ -23,7 +23,6 @@ const assets = [
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
   "widefleet-images-0.3.0.env",
   "release.json",
-  "widefleet-helm-0.3.0.tgz",
 ];
 
 const attachmentCount = assets.length * 2;
@@ -246,7 +245,6 @@ it.each([
   "widefleet-darwin-arm64-0.3.0.tgz",
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
   "release.json",
-  "widefleet-helm-0.3.0.tgz",
 ])("keeps the release in draft if %s has an invalid checksum", async (asset) => {
   const { directory, local, run } = await fixture();
 

@@ -10,7 +10,7 @@ const execute = promisify(execFile);
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
-const components = ["runtime", "control-plane"];
+const components = ["runtime", "control-plane", "widefleet"];
 
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "widefleet-dockerhub-overviews-"));
@@ -68,12 +68,12 @@ while [[ $# -gt 0 ]]; do
 done
 test "$method" = PATCH
 test "$(cat "$header")" = 'Authorization: Bearer synthetic-bearer-token'
-case "$url" in
-  https://hub.docker.com/v2/namespaces/widefleet/repositories/runtime|\
-https://hub.docker.com/v2/namespaces/widefleet/repositories/control-plane) ;;
+component=\${url##*/}
+test "$url" = "https://hub.docker.com/v2/namespaces/widefleet/repositories/$component"
+case "$component" in
+  runtime|control-plane|widefleet) ;;
   *) exit 1 ;;
 esac
-component=\${url##*/}
 test "$component" != "\${FAIL_COMPONENT:-}"
 cp "$payload" "$FIXTURE/remote/$component.json"
 `,
@@ -98,7 +98,7 @@ cp "$payload" "$FIXTURE/remote/$component.json"
   return { directory, run };
 };
 
-it("syncs all image overviews verbatim without exposing credentials", async () => {
+it("syncs image and chart overviews verbatim without exposing credentials", async () => {
   const { directory, run } = await fixture();
 
   try {

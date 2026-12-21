@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -88,25 +88,27 @@ it.skipIf(helm.error && !process.env["CI"]).each([
 });
 
 it.skipIf(helm.error && !process.env["CI"])(
-  "uses the release version for all cloud images and packages reproducibly",
+  "uses the chart app version for all cloud images",
   async () => {
     const directory = await mkdtemp(join(tmpdir(), "widefleet-chart-"));
     const version = "1.2.3";
-    const archive = join(directory, "widefleet-helm-1.2.3.tgz");
-
-    const pack = () => {
-      execFileSync("bash", ["../../../tools/package-helm.sh"], {
-        cwd: chart,
-        env: { ...process.env, VERSION: version, RELEASE_IMAGES: directory },
-        stdio: "pipe",
-      });
-    };
+    const archive = join(directory, "widefleet-1.2.3.tgz");
 
     try {
-      pack();
-      const first = await readFile(archive);
-      pack();
-      expect((await readFile(archive)).equals(first)).toBe(true);
+      execFileSync(
+        "helm",
+        [
+          "package",
+          ".",
+          "--version",
+          version,
+          "--app-version",
+          version,
+          "--destination",
+          directory,
+        ],
+        { cwd: chart },
+      );
 
       for (const [provider, auth, route] of [
         ["s3", "aws", "ingress.className=widefleet,ingress.useTlsSecret=false"],
@@ -166,6 +168,66 @@ it.skipIf(helm.error && !process.env["CI"])(
             );
         }
       }
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  },
+);
+
+it.skipIf(helm.error && !process.env["CI"])(
+  "checks published charts without replacing an existing version",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "widefleet-chart-publish-"));
+
+    try {
+      const publish = (status: string) =>
+        execFileSync(
+          "bash",
+          [
+            "-ec",
+            `
+      curl() { printf %s "$STATUS"; }
+      helm() {
+        case "$1" in
+          package) command helm "$@" ;;
+          registry) test "$(cat)" = fixture ;;
+          push)
+            test "$3" = oci://registry-1.docker.io/widefleet
+            mkdir "$REPOSITORY/widefleet"
+            tar -xmzf "$2" -C "$REPOSITORY"
+            ;;
+          pull)
+            test "$2" = oci://registry-1.docker.io/widefleet/widefleet
+            test "$3 $4" = "--version 1.2.3"
+            cp -R "$REPOSITORY" "\${!#}"
+            ;;
+          *) exit 1 ;;
+        esac
+      }
+      source tools/publish-release-chart.sh
+    `,
+          ],
+          {
+            cwd: new URL("../../../", chart),
+            env: {
+              PATH: process.env["PATH"],
+              REPOSITORY: directory,
+              GITHUB_REPOSITORY: "widefleet/widefleet",
+              VERSION: "1.2.3",
+              RELEASE_TAG: "v1.2.3",
+              STATUS: status,
+              DOCKERHUB_USERNAME: "fixture",
+              DOCKERHUB_TOKEN: "fixture",
+            },
+            stdio: "pipe",
+          },
+        );
+
+      expect(() => publish("503")).toThrow();
+      publish("404");
+      publish("200");
+      await rm(join(directory, "widefleet", "values.yaml"));
+      expect(() => publish("200")).toThrow();
     } finally {
       await rm(directory, { force: true, recursive: true });
     }

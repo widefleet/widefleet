@@ -19,7 +19,7 @@ for asset in "${assets[@]}"; do
 done
 (
   cd "$images"
-  sha256sum --check "widefleet-images-$VERSION.env.sha256" "widefleet-helm-$VERSION.tgz.sha256"
+  sha256sum --check "widefleet-images-$VERSION.env.sha256"
 )
 (
   cd "$runtime"
@@ -27,7 +27,7 @@ done
   jq -e --arg version "$VERSION" '.version == $version' release.json
 )
 
-assets+=("$images/widefleet-images-$VERSION.env" "$runtime/release.json" "$images/widefleet-helm-$VERSION.tgz")
+assets+=("$images/widefleet-images-$VERSION.env" "$runtime/release.json")
 attachments=()
 for asset in "${assets[@]}"; do
   attachments+=("$asset" "$asset.sha256")
