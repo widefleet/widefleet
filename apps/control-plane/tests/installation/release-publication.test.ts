@@ -65,6 +65,7 @@ case "$operation" in
     printf '%s' '{"tagName":"v0.3.0","isDraft":true,"isPrerelease":false,"assets":[]}' > "$FIXTURE/metadata.json"
     ;;
   view)
+    if [[ " $* " == *" --jq .body "* ]]; then echo "Existing notes"; exit; fi
     if [[ " $* " == *" --jq .isDraft "* ]]; then
       jq .isDraft "$FIXTURE/metadata.json"
     else
@@ -86,6 +87,7 @@ case "$operation" in
     cp "$FIXTURE/remote/$4" "$6/$4"
     ;;
   edit)
+    if [[ " $* " == *" --notes-file "* ]]; then cp "\${!#}" "$FIXTURE/published.md"; fi
     [[ " $* " == *" --draft=false "* ]]
     [[ " $* " == *" --verify-tag "* ]]
     jq -e '.isDraft == true and (.assets | length) == ${attachmentCount}' "$FIXTURE/metadata.json" > /dev/null
@@ -289,6 +291,63 @@ it("rejects a runtime from another version even with a valid checksum", async ()
     await expect(run("publish-github-release.sh")).rejects.toThrow();
     expect(await readdir(join(directory, "remote"))).toEqual([]);
     expect(await readFile(join(directory, "gh.log"), "utf8")).not.toContain("release edit");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("publishes the AWS link only for an identical public template and preserves draft notes", async () => {
+  const { directory, run } = await fixture();
+
+  const environment = {
+    AWS_TEMPLATE_REGION: "eu-west-1",
+    AWS_TEMPLATE_ROLE_ARN: "arn:aws:iam::123456789012:role/release",
+    AWS_TEMPLATE_BUCKET: "example-templates",
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "fixture",
+    ACTIONS_ID_TOKEN_REQUEST_URL: "https://example.test/oidc?job=release",
+  };
+
+  const upload = join(directory, "object");
+
+  const url =
+    "https://s3.eu-west-1.amazonaws.com/example-templates/cloudformation/v0.3.0/widefleet-aws.yaml";
+
+  try {
+    await writeFile(
+      join(directory, "curl"),
+      `#!/bin/bash
+case "\${!#}" in
+  'https://example.test/oidc?job=release&audience=sts.amazonaws.com') echo '{"value":"identity"}' ;;
+  '${url}') cat "$FIXTURE/object" ;;
+  *) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    await writeFile(
+      join(directory, "aws"),
+      `#!/bin/bash
+set -eu
+test "$(cat "$AWS_WEB_IDENTITY_TOKEN_FILE")" = identity
+test "$AWS_ROLE_ARN" = "$AWS_TEMPLATE_ROLE_ARN"
+test "$*" = "s3api put-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml --body $RELEASE_IMAGES/widefleet-aws.yaml --if-none-match *"
+test ! -f "$FIXTURE/object"
+cp "$RELEASE_IMAGES/widefleet-aws.yaml" "$FIXTURE/object"
+`,
+      { mode: 0o755 },
+    );
+    await run("prepare-release.sh");
+    await writeFile(upload, "other template");
+    await expect(run("publish-github-release.sh", environment)).rejects.toThrow();
+    expect(await readFile(upload, "utf8")).toBe("other template");
+    expect(await readFile(join(directory, "gh.log"), "utf8")).not.toContain("release edit");
+    await rm(upload);
+    await run("publish-aws-template.sh", environment);
+    expect(await readFile(upload, "utf8")).toBe("widefleet-aws.yaml");
+    await run("publish-github-release.sh", environment);
+    expect(await readFile(join(directory, "published.md"), "utf8")).toBe(
+      `[Launch on AWS](https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/create/review?stackName=Widefleet&templateURL=${encodeURIComponent(url)})\n\nExisting notes\n`,
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
