@@ -41,6 +41,10 @@ Restrict access before deploying. The link works once and has no time limit.
 3. Choose your **HostedZone**, set **PlatformHost** to a dedicated subdomain such as `apps.example.com` and enter **OwnerEmail**.
 4. Review the IAM roles and create the stack. AWS Certificate Manager validates both addresses through Route 53.
 
+You can use the parent zone (`example.com`) or a delegated zone that matches
+`PlatformHost` (`apps.example.com`). EKS uses [standard support](https://docs.aws.amazon.com/eks/latest/userguide/view-upgrade-policy.html).
+AWS automatically upgrades the cluster to the next Kubernetes version when standard support ends.
+
 If the release has no launch link, download `widefleet-aws.yaml` from its assets.
 In [CloudFormation](https://console.aws.amazon.com/cloudformation/home), create a stack,
 upload the file and use the same settings.
@@ -93,6 +97,14 @@ state to administrators because it contains credentials.
 The `setup_url` Terraform output is sensitive. If it is hidden, open **Kubernetes Engine → Secrets & ConfigMaps**, select `wf-bootstrap` in the `widefleet` namespace and reveal `setup-url`. Use `platform_url` for subsequent visits.
 
 If the certificate stays pending, check the DNS authorization records in Certificate Manager against the public zone.
+
+### Remove a Google Cloud installation
+
+Back up the database and bucket before deleting the deployment. GKE and Cloud SQL
+have deletion protection enabled by default. Update the deployment with
+`deletion_protection=false` and wait for the update to succeed. Empty the
+Widefleet bucket after saving any data you need, then delete the deployment
+and its resources in Infrastructure Manager.
 
 ## Sign in and publish an app
 
