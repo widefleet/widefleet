@@ -1,7 +1,7 @@
 ---
 title: App access
 description: Group rules, permissions, activation and the app access API.
-lastModified: 2026-12-04
+lastModified: 2026-12-19
 ---
 
 Open an app in management and choose **Access → App access** to select which company
@@ -42,7 +42,7 @@ Previews inherit the original app's group list and cannot override it, even
 when the preview has a different owner. Changes update existing previews as well
 as newly created ones. The lists start empty for existing apps during upgrade.
 Deleting an original app also requests deletion of all its previews. Their
-existing access rules remain in place until the deployment agent removes them.
+existing access rules remain in place until the runtime removes them.
 
 ## CLI
 
@@ -80,10 +80,10 @@ to the same owner or administrator permissions as the management UI.
 
 ## Activation and failures
 
-Saving changes stores the desired rules and queues agent work. **Saved · applies from the first deployment**
+Saving changes queues the new rules for activation. **Saved · applies from the first deployment**
 means that the rules will be used on the first deployment. **Activation pending**
 means that a published app is waiting for its new rules. **Active** means that the
-agent has confirmed the active runtime revision. The parent page also displays each
+runtime has confirmed the new rules. The parent page also displays each
 preview's activation status. Use **Refresh status** to refresh it.
 
 Rules are applied independently to each hostname, not atomically across all

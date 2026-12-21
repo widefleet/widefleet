@@ -1,7 +1,7 @@
 ---
 title: Previews
 description: Preview names, flags, isolation, DNS and cleanup.
-lastModified: 2026-12-04
+lastModified: 2026-12-19
 ---
 
 Run these commands from an existing app project:
@@ -65,7 +65,7 @@ widefleet history PREVIEW_UUID
 widefleet delete PREVIEW_UUID --yes
 ```
 
-Deleting an app also queues deletion of all its previews, including descendants created through the legacy `create --parent` workflow. They immediately stop accepting deployments and new previews; the agent processes cleanup asynchronously. Deleting a preview leaves its parent and sibling previews intact. The [resource cleanup limits](/reference/runtime#app-removal) also apply to previews.
+Deleting an app also queues deletion of all its previews, including descendants created through the legacy `create --parent` workflow. They immediately stop accepting deployments and new previews; the runtime cleans up their data in the background. Deleting a preview leaves its parent and sibling previews intact. The [resource cleanup limits](/reference/runtime#app-removal) also apply to previews.
 
 ## DNS, HTTPS and upgrades
 
