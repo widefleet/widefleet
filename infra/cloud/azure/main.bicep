@@ -223,7 +223,8 @@ resource install 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
   properties: {
     azCliVersion: '2.82.0'
     retentionInterval: 'P1D'
-    timeout: 'PT45M'
+    // Leave room for setup and downloads beyond the 45 minutes of explicit waits.
+    timeout: 'PT1H'
     cleanupPreference: 'Always'
     forceUpdateTag: version
     environmentVariables: [

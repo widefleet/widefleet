@@ -1,3 +1,7 @@
+curl -fsSL --retry 3 https://dl.k8s.io/release/v1.35.3/bin/linux/amd64/kubectl -o kubectl
+echo 'fd31c7d7129260e608f6faf92d5984c3267ad0b5ead3bced2fe125686e286ad6  kubectl' | sha256sum -c
+chmod 700 kubectl
+
 az aks get-credentials --resource-group "$GROUP" --name "$CLUSTER" --admin --file "$KUBECONFIG"
 kubectl create namespace widefleet --dry-run=client -o yaml | kubectl apply -f -
 kubectl wait --for=create crd/defaultdomaincertificates.approuting.kubernetes.azure.com --timeout=5m
