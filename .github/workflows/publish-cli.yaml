@@ -150,6 +150,10 @@ jobs:
           chmod +x "$RUNNER_TEMP/bicep"
           "$RUNNER_TEMP/bicep" build infra/cloud/azure/main.bicep --outfile "$RUNNER_TEMP/cli/azuredeploy.json"
           (cd "$RUNNER_TEMP/cli" && sha256sum azuredeploy.json > azuredeploy.json.sha256)
+      - name: Package the CloudFormation template
+        run: |
+          python3 tools/package-aws.py > "$RUNNER_TEMP/cli/widefleet-aws.yaml"
+          (cd "$RUNNER_TEMP/cli" && sha256sum widefleet-aws.yaml > widefleet-aws.yaml.sha256)
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: tested-cli
@@ -157,6 +161,7 @@ jobs:
             ${{ runner.temp }}/cli/*.tgz*
             ${{ runner.temp }}/cli/*.tar.gz*
             ${{ runner.temp }}/cli/azuredeploy.json*
+            ${{ runner.temp }}/cli/widefleet-aws.yaml*
           if-no-files-found: error
           retention-days: 3
           overwrite: true
@@ -254,10 +259,6 @@ jobs:
         with:
           name: tested-app-runtime
           path: ${{ env.RELEASE_RUNTIME }}
-      - name: Package the CloudFormation template
-        run: |
-          python3 tools/package-aws.py
-          (cd "$RELEASE_IMAGES" && sha256sum widefleet-aws.yaml > widefleet-aws.yaml.sha256)
       - name: Attach verified downloads and publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
