@@ -24,7 +24,7 @@ spec:
         {{- include "widefleet.security" . | nindent 8 }}
       containers:
         - name: initialize
-          image: {{ required "Set images.controlPlane" .Values.images.controlPlane | quote }}
+          image: {{ include "widefleet.controlPlaneImage" . | quote }}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
           env:
             {{- include "widefleet.storage" (dict "values" .Values "prefix" "") | nindent 12 }}

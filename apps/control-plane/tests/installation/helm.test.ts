@@ -1,5 +1,4 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +52,10 @@ it.skipIf(helm.error && !process.env["CI"]).each([
     const builder = name === "wf-builder";
     const identity = !builder && account !== "";
 
+    expect(pod.getIn([...template, "spec", "containers", 0, "image"])).toBe(
+      builder || name === "wf-runtime" ? "runtime" : "control",
+    );
+
     expect(pod.getIn([...template, "spec", "serviceAccountName"])).toBe(
       identity ? account : undefined,
     );
@@ -85,25 +88,13 @@ it.skipIf(helm.error && !process.env["CI"]).each([
 });
 
 it.skipIf(helm.error && !process.env["CI"])(
-  "packages reproducible, digest-pinned cloud installations",
+  "uses the release version for all cloud images and packages reproducibly",
   async () => {
     const directory = await mkdtemp(join(tmpdir(), "widefleet-chart-"));
     const version = "1.2.3";
     const archive = join(directory, "widefleet-helm-1.2.3.tgz");
 
-    const pack = (runtime: string) => {
-      const manifest = "widefleet-images-1.2.3.env";
-      writeFileSync(
-        join(directory, manifest),
-        [
-          "PLATFORM_CONTROL_PLANE_IMAGE=docker.io/widefleet/control-plane@sha256:" + "a".repeat(64),
-          "PLATFORM_RUNTIME_IMAGE=" + runtime,
-        ].join("\n"),
-      );
-      writeFileSync(
-        join(directory, manifest + ".sha256"),
-        execFileSync("sha256sum", [manifest], { cwd: directory }),
-      );
+    const pack = () => {
       execFileSync("bash", ["../../../tools/package-helm.sh"], {
         cwd: chart,
         env: { ...process.env, VERSION: version, RELEASE_IMAGES: directory },
@@ -112,11 +103,9 @@ it.skipIf(helm.error && !process.env["CI"])(
     };
 
     try {
-      expect(() => pack("docker.io/widefleet/runtime:latest")).toThrow();
-      const runtime = "docker.io/widefleet/runtime@sha256:" + "b".repeat(64);
-      pack(runtime);
+      pack();
       const first = await readFile(archive);
-      pack(runtime);
+      pack();
       expect((await readFile(archive)).equals(first)).toBe(true);
 
       for (const [provider, auth, route] of [
@@ -163,12 +152,13 @@ it.skipIf(helm.error && !process.env["CI"])(
         expect(kinds.includes("Ingress")).toBe(auth === "aws");
         expect(output).toContain("setup-url:");
         expect(output).not.toContain("widefleet-credentials");
-        expect(output).toContain("docker.io/widefleet/control-plane@sha256:" + "a".repeat(64));
-        expect(output).toContain(runtime);
 
         for (const doc of docs.filter((doc) => doc.get("kind") === "Deployment")) {
           const control = doc.getIn(["metadata", "name"]) === "wf-control";
           expect(JSON.stringify(doc).includes("DATABASE_URL")).toBe(control);
+          expect(doc.getIn(["spec", "template", "spec", "containers", 0, "image"])).toBe(
+            `docker.io/widefleet/${control ? "control-plane" : "runtime"}:${version}`,
+          );
 
           if (doc.getIn(["metadata", "name"]) !== "wf-builder")
             expect(doc.getIn(["spec", "template", "spec", "serviceAccountName"])).toBe(

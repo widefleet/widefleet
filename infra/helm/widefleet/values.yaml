@@ -1,4 +1,4 @@
-# Published charts pin both images. Set these when installing from source.
+# Published charts default to the appVersion tag. Set full image references when installing from source.
 images:
   controlPlane: ""
   runtime: ""

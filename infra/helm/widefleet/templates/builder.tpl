@@ -15,7 +15,7 @@ spec:
         {{- include "widefleet.security" . | nindent 8 }}
       containers:
         - name: builder
-          image: {{ .Values.images.runtime | quote }}
+          image: {{ include "widefleet.runtimeImage" . | quote }}
           command: [/usr/local/bin/workerd, serve, /opt/widefleet-builder/builder.capnp]
           securityContext:
             allowPrivilegeEscalation: false
