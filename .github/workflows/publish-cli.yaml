@@ -143,6 +143,10 @@ jobs:
             "CLI_NPM_PACKAGE=$RUNNER_TEMP/cli/widefleet-$VERSION.tgz" \
             PLATFORM_USAGE_REPORTING=false PLATFORM_CRASH_REPORTING=false WIDEFLEET_TELEMETRY_DISABLED=1 \
             RUN_RUNTIME_TESTS=1 pnpm exec vitest run apps/control-plane/tests/runtime/deployment.test.ts
+      - name: Build the Azure portal template from the release source
+        run: |
+          bash tools/package-azure.sh "$RUNNER_TEMP/cli/azuredeploy.json"
+          (cd "$RUNNER_TEMP/cli" && sha256sum azuredeploy.json > azuredeploy.json.sha256)
       - name: Package the CloudFormation template
         run: |
           python3 tools/package-aws.py > "$RUNNER_TEMP/cli/widefleet-aws.yaml"
@@ -153,6 +157,7 @@ jobs:
           path: |
             ${{ runner.temp }}/cli/*.tgz*
             ${{ runner.temp }}/cli/*.tar.gz*
+            ${{ runner.temp }}/cli/azuredeploy.json*
             ${{ runner.temp }}/cli/widefleet-aws.yaml*
           if-no-files-found: error
           retention-days: 3

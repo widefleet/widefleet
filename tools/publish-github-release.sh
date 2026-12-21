@@ -7,7 +7,7 @@ cli=${CLI_RELEASE_DIRECTORY:?}
 images=${RELEASE_IMAGES:?}
 runtime=${RELEASE_RUNTIME:?}
 
-assets=("$cli/widefleet-$VERSION.tgz" "$cli/widefleet-aws.yaml")
+assets=("$cli/widefleet-$VERSION.tgz" "$cli/azuredeploy.json" "$cli/widefleet-aws.yaml")
 for platform in linux-x64-gnu darwin-arm64 darwin-x64 win32-x64-msvc; do
   assets+=("$cli/widefleet-$platform-$VERSION.tgz")
 done
