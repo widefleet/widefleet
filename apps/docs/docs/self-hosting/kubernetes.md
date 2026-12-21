@@ -21,7 +21,7 @@ you plan to install. Run the commands from the repository root.
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Cluster                       | Kubernetes 1.33 or later, Linux x86-64 nodes, IPv4, a default storage class and a network plugin that enforces NetworkPolicy  |
 | Management data               | An empty PostgreSQL database and a persistent volume for the control plane                                                    |
-| App data and deployment files | A dedicated S3-compatible bucket with read, write, conditional write, list and delete access                                  |
+| App data and deployment files | A dedicated S3-compatible bucket, Azure Blob container or Google Cloud Storage bucket                                         |
 | DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names |
 
 Replace the example hosts with your own. The ingress controller must preserve
@@ -35,17 +35,37 @@ access to setup until you create the owner account.
 
 ### Create the namespace and secrets
 
-Set `DATABASE_URL`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in your shell.
-Use your certificate chain and private key in the TLS command.
+Set `DATABASE_URL` in your shell. Use your certificate chain and private key in the TLS command.
+If you already have the `widefleet` namespace, skip the first command.
 
 ```sh
 kubectl create namespace widefleet
 kubectl -n widefleet create secret tls widefleet-tls --cert=fullchain.pem --key=privkey.pem
+```
+
+Choose **one** of the following commands to create `widefleet-credentials`.
+
+**Service account on EKS, AKS or GKE.** [Connect the service account to storage](/self-hosting/storage#use-a-kubernetes-service-account)
+and save only the database URL in the Secret.
+
+```sh
+kubectl -n widefleet create secret generic widefleet-credentials \
+  --from-literal=DATABASE_URL="${DATABASE_URL:?}"
+```
+
+**S3 with access keys.** Set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`
+for a bucket with read, write, conditional write, list and delete access.
+
+```sh
 kubectl -n widefleet create secret generic widefleet-credentials \
   --from-literal=DATABASE_URL="${DATABASE_URL:?}" \
   --from-literal=S3_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID:?}" \
   --from-literal=S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:?}"
+```
 
+Create the runtime Secret for either option.
+
+```sh
 key=$(openssl rand -hex 32)
 kubectl -n widefleet create secret generic widefleet-runtime \
   --from-literal=control-token="$key" \
@@ -60,9 +80,11 @@ Secret when you update the chart or restore the data.
 
 [Verify the image manifest](/self-hosting/installation#pull-the-release-images)
 and copy the two image references including their digests from `release-images.env`
-into `values.yaml`. Use the names of the buckets you prepared. The example uses
-one bucket for both purposes. To manage them separately, set `artifacts` to the
-deployment bucket and `fleets` to the runtime bucket.
+into `values.yaml`. The example uses one S3 bucket with access keys. If you
+chose a service account, replace the entire `storage` section with
+[the example for your cloud](/self-hosting/storage#use-a-kubernetes-service-account).
+Set `artifacts` and `fleets` to your bucket or container name. To manage
+backups separately, use one for deployment files and another for app data.
 
 If your cluster has several ingress controllers, set `ingress.className` to the
 one that serves your hosts.
@@ -185,7 +207,7 @@ helm rollback wf REVISION -n widefleet --wait
 ### Back up your installation
 
 Save `values.yaml` and the release version alongside a consistent backup of
-PostgreSQL, every configured bucket, the control plane volume and the installation Secrets. Keep the original `widefleet-runtime` Secret with the backup.
+PostgreSQL, every configured bucket or storage container, the control plane volume and the installation Secrets. Keep the original `widefleet-runtime` Secret with the backup.
 Helm retains the control plane volume claim on uninstall. To reuse it, set
 `controlPlane.existingClaim` to the retained claim name.
 
