@@ -1,5 +1,10 @@
 variable "project_id" { type = string }
 variable "region" { type = string }
+variable "deletion_protection" {
+  type        = bool
+  default     = true
+  description = "Protect GKE and Cloud SQL from deletion. Apply false before destroying the deployment."
+}
 variable "name" {
   type    = string
   default = "widefleet"
@@ -69,13 +74,14 @@ resource "google_project_iam_member" "node" {
 }
 
 resource "google_container_cluster" "wf" {
-  depends_on       = [google_compute_router_nat.egress, google_project_iam_member.node]
-  name             = var.name
-  location         = var.region
-  network          = google_compute_network.private.id
-  subnetwork       = google_compute_subnetwork.nodes.id
-  enable_autopilot = true
-  networking_mode  = "VPC_NATIVE"
+  depends_on          = [google_compute_router_nat.egress, google_project_iam_member.node]
+  name                = var.name
+  location            = var.region
+  network             = google_compute_network.private.id
+  subnetwork          = google_compute_subnetwork.nodes.id
+  enable_autopilot    = true
+  deletion_protection = var.deletion_protection
+  networking_mode     = "VPC_NATIVE"
   ip_allocation_policy {
     cluster_secondary_range_name  = "pods"
     services_secondary_range_name = "services"

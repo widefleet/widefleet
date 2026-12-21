@@ -13,10 +13,11 @@ resource "google_service_networking_connection" "database" {
 }
 
 resource "google_sql_database_instance" "postgres" {
-  depends_on       = [google_service_networking_connection.database]
-  name             = var.name
-  region           = var.region
-  database_version = "POSTGRES_17"
+  depends_on          = [google_service_networking_connection.database]
+  name                = var.name
+  region              = var.region
+  database_version    = "POSTGRES_17"
+  deletion_protection = var.deletion_protection
   settings {
     edition         = "ENTERPRISE"
     tier            = "db-custom-2-7680"

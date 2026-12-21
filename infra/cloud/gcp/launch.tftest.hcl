@@ -35,4 +35,17 @@ run "install" {
     condition     = google_sql_user.wf.type == "CLOUD_IAM_SERVICE_ACCOUNT" && google_sql_user.installer.name == "installer@example.iam"
     error_message = "Use IAM database authentication."
   }
+  assert {
+    condition     = google_container_cluster.wf.deletion_protection && google_sql_database_instance.postgres.deletion_protection
+    error_message = "Protect the cluster and database by default."
+  }
+}
+
+run "prepare_for_deletion" {
+  command = apply
+  variables { deletion_protection = false }
+  assert {
+    condition     = !google_container_cluster.wf.deletion_protection && !google_sql_database_instance.postgres.deletion_protection
+    error_message = "Allow the operator to remove both resources after an explicit update."
+  }
 }
