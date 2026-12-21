@@ -7,7 +7,7 @@ cli=${CLI_RELEASE_DIRECTORY:?}
 images=${RELEASE_IMAGES:?}
 runtime=${RELEASE_RUNTIME:?}
 
-assets=("$cli/widefleet-$VERSION.tgz")
+assets=("$cli/widefleet-$VERSION.tgz" "$cli/widefleet-aws.yaml")
 for platform in linux-x64-gnu darwin-arm64 darwin-x64 win32-x64-msvc; do
   assets+=("$cli/widefleet-$platform-$VERSION.tgz")
 done
@@ -38,7 +38,16 @@ bash "$(dirname "${BASH_SOURCE[0]}")/upload-release-assets.sh" "${attachments[@]
 
 draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
 if [[ "$draft" == true ]]; then
-  gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag
+  notes=()
+  if [[ -n "${AWS_TEMPLATE_BUCKET:-}${AWS_TEMPLATE_REGION:-}${AWS_TEMPLATE_ROLE_ARN:-}" ]]; then
+    launch=$(bash "$(dirname "${BASH_SOURCE[0]}")/publish-aws-template.sh")
+    {
+      printf '[Launch on AWS](%s)\n\n' "$launch"
+      gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
+    } > "$images/notes.md"
+    notes=(--notes-file "$images/notes.md")
+  fi
+  gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag "${notes[@]}"
 else
   # A rerun after publication only verifies identical assets, including on immutable releases.
   test "$draft" = false
