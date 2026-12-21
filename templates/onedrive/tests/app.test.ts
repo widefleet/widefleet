@@ -208,7 +208,7 @@ describe("OneDrive personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the OneDrive change "deleteItem"? It deletes or replaces data.\n\nInput:\n${JSON.stringify({ driveId: "drive-1", driveItemId: "file-1" }, null, 2)}`,
+          message: `Run this OneDrive action? Delete item.\nIt deletes or replaces data.\n\nInput:\nDrive ID: drive-1\nDrive item ID: file-1`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

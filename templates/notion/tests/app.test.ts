@@ -225,7 +225,7 @@ describe("Notion personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Notion change "deleteBlock"? It deletes or replaces data.\n\nInput:\n${JSON.stringify({ block_id: "block-1" }, null, 2)}`,
+          message: `Run this Notion action? Delete block.\nIt deletes or replaces data.\n\nInput:\nBlock ID: block-1`,
           requestedSchema: { type: "object", properties: {} },
         },
       },
@@ -277,7 +277,9 @@ describe("Notion personal account app", () => {
       .object({ inputRequests: z.object({ approve: z.object({ message: z.string() }) }) })
       .parse(await (await alice.request("/rpc/stream")).json());
 
-    expect(question.inputRequests.approve.message).toContain('"streamSessionMessage"');
+    expect(question.inputRequests.approve.message).toContain(
+      "Run this Notion action? Stream session message.",
+    );
     alice.identity.answer = "accept";
 
     const streamed = z

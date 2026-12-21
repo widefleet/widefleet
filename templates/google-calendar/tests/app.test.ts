@@ -174,7 +174,7 @@ describe("Google Calendar personal account app", () => {
       .parse(await (await alice.request("/rpc/invite")).json());
 
     expect(asked.inputRequests.approve.message).toContain(
-      'Run the Google Calendar change "eventsInsert"? It sends something to other people.',
+      "Run this Google Calendar action? Creates an event.\nIt can send something to other people.",
     );
     expect(upstream.calls).toEqual([]);
 

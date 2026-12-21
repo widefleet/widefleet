@@ -277,11 +277,7 @@ describe("HubSpot personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the HubSpot change "updateContact"? It changes existing data.\n\nInput:\n${JSON.stringify(
-            { contactId: "601", body: { properties: { firstname: "Grace Hopper" } } },
-            null,
-            2,
-          )}`,
+          message: `Run this HubSpot action? Update contact.\nIt changes existing data.\n\nInput:\nContact ID: 601\nProperties:\n  Firstname: Grace Hopper`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

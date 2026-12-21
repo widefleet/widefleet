@@ -184,7 +184,7 @@ describe("GitHub personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the GitHub change "deleteIssue"? It deletes or replaces data.\n\nInput:\n${JSON.stringify({ input: { issueId: "I_1" } }, null, 2)}`,
+          message: `Run this GitHub action? Delete issue.\nIt deletes or replaces data.\n\nInput:\nIssue ID: I_1`,
           requestedSchema: { type: "object", properties: {} },
         },
       },
