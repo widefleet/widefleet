@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services and manage Widefleet from Claude and other MCP clients.
-lastModified: 2026-12-04
+lastModified: 2026-12-10
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
@@ -44,7 +44,7 @@ The client gets these tools:
 | `describe`  | Read the signatures, documentation and types of methods. |
 | `call`      | Call a service method.                                   |
 | `execute`   | Combine several calls in a short JavaScript script.      |
-| `skills`    | Read the skills about writing an app's code.             |
+| `skills`    | Read Widefleet's skills and the skills of your apps.     |
 | `cli_login` | Sign in the Widefleet CLI in the client's shell as you.  |
 
 A client typically searches for a method, describes it and then calls it. For a service
@@ -63,6 +63,11 @@ Arguments and results are JSON. The method documentation comes from the
 service's [TSDoc comments](/guides/app-services#document-service-methods) and is
 published with every deployment. Each call carries your identity, so the service
 can apply its own permissions to individual records.
+
+When an app [publishes skills](/guides/app-services#publish-skills-for-agents), search
+also returns the skills that match the task, so the client can read the matching skill
+before it calls the app. Clients that support skills from MCP servers also list them with their own
+skills.
 
 A service can [ask you to confirm](/guides/app-services#ask-the-user-before-continuing)
 an action or fill in a short form before it continues. Clients on protocol revision
