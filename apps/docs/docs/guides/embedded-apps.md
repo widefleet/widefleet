@@ -1,7 +1,7 @@
 ---
 title: Show apps in Microsoft Teams
 description: Embed published apps in a Teams tab or your own portal so colleagues use them without signing in again.
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
 Show your published apps inside a Microsoft Teams tab or another page your
@@ -80,7 +80,7 @@ Keep the listener active while the frame is shown.
 
 1. Open the Teams tab with an account that may open the app. The app appears in
    the tab without another sign-in.
-2. Open it with an account outside the app's allowed groups. Widefleet shows
+2. Open it with an account the app does not allow. Widefleet shows
    that the account has no access to the app.
 
 Next, [choose who may open each app](/guides/company-sign-in#check-app-access).

@@ -1,7 +1,7 @@
 ---
 title: Applications
 description: Give colleagues access to a deployed app and publish it on Home.
-lastModified: 2026-12-04
+lastModified: 2026-12-14
 ---
 
 Use this guide to share a deployed app with your team. You need app-owner or
@@ -24,31 +24,33 @@ access rules for the app named in `wrangler.jsonc`.
 
 ## Choose who can open it
 
-Open the app and choose **Access → App access**. Under **Allowed groups**, search
-for a group and choose it. Each result shows who is in the group. Changes apply
-right away, to the app and all its previews.
+Open the app and choose **Access → App access**. Under **Allowed people and groups**,
+search for a colleague or a group and choose them. Each group shows who is in it.
+Changes apply right away, to the app and all its previews.
 
-Membership in any one allowed group is enough. Without groups, everyone who can
-sign in to your organization can open the app. A group the search does not list
-can be pasted by its [ID](/reference/app-access#group-ids).
+Allowed people and members of any one allowed group can open the app. Without
+either, everyone who can sign in to your organization can open the app.
 
-Groups come from [company sign-in](/guides/company-sign-in). With Google Workspace,
+With [company sign-in](/guides/company-sign-in), the search lists the people and
+groups of its connected directory. With Google Workspace,
 an administrator first [enables Google group access](/guides/company-sign-in#allow-app-access-by-google-group).
 
 You can make the same change from the app project with the CLI. Replace
-`GROUP_ID` with the group's [ID](/reference/app-access#group-ids):
+`GROUP_ID` with the group's [ID](/reference/app-access#group-ids) and `PERSON_ID`
+with the person's [ID](/reference/app-access#people):
 
 ```sh
-widefleet access set --group GROUP_ID
+widefleet access set --group GROUP_ID --person PERSON_ID
 widefleet access
 ```
 
-`set` replaces the entire group list. Repeat `--group` to allow several groups.
+`set` replaces all allowed groups and people. Repeat `--group` or `--person` to
+allow several.
 The command waits for activation by default. To allow all authenticated users
 again, run `widefleet access set --all-authenticated`.
 
-With a connected directory, `widefleet groups search "Finance"` finds group IDs
-from the CLI.
+`widefleet people search "Anna"` finds person IDs. With a connected directory,
+`widefleet groups search "Finance"` finds group IDs.
 
 Permission to edit an app does not bypass its access rules. Business permissions
 inside the app remain the app author's responsibility.
@@ -123,9 +125,9 @@ icon. See [Install apps on phones and computers](/guides/install-apps).
 
 Open the launch URL in a separate browser profile with an intended user's
 account. The app should open after sign-in. Use another profile for an account
-outside the allowed groups and check that access is denied.
+the app does not allow and check that access is denied.
 
-Repeat these checks after changing groups. Existing app logins pick up directory
+Repeat these checks after changing who may open the app. Existing app logins pick up directory
 changes at the next automatic membership check; a fresh browser profile checks
 new sign-in behavior immediately. See [when membership changes take effect](/reference/app-access#when-membership-changes-take-effect).
 
