@@ -92,6 +92,21 @@ it("stamps identical Cargo, npm and lockfile versions and reproduces them on ret
   }
 });
 
+it("builds the normal canary channel from a release candidate", async () => {
+  const { directory, revision, run } = await fixture();
+
+  try {
+    for (const file of ["Cargo.toml", "Cargo.lock", "package.json"]) {
+      const path = join(directory, file);
+      await writeFile(path, (await readFile(path, "utf8")).replace("0.7.0", "0.7.0-rc.1"));
+    }
+
+    expect((await run()).stdout.trim()).toBe(`0.7.0-canary.42.g${revision.slice(0, 12)}`);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it("rejects a different commit or malformed run number without modifying the source", async () => {
   const { directory, git, run } = await fixture();
 

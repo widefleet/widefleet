@@ -4,6 +4,16 @@ import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 
+export function cliDistTag(version: string) {
+  if (/^\d+\.\d+\.\d+$/.test(version)) return "latest";
+
+  if (/^\d+\.\d+\.\d+-rc\.[1-9]\d*$/.test(version)) return "rc";
+
+  if (/^\d+\.\d+\.\d+-canary\.[1-9]\d*\.g[0-9a-f]{12}$/.test(version)) return "canary";
+
+  throw new Error("Unexpected CLI version output");
+}
+
 export function esbuildBinary() {
   const require = createRequire(import.meta.resolve("esbuild/package.json"));
   const executable = process.platform === "win32" ? "esbuild.exe" : "bin/esbuild";

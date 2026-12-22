@@ -16,10 +16,12 @@ gh api graphql \
 jq -e '.data.repository != null' "$metadata"
 
 if jq -e '.data.repository.release == null' "$metadata" > /dev/null; then
+  prerelease=false
+  if [[ "$RELEASE_TAG" == *-rc.* ]]; then prerelease=true; fi
   gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-    --draft --verify-tag --target "${REVISION:?}" --title "$RELEASE_TAG" --generate-notes
+    --draft --prerelease="$prerelease" --verify-tag --target "${REVISION:?}" --title "$RELEASE_TAG" --generate-notes
 fi
 
 # Preserve existing draft notes, and never start a new publication for a public release.
 gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease \
-  | jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == true and .isPrerelease == false'
+  | jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == true and .isPrerelease == ($tag | contains("-rc."))'

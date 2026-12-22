@@ -6,6 +6,7 @@ version=${VERSION:?}
 tag=${NPM_DIST_TAG:-latest}
 case "$tag" in
   latest) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
+  rc) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]] ;;
   canary) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-canary\.([1-9][0-9]*)\.g[0-9a-f]{12}$ ]]; run_number=${BASH_REMATCH[1]} ;;
   *) echo "Unsupported npm dist-tag: $tag" >&2; exit 1 ;;
 esac
