@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services and manage Widefleet from Claude and other MCP clients.
-lastModified: 2026-12-04
+lastModified: 2026-12-06
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
@@ -33,6 +33,11 @@ finds your organization from your work email when you connect.
 
 The client then shows Widefleet as connected. Ask it which Widefleet services are
 available to you to check the connection.
+
+**Your account** lists the AI assistants you connected to the organization. Use
+**Connect** there to add another one, and **Disconnect** to revoke an assistant's
+MCP connection. `widefleet my-assistants list` and `widefleet my-assistants disconnect ID`
+do the same in the CLI.
 
 ## Use app services
 
