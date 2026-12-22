@@ -1,7 +1,7 @@
 ---
 title: Applications
 description: Give colleagues access to a deployed app and publish it on Home.
-lastModified: 2026-12-04
+lastModified: 2026-12-15
 ---
 
 Use this guide to share a deployed app with your team. You need app-owner or
@@ -111,8 +111,18 @@ Publish an app so colleagues find it on **Home**:
   widefleet catalog list
   ```
 
-The app's access groups decide who can open it. To unlist it, choose
-**Unpublish** on its card or run `widefleet catalog unpublish APP_UUID`.
+Published apps appear on **Home** and [Embedded Home](/guides/embedded-apps#choose-what-to-embed)
+for people who can open them. Publishing keeps the existing access rules.
+Your unlisted apps stay in **Unlisted** on your own **Home**.
+
+If access depends on a company group, Home needs a connected directory to
+verify membership. Without one, colleagues can still use a direct link if
+the app admits them. Home hides an app while a change to its access rules
+is pending or if activation failed.
+
+To unlist an app, choose **Unpublish** on its card. If you cannot see the
+card, open **Manage**, select the app and turn off **Published on Home**
+under **Settings**. You can also run `widefleet catalog unpublish APP_UUID`.
 
 ## Install it as an app
 
