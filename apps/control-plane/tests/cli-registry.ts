@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { cliPlatform, cliPlatforms } from "../../../tools/cli-platforms.ts";
+import { cliDistTag } from "../../../tools/cli-tools.ts";
 
 const execute = promisify(execFile);
 
@@ -23,13 +24,8 @@ const packageManifest = z.object({
 
 // Install the exact release bytes without publishing packages or relying on npm.
 export async function startCliRegistry(archive: string) {
-  const version = z
-    .string()
-    .parse(
-      /^widefleet-(\d+\.\d+\.\d+(?:-canary\.[1-9]\d*\.g[0-9a-f]{12})?)\.tgz$/.exec(
-        basename(archive),
-      )?.[1],
-    );
+  const version = z.string().parse(/^widefleet-(.+)\.tgz$/.exec(basename(archive))?.[1]);
+  const tag = cliDistTag(version);
 
   const directory = dirname(archive);
   const platform = cliPlatform(process.platform, process.arch);
@@ -98,7 +94,7 @@ export async function startCliRegistry(archive: string) {
     response.end(
       JSON.stringify({
         name: manifest.name,
-        "dist-tags": { [version.includes("-canary.") ? "canary" : "latest"]: version },
+        "dist-tags": { [tag]: version },
         versions: {
           [version]: {
             ...manifest,

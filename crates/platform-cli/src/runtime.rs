@@ -66,13 +66,18 @@ struct GitHubRelease {
     assets: Vec<ReleaseAsset>,
 }
 
+fn published_version(version: &str) -> bool {
+    let numeric = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    let base = match version.split_once("-rc.") {
+        Some((base, rc)) if numeric(rc) && !rc.starts_with('0') => base,
+        Some(_) => return false,
+        None => version,
+    };
+    base.split('.').count() == 3 && base.split('.').all(numeric)
+}
+
 async fn download(version: &str) -> Result<RuntimeRelease> {
-    let parts: Vec<_> = version.split('.').collect();
-    if parts.len() != 3
-        || parts
-            .iter()
-            .any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()))
-    {
+    if !published_version(version) {
         return Err(Error::invalid(
             "Use a published Widefleet version, such as 0.4.1".into(),
         ));
@@ -223,6 +228,21 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn published_versions_allow_only_stable_and_numbered_candidates() {
+        assert!(published_version("0.10.0"));
+        assert!(published_version("0.10.0-rc.12"));
+        for invalid in [
+            "0.10",
+            "0.10.0-rc.0",
+            "0.10.0-rc.01",
+            "0.10.0-rc.1/",
+            "0.10.0-canary.1",
+        ] {
+            assert!(!published_version(invalid));
+        }
+    }
 
     fn request(stream: &mut std::net::TcpStream) -> std::io::Result<String> {
         let mut data = Vec::new();

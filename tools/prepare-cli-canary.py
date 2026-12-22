@@ -26,12 +26,12 @@ def prepare():
     lock_source = lock_path.read_text()
     lock = tomllib.loads(lock_source)
     base = package["version"]
-    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", base):
-        raise ValueError("Expected a stable source version")
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?", base):
+        raise ValueError("Expected a stable or release candidate source version")
     if cargo["workspace"]["package"]["version"] != base:
         raise ValueError("Product and Cargo workspace versions differ")
 
-    version = f"{base}-canary.{run}.g{revision[:12]}"
+    version = f"{base.partition('-')[0]}-canary.{run}.g{revision[:12]}"
     members = []
     for member in cargo["workspace"]["members"]:
         manifest = tomllib.loads(Path(member, "Cargo.toml").read_text())["package"]

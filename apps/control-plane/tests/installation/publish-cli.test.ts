@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
+import { cliDistTag } from "../../../../tools/cli-tools.ts";
 import { cliPlatforms } from "../../../../tools/cli-platforms.ts";
 
 const execute = promisify(execFile);
@@ -28,7 +29,7 @@ const fixture = async (registry = "https://registry.npmjs.org", version = "0.3.0
       publishConfig: {
         registry,
         access: "public",
-        tag: version.includes("-canary.") ? "canary" : "latest",
+        tag: cliDistTag(version),
       },
       ...(platform && {
         os: [platform.os],
@@ -446,17 +447,24 @@ it.each(packages.slice(0, -1))(
   },
 );
 
-it.each([undefined, "0.3.0-canary.41.g0123456789ab"])(
-  "publishes all prerelease packages only to canary (previous: %s)",
-  async (current) => {
-    const version = "0.3.0-canary.42.gabcdef012345";
+it.each([
+  { version: "0.3.0-rc.1", tag: "rc", current: undefined },
+  { version: "0.3.0-canary.42.gabcdef012345", tag: "canary", current: undefined },
+  {
+    version: "0.3.0-canary.42.gabcdef012345",
+    tag: "canary",
+    current: "0.3.0-canary.41.g0123456789ab",
+  },
+])(
+  "publishes $version exclusively to $tag (previous: $current)",
+  async ({ version, tag, current }) => {
     const { directory, run } = await fixture(undefined, version);
 
     try {
-      await run({ NPM_DIST_TAG: "canary", ...(current && { CURRENT_CANARY: current }) });
+      await run({ NPM_DIST_TAG: tag, ...(current && { CURRENT_CANARY: current }) });
       const publications = (await readFile(join(directory, "npm.log"), "utf8")).trim().split("\n");
       expect(publications).toHaveLength(packages.length);
-      expect(publications.every((line) => line.endsWith("--tag=canary"))).toBe(true);
+      expect(publications.every((line) => line.endsWith(`--tag=${tag}`))).toBe(true);
       expect(publications.at(-1)).toContain(`/widefleet-${version}.tgz `);
       expect(await readFile(join(directory, "summary"), "utf8")).toContain(`widefleet@${version}`);
     } finally {
@@ -468,6 +476,8 @@ it.each([undefined, "0.3.0-canary.41.g0123456789ab"])(
 it.each([
   { version: "0.3.0-canary.42.gabcdef012345", tag: "latest" },
   { version: "0.3.0", tag: "canary" },
+  { version: "0.3.0-rc.1", tag: "latest" },
+  { version: "0.3.0", tag: "rc" },
   { version: "0.3.0-canary.42.gabcdef012345", tag: "next" },
 ])("rejects $version on $tag before any upload", async ({ version, tag }) => {
   const { directory, run } = await fixture(undefined, version);

@@ -29,14 +29,15 @@ const assets = [
 
 const attachmentCount = assets.length * 2;
 
-const fixture = async () => {
+const fixture = async (version = "0.3.0") => {
   const directory = await mkdtemp(join(tmpdir(), "widefleet-release-publication-"));
   const local = join(directory, "local");
   await mkdir(local);
   await mkdir(join(directory, "remote"));
 
-  for (const name of assets) {
-    const content = name === "release.json" ? JSON.stringify({ version: "0.3.0" }) : name;
+  for (const asset of assets) {
+    const name = asset.replace("0.3.0", version);
+    const content = name === "release.json" ? JSON.stringify({ version }) : name;
     await writeFile(join(local, name), content);
     const hash = createHash("sha256").update(content).digest("hex");
     await writeFile(join(local, `${name}.sha256`), `${hash}  ${name}\n`);
@@ -56,14 +57,16 @@ if [[ "$1" == api ]]; then
 fi
 test "$1" = release
 operation=$2
-test "$3" = v0.3.0
+test "$3" = "$RELEASE_TAG"
 shift 3
 case "$operation" in
   create)
     [[ " $* " == *" --draft "* ]]
     [[ " $* " == *" --verify-tag "* ]]
     jq -e '. == null' "$FIXTURE/metadata.json" > /dev/null
-    printf '%s' '{"tagName":"v0.3.0","isDraft":true,"isPrerelease":false,"assets":[]}' > "$FIXTURE/metadata.json"
+    prerelease=false
+    if [[ " $* " == *" --prerelease=true "* ]]; then prerelease=true; fi
+    jq -n --arg tag "$RELEASE_TAG" --argjson rc "$prerelease" '{tagName: $tag, isDraft: true, isPrerelease: $rc, assets: []}' > "$FIXTURE/metadata.json"
     ;;
   view)
     if [[ " $* " == *" --jq .body "* ]]; then echo "Existing notes"; exit; fi
@@ -110,8 +113,8 @@ esac
         PATH: `${directory}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
         FIXTURE: directory,
         GITHUB_REPOSITORY: "widefleet/widefleet",
-        RELEASE_TAG: "v0.3.0",
-        VERSION: "0.3.0",
+        RELEASE_TAG: `v${version}`,
+        VERSION: version,
         REVISION: "a".repeat(40),
         CLI_RELEASE_DIRECTORY: local,
         RELEASE_IMAGES: local,
@@ -295,8 +298,8 @@ it("rejects a runtime from another version even with a valid checksum", async ()
   }
 });
 
-it("verifies the AWS template with the release role and preserves draft notes", async () => {
-  const { directory, run } = await fixture();
+it.each(["0.3.0", "0.3.0-rc.1"])("publishes %s to AWS and GitHub", async (version) => {
+  const { directory, run } = await fixture(version);
 
   const environment = {
     AWS_TEMPLATE_REGION: "eu-west-1",
@@ -308,8 +311,7 @@ it("verifies the AWS template with the release role and preserves draft notes", 
 
   const upload = join(directory, "object");
 
-  const url =
-    "https://s3.eu-west-1.amazonaws.com/example-templates/cloudformation/v0.3.0/widefleet-aws.yaml";
+  const url = `https://s3.eu-west-1.amazonaws.com/example-templates/cloudformation/v${version}/widefleet-aws.yaml`;
 
   try {
     await writeFile(
@@ -327,11 +329,11 @@ set -eu
 test "$(cat "$AWS_WEB_IDENTITY_TOKEN_FILE")" = identity
 test "$AWS_ROLE_ARN" = "$AWS_TEMPLATE_ROLE_ARN"
 if [[ "$2" == get-object ]]; then
-  test "$*" = "s3api get-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml $7"
+  test "$*" = "s3api get-object --bucket example-templates --key cloudformation/v${version}/widefleet-aws.yaml $7"
   cp "$FIXTURE/object" "$7"
   exit
 fi
-test "$*" = "s3api put-object --bucket example-templates --key cloudformation/v0.3.0/widefleet-aws.yaml --body $CLI_RELEASE_DIRECTORY/widefleet-aws.yaml --if-none-match *"
+test "$*" = "s3api put-object --bucket example-templates --key cloudformation/v${version}/widefleet-aws.yaml --body $CLI_RELEASE_DIRECTORY/widefleet-aws.yaml --if-none-match *"
 test ! -f "$FIXTURE/object"
 cp "$CLI_RELEASE_DIRECTORY/widefleet-aws.yaml" "$FIXTURE/object"
 `,
@@ -346,6 +348,14 @@ cp "$CLI_RELEASE_DIRECTORY/widefleet-aws.yaml" "$FIXTURE/object"
     await run("publish-aws-template.sh", environment);
     expect(await readFile(upload, "utf8")).toBe("widefleet-aws.yaml");
     await run("publish-github-release.sh", environment);
+    const candidate = version.endsWith("-rc.1");
+    expect(JSON.parse(await readFile(join(directory, "metadata.json"), "utf8"))).toMatchObject({
+      tagName: `v${version}`,
+      isPrerelease: candidate,
+      isDraft: false,
+    });
+    const commands = await readFile(join(directory, "gh.log"), "utf8");
+    expect(commands.includes("--prerelease --latest=false")).toBe(candidate);
     expect(await readFile(join(directory, "published.md"), "utf8")).toBe(
       `[Launch on AWS](https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/create/review?stackName=Widefleet&templateURL=${encodeURIComponent(url)})\n\nExisting notes\n`,
     );

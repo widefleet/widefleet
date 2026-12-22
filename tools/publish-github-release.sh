@@ -38,20 +38,21 @@ bash "$(dirname "${BASH_SOURCE[0]}")/upload-release-assets.sh" "${attachments[@]
 
 draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
 if [[ "$draft" == true ]]; then
-  notes=()
+  options=()
+  if [[ "$VERSION" == *-rc.* ]]; then options+=(--prerelease --latest=false); fi
   if [[ -n "${AWS_TEMPLATE_BUCKET:-}${AWS_TEMPLATE_REGION:-}${AWS_TEMPLATE_ROLE_ARN:-}" ]]; then
     launch=$(bash "$(dirname "${BASH_SOURCE[0]}")/publish-aws-template.sh")
     {
       printf '[Launch on AWS](%s)\n\n' "$launch"
       gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
     } > "$images/notes.md"
-    notes=(--notes-file "$images/notes.md")
+    options+=(--notes-file "$images/notes.md")
   fi
-  gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag "${notes[@]}"
+  gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag "${options[@]}"
 else
   # A rerun after publication only verifies identical assets, including on immutable releases.
   test "$draft" = false
 fi
 gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease \
-  | jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == false and .isPrerelease == false'
+  | jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == false and .isPrerelease == ($tag | contains("-rc."))'
 echo "Published the complete GitHub Release $RELEASE_TAG." >> "${GITHUB_STEP_SUMMARY:?}"
