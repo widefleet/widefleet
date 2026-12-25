@@ -15,7 +15,6 @@ import {
   workerMetadata,
 } from "./configuration.ts";
 import { installPlan, readDependencies } from "./lockfile.ts";
-import { originalModule } from "./original-module.ts";
 import { dependencyPatches, projectPatches } from "./patches.ts";
 
 const builtins = [
@@ -215,28 +214,14 @@ const readBundle = (built: z.infer<typeof builtBundle>) => {
   };
 };
 
-// The project's module behind an entry a framework generates: the one that
-// declares the Worker's default export, or else another export.
-const originalEntry = (
-  files: Readonly<Record<string, string>>,
-  bundled: {
-    worker: string;
-    map: z.infer<typeof sourceMap>;
-    exported: ReturnType<typeof parse>[1];
-  },
-) =>
-  bundled.exported
-    .toSorted((one, other) => Number(other.n === "default") - Number(one.n === "default"))
-    .map(({ ln }) => ln && originalModule(bundled.worker, bundled.map, ln))
-    .find((path) => path && files[path] !== undefined);
-
 export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, registry: string) => {
   const configuration = readConfiguration(files);
   const declaration = readDeclaration(files);
   const entry = configuration.main.replace(/^\.\//, "");
-  const generated = files[entry] === undefined;
 
-  if (generated && !built) throw new BuildError(`The Worker entry ${entry} is missing`);
+  // A framework can generate the entry of a finished build.
+  if (!built && files[entry] === undefined)
+    throw new BuildError(`The Worker entry ${entry} is missing`);
   const nodeCompat = nodeCompatibility(configuration);
 
   const externals = [
@@ -269,7 +254,7 @@ export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, re
   return bundleResult.parse({
     worker,
     map: mapText,
-    entry: generated ? originalEntry(files, { worker, map, exported }) : entry,
+    entry,
     metadata: workerMetadata(
       configuration,
       declaration,

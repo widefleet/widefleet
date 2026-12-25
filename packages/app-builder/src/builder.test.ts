@@ -681,30 +681,41 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
   });
 
   it("documents a finished bundle whose entry a framework generates", async () => {
-    const source = bundleResult.parse(await (await post("/bundle", { files: project })).json());
-
-    const map = z.looseObject({ sources: z.array(z.string()) }).parse(JSON.parse(source.map));
+    const service = (name: string, method: string) =>
+      `import { WorkerEntrypoint } from "cloudflare:workers";\n\nexport class ${name} extends WorkerEntrypoint {\n  async ${method}(): Promise<string> {\n    return "";\n  }\n}\n`;
 
     const files = {
       ...project,
-      "wrangler.jsonc": project["wrangler.jsonc"].replace("src/app.ts", "build/server/index.js"),
       // A project file can have the bundle's name.
       "worker.js": "export const helper = 1;\n",
+      "src/notes.ts": service("Notes", "list"),
+      "src/reminders.ts": service("ReminderService", "next"),
+      "src/server.ts":
+        'export { default } from "./app.ts";\nexport { Notes } from "./notes.ts";\nexport { ReminderService as Reminders } from "./reminders.ts";\n',
     };
 
-    const built = {
-      worker: source.worker,
-      map: JSON.stringify({ ...map, sources: map.sources.map((path) => `../${path}`) }),
-    };
+    const configured = (main: string) => ({
+      ...files,
+      "wrangler.jsonc": project["wrangler.jsonc"].replace("src/app.ts", main),
+    });
 
-    const result = bundleResult.parse(await (await post("/bundle", { files, built })).json());
+    const source = bundleResult.parse(
+      await (await post("/bundle", { files: configured("src/server.ts") })).json(),
+    );
 
-    // The module that declares the default export.
-    expect(result.entry).toBe("src/app.ts");
+    const map = z.looseObject({ sources: z.array(z.string()) }).parse(JSON.parse(source.map));
 
-    const { "src/app.ts": _app, ...foreign } = files;
-    const undeclared = await post("/bundle", { files: foreign, built });
-    expect(bundleResult.parse(await undeclared.json()).entry).toBeUndefined();
+    const result = bundleResult.parse(
+      await (
+        await post("/bundle", {
+          files: configured("build/server/index.js"),
+          built: {
+            worker: source.worker,
+            map: JSON.stringify({ ...map, sources: map.sources.map((path) => `../${path}`) }),
+          },
+        })
+      ).json(),
+    );
 
     const document = (options: { finished: boolean }) =>
       post("/document", {
@@ -721,11 +732,18 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     try {
       const documented = documentResult.parse(await (await document({ finished: true })).json());
 
-      expect(documented.documentation.entrypoints[0]?.methods.map(({ name }) => name)).toEqual([
-        "greet",
-        "measure",
-        "file",
-      ]);
+      expect(
+        Object.fromEntries(
+          documented.documentation.entrypoints.map(({ name, methods }) => [
+            name,
+            methods.map((method) => method.name),
+          ]),
+        ),
+      ).toEqual({
+        default: ["greet", "measure", "file"],
+        Notes: ["list"],
+        Reminders: ["next"],
+      });
       expect(documented.warnings).toEqual([
         expect.stringContaining("Failed to install shape-types"),
       ]);
@@ -735,6 +753,20 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     } finally {
       unavailableArchive = undefined;
     }
+
+    // An app can leave its entrypoints to the framework.
+    const { "package.json": manifest } = project;
+
+    const undeclared = await post("/document", {
+      files: { "package.json": manifest, "pnpm-lock.yaml": project["pnpm-lock.yaml"] },
+      worker: result.worker,
+      map: result.map,
+      entry: result.entry,
+      entrypoints: result.metadata.entrypoints,
+      finished: true,
+    });
+
+    expect(documentResult.parse(await undeclared.json()).documentation.entrypoints).toEqual([]);
   });
 
   it("installs the peer and optional dependencies the lockfile resolves", async () => {

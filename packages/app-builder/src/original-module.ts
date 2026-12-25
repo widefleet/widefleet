@@ -1,6 +1,5 @@
 // Finds the project's module that declares a finished bundle's export, for
-// frameworks that generate the entry module. Checking that module takes far
-// less memory than checking the bundle, which has to fit into a Worker.
+// frameworks that generate the entry module.
 
 const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -53,19 +52,26 @@ const sourceAt = (
   return found === undefined ? undefined : map.sources[found];
 };
 
+// A top-level declaration of a name.
+const declaration = (name: string, prefix = "") =>
+  new RegExp(
+    `^${prefix}(?:(?:abstract|async) )*(?:var|let|const|class|function\\*?) ${name.replaceAll("$", "\\$")}(?![\\w$])`,
+    "m",
+  );
+
+/** Matches a module that exports the name where it declares it. */
+export const exportedDeclaration = (name: string) => declaration(name, "export ");
+
 /** The source that declares the bundle's top-level variable, class or function. */
 export const originalModule = (
   worker: string,
   map: { sources: readonly string[]; mappings: string },
   name: string,
 ) => {
-  const declaration = new RegExp(
-    `^(?:(?:var|let|const|class|(?:async )?function\\*?) )${name.replaceAll("$", "\\$")}(?![\\w$])`,
-    "m",
-  ).exec(worker);
+  const declared = declaration(name).exec(worker);
 
-  if (!declaration) return undefined;
-  const before = worker.slice(0, declaration.index);
+  if (!declared) return undefined;
+  const line = worker.slice(0, declared.index).split("\n").length - 1;
 
-  return sourceAt(map, before.split("\n").length - 1, declaration[0].length);
+  return sourceAt(map, line, declared[0].length);
 };

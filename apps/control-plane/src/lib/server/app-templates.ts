@@ -93,15 +93,15 @@ const repositoryLocation = (configuration: Pick<Configuration, "GITHUB_TOKEN">, 
     });
   });
 
-/** The name an app installed from a template gets unless the install names it. */
-export const templateAppName = (id: string) => {
+/** A template's name as an app's, of at most `length` characters. */
+export const templateAppName = (id: string, length = 48) => {
   const name = (id.split("/").at(-1) ?? "").toLowerCase().replaceAll(/[^a-z0-9]+/g, "-");
-  const slug = name.replace(/^-/, "").slice(0, 48).replace(/-$/, "");
+  const slug = name.replace(/^-/, "").slice(0, length).replace(/-$/, "");
 
   // A repository name can start with a digit or be reserved, which an app's cannot.
   return createAppInput.shape.slug.safeParse(slug).success
     ? slug
-    : `app-${slug}`.slice(0, 48).replace(/-$/, "");
+    : `app-${slug}`.slice(0, length).replace(/-$/, "");
 };
 
 const loadTemplate = async ({ id, files, source }: TemplateLocation) => {
@@ -220,7 +220,9 @@ export const readTemplate = <E>(
   templateId: string,
   installable: boolean,
   installed: ReadonlyMap<string, { id: string; hostname: string }>,
-  newApp: (templateId: string) => Promise<Result<{ hostname: string; taken: boolean }, E>>,
+  newApp: (
+    templateId: string,
+  ) => Promise<Result<{ name: string; hostname: string; taken: boolean }, E>>,
 ) =>
   Result.gen(async function* () {
     const location = githubTemplateId.safeParse(templateId).success
@@ -258,7 +260,6 @@ export const readTemplate = <E>(
           : "App template not found",
       });
 
-    const appName = templateAppName(id);
     const install = installed.get(id);
     // A renamed repository's app takes the name GitHub gives it now.
     const app = yield* Result.await(newApp(id));
@@ -268,14 +269,14 @@ export const readTemplate = <E>(
       .host;
 
     // A host name starts with the app's name.
-    const appHost = nameTaken ? `${appNamePlaceholder}${host.slice(appName.length)}` : host;
+    const appHost = nameTaken ? `${appNamePlaceholder}${host.slice(app.name.length)}` : host;
 
     const withHost = (text: string) => text.replaceAll(appHostPlaceholder, appHost);
 
     return Result.ok(
       appTemplate.parse({
         ...template,
-        appName,
+        appName: app.name,
         markdown: withHost(template.markdown),
         secretHelp:
           template.secretHelp &&

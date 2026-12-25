@@ -62,6 +62,29 @@ const author = { name: "Widefleet", email: "noreply@widefleet.app" };
 const taken = (existing: { deployed: boolean; preview: boolean; visible: boolean } | null) =>
   Boolean(existing && (existing.deployed || existing.preview || !existing.visible));
 
+// A DNS label's limit, which the first part of an app's host has to keep.
+const maxLabelLength = 63;
+
+/** The name an install gives an app by default, and the host that name gets. */
+const defaultApp = (
+  apps: Pick<ReturnType<typeof createAppService>, "newAppHostname">,
+  principal: Principal,
+  templateId: string,
+) =>
+  Result.gen(async function* () {
+    const name = templateAppName(templateId);
+    const hostname = yield* Result.await(apps.newAppHostname(principal, name));
+    const excess = hostname.indexOf(".") - maxLabelLength;
+
+    if (excess <= 0) return Result.ok({ name, hostname });
+    const short = templateAppName(templateId, Math.max(1, name.length - excess));
+
+    return Result.ok({
+      name: short,
+      hostname: yield* Result.await(apps.newAppHostname(principal, short)),
+    });
+  });
+
 export const createTemplateInstalls = (
   configuration: Pick<Configuration, "GITHUB_TOKEN">,
   apps: Pick<
@@ -85,12 +108,11 @@ export const createTemplateInstalls = (
   /** The host a new install under the template's name gets, and whether that name is taken. */
   newApp: (principal: Principal, templateId: string) =>
     Result.gen(async function* () {
-      const name = templateAppName(templateId);
-      const hostname = yield* Result.await(apps.newAppHostname(principal, name));
+      const app = yield* Result.await(defaultApp(apps, principal, templateId));
 
       return Result.ok({
-        hostname,
-        taken: taken(yield* Result.await(apps.named(principal, name))),
+        ...app,
+        taken: taken(yield* Result.await(apps.named(principal, app.name))),
       });
     }),
   install: (
@@ -115,9 +137,12 @@ export const createTemplateInstalls = (
       const template = yield* Result.await(templateSources(configuration, input.templateId));
 
       // By default the app gets the name GitHub gives a renamed repository now.
+      const slug =
+        input.name ?? (yield* Result.await(defaultApp(apps, principal, template.id))).name;
+
       const appInput = contract.createAppInput.safeParse({
-        slug: input.name ?? templateAppName(template.id),
-        displayName: input.name ?? templateAppName(template.id),
+        slug,
+        displayName: slug,
       });
 
       if (!appInput.success)
@@ -361,7 +386,9 @@ export const createTemplateInstalls = (
         crypto.randomUUID(),
         {
           firstDeployment: true,
-          ...(required.length > 0 && { secrets: await secrets.encrypt(installed, input.secrets) }),
+          ...(required.length > 0 && {
+            secrets: await secrets.encrypt(installed, input.secrets),
+          }),
         },
       );
 

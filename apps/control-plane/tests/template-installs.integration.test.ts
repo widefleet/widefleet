@@ -26,6 +26,7 @@ import { parseJsonc } from "@platform/contracts/jsonc";
 import { AuthenticationFailed } from "../src/lib/server/identity.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
+import { organizationRuntimes } from "../src/lib/server/schema.ts";
 import { createTestEnvironment } from "./environment.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { createGitServer, git } from "./git-server.fixture.ts";
@@ -1418,11 +1419,36 @@ it("shows a renamed repository under the name GitHub gives it now", async () => 
   bundleResponse = declaredBundle;
   const former = encodeURIComponent("github/example-org/meals");
   const secrets = { MENU_KEY: "synthetic-menu-key" };
+  // Takes the repository's current name, unless an earlier install did.
+  await install(await runtimeWith(builder), encodeURIComponent(template.id), { secrets });
   const installed = await install(await runtimeWith(builder), former, { secrets });
 
-  // An earlier test installed the app under the repository's current name.
   expect(installed.status).toBe(409);
   expect(await installed.text()).toContain("An app named lunch-orders already exists");
+});
+
+it("shortens the default name to what the organization's host leaves", async () => {
+  await serveRepository({});
+  const runtimes = environment.database.db.update(organizationRuntimes);
+  const [before] = await environment.database.db.select().from(organizationRuntimes);
+  await runtimes.set({ appHostnameSuffix: "o".repeat(55) });
+
+  try {
+    const template = contract.appTemplate.parse(
+      await (
+        await createApi(await runtimeWith(builder))(
+          new Request(
+            `http://localhost/api/v1/catalog/templates/${encodeURIComponent(`github/${repositoryName}`)}`,
+          ),
+        )
+      ).json(),
+    );
+
+    // With the organization's 55 characters, the host's first part has 63.
+    expect(template.appName).toBe("lunch-o");
+  } finally {
+    await runtimes.set({ appHostnameSuffix: before?.appHostnameSuffix ?? null });
+  }
 });
 
 it("installs only a repository that describes its app", async () => {
