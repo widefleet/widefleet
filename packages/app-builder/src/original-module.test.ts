@@ -67,6 +67,8 @@ it.each([
   ["class Notes {}\nexport { Notes };", "Notes"],
   ["class Notes {}\nexport { other, Notes as TeamNotes, };", "TeamNotes"],
   ["class Notes {}\nexport {\n  Notes as default,\n};", "default"],
+  ["class Notes {}\nexport { NotesV1 as Notes, Notes as TeamNotes };", "TeamNotes"],
+  ["/** Notes. */ export class Notes {}", "Notes"],
   ["export default class Notes {}", "default"],
   ["class Notes {}\nexport default Notes;", "default"],
   ['export class Notes2 {}\nexport { Notes } from "./other.ts";\nexport default {};', "default"],

@@ -88,16 +88,14 @@ export const exportName = (source: string, declaration: string) => {
 
   if (
     new RegExp(
-      `^export (?:(?:abstract|async) )*(?:var|let|const|class|function\\*?) ${name}(?![\\w$])`,
+      `(?:^|\\*/)\\s*export (?:(?:abstract|async) )*(?:var|let|const|class|function\\*?) ${name}(?![\\w$])`,
       "m",
     ).test(source)
   )
     return declaration;
 
   for (const [, clause = ""] of source.matchAll(/^export\s*\{([^}]*)\}(?!\s*from\b)/gm)) {
-    const listed = new RegExp(`(?:^|[\\s,])${name}(?:\\s+as\\s+([\\w$]+))?\\s*(?:,|$)`).exec(
-      clause,
-    );
+    const listed = new RegExp(`(?:^|,)\\s*${name}(?:\\s+as\\s+([\\w$]+))?\\s*(?:,|$)`).exec(clause);
 
     if (listed) return listed[1] ?? declaration;
   }
