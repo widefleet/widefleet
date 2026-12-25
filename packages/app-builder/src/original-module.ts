@@ -25,53 +25,82 @@ const numbers = (segment: string) => {
   return values;
 };
 
-/** The source the map names for a position, or the first one after it on its line. */
-const sourceAt = (
-  map: { sources: readonly string[]; mappings: string },
-  line: number,
-  column: number,
-) => {
+interface SourceMap {
+  sources: readonly string[];
+  names: readonly string[];
+  mappings: string;
+}
+
+/** What the map has for a position, or for the first one after it on its line. */
+const originalPosition = (map: SourceMap, line: number, column: number) => {
   let source = 0;
-  let found: number | undefined;
+  let name = 0;
+  let found: { source: number; name: number | undefined } | undefined;
 
   for (const [index, segments] of map.mappings.split(";", line + 1).entries()) {
     let start = 0;
 
     for (const segment of segments.split(",")) {
-      const [columns = 0, sources] = numbers(segment);
+      const [columns = 0, sources, , , names] = numbers(segment);
 
       start += columns;
 
       if (sources === undefined) continue;
       source += sources;
+      name += names ?? 0;
 
-      if (index === line && (found === undefined || start <= column)) found = source;
+      if (index === line && (!found || start <= column))
+        found = { source, name: names === undefined ? undefined : name };
     }
   }
 
-  return found === undefined ? undefined : map.sources[found];
+  return found;
 };
 
-// A top-level declaration of a name.
-const declaration = (name: string, prefix = "") =>
-  new RegExp(
-    `^${prefix}(?:(?:abstract|async) )*(?:var|let|const|class|function\\*?) ${name.replaceAll("$", "\\$")}(?![\\w$])`,
+const escaped = (name: string) => name.replaceAll("$", "\\$");
+
+/**
+ * The module that declares a top-level variable, class or function of the
+ * bundle, and its name there: bundlers rename declarations that would collide.
+ */
+export const originalDeclaration = (worker: string, map: SourceMap, local: string) => {
+  const declared = new RegExp(
+    `^((?:var|let|const|class|(?:async )?function\\*?) )${escaped(local)}(?![\\w$])`,
     "m",
-  );
-
-/** Matches a module that exports the name where it declares it. */
-export const exportedDeclaration = (name: string) => declaration(name, "export ");
-
-/** The source that declares the bundle's top-level variable, class or function. */
-export const originalModule = (
-  worker: string,
-  map: { sources: readonly string[]; mappings: string },
-  name: string,
-) => {
-  const declared = declaration(name).exec(worker);
+  ).exec(worker);
 
   if (!declared) return undefined;
   const line = worker.slice(0, declared.index).split("\n").length - 1;
+  const position = originalPosition(map, line, declared[1]?.length ?? 0);
+  const path = position && map.sources[position.source];
 
-  return sourceAt(map, line, declared[0].length);
+  if (path === undefined) return undefined;
+
+  return {
+    path,
+    name: (position?.name === undefined ? undefined : map.names[position.name]) ?? local,
+  };
+};
+
+/** The name under which a module exports one of its declarations. */
+export const exportName = (source: string, declaration: string) => {
+  const name = escaped(declaration);
+
+  if (
+    new RegExp(
+      `^export (?:(?:abstract|async) )*(?:var|let|const|class|function\\*?) ${name}(?![\\w$])`,
+      "m",
+    ).test(source)
+  )
+    return declaration;
+
+  for (const [, clause = ""] of source.matchAll(/^export\s*\{([^}]*)\}(?!\s*from\b)/gm)) {
+    const listed = new RegExp(`(?:^|[\\s,])${name}(?:\\s+as\\s+([\\w$]+))?\\s*(?:,|$)`).exec(
+      clause,
+    );
+
+    if (listed) return listed[1] ?? declaration;
+  }
+
+  return "default";
 };

@@ -9,7 +9,7 @@ import { z } from "zod";
 import serviceDocs from "./service-docs.wasm";
 import { BuildError, parseJson, parseJsonc } from "./configuration.ts";
 import { installPlan } from "./lockfile.ts";
-import { exportedDeclaration, originalModule } from "./original-module.ts";
+import { exportName, originalDeclaration } from "./original-module.ts";
 import { dependencyPatches, projectPatches } from "./patches.ts";
 
 const manifest = z.looseObject({
@@ -29,7 +29,11 @@ const specifierPattern =
 
 const project = "/project";
 
-const sourceMap = z.looseObject({ sources: z.array(z.string()), mappings: z.string() });
+const sourceMap = z.looseObject({
+  sources: z.array(z.string()),
+  names: z.array(z.string()).default([]),
+  mappings: z.string(),
+});
 
 // Apart from the project's files, which can have any name.
 const bundleDirectory = `${project}/.bundle`;
@@ -105,14 +109,14 @@ const generatedEntry = ({ files, worker, map, entrypoints }: z.infer<typeof docu
 
   const exports = parse(worker)[1].flatMap(({ n: name, ln: local }) => {
     if (local === undefined || !entrypoints.includes(name)) return [];
-    const path = originalModule(worker, sources, local);
-    const source = path === undefined ? undefined : files[path];
+    const original = originalDeclaration(worker, sources, local);
+    const source = original && files[original.path];
 
-    if (source === undefined) return [];
-    // A module between them can export the declaration under another name.
-    const declared = exportedDeclaration(local).test(source) ? local : name;
+    if (!original || source === undefined) return [];
 
-    return [`export { ${declared} as ${name} } from ${JSON.stringify(`../${path}`)};\n`];
+    return [
+      `export { ${exportName(source, original.name)} as ${name} } from ${JSON.stringify(`../${original.path}`)};\n`,
+    ];
   });
 
   // An empty module when the project declares none of them.

@@ -690,8 +690,10 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       "worker.js": "export const helper = 1;\n",
       "src/notes.ts": service("Notes", "list"),
       "src/reminders.ts": service("ReminderService", "next"),
+      "src/team.ts": service("Notes", "shared"),
+      "src/archive.ts": service("Archive", "find").replace("export class", "export default class"),
       "src/server.ts":
-        'export { default } from "./app.ts";\nexport { Notes } from "./notes.ts";\nexport { ReminderService as Reminders } from "./reminders.ts";\n',
+        'export { default } from "./app.ts";\nexport { Notes } from "./notes.ts";\nexport { ReminderService as Reminders } from "./reminders.ts";\nexport { Notes as TeamNotes } from "./team.ts";\nexport { default as Archive } from "./archive.ts";\n',
     };
 
     const configured = (main: string) => ({
@@ -743,6 +745,8 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
         default: ["greet", "measure", "file"],
         Notes: ["list"],
         Reminders: ["next"],
+        TeamNotes: ["shared"],
+        Archive: ["find"],
       });
       expect(documented.warnings).toEqual([
         expect.stringContaining("Failed to install shape-types"),

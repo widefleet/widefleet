@@ -1,23 +1,27 @@
 import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { exportedDeclaration, originalModule } from "./original-module.ts";
+import { exportName, originalDeclaration } from "./original-module.ts";
 
 const sources = new Map([
-  ["entry", 'export { default, Notes } from "./server.ts";\nexport { load } from "./load.ts";\n'],
+  [
+    "entry",
+    'export { default, Notes, TeamNotes } from "./server.ts";\nexport { load } from "./load.ts";\n',
+  ],
   [
     "./server.ts",
-    'import { label$ } from "./label.ts";\nexport { Notes } from "./service.ts";\nexport default { fetch: () => label$ };\n',
+    'import { label$ } from "./label.ts";\nexport { Notes } from "./service.ts";\nexport { Notes as TeamNotes } from "./team.ts";\nexport default { fetch: () => label$ };\n',
   ],
   [
     "./service.ts",
     "/** Notes. */\n\nexport class Notes {\n  list(): string[] {\n    return [];\n  }\n}\n",
   ],
+  ["./team.ts", "export class Notes {}\n"],
   ["./label.ts", 'export const label$ = "label";\n'],
   ["./load.ts", "const loaded = 1;\n\nexport async function load() {\n  return loaded;\n}\n"],
 ]);
 
-it("finds the modules that declare a bundle's exports", async () => {
+it("finds the modules and names of a bundle's declarations", async () => {
   const { outputFiles } = await build({
     entryPoints: ["entry"],
     bundle: true,
@@ -43,22 +47,29 @@ it("finds the modules that declare a bundle's exports", async () => {
     outputFiles.find(({ path }) => path.endsWith(extension))?.text ?? "";
 
   const map = z
-    .object({ sources: z.array(z.string()), mappings: z.string() })
+    .object({ sources: z.array(z.string()), names: z.array(z.string()), mappings: z.string() })
     .parse(JSON.parse(text(".map")));
 
-  const module = (name: string) => originalModule(text(".js"), map, name);
+  const original = (name: string) => originalDeclaration(text(".js"), map, name);
 
-  expect(module("Notes")).toBe("app:./service.ts");
-  expect(module("server_default")).toBe("app:./server.ts");
-  expect(module("label$")).toBe("app:./label.ts");
-  expect(module("load")).toBe("app:./load.ts");
-  expect(module("missing")).toBeUndefined();
+  expect(original("Notes")).toEqual({ path: "app:./service.ts", name: "Notes" });
+  // Both modules declare Notes, so the bundle has one of them under another name.
+  expect(original("Notes2")).toEqual({ path: "app:./team.ts", name: "Notes" });
+  expect(original("server_default")?.path).toBe("app:./server.ts");
+  expect(original("label$")).toEqual({ path: "app:./label.ts", name: "label$" });
+  expect(original("load")).toEqual({ path: "app:./load.ts", name: "load" });
+  expect(original("missing")).toBeUndefined();
 });
 
-it("recognizes where a module exports a declaration", () => {
-  for (const code of ["export class A {}", "export abstract class A {}", "\nexport const A = 1;"])
-    expect(exportedDeclaration("A").test(code)).toBe(true);
-
-  for (const code of ["class A {}\nexport { A };", "export class AB {}", "export default A;"])
-    expect(exportedDeclaration("A").test(code)).toBe(false);
+it.each([
+  ["export class Notes {}", "Notes"],
+  ["\nexport abstract class Notes {}", "Notes"],
+  ["class Notes {}\nexport { Notes };", "Notes"],
+  ["class Notes {}\nexport { other, Notes as TeamNotes, };", "TeamNotes"],
+  ["class Notes {}\nexport {\n  Notes as default,\n};", "default"],
+  ["export default class Notes {}", "default"],
+  ["class Notes {}\nexport default Notes;", "default"],
+  ['export class Notes2 {}\nexport { Notes } from "./other.ts";\nexport default {};', "default"],
+])("reads the name a module exports a declaration under: %s", (source, name) => {
+  expect(exportName(source, "Notes")).toBe(name);
 });
