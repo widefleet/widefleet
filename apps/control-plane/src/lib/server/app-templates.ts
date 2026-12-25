@@ -122,7 +122,7 @@ const loadTemplate = async ({ id, files, source }: TemplateLocation) => {
 export const templateDescription = (files: Readonly<Record<string, Uint8Array>>) => {
   const document = files["template.md"];
 
-  if (!document) return undefined;
+  if (!document) throw new Error("Missing template.md");
 
   return templateDocument(new TextDecoder().decode(document), "the template")
     .metadata.description.trim()

@@ -692,38 +692,26 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       "worker.js": "export const helper = 1;\n",
     };
 
-    const result = bundleResult.parse(
-      await (
-        await post("/bundle", {
-          files,
-          built: {
-            worker: source.worker,
-            map: JSON.stringify({
-              ...map,
-              sources: map.sources.map((path) => `../${path}`),
-              sourcesContent: map.sources.map((path) =>
-                path === "src/app.ts" ? project["src/app.ts"] : "// A package's code",
-              ),
-            }),
-          },
-        })
-      ).json(),
-    );
+    const built = {
+      worker: source.worker,
+      map: JSON.stringify({ ...map, sources: map.sources.map((path) => `../${path}`) }),
+    };
 
-    expect(result.entry).toBeUndefined();
-    // Only the app's own sources are embedded.
-    expect(JSON.parse(result.map)).toEqual({
-      ...map,
-      sourcesContent: map.sources.map((path) =>
-        path === "src/app.ts" ? project["src/app.ts"] : null,
-      ),
-    });
+    const result = bundleResult.parse(await (await post("/bundle", { files, built })).json());
+
+    // The module that declares the default export.
+    expect(result.entry).toBe("src/app.ts");
+
+    const { "src/app.ts": _app, ...foreign } = files;
+    const undeclared = await post("/bundle", { files: foreign, built });
+    expect(bundleResult.parse(await undeclared.json()).entry).toBeUndefined();
 
     const document = (options: { finished: boolean }) =>
       post("/document", {
         files,
         worker: result.worker,
         map: result.map,
+        entry: result.entry,
         entrypoints: result.metadata.entrypoints,
         ...options,
       });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 // JSONC as Wrangler accepts it: line and block comments and trailing commas.
+// Spaces replace them, so every value stays where it is in the text.
 export const stripJsonc = (text: string) => {
   let output = "";
   let index = 0;
@@ -18,13 +19,18 @@ export const stripJsonc = (text: string) => {
       output += text.slice(start, index + 1);
       index++;
     } else if (character === "/" && next === "/") {
-      while (index < text.length && text.charAt(index) !== "\n") index++;
+      const end = text.indexOf("\n", index);
+      const comment = text.slice(index, end === -1 ? undefined : end);
+      output += " ".repeat(comment.length);
+      index += comment.length;
     } else if (character === "/" && next === "*") {
       const end = text.indexOf("*/", index + 2);
-      index = end === -1 ? text.length : end + 2;
+      const comment = text.slice(index, end === -1 ? undefined : end + 2);
+      output += comment.replaceAll(/[^\n]/g, " ");
+      index += comment.length;
     } else {
       // A comma before a closing bracket, outside strings, is a trailing comma.
-      if (character === "}" || character === "]") output = output.replace(/,(\s*)$/, "$1");
+      if (character === "}" || character === "]") output = output.replace(/,(\s*)$/, " $1");
       output += character;
       index++;
     }

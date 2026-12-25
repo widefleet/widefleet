@@ -109,15 +109,17 @@ describe("template projects", () => {
 }
 `;
 
-    expect(named(wrangler).unwrap()).toBe(
-      wrangler.replace('"name"  :  "github"', '"name": "code-reader"'),
-    );
+    expect(named(wrangler).unwrap()).toBe(wrangler.replace('"github"', '"code-reader"'));
 
     // Only the Worker's name changes, wherever other names are.
     const workflows = (name: string) =>
       `{ "workflows": [{ "name": "github" }], /* "name": "x" */ "name": "${name}" }`;
 
     expect(named(workflows("github")).unwrap()).toBe(workflows("code-reader"));
+    expect(named(workflows("code-reader")).unwrap()).toBe(workflows("code-reader"));
+    expect(named('{ "vars": { "a": ["name", "b"] }, "name": /* { */ "github", }').unwrap()).toBe(
+      '{ "vars": { "a": ["name", "b"] }, "name": /* { */ "code-reader", }',
+    );
 
     // Without a name for the Worker, nothing names the app.
     expect(named('{ "assets": { "name": "nested" }, "main": "src/app.ts" }').isErr()).toBe(true);

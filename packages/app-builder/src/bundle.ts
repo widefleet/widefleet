@@ -15,6 +15,7 @@ import {
   workerMetadata,
 } from "./configuration.ts";
 import { installPlan, readDependencies } from "./lockfile.ts";
+import { originalModule } from "./original-module.ts";
 import { dependencyPatches, projectPatches } from "./patches.ts";
 
 const builtins = [
@@ -187,43 +188,47 @@ const buildProject = async (
   };
 };
 
-const builtSourceMap = sourceMap.extend({
-  sourceRoot: z.string().default(""),
-  sourcesContent: z.array(z.string().nullable()).default([]),
-});
+const builtSourceMap = sourceMap.extend({ sourceRoot: z.string().default("") });
 
 /**
  * A bundle Wrangler wrote. Its map names the sources from the output directory, as URLs;
- * documentation reads them by their path in the project. Only an entry module a
- * framework generates is documented from the sources the map embeds.
+ * documentation reads them by their path in the project.
  */
-const readBundle = (built: z.infer<typeof builtBundle>, options: { embedded: boolean }) => {
+const readBundle = (built: z.infer<typeof builtBundle>) => {
   const parsed = builtSourceMap.safeParse(parseJson(built.map, "The Worker's source map"));
 
   if (!parsed.success) throw new BuildError("The Worker's source map is invalid");
-  const { sourceRoot, sourcesContent, ...map } = parsed.data;
+  const { sourceRoot, sourcesContent: _, ...map } = parsed.data;
   const { href: root } = new URL(`${sourceRoot.replace(/\/*$/, "")}/`, "file:///");
-
-  const sources = map.sources.map((source) => {
-    const url = URL.parse(source, root);
-
-    return url?.protocol === "file:" ? decodeURIComponent(url.pathname.slice(1)) : source;
-  });
 
   return {
     worker: built.worker,
     map: {
       ...map,
-      sources,
-      ...(options.embedded && {
-        sourcesContent: sources.map((source, index) =>
-          /(?:^|\/)node_modules\//.test(source) ? null : (sourcesContent[index] ?? null),
-        ),
+      sources: map.sources.map((source) => {
+        const url = URL.parse(source, root);
+
+        return url?.protocol === "file:" ? decodeURIComponent(url.pathname.slice(1)) : source;
       }),
     },
     warnings: [],
   };
 };
+
+// The project's module behind an entry a framework generates: the one that
+// declares the Worker's default export, or else another export.
+const originalEntry = (
+  files: Readonly<Record<string, string>>,
+  bundled: {
+    worker: string;
+    map: z.infer<typeof sourceMap>;
+    exported: ReturnType<typeof parse>[1];
+  },
+) =>
+  bundled.exported
+    .toSorted((one, other) => Number(other.n === "default") - Number(one.n === "default"))
+    .map(({ ln }) => ln && originalModule(bundled.worker, bundled.map, ln))
+    .find((path) => path && files[path] !== undefined);
 
 export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, registry: string) => {
   const configuration = readConfiguration(files);
@@ -243,7 +248,7 @@ export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, re
   ];
 
   const { worker, map, warnings } = built
-    ? readBundle(built, { embedded: generated })
+    ? readBundle(built)
     : await buildProject(files, registry, { entry, nodeCompat, externals });
 
   const [imported, exported] = parse(worker);
@@ -264,7 +269,7 @@ export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, re
   return bundleResult.parse({
     worker,
     map: mapText,
-    entry: generated ? undefined : entry,
+    entry: generated ? originalEntry(files, { worker, map, exported }) : entry,
     metadata: workerMetadata(
       configuration,
       declaration,

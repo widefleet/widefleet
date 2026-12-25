@@ -2,9 +2,8 @@
 // static assets the control plane uploads, with the CLI's asset limits.
 import { assetManifest, bindingName, requiredSecrets } from "@platform/contracts";
 import { type builtBundle, buildSourcePath } from "@platform/contracts/builds";
-import { parseJsonc } from "@platform/contracts/jsonc";
+import { parseJsonc, stripJsonc } from "@platform/contracts/jsonc";
 import { Result } from "better-result";
-import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { hashAsset } from "./asset-hash.ts";
 import { InvalidOperation } from "./errors.ts";
@@ -79,6 +78,23 @@ const testFile = /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 export const buildInput = (files: Readonly<Record<string, Uint8Array>>) =>
   Object.fromEntries(Object.entries(files).filter(([path]) => !testFile.test(path)));
 
+// Where a Wrangler file has the Worker's name. Its bindings and Workflows have
+// names too, inside other objects.
+const workerName = (wrangler: string) => {
+  let depth = 0;
+  let key: string | undefined;
+
+  for (const { 0: token, index } of stripJsonc(wrangler).matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],]/g)) {
+    if (!token.startsWith('"')) {
+      if (token !== ",") depth += token === "{" || token === "[" ? 1 : -1;
+      key = undefined;
+    } else if (key === '"name"' && depth === 1) return { start: index, end: index + token.length };
+    else key = token;
+  }
+
+  return undefined;
+};
+
 /**
  * The template's project as the installed app's source: its Wrangler `name`
  * is the app's slug, so `widefleet deploy` in a clone deploys to the app.
@@ -91,27 +107,21 @@ export const namedProject = (files: Readonly<Record<string, Uint8Array>>, slug: 
     if (!wrangler) return yield* invalid("The template has no Wrangler configuration");
     const text = decoder.decode(wrangler);
 
-    const parsed = Result.try(() => z.looseObject({ name: z.string() }).parse(parseJsonc(text)));
+    const name = Result.try(() => {
+      z.looseObject({ name: z.string() }).parse(parseJsonc(text));
 
-    // Bindings and Workflows have names too: the Worker's is the one whose
-    // replacement changes nothing else. The rest of the file stays as written.
-    const named = parsed.isErr()
-      ? undefined
-      : [...text.matchAll(/"name"\s*:\s*"(?:[^"\\]|\\.)*"/g)]
-          .map(
-            (match) =>
-              `${text.slice(0, match.index)}"name": ${JSON.stringify(slug)}${text.slice(match.index + match[0].length)}`,
-          )
-          .find((candidate) =>
-            Result.try(() =>
-              isDeepStrictEqual(parseJsonc(candidate), { ...parsed.value, name: slug }),
-            ).unwrapOr(false),
-          );
+      return workerName(text);
+    }).unwrapOr(undefined);
 
-    if (named === undefined)
+    if (name === undefined)
       return yield* invalid("The template's Wrangler configuration cannot name the app");
 
-    return Result.ok({ ...files, [path]: new TextEncoder().encode(named) });
+    return Result.ok({
+      ...files,
+      [path]: new TextEncoder().encode(
+        `${text.slice(0, name.start)}${JSON.stringify(slug)}${text.slice(name.end)}`,
+      ),
+    });
   });
 
 const wranglerText = (files: Readonly<Record<string, Uint8Array>>) => {
@@ -186,8 +196,9 @@ export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
   });
 
 // What the builder reads of a project it does not build: its configuration and
-// the code and declarations that document its API.
-const describedFile = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|patch)$/;
+// the code and declarations that document its API. Other JSON files hold data,
+// which can be larger than the builder's memory allows.
+const describedFile = /^[^/]+\.jsonc?$|\.(?:[cm]?[jt]sx?|ya?ml|patch)$/;
 
 /** Where a release carries the Worker, apart from the directories frameworks build into. */
 const workerDirectory = "dist-worker";

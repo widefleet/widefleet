@@ -73,7 +73,7 @@ export const bundleResult = z.strictObject({
   worker: z.string(),
   /** The bundle's source map, uploaded privately as `worker.js.map`. */
   map: z.string(),
-  /** The original entry module, which documentation checks, unless a framework generates it. */
+  /** The project's entry module, which documentation checks, if any declares an entrypoint. */
   entry: buildSourcePath.optional(),
   metadata: builtWorker,
   warnings: z.array(z.string()),
@@ -83,7 +83,7 @@ export const documentRequest = z.strictObject({
   files: buildSources,
   worker: z.string(),
   map: z.string(),
-  /** Without it, documentation reads the entrypoints from the map's embedded sources. */
+  /** Without it, the project declares no entrypoint to document. */
   entry: buildSourcePath.optional(),
   entrypoints: z.array(bindingName).max(32),
   /** The bundle was built elsewhere: a package that cannot be installed only leaves its types unknown. */

@@ -105,9 +105,19 @@ export const createTemplateInstalls = (
           message: "This installation does not build templates; set one up with the Widefleet CLI",
         });
 
+      // Permission and name checks come before any build work.
+      if (!principal.creator)
+        return yield* new InvalidOperation({
+          code: "FORBIDDEN",
+          message: "App creator permission is required",
+        });
+
+      const template = yield* Result.await(templateSources(configuration, input.templateId));
+
+      // By default the app gets the name GitHub gives a renamed repository now.
       const appInput = contract.createAppInput.safeParse({
-        slug: input.name ?? templateAppName(input.templateId),
-        displayName: input.name ?? templateAppName(input.templateId),
+        slug: input.name ?? templateAppName(template.id),
+        displayName: input.name ?? templateAppName(template.id),
       });
 
       if (!appInput.success)
@@ -124,18 +134,9 @@ export const createTemplateInstalls = (
           message: `An app named ${name} already exists. Install the template under another name.`,
         });
 
-      // Permission and name checks come before any build work.
-      if (!principal.creator)
-        return yield* new InvalidOperation({
-          code: "FORBIDDEN",
-          message: "App creator permission is required",
-        });
-
       const existing = yield* Result.await(apps.named(principal, name));
 
       if (taken(existing)) return yield* nameTaken();
-
-      const template = yield* Result.await(templateSources(configuration, input.templateId));
 
       // The app's source is the template's whole project, named as the app; the
       // build reads it without tests.
@@ -149,7 +150,7 @@ export const createTemplateInstalls = (
       if (description.isErr())
         return yield* new InvalidOperation({
           code: "BAD_REQUEST",
-          message: "The template's template.md has no readable description",
+          message: "The template has no readable description in its template.md",
         });
 
       const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];

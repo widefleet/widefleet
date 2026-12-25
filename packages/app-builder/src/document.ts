@@ -30,8 +30,6 @@ const project = "/project";
 // Apart from the project's files, which can have any name.
 const bundleDirectory = `${project}/.bundle`;
 
-const sourceMap = z.looseObject({ sources: z.array(z.string()) });
-
 // The package a bare specifier or tsconfig reference names, if any.
 const packageName = (specifier: string) => {
   if (specifier.startsWith(".") || specifier.startsWith("/") || specifier.includes(":"))
@@ -142,10 +140,8 @@ export const document = async (request: z.infer<typeof documentRequest>, registr
   for (const [path, content] of Object.entries(request.files))
     files.set(`${project}/${path}`, content);
 
-  const map = sourceMap.parse(parseJson(request.map, "The Worker's source map"));
-
   files.set(`${bundleDirectory}/worker.js`, request.worker);
-  files.set(`${bundleDirectory}/worker.js.map`, JSON.stringify({ ...map, sourceRoot: ".." }));
+  files.set(`${bundleDirectory}/worker.js.map`, request.map);
 
   try {
     const { documentation } = documentServices(serviceDocs, {
@@ -153,7 +149,7 @@ export const document = async (request: z.infer<typeof documentRequest>, registr
       bundle: `${bundleDirectory}/worker.js`,
       map: `${bundleDirectory}/worker.js.map`,
       ...(request.entry !== undefined && { entry: `${project}/${request.entry}` }),
-      entrypoints: request.entrypoints,
+      entrypoints: request.entry === undefined ? [] : request.entrypoints,
       files,
     });
 

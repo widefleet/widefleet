@@ -1414,6 +1414,30 @@ it("shows a renamed repository under the name GitHub gives it now", async () => 
   expect(template.appName).toBe("lunch-orders");
   expect(template.appHost).toContain("lunch-orders");
   expect(template.appHost).not.toContain("meals");
+
+  bundleResponse = declaredBundle;
+  const former = encodeURIComponent("github/example-org/meals");
+  const secrets = { MENU_KEY: "synthetic-menu-key" };
+  const installed = await install(await runtimeWith(builder), former, { secrets });
+
+  // An earlier test installed the app under the repository's current name.
+  expect(installed.status).toBe(409);
+  expect(await installed.text()).toContain("An app named lunch-orders already exists");
+});
+
+it("installs only a repository that describes its app", async () => {
+  const { "template.md": _description, ...undescribed } = ordersFiles;
+  await serveRepository({ files: undescribed });
+
+  const response = await install(
+    await runtimeWith(builder),
+    encodeURIComponent(`github/${repositoryName}`),
+    { name: "undescribed", secrets: { MENU_KEY: "synthetic-menu-key" } },
+  );
+
+  expect(response.status).toBe(400);
+  expect(await response.text()).toContain("no readable description in its template.md");
+  expect(builderRequests).toEqual([]);
 });
 
 it("explains why a repository's page cannot be shown", async () => {
