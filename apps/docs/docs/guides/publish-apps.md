@@ -61,15 +61,16 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm exec wrangler deploy --dry-run --outdir dist
-      - run: tar -czf widefleet.tar.gz dist build/public
+      - run: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --outdir dist-worker
+      - run: tar -czf widefleet.tar.gz dist-worker build/public
       - run: gh release create "$GITHUB_REF_NAME" widefleet.tar.gz --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
 ```
 
 Replace `build/public` with the `assets.directory` from your `wrangler.jsonc`, or
-leave it out for an app without static assets. Then push a tag:
+leave it out for an app without static assets. The source and the build can
+unpack to 32 MiB together. Then push a tag:
 
 ```sh
 git tag v1.0.0
