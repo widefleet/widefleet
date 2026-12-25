@@ -11,7 +11,7 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import { getWorkspaceContext } from "#lib/workspace-context";
-  import { appNamePlaceholder, appSlug } from "@platform/contracts";
+  import { appNamePlaceholder, appSlug, githubTemplateId } from "@platform/contracts";
   import { toast } from "@platform/ui/sonner";
   import { failureMessage } from "#lib/sso-setup.svelte";
 
@@ -22,6 +22,11 @@
       organizationId: workspace.organizationId,
       templateId: page.params.templateId ?? "",
     }),
+  );
+
+  // A template outside the catalog comes from its publisher's GitHub repository.
+  const repository = $derived(
+    githubTemplateId.safeParse(template.id).data?.replace(/^github\//, ""),
   );
 
   // While the template's name is taken, the instructions name the host with a
@@ -89,8 +94,8 @@
 
 {#snippet nameTakenNote()}
   <p id="name-taken" class="text-muted-foreground text-sm leading-6">
-    An app named <code class="text-foreground">{template.id}</code> already exists. Choose a name for
-    this one; the instructions below use it.
+    An app named <code class="text-foreground">{template.appName}</code> already exists. Choose a name
+    for this one; the instructions below use it.
   </p>
 {/snippet}
 
@@ -101,19 +106,32 @@
   ><ArrowLeft class="size-4" />All templates</a
 >
 <div class="max-w-3xl">
-  <div class="flex flex-wrap items-start justify-between gap-4">
+  <div class="flex flex-wrap items-start justify-between gap-4 sm:flex-nowrap">
     <div class="min-w-0">
       <h1 class="flex items-center gap-3 text-2xl font-semibold tracking-tight">
         <TemplateIcon templateId={template.id} />{template.name}
       </h1>
       <p class="text-muted-foreground mt-2 text-sm leading-6">{template.description}</p>
+      {#if repository}
+        <p class="text-muted-foreground mt-2 text-sm leading-6">
+          From
+          <a
+            href={template.source}
+            target="_blank"
+            rel="noreferrer"
+            class="text-foreground underline underline-offset-4"
+            >{repository}<span class="sr-only">Opens in a new tab</span></a
+          >
+          on GitHub, not from Widefleet. Install only apps whose publisher you trust.
+        </p>
+      {/if}
     </div>
     {#if template.installedAppId}
       <Button href={workspace.path(`/apps/${template.installedAppId}`)} class="w-full sm:w-auto"
         >Open</Button
       >
     {:else if template.installable && template.requiredSecrets.length === 0}
-      <form {...install} class="flex w-full gap-2 sm:w-auto">
+      <form {...install} class="flex w-full shrink-0 gap-2 sm:w-auto">
         {@render installFields()}
         {#if template.nameTaken}
           {@render nameField("min-w-0 flex-1 sm:w-48")}
@@ -193,13 +211,16 @@
     prompt={template.prompt}
     class="mt-8"
   />
-  <a
-    href={template.source}
-    target="_blank"
-    rel="noreferrer"
-    class="mt-5 inline-flex items-center gap-1 text-sm underline underline-offset-4"
-    >View source<ArrowUpRight class="size-3.5" /><span class="sr-only">Opens in a new tab</span></a
-  >
+  {#if !repository}
+    <a
+      href={template.source}
+      target="_blank"
+      rel="noreferrer"
+      class="mt-5 inline-flex items-center gap-1 text-sm underline underline-offset-4"
+      >View source<ArrowUpRight class="size-3.5" /><span class="sr-only">Opens in a new tab</span
+      ></a
+    >
+  {/if}
   <div class="mt-8 border-t pt-6">
     <Markdown html={withAppHost(template.html)} />
   </div>

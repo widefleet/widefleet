@@ -1,5 +1,6 @@
-// One-click template installs: the builder builds a template's project at the
-// current commit, and the result is published through the same upload path as
+// One-click template installs: the builder builds a catalog template's project
+// at the current commit, and a GitHub repository's latest release carries its
+// finished build. The result is published through the same upload path as
 // `widefleet deploy`, under the caller's authorization. Where the installation
 // stores source code, the project is first saved as a commit on the main branch
 // of the app's repository, which the deployment names as its source, so the app can be
@@ -8,14 +9,21 @@
 // earlier install whose app never received a deployment. The values of the
 // secrets the template requires are saved when that first deployment is
 // published.
+import { createHash } from "node:crypto";
 import * as contract from "@platform/contracts";
 import { decodeBase64 } from "@platform/contracts/builds";
 import { Result } from "better-result";
 import { z } from "zod";
 import type { AppBuilder } from "./app-builder.ts";
-import { templateDescription, templateSources } from "./app-templates.ts";
+import { templateAppName, templateDescription, templateSources } from "./app-templates.ts";
 import { hashAsset } from "./asset-hash.ts";
-import { buildInput, declaredSecrets, namedProject, templateProject } from "./template-project.ts";
+import {
+  buildInput,
+  builtProject,
+  declaredSecrets,
+  namedProject,
+  templateProject,
+} from "./template-project.ts";
 import { assetSkills } from "./artifact-skills.ts";
 import type { createAppSecrets } from "./app-secrets.ts";
 import type { createAppSource } from "./app-source.ts";
@@ -74,9 +82,10 @@ export const createTemplateInstalls = (
    * whatever the template declares (`"declared"`). Other installs leave them
    * requested for the app's owner or an administrator.
    */
-  /** The host a new install under this name gets, and whether the name is taken. */
-  newApp: (principal: Principal, name: string) =>
+  /** The host a new install under the template's name gets, and whether that name is taken. */
+  newApp: (principal: Principal, templateId: string) =>
     Result.gen(async function* () {
+      const name = templateAppName(templateId);
       const hostname = yield* Result.await(apps.newAppHostname(principal, name));
 
       return Result.ok({
@@ -97,8 +106,8 @@ export const createTemplateInstalls = (
         });
 
       const appInput = contract.createAppInput.safeParse({
-        slug: input.name ?? input.templateId,
-        displayName: input.name ?? input.templateId,
+        slug: input.name ?? templateAppName(input.templateId),
+        displayName: input.name ?? templateAppName(input.templateId),
       });
 
       if (!appInput.success)
@@ -162,7 +171,9 @@ export const createTemplateInstalls = (
         });
 
       // The builder bundles the code; static assets are uploaded as the CLI does.
-      const { sources, assets } = yield* templateProject(files);
+      const { sources, assets, build } = template.build
+        ? yield* builtProject(files, template.build)
+        : { ...(yield* templateProject(files)), build: undefined };
 
       // Publishing checks the skills in the template's assets again; checking them
       // first leaves the name free when they are invalid.
@@ -175,7 +186,13 @@ export const createTemplateInstalls = (
           code: "BAD_REQUEST",
           message: `The template's skills are not deployable: ${skills.error.message}`,
         });
-      const built = yield* Result.await(builder.bundle(sources));
+      const built = yield* Result.await(builder.bundle(sources, build?.bundle));
+
+      // As the CLI: map modules are named by their digest.
+      const browserMaps = (build?.browserMaps ?? []).map((map) => ({
+        ...map,
+        name: `map-${createHash("sha256").update(map.bytes).digest("hex")}.map`,
+      }));
 
       const declared = contract.networkPolicy.parse({
         backend: built.metadata.network?.backend ?? [],
@@ -197,6 +214,15 @@ export const createTemplateInstalls = (
       // exists keeps a template the platform rejects from leaving an app behind.
       const checked = contract.workerMetadata.safeParse({
         ...built.metadata,
+        ...(built.metadata.debug && {
+          debug: {
+            build_id: build?.version ?? built.metadata.debug.build_id,
+            source_maps: {
+              ...built.metadata.debug.source_maps,
+              ...Object.fromEntries(browserMaps.map((map) => [map.generated, map.name])),
+            },
+          },
+        }),
         assets: { upload_session: crypto.randomUUID(), binding: assets.binding },
       });
 
@@ -277,7 +303,7 @@ export const createTemplateInstalls = (
                   executable: template.executable.has(path),
                 })),
                 {
-                  message: `Install the ${input.templateId} template\n\nFrom templates/${input.templateId} at widefleet/widefleet@${template.commit}.`,
+                  message: `Install the ${template.id} template\n\nFrom ${template.origin}@${template.commit}.`,
                   author: { ...author, time: Math.floor(Date.now() / 1000) },
                 },
               ),
@@ -313,6 +339,12 @@ export const createTemplateInstalls = (
         ...(mapName
           ? [{ name: mapName, type: "sourcemap" as const, bytes: encoder.encode(built.map) }]
           : []),
+        // Files with the same map share its module.
+        ...[...new Map(browserMaps.map((map) => [map.name, map.bytes]))].map(([name, bytes]) => ({
+          name,
+          type: "sourcemap" as const,
+          bytes,
+        })),
       ];
 
       // Publishing checks again, under the app's lock, that the app was not
@@ -345,7 +377,7 @@ export const createTemplateInstalls = (
       // Recorded once the deployment was accepted, so a rejected install
       // keeps offering Install in the catalog and leaves the app's description.
       const recorded = await apps.recordTemplateInstall(installed.id, deployment.id, {
-        id: input.templateId,
+        id: template.id,
         commit: template.commit,
         description: description.value,
       });

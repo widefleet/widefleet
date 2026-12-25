@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import * as contract from "@platform/contracts";
 import { generatedAppIcons } from "@platform/contracts";
 import {
+  bundleRequest,
   bundleResult,
   decodeBase64,
   documentRequest,
@@ -29,6 +30,13 @@ import { createTestEnvironment } from "./environment.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { createGitServer, git } from "./git-server.fixture.ts";
 import { templateCommit, templateRepository } from "./template-repository.fixture.ts";
+import {
+  githubRepository,
+  releaseArchive,
+  releaseCommit,
+  repositoryName,
+  sourceArchive,
+} from "./github-repository.fixture.ts";
 
 const run = promisify(execFile);
 
@@ -1225,4 +1233,190 @@ it("does not install into an app another member cannot see", async () => {
   expect(refused.isErr() && refused.error.message).toBe(
     "An app named private-reader already exists. Install the template under another name.",
   );
+});
+
+const ordersFiles = {
+  "template.md":
+    "---\nname: Lunch orders\ndescription: Collects lunch orders.\nsecretHelp:\n  MENU_KEY: From YOUR-APP-HOST.\n---\n## Set up\n\nOpen YOUR-APP-HOST.\n",
+  "wrangler.jsonc": JSON.stringify({
+    name: "orders",
+    main: "src/app.ts",
+    compatibility_date: "2026-10-01",
+    assets: { directory: "build/public", binding: "ASSETS" },
+    secrets: { required: ["MENU_KEY"] },
+  }),
+  "widefleet.jsonc": JSON.stringify({ network: { backend: ["https://api.github.com"] } }),
+  "package.json": "{}",
+  "src/app.ts": "export default {};\n",
+  "static/favicon.svg": "<svg/>",
+};
+
+const ordersBuild = {
+  "dist/app.js": worker,
+  "dist/app.js.map": map,
+  "dist/README.md": "Built by Wrangler",
+  "build/public/index.html": "<!doctype html>",
+  "build/public/chunks/app.js": "console.log(1);",
+  "build/public/chunks/app.js.map": map,
+  "build/public/_app/version.json": JSON.stringify({ version: "release-1" }),
+};
+
+const serveRepository = async (
+  options: Partial<Parameters<typeof githubRepository>[0]> & { release?: Record<string, string> },
+) => {
+  const { release = ordersBuild, files = ordersFiles, ...rest } = options;
+
+  const respond = githubRepository({
+    source: await sourceArchive(files),
+    build: await releaseArchive(release),
+    files,
+    ...rest,
+  });
+
+  vi.mocked(globalThis.fetch).mockImplementation(
+    async (input, init) =>
+      respond(new Request(input, init)) ??
+      (await repositories.forward(input, init)) ??
+      originalFetch(input, init),
+  );
+};
+
+it("installs the finished build a GitHub repository releases", async () => {
+  await serveRepository({});
+  bundleResponse = declaredBundle;
+
+  const runtime = await runtimeWith(builder, repositories.source);
+  const path = `http://localhost/api/v1/catalog/templates/${encodeURIComponent("github/example-org/lunch.orders")}`;
+
+  const template = contract.appTemplate.parse(
+    await (await createApi(runtime)(new Request(path))).json(),
+  );
+
+  expect(template).toMatchObject({
+    id: `github/${repositoryName}`,
+    name: "Lunch orders",
+    appName: "lunch-orders",
+    source: `https://github.com/${repositoryName}/tree/v1.2.0`,
+    network: { backend: ["https://api.github.com"], browser: [] },
+    requiredSecrets: ["MENU_KEY"],
+    installedAppId: null,
+  });
+  expect(template.appHost.startsWith("lunch-orders")).toBe(true);
+  expect(template.markdown).toContain(`Open ${template.appHost}.`);
+
+  const response = await install(runtime, encodeURIComponent("github/example-org/lunch.orders"), {
+    secrets: { MENU_KEY: "synthetic-menu-key" },
+  });
+
+  expect(response.status).toBe(200);
+  const result = contract.templateInstall.parse(await response.json());
+
+  expect(result.app).toMatchObject({
+    slug: "lunch-orders",
+    description: "Collects lunch orders.",
+  });
+
+  // The builder describes the released bundle and reads the source only to document it.
+  const request = bundleRequest.parse(
+    JSON.parse(builderRequests.find(({ phase }) => phase === "bundle")?.body ?? "{}"),
+  );
+
+  expect(request.built).toEqual({ worker, map });
+  expect(Object.keys(request.files).toSorted()).toEqual([
+    "package.json",
+    "src/app.ts",
+    "widefleet.jsonc",
+    "wrangler.jsonc",
+  ]);
+
+  const artifact = await environment.database.db.query.artifacts.findFirst({
+    where: (artifacts, { eq }) => eq(artifacts.id, result.deployment.artifactId),
+  });
+
+  // Browser source maps stay private, under the version the browser code reports.
+  expect(Object.keys(contract.assetManifest.parse(artifact?.manifest)).toSorted()).toEqual([
+    "/_app/version.json",
+    "/chunks/app.js",
+    "/index.html",
+  ]);
+  const metadata = contract.workerMetadata.parse(artifact?.metadata);
+  expect(metadata.debug?.build_id).toBe("release-1");
+  expect(Object.keys(metadata.debug?.source_maps ?? {}).toSorted()).toEqual([
+    "/chunks/app.js",
+    "worker.js",
+  ]);
+
+  // The app's own repository holds the source without the build.
+  const checkout = join(checkouts, result.app.id);
+  await git("clone", "--quiet", repositories.remote(result.app.id), checkout);
+  expect((await git("-C", checkout, "ls-files")).trim().split("\n")).toEqual(
+    Object.keys(ordersFiles).toSorted(),
+  );
+  expect(parseJsonc(await readFile(join(checkout, "wrangler.jsonc"), "utf8"))).toMatchObject({
+    name: "lunch-orders",
+  });
+  expect(await git("-C", checkout, "log", "--format=%B")).toContain(
+    `From https://github.com/${repositoryName}@${releaseCommit}.`,
+  );
+
+  const record = await environment.database.db.query.apps.findFirst({
+    where: (apps, { eq }) => eq(apps.id, result.app.id),
+  });
+
+  expect(record).toMatchObject({
+    templateId: `github/${repositoryName}`,
+    templateCommit: releaseCommit,
+  });
+
+  const installed = contract.appTemplate.parse(
+    await (await createApi(runtime)(new Request(path))).json(),
+  );
+
+  expect(installed.installedAppId).toBe(result.app.id);
+});
+
+it.each([
+  [{ "dist/app.js": worker }, "The release has no dist/app.js.map"],
+  [{ "worker.js": worker }, "The release has no dist/app.js"],
+  [
+    { "dist/app.js": worker, "dist/app.js.map": map },
+    "The release has no static assets in build/public",
+  ],
+])("explains what a release is missing: %j", async (release, message) => {
+  await serveRepository({ release });
+  const runtime = await runtimeWith(builder);
+
+  const response = await install(runtime, encodeURIComponent(`github/${repositoryName}`), {
+    name: "incomplete-release",
+    secrets: { MENU_KEY: "synthetic-menu-key" },
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.text()).toContain(message);
+  expect(builderRequests).toEqual([]);
+  await expect(appBySlug("incomplete-release")).rejects.toThrow("No app");
+});
+
+it("explains why a repository's page cannot be shown", async () => {
+  const runtime = await runtimeWith(builder);
+
+  const read = async (files: Record<string, string>) => {
+    await serveRepository({ files });
+
+    const response = await createApi(runtime)(
+      new Request(
+        `http://localhost/api/v1/catalog/templates/${encodeURIComponent(`github/${repositoryName}`)}`,
+      ),
+    );
+
+    return { status: response.status, text: await response.text() };
+  };
+
+  const undescribed = await read({ "wrangler.jsonc": "{}" });
+  expect(undescribed.status).toBe(404);
+  expect(undescribed.text).toContain("The repository has no template.md");
+
+  const unnamed = await read({ ...ordersFiles, "template.md": "---\nname: 1\n---\n" });
+  expect(unnamed.status).toBe(400);
+  expect(unnamed.text).toContain("The template's template.md is not valid");
 });

@@ -47,7 +47,18 @@ export const buildSources = z
     "Project sources exceed 16 MiB",
   );
 
-export const bundleRequest = z.strictObject({ files: buildSources });
+/** A Worker bundled elsewhere, as `wrangler deploy --dry-run --outdir` writes it. */
+export const builtBundle = z.strictObject({
+  worker: z.string(),
+  /** The bundle's source map, whose sources are relative to its `sourceRoot` in the project. */
+  map: z.string(),
+});
+
+export const bundleRequest = z.strictObject({
+  files: buildSources,
+  /** The project's finished bundle, which the builder describes instead of building the sources. */
+  built: builtBundle.optional(),
+});
 
 export const builtWorker = workerConfiguration.extend({
   web: z.boolean(),

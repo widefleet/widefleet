@@ -4,7 +4,7 @@
 // lockfile format stays here; the installer takes a plain plan. The builder
 // lays packages out flat, one version per name, so a lockfile that needs two
 // versions of a package fails the build.
-import { parse } from "yaml";
+import { parseAllDocuments } from "yaml";
 import { z } from "zod";
 import { BuildError, parseJson } from "./configuration.ts";
 
@@ -67,24 +67,40 @@ const alias = /^@?[^@(]+@/;
  * resolved, with the integrity of its archive. Optional packages for a
  * particular platform, such as native binaries, are left out: a Worker bundle
  * cannot load them.
+ *
+ * A bundle needs exactly this graph, so any package the builder cannot install
+ * fails it. Documentation reads only declarations (`declarations`): it leaves
+ * such a package out and reports why, and of two versions of a package it reads
+ * the one closest to the project.
  */
 export const installPlan = (
   files: Readonly<Record<string, string>>,
   roots: Readonly<Record<string, string>>,
+  declarations?: { unavailable: (reason: string) => void },
 ) => {
   if (Object.keys(roots).length === 0) return [];
 
+  const unavailable = (reason: string) => {
+    if (!declarations) throw new BuildError(reason);
+    declarations.unavailable(reason);
+  };
+
   const text = files["pnpm-lock.yaml"];
 
-  if (text === undefined)
-    throw new BuildError(
-      "The project has no pnpm-lock.yaml. Run pnpm install and commit the lockfile",
-    );
+  if (text === undefined) {
+    unavailable("The project has no pnpm-lock.yaml. Run pnpm install and commit the lockfile");
+
+    return [];
+  }
 
   let parsed: z.infer<typeof lockfile>;
 
   try {
-    parsed = lockfile.parse(parse(text));
+    // pnpm can lock its own version in a document before the project's.
+    const document = parseAllDocuments(text).at(-1);
+
+    if (document?.errors[0]) throw document.errors[0];
+    parsed = lockfile.parse(document?.toJS());
   } catch {
     throw new BuildError("pnpm-lock.yaml is invalid");
   }
@@ -94,10 +110,13 @@ export const installPlan = (
 
   const importer = parsed.importers["."];
 
-  const stale = () =>
-    new BuildError("pnpm-lock.yaml does not match package.json. Run pnpm install and commit it");
+  const stale = "pnpm-lock.yaml does not match package.json. Run pnpm install and commit it";
 
-  if (!importer) throw stale();
+  if (!importer) {
+    unavailable(stale);
+
+    return [];
+  }
 
   const versions = new Map<string, string>();
   const integrities = new Map<string, string>();
@@ -107,26 +126,33 @@ export const installPlan = (
   for (const [name, range] of Object.entries(roots)) {
     const locked = importer.dependencies[name] ?? importer.devDependencies[name];
 
-    if (!locked || locked.specifier !== range) throw stale();
-    pending.push([name, locked.version, false]);
+    if (!locked || locked.specifier !== range) unavailable(stale);
+    else pending.push([name, locked.version, false]);
   }
 
-  for (let next = pending.pop(); next; next = pending.pop()) {
-    const [name, version, optional] = next;
+  // The list grows while it is read: packages come in order of their distance to the project.
+  for (const [name, version, optional] of pending) {
     const key = `${name}@${version}`;
 
     if (visited.has(key)) continue;
 
-    if (version.startsWith("link:") || version.startsWith("file:"))
-      throw new BuildError(`${name} is a local package, which the builder cannot install`);
+    if (version.startsWith("link:") || version.startsWith("file:")) {
+      unavailable(`${name} is a local package, which the builder cannot install`);
+      continue;
+    }
 
-    if (alias.test(version))
-      throw new BuildError(`${name} is an aliased package, which the builder cannot install`);
+    if (alias.test(version)) {
+      unavailable(`${name} is an aliased package, which the builder cannot install`);
+      continue;
+    }
 
     const base = baseVersion(version);
     const entry = parsed.packages[`${name}@${base}`];
 
-    if (!entry) throw new BuildError(`pnpm-lock.yaml has no entry for ${name}@${base}`);
+    if (!entry) {
+      unavailable(`pnpm-lock.yaml has no entry for ${name}@${base}`);
+      continue;
+    }
 
     // Only the optional edge is skipped, not the package: another path may
     // require it, so the plan does not depend on the order of the walk.
@@ -136,19 +162,26 @@ export const installPlan = (
 
     const installed = versions.get(name);
 
-    if (installed !== undefined && installed !== base)
+    if (installed !== undefined && installed !== base) {
+      if (declarations) continue;
       throw new BuildError(
         `pnpm-lock.yaml installs ${name} ${[installed, base].sort().join(" and ")}; the builder installs one version of each package`,
       );
+    }
+
+    if (!entry.resolution.integrity) {
+      unavailable(`${name}@${base} is not from a registry, which the builder requires`);
+      continue;
+    }
+
     versions.set(name, base);
-
-    if (!entry.resolution.integrity)
-      throw new BuildError(`${name}@${base} is not from a registry, which the builder requires`);
-
     integrities.set(name, entry.resolution.integrity);
     const snapshot = parsed.snapshots[key];
 
-    if (!snapshot) throw new BuildError(`pnpm-lock.yaml has no entry for ${name}@${base}`);
+    if (!snapshot) {
+      unavailable(`pnpm-lock.yaml has no entry for ${name}@${base}`);
+      continue;
+    }
 
     // Snapshot dependencies include the peer dependencies pnpm resolved.
     for (const [dependency, resolved] of Object.entries(snapshot.dependencies))

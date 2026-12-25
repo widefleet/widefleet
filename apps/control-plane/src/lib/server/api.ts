@@ -2021,7 +2021,7 @@ export const createApi = (runtime: Runtime) => {
     if (templateIcon && request.method === "GET") {
       // The template catalog is the same for every organization.
       unwrap(await runtime.identity.authenticateUser(request, "platform:read"));
-      const id = contract.templateId.parse(templateIcon[1]);
+      const id = contract.catalogTemplateId.parse(templateIcon[1]);
 
       // Templates change on GitHub without a version in the URL.
       return iconResponse(unwrap(await readTemplateIcon(id)), "private, max-age=3600");

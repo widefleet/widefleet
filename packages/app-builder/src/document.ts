@@ -101,12 +101,16 @@ export const document = async (request: z.infer<typeof documentRequest>, registr
   });
 
   const patches = dependencyPatches(projectPatches(request.files));
+  // Packages the plan leaves out, whose types stay unknown.
+  const unavailable: string[] = [];
 
   const installed = await installDependencies(declarations, {
     files: "declarations",
     registry,
     patchPackage: patches.patchPackage,
-    plan: installPlan(request.files, dependencies),
+    plan: installPlan(request.files, dependencies, {
+      unavailable: (reason) => unavailable.push(reason),
+    }),
   });
 
   patches.verify(installed.installed);
@@ -134,7 +138,10 @@ export const document = async (request: z.infer<typeof documentRequest>, registr
       files,
     });
 
-    return documentResult.parse({ documentation, warnings: installed.warnings });
+    return documentResult.parse({
+      documentation,
+      warnings: [...new Set(unavailable), ...installed.warnings],
+    });
   } catch (error) {
     if (error instanceof DocumentationError) throw new BuildError(error.message);
 

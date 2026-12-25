@@ -1,5 +1,6 @@
-// The app builder Worker. POST /bundle builds an app project; POST /document
-// documents the bundle's service entrypoints; POST /icons renders PNG app icons. Hosted installations deploy it
+// The app builder Worker. POST /bundle builds an app project, or describes the
+// finished bundle it comes with; POST /document documents the bundle's service
+// entrypoints; POST /icons renders PNG app icons. Hosted installations deploy it
 // twice, so each phase runs in its own isolate; self-hosted installations run
 // one instance. Only the control plane reaches the builder: through service
 // bindings, or on a private network without other workloads.
@@ -42,7 +43,7 @@ export default {
 
     try {
       if (pathname === "/bundle")
-        return Response.json(await bundle(bundleRequest.parse(body).files, registry));
+        return Response.json(await bundle(bundleRequest.parse(body), registry));
 
       if (pathname === "/icons") return Response.json(renderIcons(iconsRequest.parse(body).svg));
 

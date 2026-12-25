@@ -1221,6 +1221,9 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         markdown: "Deploy this synthetic template",
       });
 
+      // A repository's slash belongs to its name in the address.
+      await execute(binary, [...prefix, "show", "github/Example-Org/lunch.orders"], options);
+
       const installed = await execute(
         binary,
         [...prefix, "install", "gmail", "--name", "mail-reader"],
@@ -1275,6 +1278,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
       expect(requests).toEqual([
         "GET /api/v1/catalog/templates?search=mail+%26+files",
         "GET /api/v1/catalog/templates/gmail",
+        "GET /api/v1/catalog/templates/github%2FExample-Org%2Flunch.orders",
         "POST /api/v1/catalog/templates/gmail/install",
         "POST /api/v1/catalog/templates/gmail/install",
       ]);
@@ -1285,10 +1289,11 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         ).rejects.toMatchObject({
           code: 1,
           stdout: "",
-          stderr: "Use a template ID from catalog templates list\n",
+          stderr:
+            "Use a template ID from catalog templates list or a GitHub repository as github/owner/repository\n",
         });
 
-      expect(requests).toHaveLength(4);
+      expect(requests).toHaveLength(5);
     });
 
     it("preserves catalog listing and the connector mark in app list JSON", async () => {

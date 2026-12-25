@@ -128,6 +128,36 @@ describe("install plans", () => {
     );
   });
 
+  it("reads the project's lockfile after the one of pnpm itself", () => {
+    const files = project(snapshots);
+    const tools = ["---", "lockfileVersion: '9.0'", "importers:", "  .: {}", "", "---", ""];
+
+    files["pnpm-lock.yaml"] = [...tools, files["pnpm-lock.yaml"]].join("\n");
+
+    expect(installPlan(files, readDependencies(files))).toHaveLength(4);
+  });
+
+  it("leaves out of documentation what the builder cannot install", () => {
+    const reasons: string[] = [];
+    const declarations = { unavailable: (reason: string) => reasons.push(reason) };
+    const files = project(snapshots.replace("peer-library: 3.0.0", "peer-library: file:../peer"));
+
+    const roots = { "app-library": "^1.0.0", "test-runner": "2.0.0", other: "1.0.0" };
+
+    // Both roots bring a helper; the plan keeps the first.
+    expect(sorted(installPlan(files, roots, declarations)).map(({ name }) => name)).toEqual([
+      "app-library",
+      "helper",
+      "optional-helper",
+      "test-runner",
+    ]);
+    expect(reasons).toEqual([
+      "pnpm-lock.yaml does not match package.json. Run pnpm install and commit it",
+      "peer-library is a local package, which the builder cannot install",
+    ]);
+    expect(installPlan({}, roots, declarations)).toEqual([]);
+  });
+
   it("rejects a missing or stale lockfile", () => {
     expect(() => installPlan({ "package.json": "{}" }, { "app-library": "^1.0.0" })).toThrow(
       "The project has no pnpm-lock.yaml",

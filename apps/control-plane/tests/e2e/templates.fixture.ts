@@ -1,5 +1,24 @@
 import { existsSync } from "node:fs";
+import { githubRepository, releaseArchive, sourceArchive } from "../github-repository.fixture.ts";
 import { templateRepository } from "../template-repository.fixture.ts";
+
+// An app its publisher releases on GitHub.
+const publishedFiles = {
+  "template.md":
+    "---\nname: Lunch orders\ndescription: Collects lunch orders for the team.\n---\n## Set up\n\nOpen `https://YOUR-APP-HOST`.\n",
+  "wrangler.jsonc":
+    '{ "name": "orders", "main": "src/app.ts", "compatibility_date": "2026-10-01" }',
+  "package.json": "{}",
+  "src/app.ts": "export default {};\n",
+};
+
+const published = Promise.all([
+  sourceArchive(publishedFiles),
+  releaseArchive({
+    "dist/app.js": "export default {};",
+    "dist/app.js.map": '{"version":3,"sources":["../src/app.ts"],"names":[],"mappings":""}',
+  }),
+]).then(([source, build]) => githubRepository({ source, build, files: publishedFiles }));
 
 const originalFetch = globalThis.fetch;
 
@@ -40,6 +59,12 @@ Setup instructions.`);
     existsSync(outage)
   )
     return new Response(null, { status: 503 });
+
+  if (/^\/(?:repos\/)?example-org\//i.test(url.pathname)) {
+    const response = (await published)(new Request(input, init));
+
+    if (response) return response;
+  }
 
   return (await templateRepository(url)) ?? originalFetch(input, init);
 };

@@ -1,7 +1,7 @@
 // Splits a template's files into the sources the app builder bundles and the
 // static assets the control plane uploads, with the CLI's asset limits.
 import { assetManifest, bindingName, requiredSecrets } from "@platform/contracts";
-import { buildSourcePath } from "@platform/contracts/builds";
+import { type builtBundle, buildSourcePath } from "@platform/contracts/builds";
 import { parseJsonc } from "@platform/contracts/jsonc";
 import { Result } from "better-result";
 import { z } from "zod";
@@ -101,10 +101,15 @@ export const namedProject = (files: Readonly<Record<string, Uint8Array>>, slug: 
     return Result.ok({ ...files, [path]: new TextEncoder().encode(renamed) });
   });
 
+const wranglerText = (files: Readonly<Record<string, Uint8Array>>) => {
+  const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];
+
+  return wrangler && decoder.decode(wrangler);
+};
+
 export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
   Result.gen(function* () {
-    const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];
-    const assets = yield* declaredAssets(wrangler && decoder.decode(wrangler));
+    const assets = yield* declaredAssets(wranglerText(files));
     const directory = assets?.directory;
     const prefix = directory === undefined ? undefined : `${directory}/`;
     const sources: Record<string, string> = {};
@@ -142,5 +147,84 @@ export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
     return Result.ok({
       sources,
       assets: { binding: assets?.binding ?? "ASSETS", manifest, bytes },
+    });
+  });
+
+// What the builder reads of a project it does not build: its configuration and
+// the code and declarations that document its API.
+const describedFile = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|patch)$/;
+
+const versionFile = z.object({ version: z.string().min(1).max(128) });
+
+/**
+ * A project whose release carries its finished build: Wrangler's output in
+ * `dist` and the static assets the Wrangler file declares, by path in the
+ * project. Browser source maps stay out of the static assets, as when the CLI
+ * deploys them.
+ */
+export const builtProject = (
+  files: Readonly<Record<string, Uint8Array>>,
+  build: Readonly<Record<string, Uint8Array>>,
+) =>
+  Result.gen(function* () {
+    const wrangler = wranglerText(files);
+    const declared = yield* declaredAssets(wrangler);
+
+    const main = Result.try(() =>
+      z.looseObject({ main: z.string() }).parse(parseJsonc(wrangler ?? "")),
+    );
+
+    if (main.isErr()) return yield* invalid("The Wrangler configuration has no main module");
+
+    // Wrangler names its output after the main module.
+    const output = `dist/${main.value.main.replace(/^.*\//, "").replace(/\.[^.]+$/, "")}.js`;
+    const worker = build[output];
+    const map = build[`${output}.map`];
+
+    if (!worker || !map)
+      return yield* invalid(
+        `The release has no ${worker ? `${output}.map` : output}. Build it with wrangler deploy --dry-run --outdir dist`,
+      );
+
+    const prefix = declared && `${declared.directory}/`;
+    const isAsset = (path: string) => prefix !== undefined && path.startsWith(prefix);
+    const assetFiles = Object.entries(build).filter(([path]) => isAsset(path));
+
+    if (declared && assetFiles.length === 0)
+      return yield* invalid(`The release has no static assets in ${declared.directory}`);
+
+    const project = yield* templateProject({
+      ...Object.fromEntries(
+        Object.entries(files).filter(([path]) => describedFile.test(path) && !isAsset(path)),
+      ),
+      ...Object.fromEntries(assetFiles.filter(([path]) => !path.endsWith(".map"))),
+    });
+
+    // The version the browser's code reports with its errors.
+    const version = ["_widefleet/version.json", "_app/version.json"].flatMap((path) => {
+      const file = build[`${prefix ?? ""}${path}`];
+
+      const parsed =
+        file && Result.try(() => versionFile.parse(JSON.parse(decoder.decode(file))).version);
+
+      return parsed?.isOk() ? [parsed.value] : [];
+    })[0];
+
+    const bundle: z.infer<typeof builtBundle> = {
+      worker: decoder.decode(worker),
+      map: decoder.decode(map),
+    };
+
+    return Result.ok({
+      ...project,
+      build: {
+        bundle,
+        version,
+        browserMaps: assetFiles.flatMap(([path, bytes]) =>
+          path.endsWith(".map")
+            ? [{ generated: `/${path.slice(prefix?.length, -".map".length)}`, bytes }]
+            : [],
+        ),
+      },
     });
   });

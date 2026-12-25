@@ -628,6 +628,58 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
     expect(registryRequests).toEqual(expect.arrayContaining(["/greeting", "/runtime-variant"]));
   });
 
+  it("describes and documents a finished bundle without building it", async () => {
+    const source = bundleResult.parse(await (await post("/bundle", { files: project })).json());
+
+    const map = z.looseObject({ sources: z.array(z.string()) }).parse(JSON.parse(source.map));
+
+    // Wrangler names the sources from its output directory, as URLs.
+    const built = {
+      worker: source.worker,
+      map: JSON.stringify({
+        ...map,
+        sourceRoot: "dist",
+        sources: map.sources.map((path) => encodeURI(`../${path}`)),
+        sourcesContent: map.sources.map(() => ""),
+      }),
+    };
+
+    registryRequests.length = 0;
+    const bundled = await post("/bundle", { files: project, built });
+    expect(bundled.status).toBe(200);
+    const result = bundleResult.parse(await bundled.json());
+
+    expect(registryRequests).toEqual([]);
+    expect(result).toMatchObject({ worker: source.worker, entry: source.entry });
+    expect(JSON.parse(result.map)).toEqual(map);
+    expect({ ...result.metadata, debug: undefined }).toEqual({
+      ...source.metadata,
+      debug: undefined,
+    });
+
+    const documented = await post("/document", {
+      files: project,
+      worker: result.worker,
+      map: result.map,
+      entry: result.entry,
+      entrypoints: result.metadata.entrypoints,
+    });
+
+    expect(
+      documentResult
+        .parse(await documented.json())
+        .documentation.entrypoints[0]?.methods.map(({ name }) => name),
+    ).toEqual(["greet", "measure", "file"]);
+
+    const unresolved = await post("/bundle", {
+      files: project,
+      built: { ...built, worker: 'import "left-out"; export default {};' },
+    });
+
+    expect(unresolved.status).toBe(422);
+    expect(await unresolved.text()).toContain("Could not resolve left-out");
+  });
+
   it("installs the peer and optional dependencies the lockfile resolves", async () => {
     const withPlugin = { ...dependencies, "plugin-host": "1.0.0" };
 

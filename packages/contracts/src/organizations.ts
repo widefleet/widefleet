@@ -16,6 +16,7 @@ export const reservedOrganizationSlugs = [
   "device",
   "directory",
   "healthz",
+  "install",
   "invitations",
   "mcp",
   "organizations",
