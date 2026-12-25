@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-12-04
+lastModified: 2026-12-26
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
@@ -24,6 +24,16 @@ To let your AI assistant do the setup, copy the prompt under **Set up with your 
 assistant** and paste it into your assistant. It installs the template with the
 CLI, reuses a suitable existing app and guides you through the remaining steps.
 
+## Install from GitHub
+
+Apps can also come from their publisher's own GitHub repository. Follow the
+install link in the repository's README, choose your organization and select
+**Install**. The page names the repository. Install apps from publishers you
+trust: they run in your organization like an app you deployed yourself.
+
+To share an app of your own this way, see
+[Publish an app on GitHub](/guides/publish-apps).
+
 ## Install from the CLI
 
 ```sh
@@ -37,7 +47,8 @@ widefleet catalog templates install gmail \
 `show` returns the template's setup steps and the secrets it requires in
 `requiredSecrets`. `install` saves each secret from its file, deploys the app and
 prints the app as JSON. Use `--name` to install a template a second time under
-another name. If your login cannot change network permissions, the CLI prints the
+another name. For an app in a GitHub repository, use `github/OWNER/REPOSITORY` in
+place of the template's name. If your login cannot change network permissions, the CLI prints the
 `widefleet network allow` command an administrator runs to finish the setup.
 
 Use `--organization ID` when you work across organizations. See
