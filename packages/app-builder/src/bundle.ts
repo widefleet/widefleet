@@ -187,27 +187,38 @@ const buildProject = async (
   };
 };
 
-const builtSourceMap = sourceMap.extend({ sourceRoot: z.string().default("") });
+const builtSourceMap = sourceMap.extend({
+  sourceRoot: z.string().default(""),
+  sourcesContent: z.array(z.string().nullable()).default([]),
+});
 
 /**
  * A bundle Wrangler wrote. Its map names the sources from the output directory, as URLs;
- * documentation reads them by their path in the project.
+ * documentation reads them by their path in the project. Only an entry module a
+ * framework generates is documented from the sources the map embeds.
  */
-const readBundle = (built: z.infer<typeof builtBundle>) => {
+const readBundle = (built: z.infer<typeof builtBundle>, options: { embedded: boolean }) => {
   const parsed = builtSourceMap.safeParse(parseJson(built.map, "The Worker's source map"));
 
   if (!parsed.success) throw new BuildError("The Worker's source map is invalid");
-  const { sourceRoot, sourcesContent: _, ...map } = parsed.data;
+  const { sourceRoot, sourcesContent, ...map } = parsed.data;
   const { href: root } = new URL(`${sourceRoot.replace(/\/*$/, "")}/`, "file:///");
+
+  const sources = map.sources.map((source) => {
+    const url = URL.parse(source, root);
+
+    return url?.protocol === "file:" ? decodeURIComponent(url.pathname.slice(1)) : source;
+  });
 
   return {
     worker: built.worker,
     map: {
       ...map,
-      sources: map.sources.map((source) => {
-        const url = URL.parse(source, root);
-
-        return url?.protocol === "file:" ? decodeURIComponent(url.pathname.slice(1)) : source;
+      sources,
+      ...(options.embedded && {
+        sourcesContent: sources.map((source, index) =>
+          /(?:^|\/)node_modules\//.test(source) ? null : (sourcesContent[index] ?? null),
+        ),
       }),
     },
     warnings: [],
@@ -218,8 +229,9 @@ export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, re
   const configuration = readConfiguration(files);
   const declaration = readDeclaration(files);
   const entry = configuration.main.replace(/^\.\//, "");
+  const generated = files[entry] === undefined;
 
-  if (files[entry] === undefined) throw new BuildError(`The Worker entry ${entry} is missing`);
+  if (generated && !built) throw new BuildError(`The Worker entry ${entry} is missing`);
   const nodeCompat = nodeCompatibility(configuration);
 
   const externals = [
@@ -231,7 +243,7 @@ export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, re
   ];
 
   const { worker, map, warnings } = built
-    ? readBundle(built)
+    ? readBundle(built, { embedded: generated })
     : await buildProject(files, registry, { entry, nodeCompat, externals });
 
   const [imported, exported] = parse(worker);
@@ -252,7 +264,7 @@ export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, re
   return bundleResult.parse({
     worker,
     map: mapText,
-    entry,
+    entry: generated ? undefined : entry,
     metadata: workerMetadata(
       configuration,
       declaration,

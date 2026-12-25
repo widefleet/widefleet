@@ -68,21 +68,21 @@ const alias = /^@?[^@(]+@/;
  * particular platform, such as native binaries, are left out: a Worker bundle
  * cannot load them.
  *
- * A bundle needs exactly this graph, so any package the builder cannot install
- * fails it. Documentation reads only declarations (`declarations`): it leaves
- * such a package out and reports why, and of two versions of a package it reads
- * the one closest to the project.
+ * A build needs exactly this graph, so any package the builder cannot install
+ * fails it. A finished build only needs its declarations to describe its types:
+ * with `leaveOut`, such a package is left out for the reason it is called with,
+ * and of two versions of a package the one closest to the project is read.
  */
 export const installPlan = (
   files: Readonly<Record<string, string>>,
   roots: Readonly<Record<string, string>>,
-  declarations?: { unavailable: (reason: string) => void },
+  leaveOut?: (reason: string) => void,
 ) => {
   if (Object.keys(roots).length === 0) return [];
 
   const unavailable = (reason: string) => {
-    if (!declarations) throw new BuildError(reason);
-    declarations.unavailable(reason);
+    if (!leaveOut) throw new BuildError(reason);
+    leaveOut(reason);
   };
 
   const text = files["pnpm-lock.yaml"];
@@ -102,11 +102,16 @@ export const installPlan = (
     if (document?.errors[0]) throw document.errors[0];
     parsed = lockfile.parse(document?.toJS());
   } catch {
-    throw new BuildError("pnpm-lock.yaml is invalid");
+    unavailable("pnpm-lock.yaml is invalid");
+
+    return [];
   }
 
-  if (!String(parsed.lockfileVersion).startsWith("9."))
-    throw new BuildError(`pnpm-lock.yaml version ${parsed.lockfileVersion} is not supported`);
+  if (!String(parsed.lockfileVersion).startsWith("9.")) {
+    unavailable(`pnpm-lock.yaml version ${parsed.lockfileVersion} is not supported`);
+
+    return [];
+  }
 
   const importer = parsed.importers["."];
 
@@ -163,7 +168,7 @@ export const installPlan = (
     const installed = versions.get(name);
 
     if (installed !== undefined && installed !== base) {
-      if (declarations) continue;
+      if (leaveOut) continue;
       throw new BuildError(
         `pnpm-lock.yaml installs ${name} ${[installed, base].sort().join(" and ")}; the builder installs one version of each package`,
       );

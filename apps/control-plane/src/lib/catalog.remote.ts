@@ -240,7 +240,7 @@ export const getTemplate = query(
         templateId,
         runtime.templates.available,
         installed,
-        queryValue(await runtime.templates.newApp(principal, templateId)),
+        (id) => runtime.templates.newApp(principal, id),
       ),
     );
 

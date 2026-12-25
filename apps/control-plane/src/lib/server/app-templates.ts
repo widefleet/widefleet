@@ -214,13 +214,13 @@ const appHostPlaceholder = "YOUR-APP-HOST";
  * install under the template's name gets. While that name is taken, the host
  * starts with a placeholder for the name the install uses instead.
  */
-export const readTemplate = (
+export const readTemplate = <E>(
   principal: Principal,
   configuration: Pick<Configuration, "PLATFORM_URL" | "APP_HTTPS_PORT" | "GITHUB_TOKEN">,
   templateId: string,
   installable: boolean,
   installed: ReadonlyMap<string, { id: string; hostname: string }>,
-  newApp: { hostname: string; taken: boolean },
+  newApp: (templateId: string) => Promise<Result<{ hostname: string; taken: boolean }, E>>,
 ) =>
   Result.gen(async function* () {
     const location = githubTemplateId.safeParse(templateId).success
@@ -260,9 +260,11 @@ export const readTemplate = (
 
     const appName = templateAppName(id);
     const install = installed.get(id);
-    const nameTaken = !install && newApp.taken;
+    // A renamed repository's app takes the name GitHub gives it now.
+    const app = yield* Result.await(newApp(id));
+    const nameTaken = !install && app.taken;
 
-    const host = new URL(appUrl(install?.hostname ?? newApp.hostname, configuration.APP_HTTPS_PORT))
+    const host = new URL(appUrl(install?.hostname ?? app.hostname, configuration.APP_HTTPS_PORT))
       .host;
 
     // A host name starts with the app's name.

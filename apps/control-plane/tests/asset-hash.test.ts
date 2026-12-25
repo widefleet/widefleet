@@ -24,6 +24,12 @@ it.each([
     bytes: Uint8Array.from({ length: 65_537 }, (_, index) => index % 251),
     expected: "30c89bf818158355e994444247d766a7",
   },
+  // Encoded in several parts.
+  {
+    path: "/larger.bin",
+    bytes: Uint8Array.from({ length: 400_001 }, (_, index) => index % 251),
+    expected: "6c775c4def9093dd5c2d27cea829328d",
+  },
 ])("preserves the asset hash for $path", ({ path, bytes, expected }) => {
   expect(hashAsset(path, bytes)).toBe(expected);
 });

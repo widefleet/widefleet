@@ -15,8 +15,8 @@ const publishedFiles = {
 const published = Promise.all([
   sourceArchive(publishedFiles),
   releaseArchive({
-    "dist/app.js": "export default {};",
-    "dist/app.js.map": '{"version":3,"sources":["../src/app.ts"],"names":[],"mappings":""}',
+    "dist-worker/app.js": "export default {};",
+    "dist-worker/app.js.map": '{"version":3,"sources":["../src/app.ts"],"names":[],"mappings":""}',
   }),
 ]).then(([source, build]) => githubRepository({ source, build, files: publishedFiles }));
 

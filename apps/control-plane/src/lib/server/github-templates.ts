@@ -1,9 +1,11 @@
 // Apps installed from their own GitHub repository. The publisher's release
 // carries the finished build, which any CI makes with Wrangler, in one archive:
 //
-//   dist/                 `wrangler deploy --dry-run --outdir dist`
+//   dist-worker/          `wrangler deploy --dry-run --config wrangler.jsonc --outdir dist-worker`
 //   <assets directory>    the static assets the Wrangler file declares
 //
+// Naming the Wrangler file bundles the app into one module, as `widefleet
+// deploy` does, also where a framework redirects Wrangler to its own output.
 // The app's source and description come from the commit the release names.
 // The installation's GitHub token only reads metadata: contents are requested
 // without it, so a repository the token can read but the public cannot is
@@ -17,8 +19,8 @@ import { readTarGz, type TarEntry } from "./tar.ts";
 
 export const releaseArchive = "widefleet.tar.gz";
 
-// The control plane holds a repository's source, its build and the upload in an
-// isolate with 128 MB of memory.
+// For a repository's source and its build together, which the control plane
+// holds with their upload in an isolate with 128 MB of memory.
 const maxUnpackedBytes = 32 * 1024 * 1024;
 
 export const templatesUnavailable = (cause: unknown) =>
@@ -115,7 +117,7 @@ export const latestRelease = (
     });
   });
 
-const download = (url: string, name: string) =>
+const download = (url: string, name: string, limit: number) =>
   Result.gen(async function* () {
     const response = yield* Result.await(
       Result.tryPromise({
@@ -131,9 +133,8 @@ const download = (url: string, name: string) =>
       }),
     );
 
-    const entries = (yield* Result.await(readTarGz(response, maxUnpackedBytes, name))).filter(
-      (entry) => entry.type !== "directory",
-    );
+    const archive = yield* Result.await(readTarGz(response, limit, name));
+    const entries = archive.entries.filter((entry) => entry.type !== "directory");
 
     // An installed app's repository and its static assets hold regular files only.
     const unsupported = entries.find(
@@ -143,7 +144,7 @@ const download = (url: string, name: string) =>
     if (unsupported)
       return yield* invalid(`${name} contains ${unsupported.path}, which is not a regular file`);
 
-    return Result.ok(entries);
+    return Result.ok({ entries, size: archive.size });
   });
 
 const byPath = (entries: readonly TarEntry[]) =>
@@ -157,16 +158,20 @@ export const repositorySources = (
   Result.gen(async function* () {
     const release = yield* Result.await(latestRelease(configuration, templateId));
 
-    const [source, build] = await Promise.all([
+    const source = yield* Result.await(
       download(
         `https://github.com/${release.repository}/archive/${release.commit}.tar.gz`,
         `The source of ${release.repository}`,
+        maxUnpackedBytes,
       ),
-      download(release.archive, releaseArchive),
-    ]);
+    );
+
+    const build = yield* Result.await(
+      download(release.archive, releaseArchive, maxUnpackedBytes - source.size),
+    );
 
     // GitHub puts a repository's files in one directory, named after the commit.
-    const files = (yield* source).map((entry) => ({
+    const files = source.entries.map((entry) => ({
       ...entry,
       path: entry.path.slice(entry.path.indexOf("/") + 1),
     }));
@@ -177,6 +182,6 @@ export const repositorySources = (
       commit: release.commit,
       files: byPath(files),
       executable: new Set(files.flatMap((entry) => (entry.executable ? [entry.path] : []))),
-      build: byPath(yield* build),
+      build: byPath(build.entries),
     });
   });

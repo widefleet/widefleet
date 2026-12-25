@@ -638,7 +638,7 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
       worker: source.worker,
       map: JSON.stringify({
         ...map,
-        sourceRoot: "dist",
+        sourceRoot: "dist-worker",
         sources: map.sources.map((path) => encodeURI(`../${path}`)),
         sourcesContent: map.sources.map(() => ""),
       }),
@@ -678,6 +678,75 @@ describe.runIf(process.env["RUN_BUILDER_TESTS"] === "1")("app builder", () => {
 
     expect(unresolved.status).toBe(422);
     expect(await unresolved.text()).toContain("Could not resolve left-out");
+  });
+
+  it("documents a finished bundle whose entry a framework generates", async () => {
+    const source = bundleResult.parse(await (await post("/bundle", { files: project })).json());
+
+    const map = z.looseObject({ sources: z.array(z.string()) }).parse(JSON.parse(source.map));
+
+    const files = {
+      ...project,
+      "wrangler.jsonc": project["wrangler.jsonc"].replace("src/app.ts", "build/server/index.js"),
+      // A project file can have the bundle's name.
+      "worker.js": "export const helper = 1;\n",
+    };
+
+    const result = bundleResult.parse(
+      await (
+        await post("/bundle", {
+          files,
+          built: {
+            worker: source.worker,
+            map: JSON.stringify({
+              ...map,
+              sources: map.sources.map((path) => `../${path}`),
+              sourcesContent: map.sources.map((path) =>
+                path === "src/app.ts" ? project["src/app.ts"] : "// A package's code",
+              ),
+            }),
+          },
+        })
+      ).json(),
+    );
+
+    expect(result.entry).toBeUndefined();
+    // Only the app's own sources are embedded.
+    expect(JSON.parse(result.map)).toEqual({
+      ...map,
+      sourcesContent: map.sources.map((path) =>
+        path === "src/app.ts" ? project["src/app.ts"] : null,
+      ),
+    });
+
+    const document = (options: { finished: boolean }) =>
+      post("/document", {
+        files,
+        worker: result.worker,
+        map: result.map,
+        entrypoints: result.metadata.entrypoints,
+        ...options,
+      });
+
+    unavailableArchive = "shape-types";
+
+    try {
+      const documented = documentResult.parse(await (await document({ finished: true })).json());
+
+      expect(documented.documentation.entrypoints[0]?.methods.map(({ name }) => name)).toEqual([
+        "greet",
+        "measure",
+        "file",
+      ]);
+      expect(documented.warnings).toEqual([
+        expect.stringContaining("Failed to install shape-types"),
+      ]);
+
+      // The builder's own builds are documented completely or not at all.
+      expect((await document({ finished: false })).status).toBe(500);
+    } finally {
+      unavailableArchive = undefined;
+    }
   });
 
   it("installs the peer and optional dependencies the lockfile resolves", async () => {

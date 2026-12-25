@@ -1252,9 +1252,9 @@ const ordersFiles = {
 };
 
 const ordersBuild = {
-  "dist/app.js": worker,
-  "dist/app.js.map": map,
-  "dist/README.md": "Built by Wrangler",
+  "dist-worker/app.js": worker,
+  "dist-worker/app.js.map": map,
+  "dist-worker/README.md": "Built by Wrangler",
   "build/public/index.html": "<!doctype html>",
   "build/public/chunks/app.js": "console.log(1);",
   "build/public/chunks/app.js.map": map,
@@ -1376,10 +1376,10 @@ it("installs the finished build a GitHub repository releases", async () => {
 });
 
 it.each([
-  [{ "dist/app.js": worker }, "The release has no dist/app.js.map"],
-  [{ "worker.js": worker }, "The release has no dist/app.js"],
+  [{ "dist-worker/app.js": worker }, "The release has no dist-worker/app.js.map"],
+  [{ "worker.js": worker }, "The release has no dist-worker/app.js"],
   [
-    { "dist/app.js": worker, "dist/app.js.map": map },
+    { "dist-worker/app.js": worker, "dist-worker/app.js.map": map },
     "The release has no static assets in build/public",
   ],
 ])("explains what a release is missing: %j", async (release, message) => {
@@ -1395,6 +1395,25 @@ it.each([
   expect(await response.text()).toContain(message);
   expect(builderRequests).toEqual([]);
   await expect(appBySlug("incomplete-release")).rejects.toThrow("No app");
+});
+
+it("shows a renamed repository under the name GitHub gives it now", async () => {
+  await serveRepository({ formerName: "example-org/meals" });
+
+  const template = contract.appTemplate.parse(
+    await (
+      await createApi(await runtimeWith(builder))(
+        new Request(
+          `http://localhost/api/v1/catalog/templates/${encodeURIComponent("github/example-org/meals")}`,
+        ),
+      )
+    ).json(),
+  );
+
+  expect(template.id).toBe(`github/${repositoryName}`);
+  expect(template.appName).toBe("lunch-orders");
+  expect(template.appHost).toContain("lunch-orders");
+  expect(template.appHost).not.toContain("meals");
 });
 
 it("explains why a repository's page cannot be shown", async () => {

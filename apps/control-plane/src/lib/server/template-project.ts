@@ -4,6 +4,7 @@ import { assetManifest, bindingName, requiredSecrets } from "@platform/contracts
 import { type builtBundle, buildSourcePath } from "@platform/contracts/builds";
 import { parseJsonc } from "@platform/contracts/jsonc";
 import { Result } from "better-result";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { hashAsset } from "./asset-hash.ts";
 import { InvalidOperation } from "./errors.ts";
@@ -90,15 +91,27 @@ export const namedProject = (files: Readonly<Record<string, Uint8Array>>, slug: 
     if (!wrangler) return yield* invalid("The template has no Wrangler configuration");
     const text = decoder.decode(wrangler);
 
-    // The templates name their Worker before any other `name` in the file.
-    const renamed = text.replace(/"name"\s*:\s*"[^"]*"/, `"name": ${JSON.stringify(slug)}`);
+    const parsed = Result.try(() => z.looseObject({ name: z.string() }).parse(parseJsonc(text)));
 
-    const named = Result.try(() => z.looseObject({ name: z.string() }).parse(parseJsonc(renamed)));
+    // Bindings and Workflows have names too: the Worker's is the one whose
+    // replacement changes nothing else. The rest of the file stays as written.
+    const named = parsed.isErr()
+      ? undefined
+      : [...text.matchAll(/"name"\s*:\s*"(?:[^"\\]|\\.)*"/g)]
+          .map(
+            (match) =>
+              `${text.slice(0, match.index)}"name": ${JSON.stringify(slug)}${text.slice(match.index + match[0].length)}`,
+          )
+          .find((candidate) =>
+            Result.try(() =>
+              isDeepStrictEqual(parseJsonc(candidate), { ...parsed.value, name: slug }),
+            ).unwrapOr(false),
+          );
 
-    if (named.isErr() || named.value.name !== slug)
+    if (named === undefined)
       return yield* invalid("The template's Wrangler configuration cannot name the app");
 
-    return Result.ok({ ...files, [path]: new TextEncoder().encode(renamed) });
+    return Result.ok({ ...files, [path]: new TextEncoder().encode(named) });
   });
 
 const wranglerText = (files: Readonly<Record<string, Uint8Array>>) => {
@@ -107,29 +120,40 @@ const wranglerText = (files: Readonly<Record<string, Uint8Array>>) => {
   return wrangler && decoder.decode(wrangler);
 };
 
-export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
+// The files below a directory by the path they are served at, and the others.
+const splitAssets = (
+  files: Readonly<Record<string, Uint8Array>>,
+  directory: string | undefined,
+) => {
+  const prefix = `${directory}/`;
+  const entries = Object.entries(files);
+
+  const inside = ([path]: [string, Uint8Array]) =>
+    directory !== undefined && path.startsWith(prefix);
+
+  return {
+    assets: entries
+      .filter(inside)
+      .map(([path, bytes]) => [`/${path.slice(prefix.length)}`, bytes] as const),
+    others: entries.filter((entry) => !inside(entry)),
+  };
+};
+
+const decoded = (files: readonly (readonly [string, Uint8Array])[]) =>
+  Object.fromEntries(files.map(([path, bytes]) => [path, decoder.decode(bytes)]));
+
+const staticAssets = (
+  binding: string | undefined,
+  files: readonly (readonly [string, Uint8Array])[],
+) =>
   Result.gen(function* () {
-    const assets = yield* declaredAssets(wranglerText(files));
-    const directory = assets?.directory;
-    const prefix = directory === undefined ? undefined : `${directory}/`;
-    const sources: Record<string, string> = {};
     const manifest: z.infer<typeof assetManifest> = {};
     const bytes = new Map<string, Uint8Array>();
     let total = 0;
 
-    for (const [path, content] of Object.entries(files)) {
-      if (prefix === undefined || !path.startsWith(prefix)) {
-        sources[path] = decoder.decode(content);
-        continue;
-      }
-
-      const name = `/${path.slice(prefix.length)}`;
-
+    for (const [name, content] of files) {
       if (name === "/.assetsignore")
         return yield* invalid("Custom static asset ignore rules are not supported");
-
-      if (name.endsWith(".map"))
-        return yield* invalid("Source maps in static assets are deployed with the Widefleet CLI");
 
       if (content.byteLength > maxAssetBytes)
         return yield* invalid(`Static asset exceeds 25 MiB: ${name}`);
@@ -144,9 +168,20 @@ export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
         return yield* invalid("Static assets exceed the platform limit");
     }
 
+    return Result.ok({ binding: binding ?? "ASSETS", manifest, bytes });
+  });
+
+export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
+  Result.gen(function* () {
+    const declared = yield* declaredAssets(wranglerText(files));
+    const { assets, others } = splitAssets(files, declared?.directory);
+
+    if (assets.some(([name]) => name.endsWith(".map")))
+      return yield* invalid("Source maps in static assets are deployed with the Widefleet CLI");
+
     return Result.ok({
-      sources,
-      assets: { binding: assets?.binding ?? "ASSETS", manifest, bytes },
+      sources: decoded(others),
+      assets: yield* staticAssets(declared?.binding, assets),
     });
   });
 
@@ -154,13 +189,30 @@ export const templateProject = (files: Readonly<Record<string, Uint8Array>>) =>
 // the code and declarations that document its API.
 const describedFile = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|patch)$/;
 
+/** Where a release carries the Worker, apart from the directories frameworks build into. */
+const workerDirectory = "dist-worker";
+
 const versionFile = z.object({ version: z.string().min(1).max(128) });
 
 /**
- * A project whose release carries its finished build: Wrangler's output in
- * `dist` and the static assets the Wrangler file declares, by path in the
- * project. Browser source maps stay out of the static assets, as when the CLI
- * deploys them.
+ * The version the browser's code reports with its errors, as the CLI reads it:
+ * from the framework's manifest, or a new one for assets without a manifest.
+ */
+const buildVersion = (assets: ReadonlyMap<string, Uint8Array>) => {
+  const manifest = assets.get("/_widefleet/version.json") ?? assets.get("/_app/version.json");
+
+  if (!manifest) return Result.ok(crypto.randomUUID());
+
+  return Result.try({
+    try: () => versionFile.parse(JSON.parse(decoder.decode(manifest))).version,
+    catch: () => invalid("The version.json in the release's static assets is not valid"),
+  });
+};
+
+/**
+ * A project whose release carries its finished build: Wrangler's output and the
+ * static assets the Wrangler file declares, by path in the project. Browser
+ * source maps stay out of the static assets, as when the CLI deploys them.
  */
 export const builtProject = (
   files: Readonly<Record<string, Uint8Array>>,
@@ -177,38 +229,25 @@ export const builtProject = (
     if (main.isErr()) return yield* invalid("The Wrangler configuration has no main module");
 
     // Wrangler names its output after the main module.
-    const output = `dist/${main.value.main.replace(/^.*\//, "").replace(/\.[^.]+$/, "")}.js`;
+    const output = `${workerDirectory}/${main.value.main.replace(/^.*\//, "").replace(/\.[^.]+$/, "")}.js`;
     const worker = build[output];
     const map = build[`${output}.map`];
 
     if (!worker || !map)
       return yield* invalid(
-        `The release has no ${worker ? `${output}.map` : output}. Build it with wrangler deploy --dry-run --outdir dist`,
+        `The release has no ${worker ? `${output}.map` : output}. Build it with wrangler deploy --dry-run --config wrangler.jsonc --outdir ${workerDirectory}`,
       );
 
-    const prefix = declared && `${declared.directory}/`;
-    const isAsset = (path: string) => prefix !== undefined && path.startsWith(prefix);
-    const assetFiles = Object.entries(build).filter(([path]) => isAsset(path));
+    // The Worker's code is never public.
+    if (declared && `${declared.directory}/`.startsWith(`${workerDirectory}/`))
+      return yield* invalid(
+        `Static assets cannot be in ${workerDirectory}, which holds the Worker`,
+      );
 
-    if (declared && assetFiles.length === 0)
+    const released = splitAssets(build, declared?.directory).assets;
+
+    if (declared && released.length === 0)
       return yield* invalid(`The release has no static assets in ${declared.directory}`);
-
-    const project = yield* templateProject({
-      ...Object.fromEntries(
-        Object.entries(files).filter(([path]) => describedFile.test(path) && !isAsset(path)),
-      ),
-      ...Object.fromEntries(assetFiles.filter(([path]) => !path.endsWith(".map"))),
-    });
-
-    // The version the browser's code reports with its errors.
-    const version = ["_widefleet/version.json", "_app/version.json"].flatMap((path) => {
-      const file = build[`${prefix ?? ""}${path}`];
-
-      const parsed =
-        file && Result.try(() => versionFile.parse(JSON.parse(decoder.decode(file))).version);
-
-      return parsed?.isOk() ? [parsed.value] : [];
-    })[0];
 
     const bundle: z.infer<typeof builtBundle> = {
       worker: decoder.decode(worker),
@@ -216,14 +255,19 @@ export const builtProject = (
     };
 
     return Result.ok({
-      ...project,
+      sources: decoded(
+        splitAssets(files, declared?.directory).others.filter(([path]) => describedFile.test(path)),
+      ),
+      assets: yield* staticAssets(
+        declared?.binding,
+        released.filter(([name]) => !name.endsWith(".map")),
+      ),
       build: {
         bundle,
-        version,
-        browserMaps: assetFiles.flatMap(([path, bytes]) =>
-          path.endsWith(".map")
-            ? [{ generated: `/${path.slice(prefix?.length, -".map".length)}`, bytes }]
-            : [],
+        // Without static assets, as with the CLI, the Worker's digest is the version.
+        version: declared && (yield* buildVersion(new Map(released))),
+        browserMaps: released.flatMap(([name, bytes]) =>
+          name.endsWith(".map") ? [{ generated: name.slice(0, -".map".length), bytes }] : [],
         ),
       },
     });

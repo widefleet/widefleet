@@ -94,6 +94,8 @@ export const githubRepository =
     files: Readonly<Record<string, string>>;
     build?: Uint8Array<ArrayBuffer>;
     private?: boolean;
+    /** The repository's name before it was renamed, which GitHub still answers. */
+    formerName?: string;
     released?: boolean;
     requests?: Request[];
   }) =>
@@ -123,7 +125,7 @@ export const githubRepository =
     const api = `/repos/${repositoryName.toLowerCase()}`;
 
     // GitHub answers whatever the spelling, with the repository's own.
-    if (path === api)
+    if (path === api || path === `/repos/${options.formerName}`)
       return Response.json({ full_name: repositoryName, private: options.private ?? false });
 
     if (path === `${api}/releases/latest` && options.released !== false)

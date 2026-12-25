@@ -27,6 +27,11 @@ const specifierPattern =
 
 const project = "/project";
 
+// Apart from the project's files, which can have any name.
+const bundleDirectory = `${project}/.bundle`;
+
+const sourceMap = z.looseObject({ sources: z.array(z.string()) });
+
 // The package a bare specifier or tsconfig reference names, if any.
 const packageName = (specifier: string) => {
   if (specifier.startsWith(".") || specifier.startsWith("/") || specifier.includes(":"))
@@ -100,20 +105,32 @@ export const document = async (request: z.infer<typeof documentRequest>, registr
     "package.json": JSON.stringify({ dependencies }),
   });
 
-  const patches = dependencyPatches(projectPatches(request.files));
-  // Packages the plan leaves out, whose types stay unknown.
-  const unavailable: string[] = [];
+  // What a finished build's documentation goes without, which leaves types unknown.
+  const warnings: string[] = [];
+  const unavailable = request.finished ? (reason: string) => warnings.push(reason) : undefined;
+
+  const readPatches = () => {
+    try {
+      return projectPatches(request.files);
+    } catch (error) {
+      if (!unavailable || !(error instanceof BuildError)) throw error;
+      unavailable(error.message);
+
+      return [];
+    }
+  };
+
+  const patches = dependencyPatches(readPatches());
 
   const installed = await installDependencies(declarations, {
     files: "declarations",
     registry,
     patchPackage: patches.patchPackage,
-    plan: installPlan(request.files, dependencies, {
-      unavailable: (reason) => unavailable.push(reason),
-    }),
+    plan: installPlan(request.files, dependencies, unavailable),
+    unavailable,
   });
 
-  patches.verify(installed.installed);
+  if (!request.finished) patches.verify(installed.installed);
   const files = new Map<string, string>();
 
   for (const path of declarations.list()) {
@@ -125,22 +142,24 @@ export const document = async (request: z.infer<typeof documentRequest>, registr
   for (const [path, content] of Object.entries(request.files))
     files.set(`${project}/${path}`, content);
 
-  files.set(`${project}/worker.js`, request.worker);
-  files.set(`${project}/worker.js.map`, request.map);
+  const map = sourceMap.parse(parseJson(request.map, "The Worker's source map"));
+
+  files.set(`${bundleDirectory}/worker.js`, request.worker);
+  files.set(`${bundleDirectory}/worker.js.map`, JSON.stringify({ ...map, sourceRoot: ".." }));
 
   try {
     const { documentation } = documentServices(serviceDocs, {
       project,
-      bundle: `${project}/worker.js`,
-      map: `${project}/worker.js.map`,
-      entry: `${project}/${request.entry}`,
+      bundle: `${bundleDirectory}/worker.js`,
+      map: `${bundleDirectory}/worker.js.map`,
+      ...(request.entry !== undefined && { entry: `${project}/${request.entry}` }),
       entrypoints: request.entrypoints,
       files,
     });
 
     return documentResult.parse({
       documentation,
-      warnings: [...new Set(unavailable), ...installed.warnings],
+      warnings: [...new Set(warnings), ...installed.warnings],
     });
   } catch (error) {
     if (error instanceof DocumentationError) throw new BuildError(error.message);

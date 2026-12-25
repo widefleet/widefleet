@@ -239,6 +239,7 @@ export const createTemplateInstalls = (
           map: built.map,
           entry: built.entry,
           entrypoints: built.metadata.entrypoints,
+          finished: Boolean(build),
         }),
       );
 

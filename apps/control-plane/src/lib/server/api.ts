@@ -1217,7 +1217,7 @@ export const createApi = (runtime: Runtime) => {
             input.templateId,
             runtime.templates.available,
             unwrap(await runtime.apps.templateInstalls(context.principal)),
-            unwrap(await runtime.templates.newApp(context.principal, input.templateId)),
+            (id) => runtime.templates.newApp(context.principal, id),
           ),
         ),
       ),

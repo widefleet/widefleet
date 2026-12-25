@@ -94,13 +94,13 @@ const readEntries = (archive: Uint8Array) => {
   return entries;
 };
 
-/** The entries of a gzipped tar archive that unpacks to at most `limit` bytes. */
+/** The entries of a gzipped tar archive that unpacks to at most `limit` bytes, and its size. */
 export const readTarGz = (response: Response, limit: number, name: string) =>
   Result.gen(async function* () {
     const unreadable = () =>
       new InvalidOperation({
         code: "BAD_REQUEST",
-        message: `${name} is not a gzipped tar archive of at most ${limit / 1024 / 1024} MiB unpacked`,
+        message: `${name} is not a gzipped tar archive or is too large`,
       });
 
     const unpacked = await readBody(
@@ -111,5 +111,7 @@ export const readTarGz = (response: Response, limit: number, name: string) =>
     if (unpacked.isErr()) return yield* unreadable();
     const entries = Result.try(() => readEntries(unpacked.value));
 
-    return entries.isErr() ? yield* unreadable() : Result.ok(entries.value);
+    return entries.isErr()
+      ? yield* unreadable()
+      : Result.ok({ entries: entries.value, size: unpacked.value.byteLength });
   });

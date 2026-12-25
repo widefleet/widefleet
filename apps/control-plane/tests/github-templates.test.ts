@@ -44,7 +44,10 @@ it("reads a repository's source at its release and the build the release carries
 
   serve({
     source: await sourceArchive(files, { executable: "scripts/run.sh" }),
-    build: await releaseArchive({ "dist/worker.js": "export default {};", [longPath]: "built" }),
+    build: await releaseArchive({
+      "dist-worker/worker.js": "export default {};",
+      [longPath]: "built",
+    }),
     requests,
   });
 
@@ -61,7 +64,7 @@ it("reads a repository's source at its release and the build the release carries
   expect(text(result.files)).toEqual(files);
   expect([...result.executable]).toEqual(["scripts/run.sh"]);
   expect(text(result.build ?? {})).toEqual({
-    "dist/worker.js": "export default {};",
+    "dist-worker/worker.js": "export default {};",
     [longPath]: "built",
   });
 
@@ -88,7 +91,7 @@ it.each([
 it("rejects links, which an installed app's repository does not hold", async () => {
   serve({
     source: await sourceArchive(files, { link: "guide.md" }),
-    build: await releaseArchive({ "dist/worker.js": "" }),
+    build: await releaseArchive({ "dist-worker/worker.js": "" }),
   });
 
   const result = await templateSources({}, `github/${repositoryName}`);
@@ -96,11 +99,26 @@ it("rejects links, which an installed app's repository does not hold", async () 
   expect(result.isErr() && result.error.message).toContain("guide.md, which is not a regular file");
 });
 
+it("limits a repository's source and build together", async () => {
+  const half = "x".repeat(17 * 1024 * 1024);
+
+  serve({
+    source: await sourceArchive({ ...files, "large.txt": half }),
+    build: await releaseArchive({ "dist-worker/worker.js": half }),
+  });
+
+  const result = await templateSources({}, `github/${repositoryName}`);
+
+  expect(result.isErr() && result.error.message).toBe(
+    "widefleet.tar.gz is not a gzipped tar archive or is too large",
+  );
+});
+
 it.each(["gnu", "pax", "ustar"] as const)("reads %s archives", async (format) => {
   const path = format === "ustar" ? longPath.replace("größe", "size") : longPath;
   const archive = await releaseArchive({ [path]: "content", empty: "" }, format);
 
-  const entries = (await readTarGz(new Response(archive), 1024 * 1024, "The archive")).unwrap();
+  const { entries } = (await readTarGz(new Response(archive), 1024 * 1024, "The archive")).unwrap();
 
   expect(
     text(
@@ -122,7 +140,7 @@ it("stops at the size limit and rejects damaged archives", async () => {
     const result = await readTarGz(new Response(archive), limit, "The archive");
 
     expect(result.isErr() && result.error.message).toBe(
-      "The archive is not a gzipped tar archive of at most 1 MiB unpacked",
+      "The archive is not a gzipped tar archive or is too large",
     );
   }
 });
