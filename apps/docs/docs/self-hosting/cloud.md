@@ -3,7 +3,7 @@ title: Install Widefleet on AWS, Azure or Google Cloud
 description: Create a Widefleet installation in your cloud account, open your team workspace and publish a first app.
 sidebar:
   label: AWS, Azure and Google Cloud
-lastModified: 2026-12-21
+lastModified: 2026-12-27
 ---
 
 Give your team one address to publish internal apps. The templates create a
@@ -73,10 +73,15 @@ Refresh the provider registration.
 az provider register --namespace Microsoft.ContainerService --wait
 ```
 
-1. [Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fgithub.com%2Fwidefleet%2Fwidefleet%2Freleases%2Flatest%2Fdownload%2Fazuredeploy.json) and choose a resource group in the supported region. You can also load `azuredeploy.json` from the [release](https://github.com/widefleet/widefleet/releases/latest) under **Deploy a custom template**.
-2. Enter the owner email. The installation uses Microsoft Entra to connect to PostgreSQL.
-3. Choose **Review + create** and confirm the deployment.
+1. Open the [latest release](https://github.com/widefleet/widefleet/releases/latest) and choose **Deploy to Azure**. If the portal cannot load the template, download `azuredeploy.json` from the same release and open it under **Deploy a custom template**.
+2. Create a dedicated resource group in a supported region. Widefleet uses the group's region for the cluster, database and storage.
+3. Enter the owner email, choose **Review + create** and confirm the deployment.
 
+If PostgreSQL reports `RegionalAllocationFailed`, check the resource group for
+resources that Azure already created. To try another region, create a new group
+there. Delete the failed group when you no longer need its contents.
+
+Open **Deployments** in the resource group and select the successful deployment.
 Open **Outputs → setupUrl** and [set up your passkey](#sign-in-and-publish-an-app). Keep **platformUrl** for subsequent visits.
 For a cluster domain of `<id>.westeurope.aksapp.io`, Widefleet opens at
 `apps.<id>.westeurope.aksapp.io` and your notes app at `notes.<id>.westeurope.aksapp.io`.
