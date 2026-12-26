@@ -8,8 +8,8 @@ Share an app you built by publishing its code on GitHub. Your README links to an
 install page, and anyone with a Widefleet organization gets their own copy of the
 app, with its own data and settings.
 
-You need a public GitHub repository with an app that builds with `pnpm build` and
-lists `wrangler` in its `devDependencies`.
+You need a public GitHub repository with an app that you can deploy with
+`widefleet deploy`.
 
 ## Describe the app
 
@@ -60,17 +60,16 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --outdir dist-worker
-      - run: tar -czf widefleet.tar.gz dist-worker build/public
+      - run: npx --yes widefleet@latest deploy --dry-run --outdir release
+      - run: tar -czf widefleet.tar.gz -C release .
       - run: gh release create "$GITHUB_REF_NAME" widefleet.tar.gz --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
 ```
 
-Replace `build/public` with the `assets.directory` from your `wrangler.jsonc`, or
-leave it out for an app without static assets. The source and the build can
-unpack to 32 MiB together. Then push a tag:
+`widefleet deploy --dry-run` builds the app as a deployment does and writes the
+result to `release`. It needs no login and deploys nothing. The source and the
+build can unpack to 32 MiB together. Then push a tag:
 
 ```sh
 git tag v1.0.0

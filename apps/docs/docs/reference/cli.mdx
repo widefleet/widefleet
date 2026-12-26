@@ -1,7 +1,7 @@
 ---
 title: CLI
 description: Common Widefleet commands, app selection, authentication and deployment output.
-lastModified: 2026-12-04
+lastModified: 2026-12-26
 ---
 
 For installation and your first deployment, start with [CLI setup](/getting-started/installation).
@@ -143,6 +143,10 @@ These flags apply to both `deploy` and `preview`:
 | `--allow-branch-mismatch` | Allow this command to publish the main app from a different local branch or a checkout without a branch.       |
 | `--no-wait`               | Return the queued deployment; activation follows asynchronously.                                               |
 | `--json`                  | Print one result on stdout; build output and progress go to stderr.                                            |
+
+`widefleet deploy --dry-run --outdir DIRECTORY` builds the app without a login and
+writes what a deployment uploads to a new directory. Use it to
+[release an app on GitHub](/guides/publish-apps).
 
 Previews with saved source use the current branch for both their name and code.
 Use `--source-branch` when CI checks out a commit without a local branch. If a
