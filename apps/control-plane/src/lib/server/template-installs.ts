@@ -1,6 +1,6 @@
 // One-click template installs: the builder builds a catalog template's project
-// at the current commit, and a GitHub repository's latest release carries its
-// finished build. The result is published through the same upload path as
+// at the current commit, and an app on GitHub brings the build of its latest
+// release. Either is published through the same upload path as
 // `widefleet deploy`, under the caller's authorization. Where the installation
 // stores source code, the project is first saved as a commit on the main branch
 // of the app's repository, which the deployment names as its source, so the app can be
@@ -9,21 +9,14 @@
 // earlier install whose app never received a deployment. The values of the
 // secrets the template requires are saved when that first deployment is
 // published.
-import { createHash } from "node:crypto";
 import * as contract from "@platform/contracts";
-import { decodeBase64 } from "@platform/contracts/builds";
 import { Result } from "better-result";
 import { z } from "zod";
 import type { AppBuilder } from "./app-builder.ts";
 import { templateAppName, templateDescription, templateSources } from "./app-templates.ts";
-import { hashAsset } from "./asset-hash.ts";
-import {
-  buildInput,
-  builtProject,
-  declaredSecrets,
-  namedProject,
-  templateProject,
-} from "./template-project.ts";
+import { repositorySources } from "./github-templates.ts";
+import { buildTemplate, releasedBuild, type TemplateBuild } from "./template-build.ts";
+import { buildInput, declaredSecrets, namedProject } from "./template-project.ts";
 import { assetSkills } from "./artifact-skills.ts";
 import type { createAppSecrets } from "./app-secrets.ts";
 import type { createAppSource } from "./app-source.ts";
@@ -34,8 +27,6 @@ import { pushCommit } from "./git-push.ts";
 import type { Principal } from "./identity.ts";
 import type { createNetworkService } from "./network.ts";
 import { appAlreadyDeployed, type createUploadService } from "./uploads.ts";
-
-const encoder = new TextEncoder();
 
 const decoder = new TextDecoder();
 
@@ -62,28 +53,9 @@ const author = { name: "Widefleet", email: "noreply@widefleet.app" };
 const taken = (existing: { deployed: boolean; preview: boolean; visible: boolean } | null) =>
   Boolean(existing && (existing.deployed || existing.preview || !existing.visible));
 
-// A DNS label's limit, which the first part of an app's host has to keep.
-const maxLabelLength = 63;
-
-/** The name an install gives an app by default, and the host that name gets. */
-const defaultApp = (
-  apps: Pick<ReturnType<typeof createAppService>, "newAppHostname">,
-  principal: Principal,
-  templateId: string,
-) =>
-  Result.gen(async function* () {
-    const name = templateAppName(templateId);
-    const hostname = yield* Result.await(apps.newAppHostname(principal, name));
-    const excess = hostname.indexOf(".") - maxLabelLength;
-
-    if (excess <= 0) return Result.ok({ name, hostname });
-    const short = templateAppName(templateId, Math.max(1, name.length - excess));
-
-    return Result.ok({
-      name: short,
-      hostname: yield* Result.await(apps.newAppHostname(principal, short)),
-    });
-  });
+type PrepareBuild = (
+  files: Readonly<Record<string, Uint8Array>>,
+) => Promise<Result<TemplateBuild, InvalidOperation | StorageUnavailable>>;
 
 export const createTemplateInstalls = (
   configuration: Pick<Configuration, "GITHUB_TOKEN">,
@@ -105,14 +77,16 @@ export const createTemplateInstalls = (
    * whatever the template declares (`"declared"`). Other installs leave them
    * requested for the app's owner or an administrator.
    */
-  /** The host a new install under the template's name gets, and whether that name is taken. */
+  /** The name an install gives a new app by default, its host, and whether that name is taken. */
   newApp: (principal: Principal, templateId: string) =>
     Result.gen(async function* () {
-      const app = yield* Result.await(defaultApp(apps, principal, templateId));
+      const name = templateAppName(templateId);
+      const hostname = yield* Result.await(apps.newAppHostname(principal, name));
 
       return Result.ok({
-        ...app,
-        taken: taken(yield* Result.await(apps.named(principal, app.name))),
+        name,
+        hostname,
+        taken: taken(yield* Result.await(apps.named(principal, name))),
       });
     }),
   install: (
@@ -121,29 +95,8 @@ export const createTemplateInstalls = (
     options: { consentedNetwork?: z.infer<typeof contract.networkPolicy> | "declared" },
   ) =>
     Result.gen(async function* () {
-      if (!builder)
-        return yield* new InvalidOperation({
-          code: "BAD_REQUEST",
-          message: "This installation does not build templates; set one up with the Widefleet CLI",
-        });
-
-      // Permission and name checks come before any build work.
-      if (!principal.creator)
-        return yield* new InvalidOperation({
-          code: "FORBIDDEN",
-          message: "App creator permission is required",
-        });
-
-      const template = yield* Result.await(templateSources(configuration, input.templateId));
-
-      // By default the app gets the name GitHub gives a renamed repository now.
-      const slug =
-        input.name ?? (yield* Result.await(defaultApp(apps, principal, template.id))).name;
-
-      const appInput = contract.createAppInput.safeParse({
-        slug,
-        displayName: slug,
-      });
+      const slug = input.name ?? templateAppName(input.templateId);
+      const appInput = contract.createAppInput.safeParse({ slug, displayName: slug });
 
       if (!appInput.success)
         return yield* new InvalidOperation({
@@ -159,9 +112,32 @@ export const createTemplateInstalls = (
           message: `An app named ${name} already exists. Install the template under another name.`,
         });
 
+      // Permission and name checks come before any build work.
+      if (!principal.creator)
+        return yield* new InvalidOperation({
+          code: "FORBIDDEN",
+          message: "App creator permission is required",
+        });
+
       const existing = yield* Result.await(apps.named(principal, name));
 
       if (taken(existing)) return yield* nameTaken();
+
+      const template = contract.githubTemplateId.safeParse(input.templateId).success
+        ? yield* Result.await(repositorySources(configuration, input.templateId))
+        : yield* Result.await(templateSources(configuration, input.templateId));
+
+      const { build: released } = template;
+
+      const prepareBuild: PrepareBuild | undefined = released
+        ? async () => releasedBuild(released)
+        : builder && ((files) => buildTemplate(builder, files));
+
+      if (!prepareBuild)
+        return yield* new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: "This installation does not build templates; set one up with the Widefleet CLI",
+        });
 
       // The app's source is the template's whole project, named as the app; the
       // build reads it without tests.
@@ -175,7 +151,7 @@ export const createTemplateInstalls = (
       if (description.isErr())
         return yield* new InvalidOperation({
           code: "BAD_REQUEST",
-          message: "The template has no readable description in its template.md",
+          message: "The template's template.md has no readable description",
         });
 
       const wrangler = files["wrangler.jsonc"] ?? files["wrangler.json"];
@@ -196,10 +172,9 @@ export const createTemplateInstalls = (
           message: `The template does not require ${unrequired.join(", ")}. Set other secrets after installing.`,
         });
 
-      // The builder bundles the code; static assets are uploaded as the CLI does.
-      const { sources, assets, build } = template.build
-        ? yield* builtProject(files, template.build)
-        : { ...(yield* templateProject(files)), build: undefined };
+      const build = yield* Result.await(prepareBuild(files));
+
+      const { assets } = build;
 
       // Publishing checks the skills in the template's assets again; checking them
       // first leaves the name free when they are invalid.
@@ -212,17 +187,23 @@ export const createTemplateInstalls = (
           code: "BAD_REQUEST",
           message: `The template's skills are not deployable: ${skills.error.message}`,
         });
-      const built = yield* Result.await(builder.bundle(sources, build?.bundle));
 
-      // As the CLI: map modules are named by their digest.
-      const browserMaps = (build?.browserMaps ?? []).map((map) => ({
-        ...map,
-        name: `map-${createHash("sha256").update(map.bytes).digest("hex")}.map`,
-      }));
+      // The upload validates the same metadata. Checking it before the app
+      // exists keeps a template the platform rejects from leaving an app behind.
+      const checked = contract.workerMetadata.safeParse({
+        ...build.metadata,
+        assets: { ...build.metadata.assets, upload_session: crypto.randomUUID() },
+      });
+
+      if (!checked.success)
+        return yield* new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: `The template's build is not deployable: ${z.prettifyError(checked.error)}`,
+        });
 
       const declared = contract.networkPolicy.parse({
-        backend: built.metadata.network?.backend ?? [],
-        browser: built.metadata.network?.browser ?? [],
+        backend: checked.data.network?.backend ?? [],
+        browser: checked.data.network?.browser ?? [],
       });
 
       // The template can change after its page was shown; never grant more
@@ -235,61 +216,6 @@ export const createTemplateInstalls = (
           code: "CONFLICT",
           message: templateNetworkChanged,
         });
-
-      // The upload validates the same metadata. Checking it before the app
-      // exists keeps a template the platform rejects from leaving an app behind.
-      const checked = contract.workerMetadata.safeParse({
-        ...built.metadata,
-        ...(built.metadata.debug && {
-          debug: {
-            build_id: build?.version ?? built.metadata.debug.build_id,
-            source_maps: {
-              ...built.metadata.debug.source_maps,
-              ...Object.fromEntries(browserMaps.map((map) => [map.generated, map.name])),
-            },
-          },
-        }),
-        assets: { upload_session: crypto.randomUUID(), binding: assets.binding },
-      });
-
-      if (!checked.success)
-        return yield* new InvalidOperation({
-          code: "BAD_REQUEST",
-          message: `The template's build is not deployable: ${z.prettifyError(checked.error)}`,
-        });
-
-      const documented = yield* Result.await(
-        builder.document({
-          files: sources,
-          worker: built.worker,
-          map: built.map,
-          entry: built.entry,
-          entrypoints: built.metadata.entrypoints,
-          finished: Boolean(build),
-        }),
-      );
-
-      // Home screens need PNG icons; a template that ships only its SVG icon gets
-      // them rendered, as the CLI does for its deployments. They are optional:
-      // an SVG the builder cannot render leaves the template's assets as they are.
-      const icon = assets.manifest[contract.appIconSource.path];
-      const svg = icon && assets.bytes.get(icon.hash);
-
-      if (
-        svg &&
-        svg.byteLength <= contract.appIconSource.maxBytes &&
-        contract.wantsGeneratedIcons((path) => Object.hasOwn(assets.manifest, path))
-      ) {
-        const rendered = await builder.icons(svg);
-
-        for (const { path, png } of rendered.isOk() ? rendered.value.icons : []) {
-          const bytes = decodeBase64(png);
-          const hash = hashAsset(path, bytes);
-
-          assets.bytes.set(hash, bytes);
-          assets.manifest[path] = { hash, size: bytes.byteLength };
-        }
-      }
 
       // The app exists only once its build succeeded, so a failed build leaves
       // the name free. An app without deployments is an earlier install that
@@ -327,7 +253,7 @@ export const createTemplateInstalls = (
                 Object.entries(project).map(([path, bytes]) => ({
                   path,
                   bytes,
-                  executable: template.executable.has(path),
+                  mode: template.modes.get(path) ?? "100644",
                 })),
                 {
                   message: `Install the ${template.id} template\n\nFrom ${template.origin}@${template.commit}.`,
@@ -353,26 +279,11 @@ export const createTemplateInstalls = (
         if (missing.has(hash))
           yield* Result.await(uploads.putAsset(principal, installed.id, session.id, hash, bytes));
 
-      const mapName = built.metadata.debug?.source_maps["worker.js"];
-
       const metadata = {
         ...checked.data,
         assets: { ...checked.data.assets, upload_session: session.id },
         ...(sourceRevision && { source: sourceRevision }),
       };
-
-      const modules = [
-        { name: "worker.js", type: "esm" as const, bytes: encoder.encode(built.worker) },
-        ...(mapName
-          ? [{ name: mapName, type: "sourcemap" as const, bytes: encoder.encode(built.map) }]
-          : []),
-        // Files with the same map share its module.
-        ...[...new Map(browserMaps.map((map) => [map.name, map.bytes]))].map(([name, bytes]) => ({
-          name,
-          type: "sourcemap" as const,
-          bytes,
-        })),
-      ];
 
       // Publishing checks again, under the app's lock, that the app was not
       // deployed while the template was building, and saves the template's
@@ -381,14 +292,12 @@ export const createTemplateInstalls = (
         principal,
         installed.id,
         metadata,
-        documented.documentation,
-        modules,
+        build.documentation,
+        build.modules,
         crypto.randomUUID(),
         {
           firstDeployment: true,
-          ...(required.length > 0 && {
-            secrets: await secrets.encrypt(installed, input.secrets),
-          }),
+          ...(required.length > 0 && { secrets: await secrets.encrypt(installed, input.secrets) }),
         },
       );
 
@@ -437,7 +346,7 @@ export const createTemplateInstalls = (
           app: { ...installed, ...(recorded.isOk() ? recorded.value : undefined) },
           deployment,
           source: sourceRevision,
-          warnings: [...built.warnings, ...documented.warnings, ...notes],
+          warnings: [...build.warnings, ...notes],
           requestedNetwork:
             requested && (requested.backend.length > 0 || requested.browser.length > 0)
               ? requested

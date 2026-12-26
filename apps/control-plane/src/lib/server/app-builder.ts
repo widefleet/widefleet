@@ -7,7 +7,6 @@ import {
   documentResult,
   encodeBase64,
   iconsResult,
-  type builtBundle,
   type documentRequest,
 } from "@platform/contracts/builds";
 import { Result } from "better-result";
@@ -73,9 +72,8 @@ export const createAppBuilder = (
   endpoints: { bundle: Endpoint; document: Endpoint; icons: Endpoint },
   timeout = defaultTimeout,
 ) => ({
-  /** Builds a project, or describes the finished bundle it comes with. */
-  bundle: (files: Record<string, string>, built?: z.infer<typeof builtBundle>) =>
-    call(endpoints.bundle, JSON.stringify({ files, built }), bundleResult, timeout),
+  bundle: (files: Record<string, string>) =>
+    call(endpoints.bundle, JSON.stringify({ files }), bundleResult, timeout),
   document: (request: z.input<typeof documentRequest>) =>
     call(endpoints.document, JSON.stringify(request), documentResult, timeout),
   icons: (svg: Uint8Array) =>

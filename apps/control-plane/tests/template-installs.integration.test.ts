@@ -6,7 +6,6 @@ import { promisify } from "node:util";
 import * as contract from "@platform/contracts";
 import { generatedAppIcons } from "@platform/contracts";
 import {
-  bundleRequest,
   bundleResult,
   decodeBase64,
   documentRequest,
@@ -26,7 +25,6 @@ import { parseJsonc } from "@platform/contracts/jsonc";
 import { AuthenticationFailed } from "../src/lib/server/identity.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
-import { organizationRuntimes } from "../src/lib/server/schema.ts";
 import { createTestEnvironment } from "./environment.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { createGitServer, git } from "./git-server.fixture.ts";
@@ -858,6 +856,7 @@ it("keeps offering a template whose deployment was rejected", async () => {
 
 it("reports build errors and missing templates", async () => {
   const runtime = await runtimeWith(builder);
+  const builds = () => builderRequests.filter(({ phase }) => phase === "bundle");
 
   bundleResponse = () => Response.json({ message: "Could not resolve left-pad" }, { status: 422 });
 
@@ -903,7 +902,7 @@ it("reports build errors and missing templates", async () => {
   const missing = await install(runtime, "missing");
 
   expect(missing.status).toBe(404);
-  expect(builderRequests).toHaveLength(3);
+  expect(builds()).toHaveLength(3);
 
   // A template whose document cannot be read fails before anything is built or created.
   vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
@@ -918,7 +917,7 @@ it("reports build errors and missing templates", async () => {
 
   expect(unreadable.status).toBe(400);
   expect(await unreadable.text()).toContain("no readable description");
-  expect(builderRequests).toHaveLength(3);
+  expect(builds()).toHaveLength(3);
 
   // Failed builds create no app, so the name stays free.
   const apps = await environment.database.db.query.apps.findMany({
@@ -930,7 +929,7 @@ it("reports build errors and missing templates", async () => {
   const reserved = await install(runtime, "github", { name: "auth" });
 
   expect(reserved.status).toBe(400);
-  expect(builderRequests).toHaveLength(3);
+  expect(builds()).toHaveLength(3);
 });
 
 it("ends a build that exceeds the deadline", async () => {
@@ -1252,14 +1251,29 @@ const ordersFiles = {
   "static/favicon.svg": "<svg/>",
 };
 
+// What `widefleet deploy --dry-run` writes.
 const ordersBuild = {
-  "dist-worker/app.js": worker,
-  "dist-worker/app.js.map": map,
-  "dist-worker/README.md": "Built by Wrangler",
-  "build/public/index.html": "<!doctype html>",
-  "build/public/chunks/app.js": "console.log(1);",
-  "build/public/chunks/app.js.map": map,
-  "build/public/_app/version.json": JSON.stringify({ version: "release-1" }),
+  "metadata.json": JSON.stringify({
+    web: true,
+    entrypoints: ["default"],
+    network: { backend: ["https://api.github.com"], browser: [] },
+    main_module: "worker.js",
+    compatibility_date: "2026-10-01",
+    bindings: [],
+    debug: {
+      build_id: "release-1",
+      source_maps: { "/chunks/app.js": "map-browser.map", "worker.js": "map-worker.map" },
+    },
+    crons: [],
+    required_secrets: ["MENU_KEY"],
+    assets: { binding: "ASSETS" },
+  }),
+  "documentation.json": JSON.stringify({ format: 3, entrypoints: [], types: [] }),
+  "modules/worker.js": worker,
+  "modules/map-browser.map": map,
+  "modules/map-worker.map": map,
+  "assets/index.html": "<!doctype html>",
+  "assets/chunks/app.js": "console.log(1);",
 };
 
 const serveRepository = async (
@@ -1284,9 +1298,9 @@ const serveRepository = async (
 
 it("installs the finished build a GitHub repository releases", async () => {
   await serveRepository({});
-  bundleResponse = declaredBundle;
 
-  const runtime = await runtimeWith(builder, repositories.source);
+  // An app that brings its build needs no builder.
+  const runtime = await runtimeWith(undefined, repositories.source);
   const path = `http://localhost/api/v1/catalog/templates/${encodeURIComponent("github/example-org/lunch.orders")}`;
 
   const template = contract.appTemplate.parse(
@@ -1300,6 +1314,7 @@ it("installs the finished build a GitHub repository releases", async () => {
     source: `https://github.com/${repositoryName}/tree/v1.2.0`,
     network: { backend: ["https://api.github.com"], browser: [] },
     requiredSecrets: ["MENU_KEY"],
+    installable: true,
     installedAppId: null,
   });
   expect(template.appHost.startsWith("lunch-orders")).toBe(true);
@@ -1317,35 +1332,18 @@ it("installs the finished build a GitHub repository releases", async () => {
     description: "Collects lunch orders.",
   });
 
-  // The builder describes the released bundle and reads the source only to document it.
-  const request = bundleRequest.parse(
-    JSON.parse(builderRequests.find(({ phase }) => phase === "bundle")?.body ?? "{}"),
-  );
-
-  expect(request.built).toEqual({ worker, map });
-  expect(Object.keys(request.files).toSorted()).toEqual([
-    "package.json",
-    "src/app.ts",
-    "widefleet.jsonc",
-    "wrangler.jsonc",
-  ]);
-
   const artifact = await environment.database.db.query.artifacts.findFirst({
     where: (artifacts, { eq }) => eq(artifacts.id, result.deployment.artifactId),
   });
 
-  // Browser source maps stay private, under the version the browser code reports.
   expect(Object.keys(contract.assetManifest.parse(artifact?.manifest)).toSorted()).toEqual([
-    "/_app/version.json",
     "/chunks/app.js",
     "/index.html",
   ]);
-  const metadata = contract.workerMetadata.parse(artifact?.metadata);
-  expect(metadata.debug?.build_id).toBe("release-1");
-  expect(Object.keys(metadata.debug?.source_maps ?? {}).toSorted()).toEqual([
-    "/chunks/app.js",
-    "worker.js",
-  ]);
+  expect(contract.workerMetadata.parse(artifact?.metadata)).toMatchObject({
+    ...JSON.parse(ordersBuild["metadata.json"]),
+    source: result.source,
+  });
 
   // The app's own repository holds the source without the build.
   const checkout = join(checkouts, result.app.id);
@@ -1377,93 +1375,22 @@ it("installs the finished build a GitHub repository releases", async () => {
 });
 
 it.each([
-  [{ "dist-worker/app.js": worker }, "The release has no dist-worker/app.js.map"],
-  [{ "worker.js": worker }, "The release has no dist-worker/app.js"],
-  [
-    { "dist-worker/app.js": worker, "dist-worker/app.js.map": map },
-    "The release has no static assets in build/public",
-  ],
-])("explains what a release is missing: %j", async (release, message) => {
-  await serveRepository({ release });
-  const runtime = await runtimeWith(builder);
-
-  const response = await install(runtime, encodeURIComponent(`github/${repositoryName}`), {
-    name: "incomplete-release",
-    secrets: { MENU_KEY: "synthetic-menu-key" },
-  });
-
-  expect(response.status).toBe(400);
-  expect(await response.text()).toContain(message);
-  expect(builderRequests).toEqual([]);
-  await expect(appBySlug("incomplete-release")).rejects.toThrow("No app");
-});
-
-it("shows a renamed repository under the name GitHub gives it now", async () => {
-  await serveRepository({ formerName: "example-org/meals" });
-
-  const template = contract.appTemplate.parse(
-    await (
-      await createApi(await runtimeWith(builder))(
-        new Request(
-          `http://localhost/api/v1/catalog/templates/${encodeURIComponent("github/example-org/meals")}`,
-        ),
-      )
-    ).json(),
-  );
-
-  expect(template.id).toBe(`github/${repositoryName}`);
-  expect(template.appName).toBe("lunch-orders");
-  expect(template.appHost).toContain("lunch-orders");
-  expect(template.appHost).not.toContain("meals");
-
-  bundleResponse = declaredBundle;
-  const former = encodeURIComponent("github/example-org/meals");
-  const secrets = { MENU_KEY: "synthetic-menu-key" };
-  // Takes the repository's current name, unless an earlier install did.
-  await install(await runtimeWith(builder), encodeURIComponent(template.id), { secrets });
-  const installed = await install(await runtimeWith(builder), former, { secrets });
-
-  expect(installed.status).toBe(409);
-  expect(await installed.text()).toContain("An app named lunch-orders already exists");
-});
-
-it("shortens the default name to what the organization's host leaves", async () => {
-  await serveRepository({});
-  const runtimes = environment.database.db.update(organizationRuntimes);
-  const [before] = await environment.database.db.select().from(organizationRuntimes);
-  await runtimes.set({ appHostnameSuffix: "o".repeat(55) });
-
-  try {
-    const template = contract.appTemplate.parse(
-      await (
-        await createApi(await runtimeWith(builder))(
-          new Request(
-            `http://localhost/api/v1/catalog/templates/${encodeURIComponent(`github/${repositoryName}`)}`,
-          ),
-        )
-      ).json(),
-    );
-
-    // With the organization's 55 characters, the host's first part has 63.
-    expect(template.appName).toBe("lunch-o");
-  } finally {
-    await runtimes.set({ appHostnameSuffix: before?.appHostnameSuffix ?? null });
-  }
-});
-
-it("installs only a repository that describes its app", async () => {
-  const { "template.md": _description, ...undescribed } = ordersFiles;
-  await serveRepository({ files: undescribed });
+  ["metadata.json", undefined],
+  ["metadata.json", "{}"],
+  ["documentation.json", "{"],
+])("rejects a release without a valid %s: %j", async (name, content) => {
+  const { [name]: _replaced, ...release }: Record<string, string> = ordersBuild;
+  await serveRepository({ release: { ...release, ...(content && { [name]: content }) } });
 
   const response = await install(
-    await runtimeWith(builder),
+    await runtimeWith(),
     encodeURIComponent(`github/${repositoryName}`),
-    { name: "undescribed", secrets: { MENU_KEY: "synthetic-menu-key" } },
+    { name: "incomplete-release", secrets: { MENU_KEY: "synthetic-menu-key" } },
   );
 
   expect(response.status).toBe(400);
-  expect(await response.text()).toContain("no readable description in its template.md");
-  expect(builderRequests).toEqual([]);
+  expect(await response.text()).toContain("The release has no valid build");
+  await expect(appBySlug("incomplete-release")).rejects.toThrow("No app");
 });
 
 it("explains why a repository's page cannot be shown", async () => {
@@ -1483,7 +1410,7 @@ it("explains why a repository's page cannot be shown", async () => {
 
   const undescribed = await read({ "wrangler.jsonc": "{}" });
   expect(undescribed.status).toBe(404);
-  expect(undescribed.text).toContain("The repository has no template.md");
+  expect(undescribed.text).toContain("has no template.md that describes the app");
 
   const unnamed = await read({ ...ordersFiles, "template.md": "---\nname: 1\n---\n" });
   expect(unnamed.status).toBe(400);

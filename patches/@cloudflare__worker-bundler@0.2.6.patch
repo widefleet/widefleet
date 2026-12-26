@@ -1,5 +1,5 @@
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 53dd55f4cd0292a11050505c4824afe0cac15d33..1e53acd4461d217387956aefea7d1dc6eb5487b9 100644
+index 53dd55f4cd0292a11050505c4824afe0cac15d33..ea954edba12cc17d516fd89d2d913cf4720c9133 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -100,6 +100,16 @@ interface CreateWorkerOptions {
@@ -19,7 +19,7 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..1e53acd4461d217387956aefea7d1dc6
    /**
     * npm registry URL for fetching packages.
     * @default 'https://registry.npmjs.org'
-@@ -507,6 +517,39 @@ interface InstallOptions {
+@@ -507,6 +517,37 @@ interface InstallOptions {
     * Registry URL (default: https://registry.npmjs.org)
     */
    registry?: string;
@@ -47,15 +47,13 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..1e53acd4461d217387956aefea7d1dc6
 +   * the dependencies package.json declares: each at node_modules/NAME, with
 +   * no range resolution and without following its dependencies. An archive
 +   * must match its integrity, such as `sha512-…`. Any package that cannot be
-+   * installed rejects the install, unless `unavailable` is set.
++   * installed rejects the install.
 +   */
 +  plan?: readonly {
 +    name: string;
 +    version: string;
 +    integrity?: string;
 +  }[];
-+  /** Takes the reason a package of the plan cannot be installed, and leaves it out. */
-+  unavailable?: ((reason: string) => void) | undefined;
  }
  /**
   * Install npm dependencies into a virtual file system.
@@ -177,7 +175,7 @@ index 4e453e9f6c48c9c7d13c8560ca49be3ae895898f..920897944422bd8c2e6ce118e312eab9
  			jsx,
  			jsxImportSource,
 diff --git a/dist/installer-Dzd--DQ7.js b/dist/installer-Dzd--DQ7.js
-index b670cbab9fb33d5e7019cc62698c200f96befc06..814c06e2577402330878a63cd263b2ea88bafe59 100644
+index b670cbab9fb33d5e7019cc62698c200f96befc06..e3fe7ef0705282ff274fdbcc7567f26e2f8bc9c9 100644
 --- a/dist/installer-Dzd--DQ7.js
 +++ b/dist/installer-Dzd--DQ7.js
 @@ -46,6 +46,54 @@ function isTextFile(path) {
@@ -235,12 +233,12 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..814c06e2577402330878a63cd263b2ea
  * Fetch with a timeout.
  * Throws an error if the request takes longer than the specified timeout.
  */
-@@ -382,11 +430,33 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
+@@ -382,11 +430,27 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
  * @returns Metadata about the installation
  */
  async function installDependencies(fileSystem, options = {}) {
 -	const { dev = false, registry = NPM_REGISTRY } = options;
-+	const { dev = false, registry = NPM_REGISTRY, files: fileFilter = "all", patchPackage, plan, unavailable } = options;
++	const { dev = false, registry = NPM_REGISTRY, files: fileFilter = "all", patchPackage, plan } = options;
 +	const extractLimited = extractionLimiter();
 +	const keep = PACKAGE_FILE_FILTERS[fileFilter];
 +	if (!keep) throw new Error(`Unknown package file filter: ${fileFilter}`);
@@ -250,27 +248,21 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..814c06e2577402330878a63cd263b2ea
  	};
 +	// An install plan names every package and its exact version, as a lockfile
 +	// resolves them: nothing is resolved from ranges or followed through
-+	// dependencies, and any package that cannot be installed fails the install
-+	// unless the caller takes the reason and continues without the package.
++	// dependencies, and any package that cannot be installed fails the install.
 +	if (plan) {
 +		await Promise.all(plan.map(async ({ name, version, integrity }) => {
-+			try {
-+				const metadata = await fetchPackageMetadata(name, registry);
-+				const versionMetadata = metadata.versions[version];
-+				if (!versionMetadata) throw new Error(`Version ${version} not found for ${name}`);
-+				await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, extractLimited, integrity);
-+				result.installed.push(`${name}@${version}`);
-+			} catch (error) {
-+				if (!unavailable) throw error;
-+				unavailable(`Failed to install ${name}: ${error instanceof Error ? error.message : String(error)}`);
-+			}
++			const metadata = await fetchPackageMetadata(name, registry);
++			const versionMetadata = metadata.versions[version];
++			if (!versionMetadata) throw new Error(`Version ${version} not found for ${name}`);
++			result.installed.push(`${name}@${version}`);
++			await writePackage(fileSystem, name, version, versionMetadata, keep, patchPackage, extractLimited, integrity);
 +		}));
 +		return result;
 +	}
  	const packageJsonContent = fileSystem.read("package.json");
  	const pyprojectTomlContent = fileSystem.read("pyproject.toml");
  	if (packageJsonContent && pyprojectTomlContent) {
-@@ -408,14 +478,33 @@ async function installDependencies(fileSystem, options = {}) {
+@@ -408,14 +472,33 @@ async function installDependencies(fileSystem, options = {}) {
  		if (Object.keys(depsToInstall).length === 0) return result;
  		const installedPackages = /* @__PURE__ */ new Set();
  		const inProgress = /* @__PURE__ */ new Map();
@@ -306,7 +298,7 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..814c06e2577402330878a63cd263b2ea
  	if (installedPackages.has(name)) return;
  	if (fileSystem.read(`node_modules/${name}/package.json`) !== null) {
  		installedPackages.add(name);
-@@ -438,10 +527,9 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -438,10 +521,9 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  			}
  			installedPackages.add(name);
  			result.installed.push(`${name}@${version}`);
@@ -319,7 +311,7 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..814c06e2577402330878a63cd263b2ea
  		} catch (error) {
  			const message = error instanceof Error ? error.message : String(error);
  			result.warnings.push(`Failed to install ${name}: ${message}`);
-@@ -455,6 +543,29 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -455,6 +537,29 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  	}
  }
  /**
@@ -349,7 +341,7 @@ index b670cbab9fb33d5e7019cc62698c200f96befc06..814c06e2577402330878a63cd263b2ea
  * Fetch package metadata from npm registry.
  */
  async function fetchPackageMetadata(name, registry) {
-@@ -476,16 +587,125 @@ function resolveVersion(range, metadata) {
+@@ -476,16 +581,125 @@ function resolveVersion(range, metadata) {
  	const versions = Object.keys(metadata.versions);
  	return semver.maxSatisfying(versions, range) ?? void 0;
  }

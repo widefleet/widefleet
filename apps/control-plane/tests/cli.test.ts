@@ -2,14 +2,15 @@ import { esbuildBinary } from "../../../tools/cli-tools.ts";
 import * as contract from "@platform/contracts";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { releasedBuild } from "../src/lib/server/template-build.ts";
 import { executeCli } from "./cli-process.ts";
 
 const execute = promisify(execFile);
@@ -754,6 +755,76 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         env: { ...process.env, PLATFORM_URL: origin, PLATFORM_ACCESS_TOKEN: accessToken },
       });
 
+    it("builds what a release carries without a platform or login", async () => {
+      const project = join(state, "project with spaces");
+      const output = join(state, "release");
+      await writeFile(join(project, "public", "index.html"), "<!doctype html>");
+      await writeFile(join(project, "public", "app.js.map"), '{"version":3}');
+
+      const dryRun = () =>
+        executeCli(
+          join(state, "installation", executableName),
+          ["deploy", "--dry-run", "--outdir", output],
+          {
+            cwd: project,
+            timeout: 15_000,
+            env: {
+              ...process.env,
+              HOME: state,
+              XDG_CONFIG_HOME: state,
+              PLATFORM_URL: undefined,
+              PLATFORM_ACCESS_TOKEN: undefined,
+              WIDEFLEET_TELEMETRY_DISABLED: "1",
+            },
+          },
+        );
+
+      try {
+        await dryRun();
+        expect(requests).toEqual([]);
+
+        // The installer reads it as it reads a release.
+        const paths = (await readdir(output, { recursive: true, withFileTypes: true }))
+          .filter((entry) => entry.isFile())
+          .map((entry) => join(entry.parentPath, entry.name));
+
+        const build = releasedBuild(
+          Object.fromEntries(
+            await Promise.all(
+              paths.map(
+                async (path) =>
+                  [relative(output, path).replaceAll("\\", "/"), await readFile(path)] as const,
+              ),
+            ),
+          ),
+        ).unwrap();
+
+        const metadata = contract.workerMetadata.parse({
+          ...build.metadata,
+          assets: { ...build.metadata.assets, upload_session: crypto.randomUUID() },
+        });
+
+        expect(metadata).toMatchObject({ web: true, entrypoints: ["default"] });
+        expect(build.assets.binding).toBe("ASSETS");
+        expect(Object.keys(build.assets.manifest)).toEqual(["/index.html"]);
+        expect(new Map(build.modules.map(({ name, type }) => [name, type]))).toEqual(
+          new Map([
+            ["worker.js", "esm"],
+            ...Object.values(metadata.debug?.source_maps ?? {}).map(
+              (name) => [name, "sourcemap"] as const,
+            ),
+          ]),
+        );
+        expect(Object.keys(metadata.debug?.source_maps ?? {})).toEqual(["/app.js", "worker.js"]);
+
+        // Files of an earlier build never mix with a new one.
+        expect((await failure(dryRun())).stderr).toContain("already exists");
+      } finally {
+        await rm(join(project, "public"), { recursive: true });
+        await mkdir(join(project, "public"));
+      }
+    });
+
     it("deploys a large worker after the source lookup connection expires", async () => {
       const worker = join(state, "project with spaces", "worker.js");
       const original = await readFile(worker, "utf8");
@@ -1221,7 +1292,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         markdown: "Deploy this synthetic template",
       });
 
-      // A repository's slash belongs to its name in the address.
+      // A repository's slashes belong to its name in the address.
       await execute(binary, [...prefix, "show", "github/Example-Org/lunch.orders"], options);
 
       const installed = await execute(
@@ -1289,8 +1360,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1")(
         ).rejects.toMatchObject({
           code: 1,
           stdout: "",
-          stderr:
-            "Use a template ID from catalog templates list or a GitHub repository as github/owner/repository\n",
+          stderr: "Use a template ID from catalog templates list or github/owner/repository\n",
         });
 
       expect(requests).toHaveLength(5);

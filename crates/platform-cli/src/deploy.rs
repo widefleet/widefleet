@@ -315,16 +315,20 @@ pub struct DeploymentResult {
     pub requested_network: Option<platform_core::model::NetworkPolicy>,
 }
 
-async fn publish(
-    api: &Api,
-    credentials: &auth::Credentials,
-    target: Target,
-    options: &Options,
-) -> Result<DeploymentResult> {
+/// An app's project and the configuration it is deployed with.
+struct Project {
+    root: PathBuf,
+    config_path: PathBuf,
+    configuration_text: String,
+    configuration: Configuration,
+}
+
+fn read_project(options: &Options) -> Result<Project> {
     let config_path = options.config.canonicalize()?;
-    let project = config_path
+    let root = config_path
         .parent()
-        .ok_or_else(|| Error::invalid("Configuration has no parent directory".into()))?;
+        .ok_or_else(|| Error::invalid("Configuration has no parent directory".into()))?
+        .to_owned();
     let configuration_text = std::fs::read_to_string(&config_path)?;
     let configuration: Configuration = jsonc_parser::parse_to_serde_value(
         &configuration_text,
@@ -367,57 +371,23 @@ async fn publish(
         return Err(Error::invalid("Compatibility flags must be unique".into()));
     }
     check_required_secrets(&configuration)?;
-    if matches!(target, Target::App(None)) {
-        let name = configuration.name.as_deref().unwrap_or_default();
-        if name.is_empty()
-            || name.len() > 48
-            || matches!(name, "auth" | "mcp")
-            || !name.starts_with(|character: char| character.is_ascii_lowercase())
-            || !name.ends_with(|character: char| character.is_ascii_alphanumeric())
-            || !name.chars().all(|character| {
-                character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
-            })
-        {
-            return Err(Error::invalid("Set a valid name in the Wrangler configuration: 1-48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit; auth and mcp are reserved".into()).with_reason(FailureReason::InvalidAppName));
-        }
-        eprintln!("Target: {} on {}", name, api.origin_text());
-    }
-    let bundler = installation::bundler().await?;
-    let source_supported = if options.no_source {
-        false
-    } else {
-        match &target {
-            Target::App(app) => {
-                let target = app.map_or_else(
-                    || value!({ "slug": configuration.name }),
-                    |app| value!({ "appId": app }),
-                );
-                source::confirm_deployment_branch(
-                    api,
-                    credentials,
-                    project,
-                    &target,
-                    options.source_branch.as_deref(),
-                    options.allow_branch_mismatch,
-                )
-                .await?
-            }
-            Target::Preview(preview) => preview.source_branch.is_some(),
-        }
-    };
-    let source_tree = if source_supported {
-        let tree = source::snapshot(project).await?;
-        // The target lookup needs the app name before snapshotting. Ensure the
-        // configuration used by the build is still the one included in that snapshot.
-        if std::fs::read_to_string(&config_path)? != configuration_text {
-            return Err(Error::invalid(
-                "Project files changed before the build. Retry the deployment".into(),
-            ));
-        }
-        Some(tree)
-    } else {
-        None
-    };
+    Ok(Project {
+        root,
+        config_path,
+        configuration_text,
+        configuration,
+    })
+}
+
+/// Everything a deployment uploads; its metadata names no source or upload session yet.
+struct Build {
+    metadata: WorkerMetadata,
+    documentation: serde_json::Value,
+    modules: Vec<(String, ModuleType, Vec<u8>)>,
+    assets: AssetFiles,
+}
+
+async fn build(bundler: &Path, project: &Path, configuration: Configuration) -> Result<Build> {
     match declares_build_script(project)? {
         Some(true) => local_command(project, &["run", "build"]).await?,
         Some(false) => {
@@ -436,7 +406,7 @@ async fn publish(
         &configuration.worker.compatibility_date,
         &configuration.worker.compatibility_flags,
     );
-    let bundled = bundle(&bundler, project, &entry, temporary.path(), node_compat).await?;
+    let bundled = bundle(bundler, project, &entry, temporary.path(), node_compat).await?;
     // Service entrypoints are module exports, as in Cloudflare Workers. Workflow
     // classes use their standard declarations and are not RPC service entrypoints.
     let web =
@@ -499,11 +469,177 @@ async fn publish(
         ))?),
     };
     temporary.close()?;
+    let mut worker_metadata = configuration.worker.metadata(
+        "worker.js".into(),
+        DebugMetadata {
+            build_id,
+            source_maps,
+        },
+    );
+    let bindings = &mut worker_metadata.bindings;
+    bindings.extend(configuration.workflows.into_iter().map(workflow_binding));
+    let metadata = WorkerMetadata {
+        web: Some(web),
+        entrypoints,
+        source: None,
+        network: declaration(project)?.network,
+        crons: configuration.triggers.crons,
+        required_secrets: configuration.secrets.required,
+        worker: worker_metadata,
+        assets: WorkerAssets {
+            upload_session: None,
+            binding: configuration
+                .assets
+                .map_or_else(|| "ASSETS".into(), |assets| assets.binding),
+        },
+    };
+    let mut modules = vec![("worker.js".into(), ModuleType::Esm, worker)];
+    modules.extend(
+        map_uploads
+            .into_iter()
+            .map(|(name, bytes)| (name, ModuleType::Sourcemap, bytes)),
+    );
+    Ok(Build {
+        metadata,
+        documentation: service_documentation,
+        modules,
+        assets,
+    })
+}
+
+impl AssetFiles {
+    fn read(&self, hash: &str) -> Result<Vec<u8>> {
+        match (self.files.get(hash), self.generated.get(hash)) {
+            (Some(path), _) => Ok(std::fs::read(path)?),
+            (None, Some(bytes)) => Ok(bytes.clone()),
+            (None, None) => Err(Error::invalid(
+                "Server requested an asset outside the manifest".into(),
+            )
+            .with_reason(FailureReason::AssetManifestMismatch)),
+        }
+    }
+}
+
+/// Builds the app without deploying it, and writes the build to a new directory:
+/// `metadata.json`, `documentation.json`, the Worker's `modules` and its `assets`.
+pub async fn dry_run(options: &Options, output: &Path) -> Result<()> {
+    if output.exists() {
+        return Err(Error::invalid(format!(
+            "{} already exists. Remove it or choose another --outdir",
+            output.display()
+        )));
+    }
+    let project = read_project(options)?;
+    let bundler = installation::bundler().await?;
+    let build = build(&bundler, &project.root, project.configuration).await?;
+    write_build(&build, output)?;
+    eprintln!(
+        "Build written to {}. Nothing was deployed.",
+        output.display()
+    );
+    Ok(())
+}
+
+fn write_build(build: &Build, output: &Path) -> Result<()> {
+    let modules = output.join("modules");
+    std::fs::create_dir_all(&modules)?;
+    std::fs::write(
+        output.join("metadata.json"),
+        serde_json::to_vec(&build.metadata)?,
+    )?;
+    std::fs::write(
+        output.join("documentation.json"),
+        serde_json::to_vec(&build.documentation)?,
+    )?;
+    for (name, _, bytes) in &build.modules {
+        std::fs::write(modules.join(name), bytes)?;
+    }
+    for (name, asset) in &build.assets.manifest {
+        let path = output.join("assets").join(name.trim_start_matches('/'));
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory)?;
+        }
+        std::fs::write(path, build.assets.read(&asset.hash)?)?;
+    }
+    Ok(())
+}
+
+async fn publish(
+    api: &Api,
+    credentials: &auth::Credentials,
+    target: Target,
+    options: &Options,
+) -> Result<DeploymentResult> {
+    let Project {
+        root,
+        config_path,
+        configuration_text,
+        configuration,
+    } = read_project(options)?;
+    let project = root.as_path();
+    let app_name = configuration.name.clone();
+    if matches!(target, Target::App(None)) {
+        let name = app_name.as_deref().unwrap_or_default();
+        if name.is_empty()
+            || name.len() > 48
+            || matches!(name, "auth" | "mcp")
+            || !name.starts_with(|character: char| character.is_ascii_lowercase())
+            || !name.ends_with(|character: char| character.is_ascii_alphanumeric())
+            || !name.chars().all(|character| {
+                character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+            })
+        {
+            return Err(Error::invalid("Set a valid name in the Wrangler configuration: 1-48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit; auth and mcp are reserved".into()).with_reason(FailureReason::InvalidAppName));
+        }
+        eprintln!("Target: {} on {}", name, api.origin_text());
+    }
+    let bundler = installation::bundler().await?;
+    let source_supported = if options.no_source {
+        false
+    } else {
+        match &target {
+            Target::App(app) => {
+                let target = app.map_or_else(
+                    || value!({ "slug": app_name }),
+                    |app| value!({ "appId": app }),
+                );
+                source::confirm_deployment_branch(
+                    api,
+                    credentials,
+                    project,
+                    &target,
+                    options.source_branch.as_deref(),
+                    options.allow_branch_mismatch,
+                )
+                .await?
+            }
+            Target::Preview(preview) => preview.source_branch.is_some(),
+        }
+    };
+    let source_tree = if source_supported {
+        let tree = source::snapshot(project).await?;
+        // The target lookup needs the app name before snapshotting. Ensure the
+        // configuration used by the build is still the one included in that snapshot.
+        if std::fs::read_to_string(&config_path)? != configuration_text {
+            return Err(Error::invalid(
+                "Project files changed before the build. Retry the deployment".into(),
+            ));
+        }
+        Some(tree)
+    } else {
+        None
+    };
+    let Build {
+        mut metadata,
+        documentation,
+        modules,
+        assets,
+    } = build(&bundler, project, configuration).await?;
     let app = match target {
         Target::Preview(preview) => preview.resolve(api, credentials).await?,
         Target::App(Some(app)) => app,
         Target::App(None) => {
-            let name = configuration.name.as_deref().ok_or_else(|| {
+            let name = app_name.as_deref().ok_or_else(|| {
                 Error::invalid("Set name in the Wrangler configuration before deploying".into())
                     .with_reason(FailureReason::AppNameMissing)
             })?;
@@ -563,16 +699,7 @@ async fn publish(
         Error::invalid("The management server does not provide app URLs in upload sessions. Upgrade the server before deploying with this CLI".into())
     })?;
     for hash in &session.missing {
-        let bytes = match (assets.files.get(hash), assets.generated.get(hash)) {
-            (Some(path), _) => std::fs::read(path)?,
-            (None, Some(bytes)) => bytes.clone(),
-            (None, None) => {
-                return Err(Error::invalid(
-                    "Server requested an asset outside the manifest".into(),
-                )
-                .with_reason(FailureReason::AssetManifestMismatch));
-            }
-        };
+        let bytes = assets.read(hash)?;
         let token = auth::access_token(api, credentials).await?;
         let _: serde_json::Value = json(
             api.authenticated(
@@ -587,42 +714,14 @@ async fn publish(
         )
         .await?;
     }
-    let mut worker_metadata = configuration.worker.metadata(
-        "worker.js".into(),
-        DebugMetadata {
-            build_id,
-            source_maps,
-        },
-    );
-    let bindings = &mut worker_metadata.bindings;
-    bindings.extend(configuration.workflows.into_iter().map(workflow_binding));
-    let metadata = WorkerMetadata {
-        web: Some(web),
-        entrypoints,
-        source: saved,
-        network: declaration(project)?.network,
-        crons: configuration.triggers.crons,
-        required_secrets: configuration.secrets.required,
-        worker: worker_metadata,
-        assets: WorkerAssets {
-            upload_session: session.id,
-            binding: configuration
-                .assets
-                .map_or_else(|| "ASSETS".into(), |assets| assets.binding),
-        },
-    };
-    let mut modules = vec![("worker.js".into(), ModuleType::Esm, worker)];
-    modules.extend(
-        map_uploads
-            .into_iter()
-            .map(|(name, bytes)| (name, ModuleType::Sourcemap, bytes)),
-    );
+    metadata.source = saved;
+    metadata.assets.upload_session = Some(session.id);
     let deployment = upload::publish(
         api,
         credentials,
         &format!("/apps/{app}/worker"),
         &metadata,
-        Some(&service_documentation),
+        Some(&documentation),
         &modules,
     )
     .await?;

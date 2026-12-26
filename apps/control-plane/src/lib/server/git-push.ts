@@ -9,9 +9,13 @@ import type { sourceCredential } from "@platform/contracts";
 export interface GitFile {
   /** Path relative to the repository root, with `/` separators. */
   path: string;
+  /** The file's content, or the path a symbolic link points to. */
   bytes: Uint8Array;
-  executable: boolean;
+  mode: GitFileMode;
 }
+
+/** A regular file, an executable file or a symbolic link. */
+export type GitFileMode = "100644" | "100755" | "120000";
 
 export interface GitSignature {
   name: string;
@@ -58,7 +62,7 @@ const gitObject = async (type: ObjectType, body: Uint8Array): Promise<GitObject>
 
 interface FileEntry {
   blob: GitObject;
-  mode: "100644" | "100755";
+  mode: GitFileMode;
 }
 
 type Directory = Map<string, Directory | FileEntry>;
@@ -105,7 +109,7 @@ export const gitCommit = async (
     const blob = await gitObject("blob", file.bytes);
 
     objects.set(blob.id, blob);
-    directory.set(name, { blob, mode: file.executable ? "100755" : "100644" });
+    directory.set(name, { blob, mode: file.mode });
   }
 
   const writeTree = async (directory: Directory): Promise<GitObject> => {

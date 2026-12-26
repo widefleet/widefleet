@@ -14,13 +14,9 @@ import { parse } from "yaml";
 import { z } from "zod";
 import type { Principal } from "./identity.ts";
 import type { Configuration } from "./config.ts";
-import { InvalidOperation } from "./errors.ts";
-import {
-  github,
-  latestRelease,
-  repositorySources,
-  templatesUnavailable,
-} from "./github-templates.ts";
+import { InvalidOperation, StorageUnavailable } from "./errors.ts";
+import { githubHeaders, latestRelease } from "./github-templates.ts";
+import type { GitFileMode } from "./git-push.ts";
 import { iconPaths, maxIconBytes } from "./app-icons.ts";
 import { appUrl } from "./apps.ts";
 import { declaredAssets, declaredSecrets } from "./template-project.ts";
@@ -30,6 +26,8 @@ import { widefleetCli } from "../cli-command.ts";
 const maxWranglerBytes = 1024 * 1024;
 
 const repository = "https://github.com/widefleet/widefleet/tree/main/templates";
+
+const directory = "https://api.github.com/repos/widefleet/widefleet/contents/templates?ref=main";
 
 const files = "https://raw.githubusercontent.com/widefleet/widefleet/main/templates";
 
@@ -43,7 +41,19 @@ export const createAppPrompt = (
 ) =>
   `Help me create an app on Widefleet. Ask what it should do. Read https://widefleet.com/SKILL.md. Use ${cli(principal, configuration)} for this installation and organization. Check existing apps and templates, then build, test and deploy the app and help me complete its setup.`;
 
-/** A template file that is there but cannot be used, which its author has to correct. */
+/** The name an app gets from its template unless the install names another one. */
+export const templateAppName = (templateId: string) => {
+  const repository = templateId.split("/").at(-1) ?? "";
+  const words = repository.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+  const name = (parts: readonly string[]) =>
+    createAppInput.shape.slug.safeParse(parts.join("-").slice(0, 48).replace(/-$/, ""));
+
+  // A repository's name can start with a digit or be reserved, which an app's cannot.
+  return name(words).data ?? name(["app", ...words]).data ?? "app";
+};
+
+/** A template file that its author has to correct. */
 class UnreadableFile extends Error {}
 
 const readable = <T>(file: string, read: () => T) => {
@@ -69,42 +79,7 @@ const templateDocument = (text: string, id: string) => {
   };
 };
 
-/** Where GitHub serves a template's files, and the page that shows them. */
-interface TemplateLocation {
-  id: string;
-  files: string;
-  source: string;
-}
-
-const catalogLocation = (id: string): TemplateLocation => ({
-  id,
-  files: `${files}/${id}`,
-  source: `${repository}/${id}`,
-});
-
-const repositoryLocation = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: string) =>
-  Result.gen(async function* () {
-    const release = yield* Result.await(latestRelease(configuration, id));
-
-    return Result.ok({
-      id: release.id,
-      files: `https://raw.githubusercontent.com/${release.repository}/${release.commit}`,
-      source: `https://github.com/${release.repository}/tree/${encodeURIComponent(release.tag)}`,
-    });
-  });
-
-/** A template's name as an app's, of at most `length` characters. */
-export const templateAppName = (id: string, length = 48) => {
-  const name = (id.split("/").at(-1) ?? "").toLowerCase().replaceAll(/[^a-z0-9]+/g, "-");
-  const slug = name.replace(/^-/, "").slice(0, length).replace(/-$/, "");
-
-  // A repository name can start with a digit or be reserved, which an app's cannot.
-  return createAppInput.shape.slug.safeParse(slug).success
-    ? slug
-    : `app-${slug}`.slice(0, length).replace(/-$/, "");
-};
-
-const loadTemplate = async ({ id, files, source }: TemplateLocation) => {
+const loadTemplate = async (id: string, files: string, source: string) => {
   const response = await fetch(`${files}/template.md`, {
     signal: AbortSignal.timeout(10_000),
   });
@@ -118,11 +93,14 @@ const loadTemplate = async ({ id, files, source }: TemplateLocation) => {
   return { id, ...metadata, source, markdown };
 };
 
+const loadCatalogTemplate = (id: string) =>
+  loadTemplate(id, `${files}/${id}`, `${repository}/${id}`);
+
 /** The description an app installed from these template files starts with. */
 export const templateDescription = (files: Readonly<Record<string, Uint8Array>>) => {
   const document = files["template.md"];
 
-  if (!document) throw new Error("Missing template.md");
+  if (!document) return undefined;
 
   return templateDocument(new TextDecoder().decode(document), "the template")
     .metadata.description.trim()
@@ -130,7 +108,7 @@ export const templateDescription = (files: Readonly<Record<string, Uint8Array>>)
 };
 
 // The origins a template declares in widefleet.jsonc, which an install grants.
-const loadNetwork = async ({ files }: TemplateLocation) => {
+const loadNetwork = async (files: string) => {
   const response = await fetch(`${files}/widefleet.jsonc`, {
     signal: AbortSignal.timeout(10_000),
   });
@@ -139,14 +117,13 @@ const loadNetwork = async ({ files }: TemplateLocation) => {
 
   if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
   const text = await response.text();
-
   const { network } = readable("widefleet.jsonc", () => appDeclaration.parse(parseJsonc(text)));
 
   return network && { backend: network.backend, browser: network.browser };
 };
 
 // The secrets a template's Wrangler file requires, which an install provides.
-const loadRequiredSecrets = async ({ files }: TemplateLocation) => {
+const loadRequiredSecrets = async (files: string) => {
   // The installer's precedence for the Wrangler file.
   for (const file of ["wrangler.jsonc", "wrangler.json"]) {
     const response = await fetch(`${files}/${file}`, { signal: AbortSignal.timeout(10_000) });
@@ -168,18 +145,29 @@ export const templateCatalog = (
 ) =>
   Result.tryPromise({
     try: async () => {
-      const entries = await github(
-        configuration,
-        "widefleet/widefleet/contents/templates?ref=main",
-        z.array(z.object({ name: z.string(), type: z.string() })),
-      );
+      const headers = new Headers({
+        accept: "application/vnd.github+json",
+        "user-agent": "Widefleet",
+      });
 
-      if (!entries) throw new Error("GitHub has no template directory");
+      if (configuration.GITHUB_TOKEN)
+        headers.set("authorization", `Bearer ${configuration.GITHUB_TOKEN}`);
+
+      const response = await fetch(directory, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+
+      const entries = z
+        .array(z.object({ name: z.string(), type: z.string() }))
+        .parse(await response.json());
 
       const templates = await Promise.all(
         entries.flatMap((entry) =>
           entry.type === "dir" && catalogTemplateId.safeParse(entry.name).success
-            ? [loadTemplate(catalogLocation(entry.name))]
+            ? [loadCatalogTemplate(entry.name)]
             : [],
         ),
       );
@@ -202,7 +190,8 @@ export const templateCatalog = (
         createPrompt: createAppPrompt(principal, configuration),
       });
     },
-    catch: templatesUnavailable,
+    catch: (cause) =>
+      new StorageUnavailable({ message: "App templates are unavailable. Try again later.", cause }),
   });
 
 // Instructions name the app's host with this placeholder, as a provider's
@@ -214,28 +203,27 @@ const appHostPlaceholder = "YOUR-APP-HOST";
  * install under the template's name gets. While that name is taken, the host
  * starts with a placeholder for the name the install uses instead.
  */
-export const readTemplate = <E>(
+export const readTemplate = (
   principal: Principal,
   configuration: Pick<Configuration, "PLATFORM_URL" | "APP_HTTPS_PORT" | "GITHUB_TOKEN">,
   templateId: string,
   installable: boolean,
   installed: ReadonlyMap<string, { id: string; hostname: string }>,
-  newApp: (
-    templateId: string,
-  ) => Promise<Result<{ name: string; hostname: string; taken: boolean }, E>>,
+  newApp: { name: string; hostname: string; taken: boolean },
 ) =>
   Result.gen(async function* () {
-    const location = githubTemplateId.safeParse(templateId).success
-      ? yield* Result.await(repositoryLocation(configuration, templateId))
-      : catalogLocation(templateId);
+    const release = githubTemplateId.safeParse(templateId).success
+      ? yield* Result.await(latestRelease(configuration, templateId))
+      : undefined;
 
-    const { id } = location;
+    const id = release?.id ?? templateId;
+    const location = release?.files ?? `${files}/${id}`;
 
     const template = yield* Result.await(
       Result.tryPromise({
         try: async () => {
           const [template, network, requiredSecrets] = await Promise.all([
-            loadTemplate(location),
+            release ? loadTemplate(id, location, release.page) : loadCatalogTemplate(id),
             loadNetwork(location),
             loadRequiredSecrets(location),
           ]);
@@ -248,35 +236,36 @@ export const readTemplate = <E>(
                 code: "BAD_REQUEST",
                 message: `The template's ${cause.message} is not valid`,
               })
-            : templatesUnavailable(cause),
+            : new StorageUnavailable({
+                message: "App templates are unavailable. Try again later.",
+                cause,
+              }),
       }),
     );
 
     if (!template)
       return yield* new InvalidOperation({
         code: "NOT_FOUND",
-        message: githubTemplateId.safeParse(id).success
-          ? "The repository has no template.md that describes the app"
+        message: release
+          ? `${release.repository} has no template.md that describes the app`
           : "App template not found",
       });
 
     const install = installed.get(id);
-    // A renamed repository's app takes the name GitHub gives it now.
-    const app = yield* Result.await(newApp(id));
-    const nameTaken = !install && app.taken;
+    const nameTaken = !install && newApp.taken;
 
-    const host = new URL(appUrl(install?.hostname ?? app.hostname, configuration.APP_HTTPS_PORT))
+    const host = new URL(appUrl(install?.hostname ?? newApp.hostname, configuration.APP_HTTPS_PORT))
       .host;
 
     // A host name starts with the app's name.
-    const appHost = nameTaken ? `${appNamePlaceholder}${host.slice(app.name.length)}` : host;
+    const appHost = nameTaken ? `${appNamePlaceholder}${host.slice(newApp.name.length)}` : host;
 
     const withHost = (text: string) => text.replaceAll(appHostPlaceholder, appHost);
 
     return Result.ok(
       appTemplate.parse({
         ...template,
-        appName: app.name,
+        appName: newApp.name,
         markdown: withHost(template.markdown),
         secretHelp:
           template.secretHelp &&
@@ -286,48 +275,61 @@ export const readTemplate = <E>(
         appHost,
         nameTaken,
         prompt: `Set up the ${template.name} app on Widefleet. Read https://widefleet.com/SKILL.md, then run ${cli(principal, configuration)} catalog templates show ${id} and follow its template instructions. Reuse a suitable existing app where possible. Help me finish setup and report its URL and any steps that still need my attention.`,
-        installable,
+        // Only the catalog's templates need the installation's builder.
+        installable: installable || release !== undefined,
         installedAppId: install?.id ?? null,
       }),
     );
   });
 
+const api = "https://api.github.com/repos/widefleet/widefleet";
+
 const raw = "https://raw.githubusercontent.com/widefleet/widefleet";
 
+const github = async <T>(url: string, schema: z.ZodType<T>, headers: Headers) => {
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+
+  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+
+  return schema.parse(await response.json());
+};
+
 /**
- * A template's tracked files at the current commit, by path relative to its
- * directory, with the files Git marks executable. Static assets can be
- * binary, so files are bytes.
+ * A catalog template's tracked files at the current commit, by path relative
+ * to its directory, with their Git modes. Static assets can be binary, so
+ * files are bytes.
  */
-const catalogSources = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: string) =>
+export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: string) =>
   Result.gen(async function* () {
+    const headers = githubHeaders(configuration);
+
     const tree = yield* Result.await(
       Result.tryPromise({
         try: async () => {
-          const head = await github(
-            configuration,
-            "widefleet/widefleet/commits/main",
+          const { sha } = await github(
+            `${api}/commits/main`,
             z.object({ sha: z.string() }),
+            headers,
           );
 
-          const listing =
-            head &&
-            (await github(
-              configuration,
-              `widefleet/widefleet/git/trees/${head.sha}?recursive=1`,
-              z.object({
-                truncated: z.boolean().optional(),
-                tree: z.array(z.object({ path: z.string(), type: z.string(), mode: z.string() })),
-              }),
-            ));
-
-          if (!listing) throw new Error("GitHub has no template sources");
+          const listing = await github(
+            `${api}/git/trees/${sha}?recursive=1`,
+            z.object({
+              truncated: z.boolean().optional(),
+              tree: z.array(z.object({ path: z.string(), type: z.string(), mode: z.string() })),
+            }),
+            headers,
+          );
 
           if (listing.truncated) throw new Error("GitHub truncated the repository tree");
 
-          return { commit: head.sha, entries: listing.tree };
+          return { commit: sha, entries: listing.tree };
         },
-        catch: templatesUnavailable,
+        catch: (cause) =>
+          new StorageUnavailable({
+            message: "App templates are unavailable. Try again later.",
+            cause,
+          }),
       }),
     );
 
@@ -372,7 +374,11 @@ const catalogSources = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: 
               }),
             ),
           ),
-        catch: templatesUnavailable,
+        catch: (cause) =>
+          new StorageUnavailable({
+            message: "App templates are unavailable. Try again later.",
+            cause,
+          }),
       }),
     );
 
@@ -381,24 +387,12 @@ const catalogSources = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: 
       origin: `templates/${id} at widefleet/widefleet`,
       commit: tree.commit,
       files,
-      executable: new Set(
-        entries.flatMap((entry) => (entry.mode === "100755" ? [entry.path] : [])),
+      modes: new Map<string, GitFileMode>(
+        entries.map((entry) => [entry.path, entry.mode === "100755" ? "100755" : "100644"]),
       ),
+      // The app builder builds it.
+      build: undefined,
     });
-  });
-
-/**
- * What an install deploys: a catalog template's sources, which the app builder
- * builds, or a repository's with the finished build of its latest release.
- */
-export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: string) =>
-  Result.gen(async function* () {
-    if (githubTemplateId.safeParse(id).success)
-      return Result.ok(yield* Result.await(repositorySources(configuration, id)));
-
-    const template = yield* Result.await(catalogSources(configuration, id));
-
-    return Result.ok({ ...template, build: undefined });
   });
 
 /**
@@ -409,6 +403,9 @@ export const readTemplateIcon = (id: string) =>
   Result.gen(async function* () {
     const missing = () =>
       new InvalidOperation({ code: "NOT_FOUND", message: "Template icon not found" });
+
+    const unavailable = (cause: unknown) =>
+      new StorageUnavailable({ message: "App templates are unavailable. Try again later.", cause });
 
     // A file above the limit is unusable, so it stops downloading at the limit.
     const read = (path: string, limit: number) =>
@@ -425,7 +422,7 @@ export const readTemplateIcon = (id: string) =>
 
           throw new Error(`GitHub returned HTTP ${response.status}`);
         },
-        catch: templatesUnavailable,
+        catch: unavailable,
       });
 
     // The installer's precedence for the Wrangler file.

@@ -6,14 +6,18 @@ import { readBody } from "./upload-body.ts";
 
 export interface TarEntry {
   path: string;
-  type: "file" | "directory" | "other";
+  /** A regular file, a symbolic link or what an app cannot hold, such as a device. */
+  type: "file" | "link" | "other";
   executable: boolean;
+  /** The file's content, or the path the link points to. */
   bytes: Uint8Array;
 }
 
 const block = 512;
 
 const decoder = new TextDecoder();
+
+const encoder = new TextEncoder();
 
 const text = (bytes: Uint8Array) => {
   const end = bytes.indexOf(0);
@@ -31,8 +35,8 @@ const octal = (bytes: Uint8Array) => {
 
 // Extended headers are records of `<length> <key>=<value>\n`, whose length
 // counts the whole record in bytes.
-const extendedPath = (bytes: Uint8Array) => {
-  let path: string | undefined;
+const extendedHeader = (bytes: Uint8Array) => {
+  const values = new Map<string, string>();
 
   for (let offset = 0; offset < bytes.length;) {
     const space = bytes.indexOf(0x20, offset);
@@ -41,23 +45,23 @@ const extendedPath = (bytes: Uint8Array) => {
     if (space === -1 || !(length > space - offset)) throw new Error("Invalid tar extended header");
     const record = decoder.decode(bytes.subarray(space + 1, offset + length - 1));
 
-    if (record.startsWith("path=")) path = record.slice("path=".length);
+    values.set(record.slice(0, record.indexOf("=")), record.slice(record.indexOf("=") + 1));
     offset += length;
   }
 
-  return path;
+  return values;
 };
 
 const entryType = (flag: string): TarEntry["type"] => {
   if (flag === "0" || flag === "") return "file";
 
-  return flag === "5" ? "directory" : "other";
+  return flag === "2" ? "link" : "other";
 };
 
 const readEntries = (archive: Uint8Array) => {
   const entries: TarEntry[] = [];
-  // A name too long for the next entry's header, from an entry of its own.
-  let longPath: string | undefined;
+  // What is too long for the next entry's header, from an entry of its own.
+  let extended = new Map<string, string>();
 
   for (let offset = 0; offset + block <= archive.length;) {
     const header = archive.subarray(offset, offset + block);
@@ -74,21 +78,32 @@ const readEntries = (archive: Uint8Array) => {
     if (flag === "g") continue;
 
     if (flag === "x" || flag === "L") {
-      longPath = (flag === "x" ? extendedPath(bytes) : text(bytes)) ?? longPath;
+      extended = flag === "x" ? extendedHeader(bytes) : new Map([["path", text(bytes)]]);
+      continue;
+    }
+
+    // Directories follow from the paths of their files.
+    if (flag === "5") {
+      extended = new Map();
       continue;
     }
 
     const posix = decoder.decode(header.subarray(257, 263)) === "ustar\0";
     const prefix = posix ? text(header.subarray(345, 500)) : "";
     const name = text(header.subarray(0, 100));
-    const path = longPath ?? (prefix ? `${prefix}/${name}` : name);
-    longPath = undefined;
+    const path = extended.get("path") ?? (prefix ? `${prefix}/${name}` : name);
+    const type = entryType(flag);
+
     entries.push({
-      path: path.replace(/^(?:\.\/)+/, "").replace(/\/$/, ""),
-      type: entryType(flag),
+      path: path.replace(/^(?:\.\/)+/, ""),
+      type,
       executable: (octal(header.subarray(100, 108)) & 0o100) !== 0,
-      bytes,
+      bytes:
+        type === "link"
+          ? encoder.encode(extended.get("linkpath") ?? text(header.subarray(157, 257)))
+          : bytes,
     });
+    extended = new Map();
   }
 
   return entries;

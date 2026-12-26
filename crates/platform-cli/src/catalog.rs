@@ -48,10 +48,10 @@ enum TemplateCommand {
         #[arg(long)]
         search: Option<String>,
     },
-    /// Show a template's source, Markdown instructions and setup prompt as JSON. A GitHub
-    /// repository that publishes an app is a template too, as github/owner/repository.
+    /// Show a template's source, Markdown instructions and setup prompt as JSON. An app
+    /// published on GitHub is a template too, as github/owner/repository.
     Show { template: String },
-    /// Deploy a template or a GitHub repository's latest release as an app, then print the app and deployment as JSON.
+    /// Deploy a template as an app, then print the app and deployment as JSON.
     Install {
         template: String,
         /// The new app's name; the template ID by default. An existing app is never replaced.
@@ -85,29 +85,15 @@ fn template_secrets(files: Vec<(String, PathBuf)>) -> Result<Map<String, Value>>
     Ok(secrets)
 }
 
-/// The path segment that names a template: a catalog ID, or a GitHub repository as
-/// `github/owner/repository`, whose slashes are part of the segment.
-fn template_segment(template: &str) -> Result<String> {
-    let catalog = template.len() <= 64
-        && template.starts_with(|c: char| c.is_ascii_lowercase())
-        && template
+/// The path segment that names a template, whose slashes belong to it.
+fn template_id(template: &str) -> Result<String> {
+    if !template.starts_with(|c: char| c.is_ascii_lowercase())
+        || !template
             .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
-    let repository = template
-        .strip_prefix("github/")
-        .and_then(|repository| repository.split_once('/'))
-        .is_some_and(|(owner, name)| {
-            let named = |part: &str, extra: &[u8]| {
-                !part.is_empty()
-                    && part
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || extra.contains(&c))
-            };
-            named(owner, b"-") && named(name, b"-_.") && name != "." && name != ".."
-        });
-    if !catalog && !repository {
+            .all(|c| c.is_ascii_alphanumeric() || b"-_./".contains(&c))
+    {
         return Err(Error::invalid(
-            "Use a template ID from catalog templates list or a GitHub repository as github/owner/repository".into(),
+            "Use a template ID from catalog templates list or github/owner/repository".into(),
         ));
     }
     Ok(template.replace('/', "%2F"))
@@ -132,7 +118,7 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
                 .query(&[("search", search.as_deref().unwrap_or_default())]),
             TemplateCommand::Show { template } => api.authenticated(
                 Method::GET,
-                &format!("/catalog/templates/{}", template_segment(&template)?),
+                &format!("/catalog/templates/{}", template_id(&template)?),
                 token,
             ),
             TemplateCommand::Install {
@@ -151,10 +137,7 @@ pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {
                 }
                 api.authenticated(
                     Method::POST,
-                    &format!(
-                        "/catalog/templates/{}/install",
-                        template_segment(&template)?
-                    ),
+                    &format!("/catalog/templates/{}/install", template_id(&template)?),
                     token,
                 )
                 .json(&body)

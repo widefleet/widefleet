@@ -4,16 +4,10 @@
 // external source map.
 import { createWorker, InMemoryFileSystem, installDependencies } from "@cloudflare/worker-bundler";
 import { nodeCompatibility } from "@platform/contracts";
-import { bundleResult, type builtBundle, type bundleRequest } from "@platform/contracts/builds";
+import { bundleResult } from "@platform/contracts/builds";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
-import {
-  BuildError,
-  parseJson,
-  readConfiguration,
-  readDeclaration,
-  workerMetadata,
-} from "./configuration.ts";
+import { BuildError, readConfiguration, readDeclaration, workerMetadata } from "./configuration.ts";
 import { installPlan, readDependencies } from "./lockfile.ts";
 import { dependencyPatches, projectPatches } from "./patches.ts";
 
@@ -118,12 +112,13 @@ const bundleProject = async (options: Parameters<typeof createWorker>[0]) => {
   }
 };
 
-const buildProject = async (
-  files: Readonly<Record<string, string>>,
-  registry: string,
-  options: { entry: string; nodeCompat: boolean; externals: string[] },
-) => {
-  const { entry, nodeCompat, externals } = options;
+export const bundle = async (files: Readonly<Record<string, string>>, registry: string) => {
+  const configuration = readConfiguration(files);
+  const declaration = readDeclaration(files);
+  const entry = configuration.main.replace(/^\.\//, "");
+
+  if (files[entry] === undefined) throw new BuildError(`The Worker entry ${entry} is missing`);
+  const nodeCompat = nodeCompatibility(configuration);
 
   // createWorker derives the bundle platform from a Wrangler file: Node with
   // Node.js compatibility. The CLI bundles for browsers, so the bundler receives the
@@ -148,6 +143,14 @@ const buildProject = async (
   });
 
   patches.verify(installed.installed);
+
+  const externals = [
+    "cloudflare:workers",
+    "cloudflare:workflows",
+    "cloudflare:sockets",
+    "node:async_hooks",
+    ...(nodeCompat ? ["node:", ...builtins] : []),
+  ];
 
   const bundled = await bundleProject({
     files: project,
@@ -177,65 +180,7 @@ const buildProject = async (
   map.mappings = ";".repeat(banner.split("\n").length - 1) + map.mappings;
   map.sources = map.sources.map((source) => source.replace(/^virtual:/, ""));
 
-  return {
-    worker: `${banner}${output.slice(0, inline.index)}\n//# sourceMappingURL=worker.js.map\n`,
-    map,
-    warnings: [
-      ...installed.warnings,
-      ...(bundled.warnings ?? []).filter((warning) => !packageSourceMap.test(warning)),
-    ],
-  };
-};
-
-const builtSourceMap = sourceMap.extend({ sourceRoot: z.string().default("") });
-
-/**
- * A bundle Wrangler wrote. Its map names the sources from the output directory, as URLs;
- * documentation reads them by their path in the project.
- */
-const readBundle = (built: z.infer<typeof builtBundle>) => {
-  const parsed = builtSourceMap.safeParse(parseJson(built.map, "The Worker's source map"));
-
-  if (!parsed.success) throw new BuildError("The Worker's source map is invalid");
-  const { sourceRoot, sourcesContent: _, ...map } = parsed.data;
-  const { href: root } = new URL(`${sourceRoot.replace(/\/*$/, "")}/`, "file:///");
-
-  return {
-    worker: built.worker,
-    map: {
-      ...map,
-      sources: map.sources.map((source) => {
-        const url = URL.parse(source, root);
-
-        return url?.protocol === "file:" ? decodeURIComponent(url.pathname.slice(1)) : source;
-      }),
-    },
-    warnings: [],
-  };
-};
-
-export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, registry: string) => {
-  const configuration = readConfiguration(files);
-  const declaration = readDeclaration(files);
-  const entry = configuration.main.replace(/^\.\//, "");
-
-  // A framework can generate the entry of a finished build.
-  if (!built && files[entry] === undefined)
-    throw new BuildError(`The Worker entry ${entry} is missing`);
-  const nodeCompat = nodeCompatibility(configuration);
-
-  const externals = [
-    "cloudflare:workers",
-    "cloudflare:workflows",
-    "cloudflare:sockets",
-    "node:async_hooks",
-    ...(nodeCompat ? ["node:", ...builtins] : []),
-  ];
-
-  const { worker, map, warnings } = built
-    ? readBundle(built)
-    : await buildProject(files, registry, { entry, nodeCompat, externals });
-
+  const worker = `${banner}${output.slice(0, inline.index)}\n//# sourceMappingURL=worker.js.map\n`;
   const [imported, exported] = parse(worker);
 
   // The bundler leaves imports it cannot resolve external; esbuild, and with it
@@ -265,6 +210,9 @@ export const bundle = async ({ files, built }: z.infer<typeof bundleRequest>, re
         source_maps: sourceMaps,
       },
     ),
-    warnings,
+    warnings: [
+      ...installed.warnings,
+      ...(bundled.warnings ?? []).filter((warning) => !packageSourceMap.test(warning)),
+    ],
   });
 };

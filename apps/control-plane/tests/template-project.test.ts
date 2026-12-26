@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 import { hashAsset } from "../src/lib/server/asset-hash.ts";
 import {
   buildInput,
-  builtProject,
   declaredSecrets,
   namedProject,
   templateProject,
@@ -109,50 +107,15 @@ describe("template projects", () => {
 }
 `;
 
-    expect(named(wrangler).unwrap()).toBe(wrangler.replace('"github"', '"code-reader"'));
-
-    // Only the Worker's name changes, wherever other names are.
-    const workflows = (name: string) =>
-      `{ "workflows": [{ "name": "github" }], /* "name": "x" */ "name": "${name}" }`;
-
-    expect(named(workflows("github")).unwrap()).toBe(workflows("code-reader"));
-    expect(named(workflows("code-reader")).unwrap()).toBe(workflows("code-reader"));
-    expect(named('{ "vars": { "a": ["name", "b"] }, "name": /* { */ "github", }').unwrap()).toBe(
-      '{ "vars": { "a": ["name", "b"] }, "name": /* { */ "code-reader", }',
+    expect(named(wrangler).unwrap()).toBe(
+      wrangler.replace('"name"  :  "github"', '"name": "code-reader"'),
     );
 
-    // Without a name for the Worker, nothing names the app.
+    // A file whose first name is not the Worker's cannot name the app.
     expect(named('{ "assets": { "name": "nested" }, "main": "src/app.ts" }').isErr()).toBe(true);
     expect(
       namedProject({ "src/app.ts": encoder.encode("export default {};\n") }, "code-reader").isErr(),
     ).toBe(true);
-  });
-
-  it("keeps the Worker's code and invalid versions out of a finished build", () => {
-    const build = (directory: string, files: Record<string, string>) =>
-      builtProject(
-        project({ directory, binding: "ASSETS" }),
-        Object.fromEntries(
-          Object.entries({
-            "dist-worker/app.js": "export default {};",
-            "dist-worker/app.js.map": "{}",
-            ...files,
-          }).map(([path, text]) => [path, encoder.encode(text)]),
-        ),
-      );
-
-    // Vite builds into `dist`, beside the Worker.
-    const vite = build("dist", { "dist/index.html": "<!doctype html>" }).unwrap();
-    expect(Object.keys(vite.assets.manifest)).toEqual(["/index.html"]);
-    expect(z.uuid().safeParse(vite.build.version).success).toBe(true);
-
-    const overlapping = build("dist-worker/", {});
-    expect(overlapping.isErr() && overlapping.error.message).toContain(
-      "Static assets cannot be in dist-worker",
-    );
-
-    const invalid = build("dist", { "dist/_app/version.json": '{"version":""}' });
-    expect(invalid.isErr() && invalid.error.message).toContain("version.json");
   });
 
   it("builds without tests", () => {

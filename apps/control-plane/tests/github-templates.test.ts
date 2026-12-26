@@ -1,7 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, expect, it, vi } from "vitest";
-import { templateAppName, templateSources } from "../src/lib/server/app-templates.ts";
-import { latestRelease } from "../src/lib/server/github-templates.ts";
+import { templateAppName } from "../src/lib/server/app-templates.ts";
+import { latestRelease, repositorySources } from "../src/lib/server/github-templates.ts";
 import { readTarGz } from "../src/lib/server/tar.ts";
 import {
   githubRepository,
@@ -43,16 +43,16 @@ it("reads a repository's source at its release and the build the release carries
   const requests: Request[] = [];
 
   serve({
-    source: await sourceArchive(files, { executable: "scripts/run.sh" }),
+    source: await sourceArchive(files, { executable: "scripts/run.sh", link: "CLAUDE.md" }),
     build: await releaseArchive({
-      "dist-worker/worker.js": "export default {};",
+      "modules/worker.js": "export default {};",
       [longPath]: "built",
     }),
     requests,
   });
 
   const result = (
-    await templateSources({ GITHUB_TOKEN: "synthetic-token" }, "github/example-org/lunch.orders")
+    await repositorySources({ GITHUB_TOKEN: "synthetic-token" }, "github/example-org/lunch.orders")
   ).unwrap();
 
   expect(result).toMatchObject({
@@ -61,10 +61,15 @@ it("reads a repository's source at its release and the build the release carries
     origin: `https://github.com/${repositoryName}`,
     commit: releaseCommit,
   });
-  expect(text(result.files)).toEqual(files);
-  expect([...result.executable]).toEqual(["scripts/run.sh"]);
-  expect(text(result.build ?? {})).toEqual({
-    "dist-worker/worker.js": "export default {};",
+  expect(text(result.files)).toEqual({ ...files, "CLAUDE.md": "template.md" });
+  expect(Object.fromEntries(result.modes)).toEqual({
+    "template.md": "100644",
+    "scripts/run.sh": "100755",
+    [longPath]: "100644",
+    "CLAUDE.md": "120000",
+  });
+  expect(text(result.build)).toEqual({
+    "modules/worker.js": "export default {};",
     [longPath]: "built",
   });
 
@@ -88,26 +93,15 @@ it.each([
   expect(result.isErr() && result.error.message).toBe(message);
 });
 
-it("rejects links, which an installed app's repository does not hold", async () => {
-  serve({
-    source: await sourceArchive(files, { link: "guide.md" }),
-    build: await releaseArchive({ "dist-worker/worker.js": "" }),
-  });
-
-  const result = await templateSources({}, `github/${repositoryName}`);
-
-  expect(result.isErr() && result.error.message).toContain("guide.md, which is not a regular file");
-});
-
 it("limits a repository's source and build together", async () => {
   const half = "x".repeat(17 * 1024 * 1024);
 
   serve({
     source: await sourceArchive({ ...files, "large.txt": half }),
-    build: await releaseArchive({ "dist-worker/worker.js": half }),
+    build: await releaseArchive({ "modules/worker.js": half }),
   });
 
-  const result = await templateSources({}, `github/${repositoryName}`);
+  const result = await repositorySources({}, `github/${repositoryName}`);
 
   expect(result.isErr() && result.error.message).toBe(
     "widefleet.tar.gz is not a gzipped tar archive or is too large",

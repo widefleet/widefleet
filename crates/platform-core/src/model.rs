@@ -139,7 +139,9 @@ impl Binding {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WorkerAssets {
-    pub upload_session: Uuid,
+    /// Absent in a build that was not uploaded yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_session: Option<Uuid>,
     pub binding: String,
 }
 

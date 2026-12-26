@@ -47,18 +47,7 @@ export const buildSources = z
     "Project sources exceed 16 MiB",
   );
 
-/** A Worker bundled elsewhere, as `wrangler deploy --dry-run --outdir` writes it. */
-export const builtBundle = z.strictObject({
-  worker: z.string(),
-  /** The bundle's source map, whose sources are relative to its `sourceRoot` in the project. */
-  map: z.string(),
-});
-
-export const bundleRequest = z.strictObject({
-  files: buildSources,
-  /** The project's finished bundle, which the builder describes instead of building the sources. */
-  built: builtBundle.optional(),
-});
+export const bundleRequest = z.strictObject({ files: buildSources });
 
 export const builtWorker = workerConfiguration.extend({
   web: z.boolean(),
@@ -73,7 +62,7 @@ export const bundleResult = z.strictObject({
   worker: z.string(),
   /** The bundle's source map, uploaded privately as `worker.js.map`. */
   map: z.string(),
-  /** The original entry module, which documentation checks. A finished build's can be generated. */
+  /** The original entry module, which documentation checks. */
   entry: buildSourcePath,
   metadata: builtWorker,
   warnings: z.array(z.string()),
@@ -85,8 +74,6 @@ export const documentRequest = z.strictObject({
   map: z.string(),
   entry: buildSourcePath,
   entrypoints: z.array(bindingName).max(32),
-  /** The bundle was built elsewhere: a package that cannot be installed only leaves its types unknown. */
-  finished: z.boolean().default(false),
 });
 
 export const documentResult = z.strictObject({

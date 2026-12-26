@@ -1,61 +1,37 @@
 // Apps installed from their own GitHub repository. The publisher's release
-// carries the finished build, which any CI makes with Wrangler, in one archive:
-//
-//   dist-worker/          `wrangler deploy --dry-run --config wrangler.jsonc --outdir dist-worker`
-//   <assets directory>    the static assets the Wrangler file declares
-//
-// Naming the Wrangler file bundles the app into one module, as `widefleet
-// deploy` does, also where a framework redirects Wrangler to its own output.
-// The app's source and description come from the commit the release names.
-// The installation's GitHub token only reads metadata: contents are requested
-// without it, so a repository the token can read but the public cannot is
-// never installed.
+// carries the finished build in one archive: the directory that
+// `widefleet deploy --dry-run` writes. The app's source and description come
+// from the commit the release names. The installation's GitHub token only reads
+// metadata: contents are requested without it, so a repository the token can
+// read but the public cannot is never installed.
 import { buildSourcePath } from "@platform/contracts/builds";
 import { Result } from "better-result";
 import { z } from "zod";
 import type { Configuration } from "./config.ts";
 import { InvalidOperation, StorageUnavailable } from "./errors.ts";
-import { readTarGz, type TarEntry } from "./tar.ts";
+import type { GitFileMode } from "./git-push.ts";
+import { readTarGz } from "./tar.ts";
 
-export const releaseArchive = "widefleet.tar.gz";
+const releaseArchive = "widefleet.tar.gz";
 
 // For a repository's source and its build together, which the control plane
 // holds with their upload in an isolate with 128 MB of memory.
 const maxUnpackedBytes = 32 * 1024 * 1024;
 
-export const templatesUnavailable = (cause: unknown) =>
-  new StorageUnavailable({ message: "App templates are unavailable. Try again later.", cause });
-
 const invalid = (message: string) => new InvalidOperation({ code: "BAD_REQUEST", message });
 
 const missing = (message: string) => new InvalidOperation({ code: "NOT_FOUND", message });
 
-const githubHeaders = (configuration: Pick<Configuration, "GITHUB_TOKEN">) => {
+const unavailable = (cause: unknown) =>
+  new StorageUnavailable({ message: "GitHub is unavailable. Try again later.", cause });
+
+export const githubHeaders = (configuration: Pick<Configuration, "GITHUB_TOKEN">) => {
   const headers = new Headers({ accept: "application/vnd.github+json", "user-agent": "Widefleet" });
 
   if (configuration.GITHUB_TOKEN)
     headers.set("authorization", `Bearer ${configuration.GITHUB_TOKEN}`);
 
   return headers;
-};
-
-/** An answer of GitHub's API, or null where it has none. */
-export const github = async <T>(
-  configuration: Pick<Configuration, "GITHUB_TOKEN">,
-  path: string,
-  schema: z.ZodType<T>,
-) => {
-  const response = await fetch(`https://api.github.com/repos/${path}`, {
-    headers: githubHeaders(configuration),
-    signal: AbortSignal.timeout(10_000),
-  });
-
-  if (response.ok) return schema.parse(await response.json());
-  await response.body?.cancel();
-
-  if (response.status === 404) return null;
-
-  throw new Error(`GitHub returned HTTP ${response.status}`);
 };
 
 const repositoryDetails = z.object({ full_name: z.string(), private: z.boolean() });
@@ -73,10 +49,23 @@ export const latestRelease = (
   Result.gen(async function* () {
     const requested = templateId.replace(/^github\//, "");
 
+    // What GitHub's API answers, or null where it has nothing.
     const read = <T>(path: string, schema: z.ZodType<T>) =>
       Result.tryPromise({
-        try: () => github(configuration, path, schema),
-        catch: templatesUnavailable,
+        try: async () => {
+          const response = await fetch(`https://api.github.com/repos/${path}`, {
+            headers: githubHeaders(configuration),
+            signal: AbortSignal.timeout(10_000),
+          });
+
+          if (response.ok) return schema.parse(await response.json());
+          await response.body?.cancel();
+
+          if (response.status === 404) return null;
+
+          throw new Error(`GitHub returned HTTP ${response.status}`);
+        },
+        catch: unavailable,
       });
 
     const details = yield* Result.await(read(requested, repositoryDetails));
@@ -89,6 +78,7 @@ export const latestRelease = (
     const release = yield* Result.await(read(`${repository}/releases/latest`, releaseDetails));
 
     if (!release) return yield* missing(`${repository} has no release to install`);
+    const tag = encodeURIComponent(release.tag_name);
     const archive = release.assets.find((asset) => asset.name === releaseArchive);
 
     if (!archive)
@@ -97,23 +87,20 @@ export const latestRelease = (
       );
 
     const commit = yield* Result.await(
-      read(
-        `${repository}/commits/tags/${encodeURIComponent(release.tag_name)}`,
-        z.object({ sha: z.string() }),
-      ),
+      read(`${repository}/commits/tags/${tag}`, z.object({ sha: z.string() })),
     );
 
-    if (!commit)
-      return yield* templatesUnavailable(
-        new Error(`${repository} has no commit for ${release.tag_name}`),
-      );
+    if (!commit) return yield* missing(`${repository} has no commit for ${release.tag_name}`);
 
     return Result.ok({
       id: `github/${repository}`,
       repository,
-      tag: release.tag_name,
       commit: commit.sha,
       archive: archive.browser_download_url,
+      /** The page that shows the released source. */
+      page: `https://github.com/${repository}/tree/${tag}`,
+      /** Where GitHub serves the released files. */
+      files: `https://raw.githubusercontent.com/${repository}/${commit.sha}`,
     });
   });
 
@@ -129,26 +116,21 @@ const download = (url: string, name: string, limit: number) =>
 
           throw new Error(`GitHub returned HTTP ${response.status}`);
         },
-        catch: templatesUnavailable,
+        catch: unavailable,
       }),
     );
 
     const archive = yield* Result.await(readTarGz(response, limit, name));
-    const entries = archive.entries.filter((entry) => entry.type !== "directory");
 
-    // An installed app's repository and its static assets hold regular files only.
-    const unsupported = entries.find(
-      (entry) => entry.type !== "file" || !buildSourcePath.safeParse(entry.path).success,
+    const unsupported = archive.entries.find(
+      (entry) => entry.type === "other" || !buildSourcePath.safeParse(entry.path).success,
     );
 
     if (unsupported)
-      return yield* invalid(`${name} contains ${unsupported.path}, which is not a regular file`);
+      return yield* invalid(`${name} contains ${unsupported.path}, which cannot be installed`);
 
-    return Result.ok({ entries, size: archive.size });
+    return Result.ok(archive);
   });
-
-const byPath = (entries: readonly TarEntry[]) =>
-  Object.fromEntries(entries.map(({ path, bytes }) => [path, bytes]));
 
 /** The source of a repository's latest release and the finished build it carries. */
 export const repositorySources = (
@@ -180,8 +162,13 @@ export const repositorySources = (
       id: release.id,
       origin: `https://github.com/${release.repository}`,
       commit: release.commit,
-      files: byPath(files),
-      executable: new Set(files.flatMap((entry) => (entry.executable ? [entry.path] : []))),
-      build: byPath(build.entries),
+      files: Object.fromEntries(files.map(({ path, bytes }) => [path, bytes])),
+      modes: new Map<string, GitFileMode>(
+        files.map(({ path, type, executable }) => [
+          path,
+          type === "link" ? "120000" : executable ? "100755" : "100644",
+        ]),
+      ),
+      build: Object.fromEntries(build.entries.map(({ path, bytes }) => [path, bytes])),
     });
   });
