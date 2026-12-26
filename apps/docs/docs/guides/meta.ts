@@ -19,6 +19,7 @@ export default defineMeta({
     "app-services",
     "workload-identity",
     "app-templates",
+    "publish-apps",
     "mcp",
   ],
 });

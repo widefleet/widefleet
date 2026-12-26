@@ -81,6 +81,7 @@ use case.
 `GET /api/v1/catalog/templates/{templateId}` returns one template with:
 
 - `id`, `name`, `description` and a source URL in `source`.
+- `appName`, the name an install gives the app by default.
 - `secretHelp`, when provided, maps secret names to Markdown descriptions shown under their inputs during installation.
 - `markdown`, the body of the template's `template.md` file.
 - `prompt`, a setup prompt containing the installation URL and selected organization.
@@ -90,6 +91,11 @@ Each directory with a `template.md` is a template; its YAML frontmatter supplies
 `name` and `description`, and its directory name supplies `id`. IDs contain
 1–64 characters, start with a lowercase ASCII letter, and use only lowercase
 ASCII letters, digits and hyphens. Directories with other names are skipped.
+
+The ID `github/OWNER/REPOSITORY` names an app that its publisher
+[releases on GitHub](/guides/publish-apps). Encode its slashes in the path, as in
+`/api/v1/catalog/templates/github%2FOWNER%2FREPOSITORY`. Its files come from the
+repository's latest release.
 
 To help someone find a required secret, add a description to the frontmatter of
 `template.md`. Use the same name as in the Wrangler configuration's
@@ -102,12 +108,13 @@ secretHelp:
     and use its client secret.
 ```
 
-An unknown template ID returns `404`; an invalid ID returns `400`. A repository
-or template parsing failure returns `503`. These read operations leave app
+An unknown template ID, or a repository without an installable release, returns
+`404`. An invalid ID or template file returns `400`. When GitHub cannot be reached,
+requests return `503`. These read operations leave app
 creation and configuration to the normal app APIs.
 
 Installation operators can set the optional `GITHUB_TOKEN` on the control plane
-to authenticate GitHub directory requests. Public-repository read access is
+to authenticate requests to the GitHub API. Public-repository read access is
 sufficient. For Compose, add it to the private deployment environment file and
 recreate the control-plane service. For Cloudflare, include it in the deployment's
 `--control-secrets` file. The token stays on the server.
