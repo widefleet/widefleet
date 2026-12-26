@@ -1,0 +1,469 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "15050637322549752932"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "ownerEmail": {
+      "type": "string"
+    }
+  },
+  "variables": {
+    "$fxv#0": "0.10.0-rc.1",
+    "$fxv#1": "#!/usr/bin/env bash\n# Embedded in the disposable AWS and Azure installers at release time.\nset -euo pipefail\numask 077\nwork=$(mktemp -d)\ntrap 'rm -rf \"$work\"' EXIT\ncd \"$work\"\nexport KUBECONFIG=\"$work/kubeconfig\" PATH=\"$work:$work/linux-amd64:$PATH\"\ncurl -fsSL --retry 3 https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz -o helm.tgz\necho 'a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496  helm.tgz' | sha256sum -c\narchive=$(command -v tar || command -v bsdtar)\n\"$archive\" xzf helm.tgz linux-amd64/helm\n\nchart=oci://registry-1.docker.io/widefleet/widefleet\n\n# The database is private. Stream the admin credential to a temporary client\n# inside the cluster so neither the pod spec nor Helm ever stores it.\ngrant_database() {\n  kubectl run \"grant-$$\" -n widefleet --image=postgres:17-bookworm --restart=Never \\\n    --pod-running-timeout=5m --rm -i --quiet --command -- sh -ec '\n      IFS= read -r ca\n      IFS= read -r PGPASSWORD\n      test -n \"$PGPASSWORD\"\n      export PGPASSWORD PGSSLMODE=verify-full PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt\n      if [ -n \"$ca\" ]; then\n        export PGSSLROOTCERT=/tmp/postgres-ca.pem\n        printf %s \"$ca\" | base64 -d > \"$PGSSLROOTCERT\"\n      fi\n      exec psql -X -v ON_ERROR_STOP=1 -h \"$1\" -U \"$2\" -d \"$3\"\n    ' -- \"$PGHOST\" \"$1\" \"$2\"\n}\n\nvalues=(--version \"$VERSION\" --namespace widefleet --wait --timeout 15m\n  --set-literal \"ownerEmail=$OWNER_EMAIL\"\n  --set createServiceAccounts=true,storage.initialize=false\n  --set-string storage.serviceAccountName=widefleet-storage,controlPlane.serviceAccountName=widefleet-control\n  --set-string \"storage.artifacts=$STORAGE_NAME,storage.fleets=$STORAGE_NAME\")\n\nsetup_url() {\n  kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d\n}\n",
+    "$fxv#2": "curl -fsSL --retry 3 https://dl.k8s.io/release/v1.35.3/bin/linux/amd64/kubectl -o kubectl\necho 'fd31c7d7129260e608f6faf92d5984c3267ad0b5ead3bced2fe125686e286ad6  kubectl' | sha256sum -c\nchmod 700 kubectl\n\naz aks get-credentials --resource-group \"$GROUP\" --name \"$CLUSTER\" --admin --file \"$KUBECONFIG\"\nkubectl create namespace widefleet --dry-run=client -o yaml | kubectl apply -f -\nkubectl wait --for=create crd/defaultdomaincertificates.approuting.kubernetes.azure.com --timeout=5m\nkubectl apply -n widefleet -f - <<YAML\napiVersion: approuting.kubernetes.azure.com/v1alpha1\nkind: DefaultDomainCertificate\nmetadata: {name: widefleet}\nspec:\n  target: {secret: widefleet-tls}\nYAML\nkubectl -n widefleet wait defaultdomaincertificate/widefleet --for=condition=Available --timeout=10m\nwildcard=$(kubectl -n widefleet get defaultdomaincertificate widefleet -o jsonpath='{.status.domain}')\n[[ $wildcard == \\*.*.aksapp.io ]]\ndomain=${wildcard#\\*.}\nhost=apps.$domain\n\n{\n  echo\n  az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv\n  cat <<SQL\nSELECT pgaadauth_create_principal_with_oid('widefleet', '$CONTROL_OBJECT_ID', 'service', false, false)\nWHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='widefleet');\n\\connect widefleet\nGRANT CREATE ON DATABASE widefleet TO widefleet;\nGRANT USAGE, CREATE ON SCHEMA public TO widefleet;\nSQL\n} | grant_database \"$PGADMIN\" postgres\n\nhelm upgrade --install wf \"$chart\" \"${values[@]}\" \\\n  --set-string \"platformHost=$host,appDomain=$domain\" \\\n  --set-string \"database.auth=azure,database.url=postgres://widefleet@$PGHOST/widefleet\" \\\n  --set-string \"storage.provider=azure,storage.azureAccount=$AZURE_ACCOUNT\" \\\n  --set-string \"storage.serviceAccountAnnotations.azure\\\\.workload\\\\.identity/client-id=$STORAGE_CLIENT_ID\" \\\n  --set-string \"controlPlane.serviceAccountAnnotations.azure\\\\.workload\\\\.identity/client-id=$CONTROL_CLIENT_ID\" \\\n  --set ingress.enabled=false,gateway.className=approuting-istio,gateway.tlsSecret=widefleet-tls\nkubectl -n widefleet wait gateway/wf --for=condition=Programmed --timeout=10m\nsetup=$(setup_url)\ntest -n \"$setup\"\njq -n --arg url \"https://$host\" --arg setup \"$setup\" '{platformUrl: $url, setupUrl: $setup}' > \"$AZ_SCRIPTS_OUTPUT_PATH\"\n",
+    "version": "[variables('$fxv#0')]",
+    "prefix": "[format('wf{0}', uniqueString(resourceGroup().id))]",
+    "nodeSubnet": "[resourceId('Microsoft.Network/virtualNetworks/subnets', variables('prefix'), 'nodes')]",
+    "accounts": ["widefleet-storage", "widefleet-control"]
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2025-01-01",
+      "name": "[format('{0}/{1}/{2}', variables('prefix'), 'default', 'widefleet')]",
+      "properties": {
+        "publicAccess": "None"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices', variables('prefix'), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices",
+      "apiVersion": "2025-01-01",
+      "name": "[format('{0}/{1}', variables('prefix'), 'default')]",
+      "dependsOn": ["[resourceId('Microsoft.Storage/storageAccounts', variables('prefix'))]"]
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "[variables('prefix')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": ["10.42.0.0/16"]
+        },
+        "subnets": [
+          {
+            "name": "nodes",
+            "properties": {
+              "addressPrefix": "10.42.0.0/20"
+            }
+          },
+          {
+            "name": "database",
+            "properties": {
+              "addressPrefix": "10.42.16.0/24",
+              "delegations": [
+                {
+                  "name": "postgres",
+                  "properties": {
+                    "serviceName": "Microsoft.DBforPostgreSQL/flexibleServers"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/privateDnsZones",
+      "apiVersion": "2024-06-01",
+      "name": "[format('{0}.private.postgres.database.azure.com', variables('prefix'))]",
+      "location": "global"
+    },
+    {
+      "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+      "apiVersion": "2024-06-01",
+      "name": "[format('{0}/{1}', format('{0}.private.postgres.database.azure.com', variables('prefix')), variables('prefix'))]",
+      "location": "global",
+      "properties": {
+        "registrationEnabled": false,
+        "virtualNetwork": {
+          "id": "[resourceId('Microsoft.Network/virtualNetworks', variables('prefix'))]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/privateDnsZones', format('{0}.private.postgres.database.azure.com', variables('prefix')))]",
+        "[resourceId('Microsoft.Network/virtualNetworks', variables('prefix'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "apiVersion": "2024-08-01",
+      "name": "[variables('prefix')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard_B2s",
+        "tier": "Burstable"
+      },
+      "properties": {
+        "version": "16",
+        "authConfig": {
+          "activeDirectoryAuth": "Enabled",
+          "passwordAuth": "Disabled",
+          "tenantId": "[subscription().tenantId]"
+        },
+        "storage": {
+          "storageSizeGB": 32
+        },
+        "network": {
+          "delegatedSubnetResourceId": "[resourceId('Microsoft.Network/virtualNetworks/subnets', variables('prefix'), 'database')]",
+          "privateDnsZoneArmResourceId": "[resourceId('Microsoft.Network/privateDnsZones', format('{0}.private.postgres.database.azure.com', variables('prefix')))]",
+          "publicNetworkAccess": "Disabled"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/privateDnsZones', format('{0}.private.postgres.database.azure.com', variables('prefix')))]",
+        "[resourceId('Microsoft.Network/privateDnsZones/virtualNetworkLinks', format('{0}.private.postgres.database.azure.com', variables('prefix')), variables('prefix'))]",
+        "[resourceId('Microsoft.Network/virtualNetworks', variables('prefix'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers/databases",
+      "apiVersion": "2024-08-01",
+      "name": "[format('{0}/{1}', variables('prefix'), 'widefleet')]",
+      "properties": {},
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('prefix'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2025-01-01",
+      "name": "[variables('prefix')]",
+      "location": "[parameters('location')]",
+      "kind": "StorageV2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "properties": {
+        "allowBlobPublicAccess": false,
+        "allowSharedKeyAccess": false,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-aks', variables('prefix'))]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Network/virtualNetworks', variables('prefix'))]",
+      "name": "[guid(resourceId('Microsoft.Network/virtualNetworks', variables('prefix')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix'))))]",
+      "properties": {
+        "principalType": "ServicePrincipal",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix'))), '2023-01-31').principalId]",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4d97b98b-1d4f-4787-a291-c67834d212e7')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix')))]",
+        "[resourceId('Microsoft.Network/virtualNetworks', variables('prefix'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ContainerService/managedClusters",
+      "apiVersion": "2026-06-02-preview",
+      "name": "[variables('prefix')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix'))))]": {}
+        }
+      },
+      "properties": {
+        "dnsPrefix": "[variables('prefix')]",
+        "enableRBAC": true,
+        "agentPoolProfiles": [
+          {
+            "name": "system",
+            "count": 2,
+            "mode": "System",
+            "vmSize": "Standard_D4s_v5",
+            "osType": "Linux",
+            "type": "VirtualMachineScaleSets",
+            "vnetSubnetID": "[variables('nodeSubnet')]"
+          }
+        ],
+        "networkProfile": {
+          "networkPlugin": "azure",
+          "networkPluginMode": "overlay",
+          "networkDataplane": "cilium",
+          "networkPolicy": "cilium",
+          "podCidr": "10.244.0.0/16",
+          "serviceCidr": "10.43.0.0/16",
+          "dnsServiceIP": "10.43.0.10"
+        },
+        "oidcIssuerProfile": {
+          "enabled": true
+        },
+        "securityProfile": {
+          "workloadIdentity": {
+            "enabled": true
+          }
+        },
+        "ingressProfile": {
+          "gatewayAPI": {
+            "installation": "Standard"
+          },
+          "webAppRouting": {
+            "defaultDomain": {
+              "enabled": true
+            },
+            "enabled": true,
+            "nginx": {
+              "defaultIngressControllerType": "None"
+            },
+            "gatewayAPIImplementations": {
+              "appRoutingIstio": {
+                "mode": "Enabled"
+              }
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix')))]",
+        "[extensionResourceId(resourceId('Microsoft.Network/virtualNetworks', variables('prefix')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Network/virtualNetworks', variables('prefix')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix')))))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "identities",
+        "count": "[length(variables('accounts'))]"
+      },
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()])]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "copy": {
+        "name": "credentials",
+        "count": "[length(variables('accounts'))]"
+      },
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}/{1}', format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()]), 'widefleet')]",
+      "properties": {
+        "audiences": ["api://AzureADTokenExchange"],
+        "issuer": "[reference(resourceId('Microsoft.ContainerService/managedClusters', variables('prefix')), '2026-06-02-preview').oidcIssuerProfile.issuerURL]",
+        "subject": "[format('system:serviceaccount:widefleet:{0}', variables('accounts')[copyIndex()])]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ContainerService/managedClusters', variables('prefix'))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()]))]"
+      ]
+    },
+    {
+      "copy": {
+        "name": "blobRole",
+        "count": "[length(variables('accounts'))]"
+      },
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('prefix'), 'default', 'widefleet')]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', variables('prefix')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()])))]",
+      "properties": {
+        "principalType": "ServicePrincipal",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()])), '2023-01-31').principalId]",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()]))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()]))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('prefix'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('prefix'), 'default', 'widefleet')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-installer', variables('prefix'))]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.ContainerService/managedClusters', variables('prefix'))]",
+      "name": "[guid(resourceId('Microsoft.ContainerService/managedClusters', variables('prefix')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix'))))]",
+      "properties": {
+        "principalType": "ServicePrincipal",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix'))), '2023-01-31').principalId]",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ContainerService/managedClusters', variables('prefix'))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deploymentScripts",
+      "apiVersion": "2023-08-01",
+      "name": "[format('{0}-install', variables('prefix'))]",
+      "kind": "AzureCLI",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix'))))]": {}
+        }
+      },
+      "properties": {
+        "azCliVersion": "2.82.0",
+        "retentionInterval": "P1D",
+        "timeout": "PT1H",
+        "cleanupPreference": "Always",
+        "forceUpdateTag": "[variables('version')]",
+        "environmentVariables": [
+          {
+            "name": "GROUP",
+            "value": "[resourceGroup().name]"
+          },
+          {
+            "name": "CLUSTER",
+            "value": "[variables('prefix')]"
+          },
+          {
+            "name": "VERSION",
+            "value": "[variables('version')]"
+          },
+          {
+            "name": "OWNER_EMAIL",
+            "value": "[parameters('ownerEmail')]"
+          },
+          {
+            "name": "STORAGE_CLIENT_ID",
+            "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[0])), '2023-01-31').clientId]"
+          },
+          {
+            "name": "AZURE_ACCOUNT",
+            "value": "[variables('prefix')]"
+          },
+          {
+            "name": "STORAGE_NAME",
+            "value": "widefleet"
+          },
+          {
+            "name": "CONTROL_CLIENT_ID",
+            "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[1])), '2023-01-31').clientId]"
+          },
+          {
+            "name": "CONTROL_OBJECT_ID",
+            "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[1])), '2023-01-31').principalId]"
+          },
+          {
+            "name": "PGHOST",
+            "value": "[reference(resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('prefix')), '2024-08-01').fullyQualifiedDomainName]"
+          },
+          {
+            "name": "PGADMIN",
+            "value": "[format('{0}-installer', variables('prefix'))]"
+          }
+        ],
+        "scriptContent": "[format('{0}\n{1}', variables('$fxv#1'), variables('$fxv#2'))]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', format('{0}-database-admin', variables('prefix')))]",
+        "[resourceId('Microsoft.ContainerService/managedClusters', variables('prefix'))]",
+        "blobRole",
+        "credentials",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[1]))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[1]))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-{1}', variables('prefix'), variables('accounts')[0]))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix')))]",
+        "[extensionResourceId(resourceId('Microsoft.ContainerService/managedClusters', variables('prefix')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.ContainerService/managedClusters', variables('prefix')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix')))))]",
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('prefix'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('prefix'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('prefix'), 'default', 'widefleet')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('{0}-database-admin', variables('prefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "server": {
+            "value": "[variables('prefix')]"
+          },
+          "principalId": {
+            "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix'))), '2023-01-31').principalId]"
+          },
+          "principalName": {
+            "value": "[format('{0}-installer', variables('prefix'))]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "13782551744308962604"
+            }
+          },
+          "parameters": {
+            "server": {
+              "type": "string"
+            },
+            "principalId": {
+              "type": "string"
+            },
+            "principalName": {
+              "type": "string"
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.DBforPostgreSQL/flexibleServers/administrators",
+              "apiVersion": "2024-08-01",
+              "name": "[format('{0}/{1}', parameters('server'), parameters('principalId'))]",
+              "properties": {
+                "principalType": "ServicePrincipal",
+                "principalName": "[parameters('principalName')]",
+                "tenantId": "[subscription().tenantId]"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers/databases', variables('prefix'), 'widefleet')]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-installer', variables('prefix')))]",
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('prefix'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "platformUrl": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Resources/deploymentScripts', format('{0}-install', variables('prefix'))), '2023-08-01').outputs.platformUrl]"
+    },
+    "setupUrl": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Resources/deploymentScripts', format('{0}-install', variables('prefix'))), '2023-08-01').outputs.setupUrl]"
+    }
+  }
+}
