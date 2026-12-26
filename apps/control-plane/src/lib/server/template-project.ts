@@ -1,9 +1,10 @@
 // Splits a template's files into the sources the app builder bundles and the
 // static assets the control plane uploads, with the CLI's asset limits.
-import { assetManifest, bindingName, requiredSecrets } from "@platform/contracts";
+import { appDeclaration, assetManifest, bindingName, requiredSecrets } from "@platform/contracts";
 import { buildSourcePath } from "@platform/contracts/builds";
 import { parseJsonc } from "@platform/contracts/jsonc";
 import { Result } from "better-result";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { hashAsset } from "./asset-hash.ts";
 import { InvalidOperation } from "./errors.ts";
@@ -71,6 +72,15 @@ export const declaredSecrets = (wrangler: string | undefined) => {
   return secretsSettings.safeParse(configuration.data.secrets).data?.required ?? [];
 };
 
+/** The origins a project's `widefleet.jsonc` declares. An invalid file throws. */
+export const declaredNetwork = (declaration: Uint8Array | undefined) => {
+  const { network } = declaration
+    ? appDeclaration.parse(parseJsonc(decoder.decode(declaration)))
+    : {};
+
+  return { backend: network?.backend ?? [], browser: network?.browser ?? [] };
+};
+
 // Tests, in test directories or beside the code, are not part of the deployed app.
 const testFile = /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
@@ -90,15 +100,21 @@ export const namedProject = (files: Readonly<Record<string, Uint8Array>>, slug: 
     if (!wrangler) return yield* invalid("The template has no Wrangler configuration");
     const text = decoder.decode(wrangler);
 
-    // The templates name their Worker before any other `name` in the file.
-    const renamed = text.replace(/"name"\s*:\s*"[^"]*"/, `"name": ${JSON.stringify(slug)}`);
+    const parse = (jsonc: string) =>
+      Result.try(() => z.looseObject({ name: z.string() }).parse(parseJsonc(jsonc))).unwrapOr(null);
 
-    const named = Result.try(() => z.looseObject({ name: z.string() }).parse(parseJsonc(renamed)));
+    const expected = { ...parse(text), name: slug };
 
-    if (named.isErr() || named.value.name !== slug)
-      return yield* invalid("The template's Wrangler configuration cannot name the app");
+    // Workflows and other settings have names too. The Worker's is the one whose
+    // replacement changes nothing else.
+    for (const { 0: name, index } of text.matchAll(/"name"\s*:\s*"[^"]*"/g)) {
+      const renamed = `${text.slice(0, index)}"name": ${JSON.stringify(slug)}${text.slice(index + name.length)}`;
 
-    return Result.ok({ ...files, [path]: new TextEncoder().encode(renamed) });
+      if (isDeepStrictEqual(parse(renamed), expected))
+        return Result.ok({ ...files, [path]: new TextEncoder().encode(renamed) });
+    }
+
+    return yield* invalid("The template's Wrangler configuration cannot name the app");
   });
 
 /** The static assets below a directory of these files, by the path they are served at. */

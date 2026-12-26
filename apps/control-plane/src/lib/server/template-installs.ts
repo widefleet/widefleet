@@ -16,7 +16,7 @@ import type { AppBuilder } from "./app-builder.ts";
 import { templateAppName, templateDescription, templateSources } from "./app-templates.ts";
 import { repositorySources } from "./github-templates.ts";
 import { buildTemplate, releasedBuild, type TemplateBuild } from "./template-build.ts";
-import { buildInput, declaredSecrets, namedProject } from "./template-project.ts";
+import { buildInput, declaredNetwork, declaredSecrets, namedProject } from "./template-project.ts";
 import { assetSkills } from "./artifact-skills.ts";
 import type { createAppSecrets } from "./app-secrets.ts";
 import type { createAppSource } from "./app-source.ts";
@@ -47,11 +47,21 @@ const exceeds = (
 const author = { name: "Widefleet", email: "noreply@widefleet.app" };
 
 // Whether an install under an app's name cannot use it: an install continues
-// only an app that never received a deployment. A preview's source is a branch
-// of its parent's repository, which an install never writes. Apps the caller
-// does not see reveal nothing more.
-const taken = (existing: { deployed: boolean; preview: boolean; visible: boolean } | null) =>
-  Boolean(existing && (existing.deployed || existing.preview || !existing.visible));
+// only an app that never received a deployment. An interrupted install leaves no
+// secrets or network access; an app that has them was set up for other code. A
+// preview's source is a branch of its parent's repository, which an install
+// never writes. Apps the caller does not see reveal nothing more.
+const taken = (
+  existing: {
+    deployed: boolean;
+    configured: boolean;
+    preview: boolean;
+    visible: boolean;
+  } | null,
+) =>
+  Boolean(
+    existing && (existing.deployed || existing.configured || existing.preview || !existing.visible),
+  );
 
 type PrepareBuild = (
   files: Readonly<Record<string, Uint8Array>>,
@@ -205,6 +215,16 @@ export const createTemplateInstalls = (
         backend: checked.data.network?.backend ?? [],
         browser: checked.data.network?.browser ?? [],
       });
+
+      // People review the network access in the source. A release can carry a
+      // build of other code.
+      const reviewed = Result.try(() => declaredNetwork(files["widefleet.jsonc"]));
+
+      if (released && (reviewed.isErr() || exceeds(declared, reviewed.value)))
+        return yield* new InvalidOperation({
+          code: "BAD_REQUEST",
+          message: "The release needs network access that its widefleet.jsonc does not declare",
+        });
 
       // The template can change after its page was shown; never grant more
       // than the person saw.

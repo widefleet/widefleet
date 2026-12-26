@@ -1393,6 +1393,51 @@ it.each([
   await expect(appBySlug("incomplete-release")).rejects.toThrow("No app");
 });
 
+it("rejects a release that needs more network access than its source declares", async () => {
+  await serveRepository({ files: { ...ordersFiles, "widefleet.jsonc": "{}" } });
+
+  const response = await install(
+    await runtimeWith(),
+    encodeURIComponent(`github/${repositoryName}`),
+    { name: "undeclared-network", secrets: { MENU_KEY: "synthetic-menu-key" } },
+  );
+
+  expect(response.status).toBe(400);
+  expect(await response.text()).toContain("its widefleet.jsonc does not declare");
+  await expect(appBySlug("undeclared-network")).rejects.toThrow("No app");
+});
+
+it("does not install into an app that was set up for other code", async () => {
+  await serveRepository({});
+  const runtime = await runtimeWith();
+
+  const principal = (
+    await runtime.identity.authenticate(new Request("http://localhost"), "platform:write")
+  ).unwrap();
+
+  const app = (
+    await runtime.apps.create(
+      principal,
+      contract.createAppInput.parse({ slug: "prepared", displayName: "Prepared" }),
+    )
+  ).unwrap();
+
+  (
+    await runtime.network.change(principal, app.id, {
+      target: "backend",
+      action: "allow",
+      origins: ["https://internal.example.test"],
+    })
+  ).unwrap();
+
+  const response = await install(runtime, encodeURIComponent(`github/${repositoryName}`), {
+    name: "prepared",
+    secrets: { MENU_KEY: "synthetic-menu-key" },
+  });
+
+  expect(response.status).toBe(409);
+});
+
 it("explains why a repository's page cannot be shown", async () => {
   const runtime = await runtimeWith(builder);
 
