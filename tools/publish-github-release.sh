@@ -40,14 +40,17 @@ draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraf
 if [[ "$draft" == true ]]; then
   options=()
   if [[ "$VERSION" == *-rc.* ]]; then options+=(--prerelease --latest=false); fi
-  if [[ -n "${AWS_TEMPLATE_BUCKET:-}${AWS_TEMPLATE_REGION:-}${AWS_TEMPLATE_ROLE_ARN:-}" ]]; then
-    launch=$(bash "$(dirname "${BASH_SOURCE[0]}")/publish-aws-template.sh")
-    {
+  # The Azure portal needs CORS, which GitHub release downloads don't provide.
+  azure=$(jq -rn --arg url "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$RELEASE_TAG/infra/cloud/azure/azuredeploy.json" '$url | @uri')
+  {
+    if [[ -n "${AWS_TEMPLATE_BUCKET:-}${AWS_TEMPLATE_REGION:-}${AWS_TEMPLATE_ROLE_ARN:-}" ]]; then
+      launch=$(bash "$(dirname "${BASH_SOURCE[0]}")/publish-aws-template.sh")
       printf '[Launch on AWS](%s)\n\n' "$launch"
-      gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
-    } > "$images/notes.md"
-    options+=(--notes-file "$images/notes.md")
-  fi
+    fi
+    printf '[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/%s)\n\n' "$azure"
+    gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
+  } > "$images/notes.md"
+  options+=(--notes-file "$images/notes.md")
   gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --verify-tag "${options[@]}"
 else
   # A rerun after publication only verifies identical assets, including on immutable releases.

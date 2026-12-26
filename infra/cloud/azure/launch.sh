@@ -19,6 +19,7 @@ domain=${wildcard#\*.}
 host=apps.$domain
 
 {
+  base64 -w0 /etc/pki/tls/certs/ca-bundle.crt
   echo
   az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv
   cat <<SQL
