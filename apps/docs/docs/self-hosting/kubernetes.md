@@ -1,7 +1,7 @@
 ---
 title: Install Widefleet on Kubernetes
 description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
-lastModified: 2026-12-17
+lastModified: 2026-12-21
 ---
 
 One Helm release serves all your team's apps. You manage the cluster and
@@ -14,8 +14,10 @@ serve the same apps and read their data while Kubernetes replaces it.
 
 ## Prepare the cluster
 
-Use Helm 3, `kubectl`, OpenSSL and a checkout of the [Widefleet release](https://github.com/widefleet/widefleet/releases)
-you plan to install. Run the commands from the repository root.
+Use Helm 3.8 or later and `kubectl`. Helm downloads the chart from
+[Docker Hub](https://hub.docker.com/r/widefleet/widefleet). Choose the
+[Widefleet release](https://github.com/widefleet/widefleet/releases) you
+want to install and set `VERSION` to its number without the leading `v`.
 
 | Prepare                       | What the example uses                                                                                                         |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -25,8 +27,7 @@ you plan to install. Run the commands from the repository root.
 | DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names |
 
 Replace the example hosts with your own. The ingress controller must preserve
-the `Host` header and set `X-Forwarded-Proto` to `https`. Runtime pods need to
-reach the app URLs to verify changes to app access.
+the `Host` header and set `X-Forwarded-Proto` to `https`.
 
 Check `kubectl config current-context` before creating resources. Restrict
 access to setup until you create the owner account.
@@ -45,32 +46,35 @@ kubectl -n widefleet create secret generic widefleet-credentials \
   --from-literal=DATABASE_URL="${DATABASE_URL:?}" \
   --from-literal=S3_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID:?}" \
   --from-literal=S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:?}"
-
-key=$(openssl rand -hex 32)
-kubectl -n widefleet create secret generic widefleet-runtime \
-  --from-literal=control-token="$key" \
-  --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
-unset key
 ```
 
-Keep the `widefleet-runtime` Secret with this installation. Use the same
-Secret when you update the chart or restore the data.
+Helm connects the runtime pods to the control plane automatically and reuses
+the same token on upgrades.
+
+If you render manifests offline for GitOps, create the connection Secret once
+and set `connectionSecret: widefleet-connection` in `values.yaml`.
+
+```sh
+openssl rand -hex 32 | sed 's/^/runtime_widefleet./' |
+  kubectl -n widefleet create secret generic widefleet-connection \
+    --from-file=runtime-token=/dev/stdin
+```
+
+To rotate the token, update the Secret with a fresh token and restart both deployments.
+If you roll back the release, keep the current token. Earlier tokens stay disabled.
+For the example release, run `kubectl -n widefleet rollout restart deployment/wf-control deployment/wf-runtime`.
 
 ### Configure the Helm release
 
-[Verify the image manifest](/self-hosting/installation#pull-the-release-images)
-and copy the two image references including their digests from `release-images.env`
-into `values.yaml`. Use the names of the buckets you prepared. The example uses
+Create `values.yaml`. The chart selects the control plane and runtime images
+for the chosen version. Use the names of the buckets you prepared. The example uses
 one bucket for both purposes. To manage them separately, set `artifacts` to the
 deployment bucket and `fleets` to the runtime bucket.
 
-If your cluster has several ingress controllers, set `ingress.className` to the
-one that serves your hosts.
+Set `ownerEmail` to the first administrator's email address. If your cluster has
+several ingress controllers, set `ingress.className` to the one that serves your hosts.
 
 ```yaml
-images:
-  controlPlane: "<PLATFORM_CONTROL_PLANE_IMAGE>"
-  runtime: "<PLATFORM_RUNTIME_IMAGE>"
 platformHost: platform.example.test
 appDomain: apps.example.test
 ingress:
@@ -80,50 +84,37 @@ storage:
   region: us-east-1
   artifacts: widefleet
   fleets: widefleet
-controlPlane:
-  env:
-    LOGIN_CODE_DELIVERY: console
+ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
+
+If your GitOps tool runs `helm template`, each render generates a new setup
+link. Only the first link works. Use a pre-created Secret containing
+`bootstrap.json` instead. Set `bootstrapSecret` to its name, omit `ownerEmail`
+and keep the original setup link.
 
 ### Start Widefleet
 
 ```sh
-helm upgrade --install wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+helm upgrade --install wf oci://registry-1.docker.io/widefleet/widefleet \
+  --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet get pods -o wide
 ```
 
 Check that `wf-control`, `wf-builder` and two `wf-runtime` pods are ready.
-Open `https://platform.example.test` using your management hostname and
-create the owner account. Enter your organization, name and email address,
-then request a sign-in code. This example sends codes to the control plane
-log. Limit log access to administrators.
+
+### Sign in as the owner
+
+With `ownerEmail`, Helm creates a private setup link. Read it in a private terminal.
 
 ```sh
-kubectl -n widefleet logs deploy/wf-control -c control --since=5m
+kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d
+echo
 ```
 
-Enter the code to finish setup.
-
-## Enable deployments
-
-Register one agent in **Settings → Agents**. All runtime pods use this registration,
-including replicas you add later. Copy the token into `PLATFORM_AGENT_TOKEN` in your shell.
-
-```sh
-kubectl -n widefleet create secret generic widefleet-agent \
-  --from-literal=PLATFORM_AGENT_TOKEN="${PLATFORM_AGENT_TOKEN:?}"
-unset PLATFORM_AGENT_TOKEN
-```
-
-Add `agentSecret: widefleet-agent` at the top level of `values.yaml` and
-keep the setting for future upgrades.
-
-```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
-```
-
-Refresh **Settings → Agents** and check for a recent **Last seen** time.
+Anyone with the link can claim the owner account. Open it and choose **Create
+passkey**. Follow your device's prompts. If you cancel, reopen the same link.
+It works once and stays valid until you register the passkey.
 
 ## Verify the first deployment
 
@@ -140,10 +131,11 @@ such as `review-notes.apps.example.test`.
 ### Add capacity
 
 To double the number of pods serving your apps, change `runtimeReplicas` from
-`2` to `4` in `values.yaml`. Apply the change and check the placement.
+`2` to `4` in `values.yaml`. Keep `VERSION` at the installed version, apply the change and check the placement.
 
 ```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+helm upgrade wf oci://registry-1.docker.io/widefleet/widefleet \
+  --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet get pods -l app=wf-runtime -o wide
 ```
 
@@ -163,11 +155,14 @@ control plane to be ready before managing apps or starting a deployment.
 ### Update the runtime
 
 Back up the installation and check the release notes. Keep the existing storage
-names and Secrets. Use the chart and both image digests from the target release. Allow room for one extra runtime pod so
+names and Secrets. Set `VERSION` to the target release number. Remove any
+`images` overrides in `values.yaml` if you want the new chart to select both images.
+Allow room for one extra runtime pod so
 Kubernetes can bring its replacement online before retiring an existing pod.
 
 ```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+helm upgrade wf oci://registry-1.docker.io/widefleet/widefleet \
+  --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet rollout status deployment/wf-runtime
 widefleet runtime status
 ```
@@ -185,15 +180,14 @@ helm rollback wf REVISION -n widefleet --wait
 ### Back up your installation
 
 Save `values.yaml` and the release version alongside a consistent backup of
-PostgreSQL, every configured bucket, the control plane volume and the installation Secrets. Keep the original `widefleet-runtime` Secret with the backup.
+PostgreSQL, every configured bucket, the control plane volume and the installation Secrets.
 Helm retains the control plane volume claim on uninstall. To reuse it, set
 `controlPlane.existingClaim` to the retained claim name.
 
 ### Troubleshoot setup
 
-| Symptom                                      | What to check                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime pods share a node                    | Check how many nodes can schedule these pods. Inspect pending pods with `kubectl -n widefleet describe pods -l app=wf-runtime`. |
-| A pod or setup job fails to start            | Run `kubectl -n widefleet get jobs,pods` and inspect the logs of the affected job or container.                                 |
-| Deployments stay queued                      | Check the token in `widefleet-agent` and run `kubectl -n widefleet logs -l app=wf-runtime --prefix`.                            |
-| The runtime reports a control token mismatch | Restore the original `widefleet-runtime` Secret for the storage you are using.                                                  |
+| Symptom                           | What to check                                                                                                                             |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime pods share a node         | Check how many nodes can schedule these pods. Inspect pending pods with `kubectl -n widefleet describe pods -l app=wf-runtime`.           |
+| A pod or setup job fails to start | Run `kubectl -n widefleet get jobs,pods` and inspect the logs of the affected job or container.                                           |
+| Deployments stay queued           | Check that the runtime pods are ready. Run `kubectl -n widefleet logs -l app=wf-runtime --prefix` and check connectivity to `wf-control`. |
