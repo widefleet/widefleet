@@ -5,22 +5,22 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "15050637322549752932"
+      "templateHash": "18341162152405590537"
     }
   },
   "parameters": {
-    "location": {
-      "type": "string",
-      "defaultValue": "[resourceGroup().location]"
-    },
     "ownerEmail": {
-      "type": "string"
+      "type": "string",
+      "metadata": {
+        "description": "Email address for the first Widefleet owner."
+      }
     }
   },
   "variables": {
     "$fxv#0": "0.10.0-rc.1",
     "$fxv#1": "#!/usr/bin/env bash\n# Embedded in the disposable AWS and Azure installers at release time.\nset -euo pipefail\numask 077\nwork=$(mktemp -d)\ntrap 'rm -rf \"$work\"' EXIT\ncd \"$work\"\nexport KUBECONFIG=\"$work/kubeconfig\" PATH=\"$work:$work/linux-amd64:$PATH\"\ncurl -fsSL --retry 3 https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz -o helm.tgz\necho 'a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496  helm.tgz' | sha256sum -c\narchive=$(command -v tar || command -v bsdtar)\n\"$archive\" xzf helm.tgz linux-amd64/helm\n\nchart=oci://registry-1.docker.io/widefleet/widefleet\n\n# The database is private. Stream the admin credential to a temporary client\n# inside the cluster so neither the pod spec nor Helm ever stores it.\ngrant_database() {\n  kubectl run \"grant-$$\" -n widefleet --image=postgres:17-bookworm --restart=Never \\\n    --pod-running-timeout=5m --rm -i --quiet --command -- sh -ec '\n      IFS= read -r ca\n      IFS= read -r PGPASSWORD\n      test -n \"$PGPASSWORD\"\n      export PGPASSWORD PGSSLMODE=verify-full PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt\n      if [ -n \"$ca\" ]; then\n        export PGSSLROOTCERT=/tmp/postgres-ca.pem\n        printf %s \"$ca\" | base64 -d > \"$PGSSLROOTCERT\"\n      fi\n      exec psql -X -v ON_ERROR_STOP=1 -h \"$1\" -U \"$2\" -d \"$3\"\n    ' -- \"$PGHOST\" \"$1\" \"$2\"\n}\n\nvalues=(--version \"$VERSION\" --namespace widefleet --wait --timeout 15m\n  --set-literal \"ownerEmail=$OWNER_EMAIL\"\n  --set createServiceAccounts=true,storage.initialize=false\n  --set-string storage.serviceAccountName=widefleet-storage,controlPlane.serviceAccountName=widefleet-control\n  --set-string \"storage.artifacts=$STORAGE_NAME,storage.fleets=$STORAGE_NAME\")\n\nsetup_url() {\n  kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d\n}\n",
-    "$fxv#2": "curl -fsSL --retry 3 https://dl.k8s.io/release/v1.35.3/bin/linux/amd64/kubectl -o kubectl\necho 'fd31c7d7129260e608f6faf92d5984c3267ad0b5ead3bced2fe125686e286ad6  kubectl' | sha256sum -c\nchmod 700 kubectl\n\naz aks get-credentials --resource-group \"$GROUP\" --name \"$CLUSTER\" --admin --file \"$KUBECONFIG\"\nkubectl create namespace widefleet --dry-run=client -o yaml | kubectl apply -f -\nkubectl wait --for=create crd/defaultdomaincertificates.approuting.kubernetes.azure.com --timeout=5m\nkubectl apply -n widefleet -f - <<YAML\napiVersion: approuting.kubernetes.azure.com/v1alpha1\nkind: DefaultDomainCertificate\nmetadata: {name: widefleet}\nspec:\n  target: {secret: widefleet-tls}\nYAML\nkubectl -n widefleet wait defaultdomaincertificate/widefleet --for=condition=Available --timeout=10m\nwildcard=$(kubectl -n widefleet get defaultdomaincertificate widefleet -o jsonpath='{.status.domain}')\n[[ $wildcard == \\*.*.aksapp.io ]]\ndomain=${wildcard#\\*.}\nhost=apps.$domain\n\n{\n  echo\n  az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv\n  cat <<SQL\nSELECT pgaadauth_create_principal_with_oid('widefleet', '$CONTROL_OBJECT_ID', 'service', false, false)\nWHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='widefleet');\n\\connect widefleet\nGRANT CREATE ON DATABASE widefleet TO widefleet;\nGRANT USAGE, CREATE ON SCHEMA public TO widefleet;\nSQL\n} | grant_database \"$PGADMIN\" postgres\n\nhelm upgrade --install wf \"$chart\" \"${values[@]}\" \\\n  --set-string \"platformHost=$host,appDomain=$domain\" \\\n  --set-string \"database.auth=azure,database.url=postgres://widefleet@$PGHOST/widefleet\" \\\n  --set-string \"storage.provider=azure,storage.azureAccount=$AZURE_ACCOUNT\" \\\n  --set-string \"storage.serviceAccountAnnotations.azure\\\\.workload\\\\.identity/client-id=$STORAGE_CLIENT_ID\" \\\n  --set-string \"controlPlane.serviceAccountAnnotations.azure\\\\.workload\\\\.identity/client-id=$CONTROL_CLIENT_ID\" \\\n  --set ingress.enabled=false,gateway.className=approuting-istio,gateway.tlsSecret=widefleet-tls\nkubectl -n widefleet wait gateway/wf --for=condition=Programmed --timeout=10m\nsetup=$(setup_url)\ntest -n \"$setup\"\njq -n --arg url \"https://$host\" --arg setup \"$setup\" '{platformUrl: $url, setupUrl: $setup}' > \"$AZ_SCRIPTS_OUTPUT_PATH\"\n",
+    "$fxv#2": "curl -fsSL --retry 3 https://dl.k8s.io/release/v1.35.3/bin/linux/amd64/kubectl -o kubectl\necho 'fd31c7d7129260e608f6faf92d5984c3267ad0b5ead3bced2fe125686e286ad6  kubectl' | sha256sum -c\nchmod 700 kubectl\n\naz aks get-credentials --resource-group \"$GROUP\" --name \"$CLUSTER\" --admin --file \"$KUBECONFIG\"\nkubectl create namespace widefleet --dry-run=client -o yaml | kubectl apply -f -\nkubectl wait --for=create crd/defaultdomaincertificates.approuting.kubernetes.azure.com --timeout=5m\nkubectl apply -n widefleet -f - <<YAML\napiVersion: approuting.kubernetes.azure.com/v1alpha1\nkind: DefaultDomainCertificate\nmetadata: {name: widefleet}\nspec:\n  target: {secret: widefleet-tls}\nYAML\nkubectl -n widefleet wait defaultdomaincertificate/widefleet --for=condition=Available --timeout=10m\nwildcard=$(kubectl -n widefleet get defaultdomaincertificate widefleet -o jsonpath='{.status.domain}')\n[[ $wildcard == \\*.*.aksapp.io ]]\ndomain=${wildcard#\\*.}\nhost=apps.$domain\n\n{\n  base64 -w0 /etc/pki/tls/certs/ca-bundle.crt\n  echo\n  az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv\n  cat <<SQL\nSELECT pgaadauth_create_principal_with_oid('widefleet', '$CONTROL_OBJECT_ID', 'service', false, false)\nWHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='widefleet');\n\\connect widefleet\nGRANT CREATE ON DATABASE widefleet TO widefleet;\nGRANT USAGE, CREATE ON SCHEMA public TO widefleet;\nSQL\n} | grant_database \"$PGADMIN\" postgres\n\nhelm upgrade --install wf \"$chart\" \"${values[@]}\" \\\n  --set-string \"platformHost=$host,appDomain=$domain\" \\\n  --set-string \"database.auth=azure,database.url=postgres://widefleet@$PGHOST/widefleet\" \\\n  --set-string \"storage.provider=azure,storage.azureAccount=$AZURE_ACCOUNT\" \\\n  --set-string \"storage.serviceAccountAnnotations.azure\\\\.workload\\\\.identity/client-id=$STORAGE_CLIENT_ID\" \\\n  --set-string \"controlPlane.serviceAccountAnnotations.azure\\\\.workload\\\\.identity/client-id=$CONTROL_CLIENT_ID\" \\\n  --set ingress.enabled=false,gateway.className=approuting-istio,gateway.tlsSecret=widefleet-tls\nkubectl -n widefleet wait gateway/wf --for=condition=Programmed --timeout=10m\nsetup=$(setup_url)\ntest -n \"$setup\"\njq -n --arg url \"https://$host\" --arg setup \"$setup\" '{platformUrl: $url, setupUrl: $setup}' > \"$AZ_SCRIPTS_OUTPUT_PATH\"\n",
+    "location": "[resourceGroup().location]",
     "version": "[variables('$fxv#0')]",
     "prefix": "[format('wf{0}', uniqueString(resourceGroup().id))]",
     "nodeSubnet": "[resourceId('Microsoft.Network/virtualNetworks/subnets', variables('prefix'), 'nodes')]",
@@ -48,7 +48,7 @@
       "type": "Microsoft.Network/virtualNetworks",
       "apiVersion": "2024-05-01",
       "name": "[variables('prefix')]",
-      "location": "[parameters('location')]",
+      "location": "[variables('location')]",
       "properties": {
         "addressSpace": {
           "addressPrefixes": ["10.42.0.0/16"]
@@ -103,7 +103,7 @@
       "type": "Microsoft.DBforPostgreSQL/flexibleServers",
       "apiVersion": "2024-08-01",
       "name": "[variables('prefix')]",
-      "location": "[parameters('location')]",
+      "location": "[variables('location')]",
       "sku": {
         "name": "Standard_B2s",
         "tier": "Burstable"
@@ -143,7 +143,7 @@
       "type": "Microsoft.Storage/storageAccounts",
       "apiVersion": "2025-01-01",
       "name": "[variables('prefix')]",
-      "location": "[parameters('location')]",
+      "location": "[variables('location')]",
       "kind": "StorageV2",
       "sku": {
         "name": "Standard_LRS"
@@ -159,7 +159,7 @@
       "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "apiVersion": "2023-01-31",
       "name": "[format('{0}-aks', variables('prefix'))]",
-      "location": "[parameters('location')]"
+      "location": "[variables('location')]"
     },
     {
       "type": "Microsoft.Authorization/roleAssignments",
@@ -180,7 +180,7 @@
       "type": "Microsoft.ContainerService/managedClusters",
       "apiVersion": "2026-06-02-preview",
       "name": "[variables('prefix')]",
-      "location": "[parameters('location')]",
+      "location": "[variables('location')]",
       "identity": {
         "type": "UserAssigned",
         "userAssignedIdentities": {
@@ -240,7 +240,8 @@
       },
       "dependsOn": [
         "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix')))]",
-        "[extensionResourceId(resourceId('Microsoft.Network/virtualNetworks', variables('prefix')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Network/virtualNetworks', variables('prefix')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix')))))]"
+        "[extensionResourceId(resourceId('Microsoft.Network/virtualNetworks', variables('prefix')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Network/virtualNetworks', variables('prefix')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-aks', variables('prefix')))))]",
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('prefix'))]"
       ]
     },
     {
@@ -251,7 +252,7 @@
       "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "apiVersion": "2023-01-31",
       "name": "[format('{0}-{1}', variables('prefix'), variables('accounts')[copyIndex()])]",
-      "location": "[parameters('location')]"
+      "location": "[variables('location')]"
     },
     {
       "copy": {
@@ -296,7 +297,7 @@
       "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
       "apiVersion": "2023-01-31",
       "name": "[format('{0}-installer', variables('prefix'))]",
-      "location": "[parameters('location')]"
+      "location": "[variables('location')]"
     },
     {
       "type": "Microsoft.Authorization/roleAssignments",
@@ -318,7 +319,7 @@
       "apiVersion": "2023-08-01",
       "name": "[format('{0}-install', variables('prefix'))]",
       "kind": "AzureCLI",
-      "location": "[parameters('location')]",
+      "location": "[variables('location')]",
       "identity": {
         "type": "UserAssigned",
         "userAssignedIdentities": {
