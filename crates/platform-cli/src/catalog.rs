@@ -48,9 +48,10 @@ enum TemplateCommand {
         #[arg(long)]
         search: Option<String>,
     },
-    /// Show a template's source, Markdown instructions and setup prompt as JSON.
+    /// Show a template's source, Markdown instructions and setup prompt as JSON. An app
+    /// published on GitHub is a template too, as github/owner/repository.
     Show { template: String },
-    /// Build and deploy a template as an app, then print the app and deployment as JSON.
+    /// Deploy a template as an app, then print the app and deployment as JSON.
     Install {
         template: String,
         /// The new app's name; the template ID by default. An existing app is never replaced.
@@ -84,18 +85,18 @@ fn template_secrets(files: Vec<(String, PathBuf)>) -> Result<Map<String, Value>>
     Ok(secrets)
 }
 
-fn template_id(template: &str) -> Result<&str> {
-    if template.len() > 64
-        || !template.starts_with(|c: char| c.is_ascii_lowercase())
+/// The path segment that names a template, whose slashes belong to it.
+fn template_id(template: &str) -> Result<String> {
+    if !template.starts_with(|c: char| c.is_ascii_lowercase())
         || !template
             .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            .all(|c| c.is_ascii_alphanumeric() || b"-_./".contains(&c))
     {
         return Err(Error::invalid(
-            "Use a template ID from catalog templates list".into(),
+            "Use a template ID from catalog templates list or github/owner/repository".into(),
         ));
     }
-    Ok(template)
+    Ok(template.replace('/', "%2F"))
 }
 
 pub async fn run(api: &Api, token: &str, options: Options) -> Result<()> {

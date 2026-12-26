@@ -3821,6 +3821,78 @@ test.describe(`app templates`, () => {
     await expect(name).toHaveValue("qonto");
   });
 
+  test("installs an app from the link in its GitHub repository", async ({
+    page,
+    context,
+  }, testInfo) => {
+    const person = environment.users.createUser({
+      name: "Repository Installer",
+      email: `repository-installer@example.test`,
+    });
+
+    await environment.users.saveUser(person);
+    await environment.linkMicrosoftUser(person.id);
+    const session = await environment.users.login({ userId: person.id });
+    await context.addCookies(
+      session.cookies.map((cookie) => ({
+        ...cookie,
+        domain: "localhost",
+        sameSite: "Lax",
+        secure: false,
+      })),
+    );
+
+    // The link names no organization; the person's only one opens.
+    await page.goto("/install/github/example-org/lunch.orders");
+    await expect(page).toHaveURL(
+      /\/widefleet\/catalog\/templates\/github\/example-org\/lunch\.orders$/,
+    );
+    await expect(page.getByRole("heading", { name: "Lunch orders", exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Install only apps whose publisher you trust.", { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Example-Org/Lunch.Orders" })).toHaveAttribute(
+      "href",
+      "https://github.com/Example-Org/Lunch.Orders/tree/v1.2.0",
+    );
+
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        ).toBe(true);
+        await page.screenshot({
+          path: testInfo.outputPath(`repository-${width}-${colorScheme}.png`),
+          fullPage: true,
+        });
+      }
+    }
+
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page).toHaveURL(/\/widefleet\/apps\/[0-9a-f-]+\/deployments$/);
+
+    const [installed] = await environment.database.db
+      .select({ slug: apps.slug, templateId: apps.templateId })
+      .from(apps)
+      .where(eq(apps.id, z.uuid().parse(page.url().split("/").at(-2))));
+
+    expect(installed).toEqual({
+      slug: "lunch-orders",
+      templateId: "github/Example-Org/Lunch.Orders",
+    });
+
+    // Publishers read here what is missing.
+    await page.goto("/install/github/example-org/other");
+    await expect(
+      page.getByText("GitHub has no public repository example-org/other", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "All templates", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Templates", exact: true })).toBeVisible();
+  });
+
   test("keeps Manage and the template list usable while templates are unavailable", async ({
     page,
     context,
@@ -3989,7 +4061,9 @@ test.describe(`app templates`, () => {
     expect(missing?.status()).toBe(404);
     const unavailable = await page.goto("/widefleet/catalog/templates/unavailable");
     expect(unavailable?.status()).toBe(503);
-    await expect(page.getByRole("heading", { name: "Something went wrong." })).toBeVisible();
+    await expect(
+      page.getByText("Templates are unavailable right now. Try again later.", { exact: true }),
+    ).toBeVisible();
     expect(await environment.database.db.select({ id: apps.id }).from(apps)).toEqual(before);
 
     await page.goto("/widefleet/catalog/templates");

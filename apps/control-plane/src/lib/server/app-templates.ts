@@ -4,7 +4,9 @@ import {
   appDescriptionLength,
   appTemplate,
   appTemplateCatalog,
-  templateId,
+  catalogTemplateId,
+  createAppInput,
+  githubTemplateId,
 } from "@platform/contracts";
 import { Result } from "better-result";
 import { parseJsonc } from "@platform/contracts/jsonc";
@@ -13,6 +15,8 @@ import { z } from "zod";
 import type { Principal } from "./identity.ts";
 import type { Configuration } from "./config.ts";
 import { InvalidOperation, StorageUnavailable } from "./errors.ts";
+import { githubHeaders, latestRelease } from "./github-templates.ts";
+import type { GitFileMode } from "./git-push.ts";
 import { iconPaths, maxIconBytes } from "./app-icons.ts";
 import { appUrl } from "./apps.ts";
 import { declaredAssets, declaredSecrets } from "./template-project.ts";
@@ -37,6 +41,29 @@ export const createAppPrompt = (
 ) =>
   `Help me create an app on Widefleet. Ask what it should do. Read https://widefleet.com/SKILL.md. Use ${cli(principal, configuration)} for this installation and organization. Check existing apps and templates, then build, test and deploy the app and help me complete its setup.`;
 
+/** The name an app gets from its template unless the install names another one. */
+export const templateAppName = (templateId: string) => {
+  const repository = templateId.split("/").at(-1) ?? "";
+  const words = repository.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+  const name = (parts: readonly string[]) =>
+    createAppInput.shape.slug.safeParse(parts.join("-").slice(0, 48).replace(/-$/, ""));
+
+  // A repository's name can start with a digit or be reserved, which an app's cannot.
+  return name(words).data ?? name(["app", ...words]).data ?? "app";
+};
+
+/** A template file that its author has to correct. */
+class UnreadableFile extends Error {}
+
+const readable = <T>(file: string, read: () => T) => {
+  try {
+    return read();
+  } catch (cause) {
+    throw new UnreadableFile(file, { cause });
+  }
+};
+
 const templateDocument = (text: string, id: string) => {
   const parts = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/u.exec(text);
 
@@ -52,18 +79,22 @@ const templateDocument = (text: string, id: string) => {
   };
 };
 
-const loadTemplate = async (id: string) => {
-  const response = await fetch(`${files}/${id}/template.md`, {
+const loadTemplate = async (id: string, files: string, source: string) => {
+  const response = await fetch(`${files}/template.md`, {
     signal: AbortSignal.timeout(10_000),
   });
 
   if (response.status === 404) return null;
 
   if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
-  const { metadata, markdown } = templateDocument(await response.text(), id);
+  const text = await response.text();
+  const { metadata, markdown } = readable("template.md", () => templateDocument(text, id));
 
-  return { id, ...metadata, source: `${repository}/${id}`, markdown };
+  return { id, ...metadata, source, markdown };
 };
+
+const loadCatalogTemplate = (id: string) =>
+  loadTemplate(id, `${files}/${id}`, `${repository}/${id}`);
 
 /** The description an app installed from these template files starts with. */
 export const templateDescription = (files: Readonly<Record<string, Uint8Array>>) => {
@@ -77,24 +108,25 @@ export const templateDescription = (files: Readonly<Record<string, Uint8Array>>)
 };
 
 // The origins a template declares in widefleet.jsonc, which an install grants.
-const loadNetwork = async (id: string) => {
-  const response = await fetch(`${files}/${id}/widefleet.jsonc`, {
+const loadNetwork = async (files: string) => {
+  const response = await fetch(`${files}/widefleet.jsonc`, {
     signal: AbortSignal.timeout(10_000),
   });
 
   if (response.status === 404) return undefined;
 
   if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
-  const network = appDeclaration.parse(parseJsonc(await response.text())).network;
+  const text = await response.text();
+  const { network } = readable("widefleet.jsonc", () => appDeclaration.parse(parseJsonc(text)));
 
   return network && { backend: network.backend, browser: network.browser };
 };
 
 // The secrets a template's Wrangler file requires, which an install provides.
-const loadRequiredSecrets = async (id: string) => {
+const loadRequiredSecrets = async (files: string) => {
   // The installer's precedence for the Wrangler file.
   for (const file of ["wrangler.jsonc", "wrangler.json"]) {
-    const response = await fetch(`${files}/${id}/${file}`, { signal: AbortSignal.timeout(10_000) });
+    const response = await fetch(`${files}/${file}`, { signal: AbortSignal.timeout(10_000) });
 
     if (response.ok) return declaredSecrets(await response.text());
     await response.body?.cancel();
@@ -134,8 +166,8 @@ export const templateCatalog = (
 
       const templates = await Promise.all(
         entries.flatMap((entry) =>
-          entry.type === "dir" && templateId.safeParse(entry.name).success
-            ? [loadTemplate(entry.name)]
+          entry.type === "dir" && catalogTemplateId.safeParse(entry.name).success
+            ? [loadCatalogTemplate(entry.name)]
             : [],
         ),
       );
@@ -173,34 +205,51 @@ const appHostPlaceholder = "YOUR-APP-HOST";
  */
 export const readTemplate = (
   principal: Principal,
-  configuration: Pick<Configuration, "PLATFORM_URL" | "APP_HTTPS_PORT">,
-  id: string,
+  configuration: Pick<Configuration, "PLATFORM_URL" | "APP_HTTPS_PORT" | "GITHUB_TOKEN">,
+  templateId: string,
   installable: boolean,
   installed: ReadonlyMap<string, { id: string; hostname: string }>,
-  newApp: { hostname: string; taken: boolean },
+  newApp: { name: string; hostname: string; taken: boolean },
 ) =>
   Result.gen(async function* () {
+    const release = githubTemplateId.safeParse(templateId).success
+      ? yield* Result.await(latestRelease(configuration, templateId))
+      : undefined;
+
+    const id = release?.id ?? templateId;
+    const location = release?.files ?? `${files}/${id}`;
+
     const template = yield* Result.await(
       Result.tryPromise({
         try: async () => {
           const [template, network, requiredSecrets] = await Promise.all([
-            loadTemplate(id),
-            loadNetwork(id),
-            loadRequiredSecrets(id),
+            release ? loadTemplate(id, location, release.page) : loadCatalogTemplate(id),
+            loadNetwork(location),
+            loadRequiredSecrets(location),
           ]);
 
           return template && { ...template, network, requiredSecrets };
         },
         catch: (cause) =>
-          new StorageUnavailable({
-            message: "App templates are unavailable. Try again later.",
-            cause,
-          }),
+          cause instanceof UnreadableFile
+            ? new InvalidOperation({
+                code: "BAD_REQUEST",
+                message: `The template's ${cause.message} is not valid`,
+              })
+            : new StorageUnavailable({
+                message: "App templates are unavailable. Try again later.",
+                cause,
+              }),
       }),
     );
 
     if (!template)
-      return yield* new InvalidOperation({ code: "NOT_FOUND", message: "App template not found" });
+      return yield* new InvalidOperation({
+        code: "NOT_FOUND",
+        message: release
+          ? `${release.repository} has no template.md that describes the app`
+          : "App template not found",
+      });
 
     const install = installed.get(id);
     const nameTaken = !install && newApp.taken;
@@ -209,13 +258,14 @@ export const readTemplate = (
       .host;
 
     // A host name starts with the app's name.
-    const appHost = nameTaken ? `${appNamePlaceholder}${host.slice(id.length)}` : host;
+    const appHost = nameTaken ? `${appNamePlaceholder}${host.slice(newApp.name.length)}` : host;
 
     const withHost = (text: string) => text.replaceAll(appHostPlaceholder, appHost);
 
     return Result.ok(
       appTemplate.parse({
         ...template,
+        appName: newApp.name,
         markdown: withHost(template.markdown),
         secretHelp:
           template.secretHelp &&
@@ -225,7 +275,8 @@ export const readTemplate = (
         appHost,
         nameTaken,
         prompt: `Set up the ${template.name} app on Widefleet. Read https://widefleet.com/SKILL.md, then run ${cli(principal, configuration)} catalog templates show ${id} and follow its template instructions. Reuse a suitable existing app where possible. Help me finish setup and report its URL and any steps that still need my attention.`,
-        installable,
+        // Only the catalog's templates need the installation's builder.
+        installable: installable || release !== undefined,
         installedAppId: install?.id ?? null,
       }),
     );
@@ -234,15 +285,6 @@ export const readTemplate = (
 const api = "https://api.github.com/repos/widefleet/widefleet";
 
 const raw = "https://raw.githubusercontent.com/widefleet/widefleet";
-
-const githubHeaders = (configuration: Pick<Configuration, "GITHUB_TOKEN">) => {
-  const headers = new Headers({ accept: "application/vnd.github+json", "user-agent": "Widefleet" });
-
-  if (configuration.GITHUB_TOKEN)
-    headers.set("authorization", `Bearer ${configuration.GITHUB_TOKEN}`);
-
-  return headers;
-};
 
 const github = async <T>(url: string, schema: z.ZodType<T>, headers: Headers) => {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
@@ -253,9 +295,9 @@ const github = async <T>(url: string, schema: z.ZodType<T>, headers: Headers) =>
 };
 
 /**
- * A template's tracked files at the current commit, by path relative to its
- * directory, with the files Git marks executable. Static assets can be
- * binary, so files are bytes.
+ * A catalog template's tracked files at the current commit, by path relative
+ * to its directory, with their Git modes. Static assets can be binary, so
+ * files are bytes.
  */
 export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN">, id: string) =>
   Result.gen(async function* () {
@@ -341,11 +383,15 @@ export const templateSources = (configuration: Pick<Configuration, "GITHUB_TOKEN
     );
 
     return Result.ok({
+      id,
+      origin: `templates/${id} at widefleet/widefleet`,
       commit: tree.commit,
       files,
-      executable: new Set(
-        entries.flatMap((entry) => (entry.mode === "100755" ? [entry.path] : [])),
+      modes: new Map<string, GitFileMode>(
+        entries.map((entry) => [entry.path, entry.mode === "100755" ? "100755" : "100644"]),
       ),
+      // The app builder builds it.
+      build: undefined,
     });
   });
 

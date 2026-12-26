@@ -29,6 +29,13 @@ import { createTestEnvironment } from "./environment.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { createGitServer, git } from "./git-server.fixture.ts";
 import { templateCommit, templateRepository } from "./template-repository.fixture.ts";
+import {
+  githubRepository,
+  releaseArchive,
+  releaseCommit,
+  repositoryName,
+  sourceArchive,
+} from "./github-repository.fixture.ts";
 
 const run = promisify(execFile);
 
@@ -849,6 +856,7 @@ it("keeps offering a template whose deployment was rejected", async () => {
 
 it("reports build errors and missing templates", async () => {
   const runtime = await runtimeWith(builder);
+  const builds = () => builderRequests.filter(({ phase }) => phase === "bundle");
 
   bundleResponse = () => Response.json({ message: "Could not resolve left-pad" }, { status: 422 });
 
@@ -894,7 +902,7 @@ it("reports build errors and missing templates", async () => {
   const missing = await install(runtime, "missing");
 
   expect(missing.status).toBe(404);
-  expect(builderRequests).toHaveLength(3);
+  expect(builds()).toHaveLength(3);
 
   // A template whose document cannot be read fails before anything is built or created.
   vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
@@ -909,7 +917,7 @@ it("reports build errors and missing templates", async () => {
 
   expect(unreadable.status).toBe(400);
   expect(await unreadable.text()).toContain("no readable description");
-  expect(builderRequests).toHaveLength(3);
+  expect(builds()).toHaveLength(3);
 
   // Failed builds create no app, so the name stays free.
   const apps = await environment.database.db.query.apps.findMany({
@@ -921,7 +929,7 @@ it("reports build errors and missing templates", async () => {
   const reserved = await install(runtime, "github", { name: "auth" });
 
   expect(reserved.status).toBe(400);
-  expect(builderRequests).toHaveLength(3);
+  expect(builds()).toHaveLength(3);
 });
 
 it("ends a build that exceeds the deadline", async () => {
@@ -1225,4 +1233,231 @@ it("does not install into an app another member cannot see", async () => {
   expect(refused.isErr() && refused.error.message).toBe(
     "An app named private-reader already exists. Install the template under another name.",
   );
+});
+
+const ordersFiles = {
+  "template.md":
+    "---\nname: Lunch orders\ndescription: Collects lunch orders.\nsecretHelp:\n  MENU_KEY: From YOUR-APP-HOST.\n---\n## Set up\n\nOpen YOUR-APP-HOST.\n",
+  "wrangler.jsonc": JSON.stringify({
+    name: "orders",
+    main: "src/app.ts",
+    compatibility_date: "2026-10-01",
+    assets: { directory: "build/public", binding: "ASSETS" },
+    secrets: { required: ["MENU_KEY"] },
+  }),
+  "widefleet.jsonc": JSON.stringify({ network: { backend: ["https://api.github.com"] } }),
+  "package.json": "{}",
+  "src/app.ts": "export default {};\n",
+  "static/favicon.svg": "<svg/>",
+};
+
+// What `widefleet deploy --dry-run` writes.
+const ordersBuild = {
+  "metadata.json": JSON.stringify({
+    web: true,
+    entrypoints: ["default"],
+    network: { backend: ["https://api.github.com"], browser: [] },
+    main_module: "worker.js",
+    compatibility_date: "2026-10-01",
+    bindings: [],
+    debug: {
+      build_id: "release-1",
+      source_maps: { "/chunks/app.js": "map-browser.map", "worker.js": "map-worker.map" },
+    },
+    crons: [],
+    required_secrets: ["MENU_KEY"],
+    assets: { binding: "ASSETS" },
+  }),
+  "documentation.json": JSON.stringify({ format: 3, entrypoints: [], types: [] }),
+  "modules/worker.js": worker,
+  "modules/map-browser.map": map,
+  "modules/map-worker.map": map,
+  "assets/index.html": "<!doctype html>",
+  "assets/chunks/app.js": "console.log(1);",
+};
+
+const serveRepository = async (
+  options: Partial<Parameters<typeof githubRepository>[0]> & { release?: Record<string, string> },
+) => {
+  const { release = ordersBuild, files = ordersFiles, ...rest } = options;
+
+  const respond = githubRepository({
+    source: await sourceArchive(files),
+    build: await releaseArchive(release),
+    files,
+    ...rest,
+  });
+
+  vi.mocked(globalThis.fetch).mockImplementation(
+    async (input, init) =>
+      respond(new Request(input, init)) ??
+      (await repositories.forward(input, init)) ??
+      originalFetch(input, init),
+  );
+};
+
+it("installs the finished build a GitHub repository releases", async () => {
+  await serveRepository({});
+
+  // An app that brings its build needs no builder.
+  const runtime = await runtimeWith(undefined, repositories.source);
+  const path = `http://localhost/api/v1/catalog/templates/${encodeURIComponent("github/example-org/lunch.orders")}`;
+
+  const template = contract.appTemplate.parse(
+    await (await createApi(runtime)(new Request(path))).json(),
+  );
+
+  expect(template).toMatchObject({
+    id: `github/${repositoryName}`,
+    name: "Lunch orders",
+    appName: "lunch-orders",
+    source: `https://github.com/${repositoryName}/tree/v1.2.0`,
+    network: { backend: ["https://api.github.com"], browser: [] },
+    requiredSecrets: ["MENU_KEY"],
+    installable: true,
+    installedAppId: null,
+  });
+  expect(template.appHost.startsWith("lunch-orders")).toBe(true);
+  expect(template.markdown).toContain(`Open ${template.appHost}.`);
+
+  const response = await install(runtime, encodeURIComponent("github/example-org/lunch.orders"), {
+    secrets: { MENU_KEY: "synthetic-menu-key" },
+  });
+
+  expect(response.status).toBe(200);
+  const result = contract.templateInstall.parse(await response.json());
+
+  expect(result.app).toMatchObject({
+    slug: "lunch-orders",
+    description: "Collects lunch orders.",
+  });
+
+  const artifact = await environment.database.db.query.artifacts.findFirst({
+    where: (artifacts, { eq }) => eq(artifacts.id, result.deployment.artifactId),
+  });
+
+  expect(Object.keys(contract.assetManifest.parse(artifact?.manifest)).toSorted()).toEqual([
+    "/chunks/app.js",
+    "/index.html",
+  ]);
+  expect(contract.workerMetadata.parse(artifact?.metadata)).toMatchObject({
+    ...JSON.parse(ordersBuild["metadata.json"]),
+    source: result.source,
+  });
+
+  // The app's own repository holds the source without the build.
+  const checkout = join(checkouts, result.app.id);
+  await git("clone", "--quiet", repositories.remote(result.app.id), checkout);
+  expect((await git("-C", checkout, "ls-files")).trim().split("\n")).toEqual(
+    Object.keys(ordersFiles).toSorted(),
+  );
+  expect(parseJsonc(await readFile(join(checkout, "wrangler.jsonc"), "utf8"))).toMatchObject({
+    name: "lunch-orders",
+  });
+  expect(await git("-C", checkout, "log", "--format=%B")).toContain(
+    `From https://github.com/${repositoryName}@${releaseCommit}.`,
+  );
+
+  const record = await environment.database.db.query.apps.findFirst({
+    where: (apps, { eq }) => eq(apps.id, result.app.id),
+  });
+
+  expect(record).toMatchObject({
+    templateId: `github/${repositoryName}`,
+    templateCommit: releaseCommit,
+  });
+
+  const installed = contract.appTemplate.parse(
+    await (await createApi(runtime)(new Request(path))).json(),
+  );
+
+  expect(installed.installedAppId).toBe(result.app.id);
+});
+
+it.each([
+  ["metadata.json", undefined],
+  ["metadata.json", "{}"],
+  ["documentation.json", "{"],
+])("rejects a release without a valid %s: %j", async (name, content) => {
+  const { [name]: _replaced, ...release }: Record<string, string> = ordersBuild;
+  await serveRepository({ release: { ...release, ...(content && { [name]: content }) } });
+
+  const response = await install(
+    await runtimeWith(),
+    encodeURIComponent(`github/${repositoryName}`),
+    { name: "incomplete-release", secrets: { MENU_KEY: "synthetic-menu-key" } },
+  );
+
+  expect(response.status).toBe(400);
+  expect(await response.text()).toContain("The release has no valid build");
+  await expect(appBySlug("incomplete-release")).rejects.toThrow("No app");
+});
+
+it("rejects a release that needs more network access than its source declares", async () => {
+  await serveRepository({ files: { ...ordersFiles, "widefleet.jsonc": "{}" } });
+
+  const response = await install(
+    await runtimeWith(),
+    encodeURIComponent(`github/${repositoryName}`),
+    { name: "undeclared-network", secrets: { MENU_KEY: "synthetic-menu-key" } },
+  );
+
+  expect(response.status).toBe(400);
+  expect(await response.text()).toContain("its widefleet.jsonc does not declare");
+  await expect(appBySlug("undeclared-network")).rejects.toThrow("No app");
+});
+
+it("does not install into an app that was set up for other code", async () => {
+  await serveRepository({});
+  const runtime = await runtimeWith();
+
+  const principal = (
+    await runtime.identity.authenticate(new Request("http://localhost"), "platform:write")
+  ).unwrap();
+
+  const app = (
+    await runtime.apps.create(
+      principal,
+      contract.createAppInput.parse({ slug: "prepared", displayName: "Prepared" }),
+    )
+  ).unwrap();
+
+  (
+    await runtime.network.change(principal, app.id, {
+      target: "backend",
+      action: "allow",
+      origins: ["https://internal.example.test"],
+    })
+  ).unwrap();
+
+  const response = await install(runtime, encodeURIComponent(`github/${repositoryName}`), {
+    name: "prepared",
+    secrets: { MENU_KEY: "synthetic-menu-key" },
+  });
+
+  expect(response.status).toBe(409);
+});
+
+it("explains why a repository's page cannot be shown", async () => {
+  const runtime = await runtimeWith(builder);
+
+  const read = async (files: Record<string, string>) => {
+    await serveRepository({ files });
+
+    const response = await createApi(runtime)(
+      new Request(
+        `http://localhost/api/v1/catalog/templates/${encodeURIComponent(`github/${repositoryName}`)}`,
+      ),
+    );
+
+    return { status: response.status, text: await response.text() };
+  };
+
+  const undescribed = await read({ "wrangler.jsonc": "{}" });
+  expect(undescribed.status).toBe(404);
+  expect(undescribed.text).toContain("has no template.md that describes the app");
+
+  const unnamed = await read({ ...ordersFiles, "template.md": "---\nname: 1\n---\n" });
+  expect(unnamed.status).toBe(400);
+  expect(unnamed.text).toContain("The template's template.md is not valid");
 });

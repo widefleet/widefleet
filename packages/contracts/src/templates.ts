@@ -1,11 +1,22 @@
 import { z } from "zod";
 import { networkPolicy } from "./network.ts";
 
-export const templateId = z
+/** A template of the catalog by its directory in the Widefleet repository. */
+export const catalogTemplateId = z
   .string()
   .min(1)
   .max(64)
   .regex(/^[a-z][a-z0-9-]*$/);
+
+/**
+ * The public GitHub repository of an app that publishes its build, as
+ * `github/owner/repository`. The first segment names the source.
+ */
+export const githubTemplateId = z
+  .string()
+  .regex(/^github\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/);
+
+export const templateId = z.union([catalogTemplateId, githubTemplateId]);
 
 export const templatePath = z.strictObject({ templateId });
 
@@ -20,6 +31,8 @@ export const appTemplateSummary = z.strictObject({
 });
 
 export const appTemplate = appTemplateSummary.extend({
+  /** The name an install gives the app unless it names another one. */
+  appName: z.string(),
   source: z.url(),
   markdown: z.string(),
   prompt: z.string(),
@@ -33,12 +46,12 @@ export const appTemplate = appTemplateSummary.extend({
   secretHelp: z.record(z.string(), z.string()).optional(),
   /**
    * The host `markdown` and `secretHelp` name for the app: the installed app's,
-   * or the one an install under the template's ID gets. When that name is taken,
+   * or the one an install under `appName` gets. When that name is taken,
    * it starts with `<app-name>` instead.
    */
   appHost: z.string(),
   /**
-   * An app with the template's ID as its name exists, so an install needs
+   * An app named `appName` exists, so an install needs
    * another name. Replace `<app-name>` in the instructions with that name and
    * install under it.
    */
