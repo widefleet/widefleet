@@ -48,6 +48,15 @@ if [[ "$draft" == true ]]; then
       printf '[Launch on AWS](%s)\n\n' "$launch"
     fi
     printf '[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/%s)\n\n' "$azure"
+    # Stage candidate images for a Cloud Shell test before advertising the link.
+    google_link=${GCP_INSTALLER_PUBLISH_LINK:-false}
+    [[ "$google_link" == true || "$google_link" == false ]]
+    if [[ "$google_link" == true || ( "$VERSION" == *-rc.* && -n "${GCP_INSTALLER_REPOSITORY:-}${GCP_INSTALLER_PROVIDER:-}" ) ]]; then
+      launch=$(bash "$(dirname "${BASH_SOURCE[0]}")/publish-gcp-installer.sh")
+      if [[ "$google_link" == true ]]; then
+        printf '[Install on Google Cloud](%s)\n\n' "$launch"
+      fi
+    fi
     gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
   } > "$images/notes.md"
   options+=(--notes-file "$images/notes.md")
