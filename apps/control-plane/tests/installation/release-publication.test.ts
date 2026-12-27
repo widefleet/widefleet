@@ -449,34 +449,26 @@ esac
 };
 
 it.each([
-  { version: "0.3.0-rc.1", publish: false, existing: false },
-  { version: "0.3.0", publish: true, existing: true },
-  { version: "0.3.0", publish: false, existing: false },
+  { version: "0.3.0-rc.1", existing: false },
+  { version: "0.3.0", existing: true },
+  { version: "0.3.0", existing: false },
 ])(
-  "verifies the Cloud Shell image before publishing $version",
-  async ({ version, publish, existing }) => {
+  "publishes the verified Cloud Shell link for $version (existing image: $existing)",
+  async ({ version, existing }) => {
     const { directory, run, environment, link } = await googleInstaller(version);
 
     try {
       await run("prepare-release.sh");
       await run("publish-github-release.sh", {
         ...environment,
-        GCP_INSTALLER_PUBLISH_LINK: publish ? "true" : "",
         TAG_STATUS: existing ? "200" : "404",
       });
-
-      if (!publish && !version.includes("-rc.")) {
-        expect(await readdir(directory)).not.toContain("docker.log");
-        expect(await readFile(join(directory, "published.md"), "utf8")).not.toContain("cloudshell");
-
-        return;
-      }
 
       const commands = await readFile(join(directory, "docker.log"), "utf8");
       expect(commands.includes("buildx build")).toBe(!existing);
       expect(commands).toContain("imagetools inspect");
       expect(await readFile(join(directory, "published.md"), "utf8")).toBe(
-        `${azureLink(version)}\n\n${publish ? link + "\n\n" : ""}Existing notes\n`,
+        `${azureLink(version)}\n\n${link}\n\nExisting notes\n`,
       );
       await run("publish-github-release.sh", environment);
       expect(await readFile(join(directory, "docker.log"), "utf8")).toBe(commands);
