@@ -1,6 +1,7 @@
-param location string = resourceGroup().location
+@description('Email address for the first Widefleet owner.')
 param ownerEmail string
 
+var location = resourceGroup().location
 var version = loadJsonContent('../../../package.json', '$.version')
 var prefix = 'wf${uniqueString(resourceGroup().id)}'
 var nodeSubnet = resourceId('Microsoft.Network/virtualNetworks/subnets', prefix, 'nodes')
@@ -153,7 +154,8 @@ resource aks 'Microsoft.ContainerService/managedClusters@2026-06-02-preview' = {
       }
     }
   }
-  dependsOn: [networkRole]
+  // Avoid running AKS nodes if PostgreSQL has no capacity in this region.
+  dependsOn: [networkRole, postgres]
 }
 
 var accounts = ['widefleet-storage', 'widefleet-control']

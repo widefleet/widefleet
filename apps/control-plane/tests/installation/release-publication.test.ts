@@ -29,6 +29,11 @@ const assets = [
 
 const attachmentCount = assets.length * 2;
 
+const azureLink = (version: string) =>
+  `[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/${encodeURIComponent(
+    `https://raw.githubusercontent.com/widefleet/widefleet/v${version}/infra/cloud/azure/azuredeploy.json`,
+  )})`;
+
 const fixture = async (version = "0.3.0") => {
   const directory = await mkdtemp(join(tmpdir(), "widefleet-release-publication-"));
   const local = join(directory, "local");
@@ -141,6 +146,9 @@ it("creates a draft and publishes only after every platform's verified assets ar
       isDraft: false,
     });
     expect(await readdir(join(directory, "remote"))).toHaveLength(attachmentCount);
+    expect(await readFile(join(directory, "published.md"), "utf8")).toBe(
+      `${azureLink("0.3.0")}\n\nExisting notes\n`,
+    );
     const commands = await readFile(join(directory, "gh.log"), "utf8");
     expect(commands.lastIndexOf("release download")).toBeLessThan(commands.indexOf("release edit"));
   } finally {
@@ -357,7 +365,7 @@ cp "$CLI_RELEASE_DIRECTORY/widefleet-aws.yaml" "$FIXTURE/object"
     const commands = await readFile(join(directory, "gh.log"), "utf8");
     expect(commands.includes("--prerelease --latest=false")).toBe(candidate);
     expect(await readFile(join(directory, "published.md"), "utf8")).toBe(
-      `[Launch on AWS](https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/create/review?stackName=Widefleet&templateURL=${encodeURIComponent(url)})\n\nExisting notes\n`,
+      `[Launch on AWS](https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/create/review?stackName=Widefleet&templateURL=${encodeURIComponent(url)})\n\n${azureLink(version)}\n\nExisting notes\n`,
     );
   } finally {
     await rm(directory, { recursive: true, force: true });
