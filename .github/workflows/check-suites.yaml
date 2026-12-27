@@ -63,6 +63,12 @@ jobs:
       - name: Build the Azure portal template
         if: matrix.suite == 'source'
         run: bash tools/package-azure.sh "$RUNNER_TEMP/azuredeploy.json"
+      - name: Test the Google Cloud Shell installer
+        if: matrix.suite == 'source'
+        run: |
+          pnpm exec tsc -p infra/cloud/gcp-installer
+          python3 -B -m unittest discover -s infra/cloud/gcp-installer
+          bash -n infra/cloud/gcp-installer/start.sh
       - name: Test the Google Cloud deployment with mock providers
         if: matrix.suite == 'source'
         working-directory: infra/cloud/gcp

@@ -50,6 +50,16 @@ controlPlane:
 EOF
 chart=infra/helm/widefleet
 helm lint "$chart" -f "$scratch/values.yaml"
+render_control() {
+  helm template wf "$chart" --kube-version 1.33.0 -f "$scratch/values.yaml" --show-only templates/control.tpl "$@"
+}
+render_control >"$scratch/default.yaml"
+grep -q 'helm.sh/resource-policy: keep' "$scratch/default.yaml"
+render_control --set controlPlane.retainClaim=false >"$scratch/disposable.yaml"
+grep -q 'kind: PersistentVolumeClaim' "$scratch/disposable.yaml"
+if grep -q 'helm.sh/resource-policy' "$scratch/disposable.yaml"; then exit 1; fi
+render_control --set controlPlane.existingClaim=shared >"$scratch/shared.yaml"
+if grep -q 'kind: PersistentVolumeClaim' "$scratch/shared.yaml"; then exit 1; fi
 install_chart() {
   helm upgrade --install wf "$chart" -n "$namespace" --wait -f "$scratch/values.yaml" "$@"
 }

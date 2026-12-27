@@ -20,6 +20,10 @@ variables {
 run "install" {
   command = apply
   assert {
+    condition     = !google_service_account.control.create_ignore_already_exists && !google_service_account.node.create_ignore_already_exists
+    error_message = "Never take over existing accounts by default."
+  }
+  assert {
     condition     = helm_release.wf.repository == "oci://registry-1.docker.io/widefleet" && helm_release.wf.chart == "widefleet" && helm_release.wf.version == local.version
     error_message = "Install the matching Helm chart from Docker Hub."
   }
@@ -43,6 +47,10 @@ run "install" {
     condition     = google_container_cluster.wf.deletion_protection && google_sql_database_instance.postgres.deletion_protection
     error_message = "Protect the cluster and database by default."
   }
+  assert {
+    condition     = !google_storage_bucket.wf.force_destroy && yamldecode(helm_release.wf.values[0]).controlPlane.retainClaim
+    error_message = "Keep the control disk and refuse to empty the app bucket by default."
+  }
 }
 
 run "prepare_for_deletion" {
@@ -52,4 +60,47 @@ run "prepare_for_deletion" {
     condition     = !google_container_cluster.wf.deletion_protection && !google_sql_database_instance.postgres.deletion_protection
     error_message = "Allow the operator to remove both resources after an explicit update."
   }
+  assert {
+    condition     = google_storage_bucket.wf.force_destroy && !yamldecode(helm_release.wf.values[0]).controlPlane.retainClaim
+    error_message = "On destroy, remove the control disk before GKE and empty the app bucket."
+  }
+}
+
+run "installer_accounts" {
+  state_key = "installer"
+  command   = apply
+  variables {
+    bootstrap_node_uid    = "1001"
+    bootstrap_control_uid = "1002"
+  }
+  override_data {
+    target = data.google_service_account.bootstrap["nodes"]
+    values = { unique_id = "1001", disabled = false }
+  }
+  override_data {
+    target = data.google_service_account.bootstrap["control"]
+    values = { unique_id = "1002", disabled = false }
+  }
+  override_resource {
+    target = google_service_account.node
+    values = { unique_id = "1001", email = "nodes@example.iam.gserviceaccount.com" }
+  }
+  override_resource {
+    target = google_service_account.control
+    values = { name = "projects/example/serviceAccounts/control@example.iam.gserviceaccount.com", unique_id = "1002", email = "control@example.iam.gserviceaccount.com" }
+  }
+  assert {
+    condition     = google_service_account.node.create_ignore_already_exists && google_service_account.control.create_ignore_already_exists
+    error_message = "Manage the accounts created by the installer."
+  }
+}
+
+run "reject_replaced_account" {
+  command = plan
+  variables { bootstrap_control_uid = "1002" }
+  override_data {
+    target = data.google_service_account.bootstrap["control"]
+    values = { unique_id = "9999", disabled = false }
+  }
+  expect_failures = [data.google_service_account.bootstrap["control"]]
 }

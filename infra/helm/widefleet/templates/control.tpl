@@ -3,7 +3,9 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ .Release.Name }}-control
+  {{- if ne .Values.controlPlane.retainClaim false }}
   annotations: {helm.sh/resource-policy: keep}
+  {{- end }}
 spec:
   accessModes: [ReadWriteOnce]
   resources:

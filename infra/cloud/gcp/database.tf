@@ -47,8 +47,15 @@ resource "google_sql_database" "wf" {
 }
 
 resource "google_service_account" "control" {
-  depends_on = [google_project_service.api]
-  account_id = "${var.name}-control"
+  depends_on                   = [google_project_service.api, data.google_service_account.bootstrap]
+  account_id                   = "${var.name}-control"
+  create_ignore_already_exists = var.bootstrap_control_uid != ""
+  lifecycle {
+    postcondition {
+      condition     = var.bootstrap_control_uid == "" || self.unique_id == var.bootstrap_control_uid
+      error_message = "The control account changed during installation."
+    }
+  }
 }
 
 resource "google_service_account_iam_member" "control" {

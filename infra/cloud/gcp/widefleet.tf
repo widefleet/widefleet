@@ -6,9 +6,9 @@ variable "owner_email" {
   }
 }
 
-data "google_client_config" "current" {
-  depends_on = [google_container_cluster.wf]
-}
+# Helm needs a token during refresh, even when changing cluster deletion protection.
+# The endpoint and CA already provide the dependency on the cluster.
+data "google_client_config" "current" {}
 
 provider "kubernetes" {
   host                   = "https://${google_container_cluster.wf.endpoint}"
@@ -58,6 +58,7 @@ resource "helm_release" "wf" {
       certificateMap = google_certificate_manager_certificate_map.https.name
     }
     controlPlane = {
+      retainClaim               = var.deletion_protection
       serviceAccountName        = "widefleet-control"
       serviceAccountAnnotations = { "iam.gke.io/gcp-service-account" = google_service_account.control.email }
     }
