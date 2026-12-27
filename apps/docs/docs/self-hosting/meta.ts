@@ -6,6 +6,7 @@ export default defineMeta({
   pages: [
     "index",
     "installation",
+    "google-cloud",
     "kubernetes",
     "company-setup",
     "external-services",
