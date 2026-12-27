@@ -1,12 +1,16 @@
 ---
 title: Install Widefleet on Kubernetes
 description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
-lastModified: 2026-12-21
+sidebar:
+  label: Kubernetes (Helm)
+lastModified: 2026-12-28
 ---
 
 One Helm release serves all your team's apps. You manage the cluster and
 storage. Colleagues sign in to Widefleet and publish apps without a Kubernetes
 account or a Helm release per app.
+
+If you need a new cluster, [compare the cloud installers](/self-hosting/cloud). They also provision PostgreSQL, storage and HTTPS.
 
 The example runs two copies of the app runtime. With two eligible nodes,
 Kubernetes places one on each. If a pod fails, the other ready pod can
@@ -15,9 +19,7 @@ serve the same apps and read their data while Kubernetes replaces it.
 ## Prepare the cluster
 
 Use Helm 3.8 or later and `kubectl`. Helm downloads the chart from
-[Docker Hub](https://hub.docker.com/r/widefleet/widefleet). Choose the
-[Widefleet release](https://github.com/widefleet/widefleet/releases) you
-want to install and set `VERSION` to its number without the leading `v`.
+[Docker Hub](https://hub.docker.com/r/widefleet/widefleet). The example uses [Widefleet v0.10.0](https://github.com/widefleet/widefleet/releases/tag/v0.10.0). Helm takes the version number without the leading `v`.
 
 | Prepare                       | What the example uses                                                                                                         |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -51,27 +53,16 @@ kubectl -n widefleet create secret generic widefleet-credentials \
 Helm connects the runtime pods to the control plane automatically and reuses
 the same token on upgrades.
 
-If you render manifests offline for GitOps, create the connection Secret once
-and set `connectionSecret: widefleet-connection` in `values.yaml`.
-
-```sh
-openssl rand -hex 32 | sed 's/^/runtime_widefleet./' |
-  kubectl -n widefleet create secret generic widefleet-connection \
-    --from-file=runtime-token=/dev/stdin
-```
-
-To rotate the token, update the Secret with a fresh token and restart both deployments.
-If you roll back the release, keep the current token. Earlier tokens stay disabled.
-For the example release, run `kubectl -n widefleet rollout restart deployment/wf-control deployment/wf-runtime`.
+For GitOps, [prepare stable credentials](#use-gitops-without-rotating-credentials) before the first sync.
 
 ### Configure the Helm release
 
 Create `values.yaml`. The chart selects the control plane and runtime images
-for the chosen version. Use the names of the buckets you prepared. The example uses
+for the chosen version. Replace the sample hosts, storage endpoint, region and owner email. Use the names of the buckets you prepared. The example uses
 one bucket for both purposes. To manage them separately, set `artifacts` to the
 deployment bucket and `fleets` to the runtime bucket.
 
-Set `ownerEmail` to the first administrator's email address. If your cluster has
+If your cluster has
 several ingress controllers, set `ingress.className` to the one that serves your hosts.
 
 ```yaml
@@ -88,14 +79,10 @@ ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
 
-If your GitOps tool runs `helm template`, each render generates a new setup
-link. Only the first link works. Use a pre-created Secret containing
-`bootstrap.json` instead. Set `bootstrapSecret` to its name, omit `ownerEmail`
-and keep the original setup link.
-
 ### Start Widefleet
 
 ```sh
+VERSION=0.10.0
 helm upgrade --install wf oci://registry-1.docker.io/widefleet/widefleet \
   --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet get pods -o wide
@@ -127,6 +114,15 @@ The wildcard DNS record and certificate also cover [previews](/reference/preview
 such as `review-notes.apps.example.test`.
 
 ## Scale and operate
+
+### Use GitOps without rotating credentials
+
+When Helm can read the cluster, it reuses the connection and bootstrap Secrets on upgrade. An offline `helm template` run generates new values each time. Supply stable Secrets through your secret manager before the first sync.
+
+- Set `connectionSecret` to a Secret with a `runtime-token` key. Generate its value once with `printf 'runtime_widefleet.%s' "$(openssl rand -hex 32)"`. Keep the token out of Git.
+- Set `bootstrapSecret` to a Secret containing the original `bootstrap.json` and omit `ownerEmail`. Preserve the setup link from the same render. A newly generated link cannot claim an account initialized with an earlier token.
+
+To rotate the connection token, update the Secret and restart both deployments with `kubectl -n widefleet rollout restart deployment/wf-control deployment/wf-runtime`. Keep the current token on rollback.
 
 ### Add capacity
 
@@ -179,9 +175,18 @@ helm rollback wf REVISION -n widefleet --wait
 
 ### Back up your installation
 
-Save `values.yaml` and the release version alongside a consistent backup of
-PostgreSQL, every configured bucket, the control plane volume and the installation Secrets.
-Helm retains the control plane volume claim on uninstall. To reuse it, set
+A PostgreSQL backup alone cannot restore app files or sign-in keys. Take a consistent backup of all four locations.
+
+| Back up                                                | What you recover                                                           |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| PostgreSQL                                             | Users, configuration and deployment records                                |
+| Every [object storage location](/self-hosting/storage) | App code, databases, files and the secrets keyring                         |
+| Control plane volume                                   | Signing and encryption keys                                                |
+| Installation Secrets and release configuration         | Credentials, addresses and the settings needed to reconnect the components |
+
+Record the version and your Helm values or cloud deployment inputs. Restrict access to backups and test recovery in an isolated environment before relying on them.
+
+By default, Helm retains the control plane volume claim on uninstall. To reuse it, set
 `controlPlane.existingClaim` to the retained claim name.
 
 ### Troubleshoot setup
