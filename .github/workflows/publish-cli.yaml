@@ -256,12 +256,23 @@ jobs:
         with:
           name: tested-app-runtime
           path: ${{ env.RELEASE_RUNTIME }}
+      - name: Set up the Cloud Shell image builder
+        if: >-
+          vars.GCP_INSTALLER_REPOSITORY != '' && vars.GCP_INSTALLER_PROVIDER != '' &&
+          (contains(github.ref_name, '-rc.') || vars.GCP_INSTALLER_PUBLISH_LINK == 'true')
+        uses: docker/setup-buildx-action@v4.4.1
+        with:
+          version: v0.37.1
+          cache-binary: false
       - name: Attach verified downloads and publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
           AWS_TEMPLATE_BUCKET: ${{ vars.AWS_TEMPLATE_BUCKET }}
           AWS_TEMPLATE_REGION: ${{ vars.AWS_TEMPLATE_REGION }}
           AWS_TEMPLATE_ROLE_ARN: ${{ vars.AWS_TEMPLATE_ROLE_ARN }}
+          GCP_INSTALLER_REPOSITORY: ${{ vars.GCP_INSTALLER_REPOSITORY }}
+          GCP_INSTALLER_PROVIDER: ${{ vars.GCP_INSTALLER_PROVIDER }}
+          GCP_INSTALLER_PUBLISH_LINK: ${{ vars.GCP_INSTALLER_PUBLISH_LINK }}
         run: bash tools/publish-github-release.sh
 
   publish-overviews:

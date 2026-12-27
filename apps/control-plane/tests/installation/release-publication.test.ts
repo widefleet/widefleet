@@ -371,3 +371,141 @@ cp "$CLI_RELEASE_DIRECTORY/widefleet-aws.yaml" "$FIXTURE/object"
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+const googleInstaller = async (version: string) => {
+  const { directory, run } = await fixture(version);
+  const manifest = '{"schemaVersion":2}';
+  const digest = "sha256:" + createHash("sha256").update(manifest).digest("hex");
+  const repository = "europe-west3-docker.pkg.dev/example-project/cloud-shell";
+  const provider = "projects/123/locations/global/workloadIdentityPools/releases/providers/github";
+  const tag = `${repository}/installer:v${version}`;
+  const link = `[Install on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=${encodeURIComponent(tag)})`;
+
+  const environment = {
+    GCP_INSTALLER_REPOSITORY: repository,
+    GCP_INSTALLER_PROVIDER: provider,
+    GITHUB_REF: `refs/tags/v${version}`,
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "fixture",
+    ACTIONS_ID_TOKEN_REQUEST_URL: "https://example.test/oidc?job=release",
+    EXPECTED_TAG: tag,
+    EXPECTED_DIGEST: digest,
+    MANIFEST: manifest,
+    HOME: directory,
+  };
+
+  await writeFile(
+    join(directory, "curl"),
+    `#!/bin/bash
+set -euo pipefail
+case "\${!#}" in
+  https://example.test/oidc*)
+    [[ "$*" == *"audience=https://iam.googleapis.com/$GCP_INSTALLER_PROVIDER"* ]]
+    echo '{"value":"fixture-subject"}' ;;
+  https://sts.googleapis.com/v1/token)
+    jq -e '.subjectToken == "fixture-subject" and .audience == ("//iam.googleapis.com/" + env.GCP_INSTALLER_PROVIDER)' >/dev/null
+    echo '{"access_token":"fixture-token"}' ;;
+  https://artifactregistry.googleapis.com/v1/projects/example-project/locations/europe-west3/repositories/cloud-shell)
+    echo '{"format":"DOCKER","dockerConfig":{"immutableTags":'"\${IMMUTABLE:-true}"'}}' ;;
+  */packages/installer/tags/"$RELEASE_TAG")
+    while [[ "$1" != -o ]]; do shift; done
+    echo '{"version":"versions/'"$EXPECTED_DIGEST"'"}' > "$2"
+    echo "\${TAG_STATUS:-404}" ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  await writeFile(
+    join(directory, "docker"),
+    `#!/bin/bash
+set -euo pipefail
+echo "$*" >> "$FIXTURE/docker.log"
+case "$1 $2" in
+  "login europe-west3-docker.pkg.dev") test "$(cat)" = fixture-token ;;
+  "buildx build")
+    [[ "$*" == *"--tag $EXPECTED_TAG --push -f infra/cloud/gcp-installer/Dockerfile ." ]]
+    [[ "$*" == *"org.opencontainers.image.revision=$REVISION"* ]]
+    while [[ "$1" != --metadata-file ]]; do shift; done
+    echo '{"containerimage.digest":"'"$EXPECTED_DIGEST"'"}' > "$2" ;;
+  "buildx imagetools")
+    if [[ "$4" == --raw ]]; then
+      test "$5" = "$EXPECTED_TAG"
+      printf '%s' "$MANIFEST"
+    else
+      test "\${!#}" = "\${GCP_INSTALLER_REPOSITORY}/installer@$EXPECTED_DIGEST"
+      jq -n '{os:"linux", architecture:"amd64", config:{Labels:{
+        "org.opencontainers.image.revision":(env.IMAGE_REVISION // env.REVISION),
+        "org.opencontainers.image.version":env.VERSION,
+        "org.opencontainers.image.source":"https://github.com/widefleet/widefleet"
+      }}}'
+    fi ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  return { directory, run, environment, link };
+};
+
+it.each([
+  { version: "0.3.0-rc.1", publish: false, existing: false },
+  { version: "0.3.0", publish: true, existing: true },
+  { version: "0.3.0", publish: false, existing: false },
+])(
+  "verifies the Cloud Shell image before publishing $version",
+  async ({ version, publish, existing }) => {
+    const { directory, run, environment, link } = await googleInstaller(version);
+
+    try {
+      await run("prepare-release.sh");
+      await run("publish-github-release.sh", {
+        ...environment,
+        GCP_INSTALLER_PUBLISH_LINK: publish ? "true" : "",
+        TAG_STATUS: existing ? "200" : "404",
+      });
+
+      if (!publish && !version.includes("-rc.")) {
+        expect(await readdir(directory)).not.toContain("docker.log");
+        expect(await readFile(join(directory, "published.md"), "utf8")).not.toContain("cloudshell");
+
+        return;
+      }
+
+      const commands = await readFile(join(directory, "docker.log"), "utf8");
+      expect(commands.includes("buildx build")).toBe(!existing);
+      expect(commands).toContain("imagetools inspect");
+      expect(await readFile(join(directory, "published.md"), "utf8")).toBe(
+        `${azureLink(version)}\n\n${publish ? link + "\n\n" : ""}Existing notes\n`,
+      );
+      await run("publish-github-release.sh", environment);
+      expect(await readFile(join(directory, "docker.log"), "utf8")).toBe(commands);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+it("rejects unsafe Cloud Shell destinations and mismatched releases", async () => {
+  const { directory, run, environment } = await googleInstaller("0.3.0");
+
+  try {
+    for (const override of [
+      { GCP_INSTALLER_PROVIDER: "" },
+      { GCP_INSTALLER_REPOSITORY: "registry.example.test/other/installer" },
+      { GITHUB_REF: "refs/heads/main" },
+      { IMMUTABLE: "false" },
+      { TAG_STATUS: "403" },
+      { TAG_STATUS: "200", IMAGE_REVISION: "b".repeat(40) },
+      { TAG_STATUS: "200", MANIFEST: "unexpected" },
+    ]) {
+      await expect(
+        run("publish-gcp-installer.sh", { ...environment, ...override }),
+      ).rejects.toThrow();
+    }
+
+    expect(await readFile(join(directory, "docker.log"), "utf8")).not.toContain("buildx build");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

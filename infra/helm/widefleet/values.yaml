@@ -43,6 +43,8 @@ controlPlane:
   serviceAccountName: ""
   serviceAccountAnnotations: {}
   existingClaim: ""
+  # Retain the chart-created disk on uninstall unless explicitly disabled.
+  retainClaim: true
   size: 1Gi
   env: {}
 ingress:
