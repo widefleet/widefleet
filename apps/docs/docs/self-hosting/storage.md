@@ -1,7 +1,7 @@
 ---
 title: Where Widefleet stores your data
 description: Choose object storage for a self-hosted installation and identify the data and keys you need for a restore.
-lastModified: 2026-12-17
+lastModified: 2026-12-28
 ---
 
 A deployment and the data people create in an app have different lifetimes.
@@ -20,8 +20,7 @@ photos in R2 stay in place.
 [Docker Compose](/self-hosting/installation) includes RustFS and creates the
 buckets on your server. To use your own service, follow
 [External services](/self-hosting/external-services#object-storage).
-The [Helm chart](/self-hosting/kubernetes#configure-the-helm-release) uses
-S3-compatible storage shared by all runtime pods.
+The [Helm chart](/self-hosting/kubernetes#configure-the-helm-release) shares object storage across runtime pods. It supports S3-compatible storage, Azure Blob Storage and Google Cloud Storage.
 
 For a new S3 installation, set both names to the same dedicated bucket or use
 two buckets to manage backups separately. Both configurations use the same
@@ -66,7 +65,7 @@ For Azure runtime storage, choose workload identity or an account key even if th
 
 If you use `AZURE_FEDERATED_TOKEN_FILE` or `GOOGLE_APPLICATION_CREDENTIALS`, set `FLEET_CREDENTIAL_HOST_FILE` to the absolute path on the Docker host. The Compose credential overlay mounts the file at `/run/widefleet/storage-credential`. Recreate the affected containers when you replace the file.
 
-Verify the storage connection by [deploying the starter app](/self-hosting/installation#deploy-your-first-app)
+Verify the storage connection by [deploying the starter app](/getting-started/installation#install-the-cli)
 and reopening a saved note and photo. If the deployment fails, check the
 permissions on deployment storage as well as runtime storage.
 

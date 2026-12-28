@@ -6,7 +6,7 @@ sidebar:
 lastModified: 2026-12-28
 ---
 
-Use Azure to evaluate Widefleet without registering a domain. Azure Kubernetes Service (AKS) provides an address under `aksapp.io` and renews the wildcard certificate. Microsoft classifies [AKS Default Domain](https://learn.microsoft.com/en-us/azure/aks/app-routing-default-domain) as a preview feature. For production on your own domain, [use Helm on AKS](/self-hosting/kubernetes).
+Use Azure to evaluate Widefleet without registering a domain. Azure Kubernetes Service (AKS) provides an address under `aksapp.io` and renews the wildcard certificate. Microsoft classifies [AKS Default Domain](https://learn.microsoft.com/en-us/azure/aks/app-routing-default-domain) as a preview feature. For production, [install with Helm on AKS](/self-hosting/kubernetes#prepare-the-cluster) using your own domain and certificate.
 
 [Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.0%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json) · [Review the Azure template](https://github.com/widefleet/widefleet/blob/v0.10.0/infra/cloud/azure/azuredeploy.json)
 
@@ -16,7 +16,7 @@ Use a subscription where you can create resources, managed identities and role a
 
 **Estimate costs.** In the [Azure Pricing Calculator](https://azure.microsoft.com/en-us/pricing/calculator/), include two `Standard_D4s_v5` AKS nodes, Azure Database for PostgreSQL 16 Flexible Server (`Standard_B2s`, 32 GiB), Blob Storage, disks, load balancing and data transfer.
 
-### Is Default Domain already enabled?
+### Enable AKS Default Domain
 
 In your subscription, open [Preview features](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/preview-features) and look for `DefaultDomainPreview`. If it is registered and the provider registration has been refreshed, skip to [deployment](#deploy-widefleet).
 
@@ -37,7 +37,7 @@ az provider register --namespace Microsoft.ContainerService --wait
 
 1. Open **Deploy to Azure** above. Check the subscription and create a dedicated resource group in the target region. Restrict access to deployment outputs, which contain the private owner link.
 2. Enter **Owner Email**, choose **Review + create**, check the region and select **Create**.
-3. In the resource group, open **Deployments** and select the successful deployment. Under **Outputs**, save **platformUrl** for everyday sign-in. Open **setupUrl** privately and [create the owner passkey and test an app](/self-hosting/cloud#how-do-i-verify-the-installation).
+3. In the resource group, open **Deployments** and select the successful deployment. Under **Outputs**, save **platformUrl** for everyday sign-in. Open **setupUrl** privately and [create the owner passkey and test an app](/self-hosting/cloud#finish-setup).
 
 If AKS assigns `<id>.westeurope.aksapp.io`, management runs at `apps.<id>.westeurope.aksapp.io`. An app named `notes` runs at `notes.<id>.westeurope.aksapp.io`.
 

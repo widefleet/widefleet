@@ -30,13 +30,13 @@ Use the AWS installer if you have a public Route 53 hosted zone and want Widefle
    | **OwnerEmail**   | `owner@example.com` | Use the first administrator's email.                  |
 
 3. Review the IAM resources, acknowledge their creation and create the stack. AWS Certificate Manager validates the hostname and wildcard through Route 53.
-4. When the stack shows `CREATE_COMPLETE`, open **Outputs**. Save **Widefleet** for everyday sign-in. Open **SetupUrl** privately and [create the owner passkey and test an app](/self-hosting/cloud#how-do-i-verify-the-installation).
+4. When the stack shows `CREATE_COMPLETE`, open **Outputs**. Save **Widefleet** for everyday sign-in. Open **SetupUrl** privately and [create the owner passkey and test an app](/self-hosting/cloud#finish-setup).
 
 ## If setup stops
 
 - **CloudFormation cannot load the template.** Download [widefleet-aws.yaml](https://github.com/widefleet/widefleet/releases/download/v0.10.0/widefleet-aws.yaml). In CloudFormation, create a stack by uploading the file and use the same parameters.
 - **Certificate validation stays pending.** Check that the domain delegates to the selected public Route 53 zone. Compare the validation records in Certificate Manager with that zone.
-- **The stack rolls back.** In **Events**, find the first resource that failed before rollback. If it is **Release**, inspect the CodeBuild run named in the event. Check for retained resources before retrying.
+- **The stack rolls back.** In **Events**, find the first resource that failed before rollback. If **Release** failed, use the build ID in the event to find the CodeBuild logs in CloudWatch under `/aws/codebuild/`. Check for retained resources. If the stack reaches [`ROLLBACK_COMPLETE`](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/view-stack-events.html), delete the failed stack before reusing its name.
 
 ## Remove a test installation
 

@@ -1,14 +1,12 @@
 ---
 title: Self-host Widefleet
-description: Choose a deployment for your team, see which services run on your infrastructure and control who can open each app with company sign-in.
+description: Compare cloud installers, Docker Compose and Kubernetes. Plan infrastructure, storage, backups and company sign-in.
 sidebar:
   label: Overview
 lastModified: 2026-12-28
 ---
 
-One Widefleet installation can host all your team's internal apps. App creators deploy from an [AI assistant](/guides/mcp#connect-your-client) or the [CLI](/getting-started/installation) without needing access to your cloud account. Colleagues open a link and sign in with their work account.
-
-Widefleet is [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE), including company sign-in and group access. Your team manages the infrastructure, upgrades and backups.
+Run Widefleet on your own infrastructure under the [MIT license](https://github.com/widefleet/widefleet/blob/main/LICENSE). One installation serves multiple apps. Your team manages upgrades, backups and company sign-in.
 
 ## Deployment options
 
@@ -19,7 +17,7 @@ Widefleet is [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LIC
 | Create a new cluster in your cloud account                | [AWS](/self-hosting/aws), [Azure](/self-hosting/azure) or [Google Cloud](/self-hosting/google-cloud) | Permission to provision cloud resources. [Compare domain requirements and costs](/self-hosting/cloud). |
 | Use an existing cluster or keep apps on a private network | [Kubernetes with Helm](/self-hosting/kubernetes)                                                     | Your own ingress, TLS, PostgreSQL and object storage. Use an internal ingress for private access.      |
 
-Already operate PostgreSQL and S3-compatible storage? Both [Compose](/self-hosting/external-services) and [Helm](/self-hosting/kubernetes#prepare-the-cluster) can use them. The cloud installers create new services.
+Use [Compose](/self-hosting/external-services) or [Helm](/self-hosting/kubernetes#prepare-the-cluster) to reuse PostgreSQL and object storage you already manage. The cloud installers provision both for you.
 
 Compose runs a single runtime container, so updates briefly interrupt apps. On Kubernetes, you can [spread runtime replicas across nodes](/self-hosting/kubernetes#scale-and-operate) and update them one at a time.
 
@@ -27,24 +25,10 @@ Compose runs a single runtime container, so updates briefly interrupt apps. On K
 
 The **control plane** manages deployments, users and access rules. The **builder** packages apps installed from templates. The **runtime** picks up deployments from the control plane and serves each app and preview in its own Worker.
 
-| Storage                                     | What it holds                                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| PostgreSQL                                  | Users, settings and deployment records                                                    |
-| Object storage                              | App code, [databases and files](/reference/configuration#resources) for apps and previews |
-| Control plane volume and configured secrets | Signing and encryption keys                                                               |
+PostgreSQL stores users, settings and deployment records. Object storage holds app code, databases and files. Include both services, the control plane volume and your keys in [backups](/self-hosting/storage).
 
-Rolling back an app changes its code and preserves the records people created.
+## After installation
 
-For recovery, include [all storage locations and keys](/self-hosting/storage) in your backups. Follow the [Compose recovery guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).
-
-## Sharing apps with your team
-
-Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in) once per organization. For example, you can run Widefleet on AWS and sign in with Microsoft Entra.
-
-With no groups selected, everyone who can sign in to your organization can open an app. To limit an expense app to Finance, [select the Finance group](/guides/applications#choose-who-can-open-it) under **Access → App access**. Publishing the app on **Home** makes it easier to find and leaves the access rules unchanged.
-
-If the app needs to call an accounting API, [allow that destination](/guides/network) for the app's backend. New apps start with no external destinations allowed.
-
-Before sharing the link, [test access](/guides/applications#verify-access) with two accounts in separate browser profiles. A Finance member should be able to open the app. Someone outside Finance should be denied access.
-
-Next, [configure your team's computers and assistants](/self-hosting/company-setup) so app creators can find your installation using their work email.
+- **Company sign-in.** Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in). You can use the same provider regardless of where you host Widefleet.
+- **Discovery.** [Configure your team's computers and assistants](/self-hosting/company-setup) so they can find the installation from a work email address.
+- **Recovery.** Test your backups before storing business data. Follow the [Compose recovery guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).
