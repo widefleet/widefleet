@@ -33,7 +33,7 @@ The **control plane** manages deployments, users and access rules. The **builder
 | Object storage                              | App code, [databases and files](/reference/configuration#resources) for apps and previews |
 | Control plane volume and configured secrets | Signing and encryption keys                                                               |
 
-Each [preview](/guides/deployments#publish-a-preview) starts with empty databases and file storage. Rolling back an app changes its code and preserves the records people created.
+Rolling back an app changes its code and preserves the records people created.
 
 For recovery, include [all storage locations and keys](/self-hosting/storage) in your backups. Follow the [Compose recovery guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).
 
