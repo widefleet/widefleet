@@ -1,32 +1,28 @@
 ---
 title: Install Widefleet on Kubernetes
 description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
-lastModified: 2026-12-19
+sidebar:
+  label: Kubernetes (Helm)
+lastModified: 2026-12-28
 ---
 
-One Helm release serves all your team's apps. You manage the cluster and
-storage. Colleagues sign in to Widefleet and publish apps without a Kubernetes
-account or a Helm release per app.
+Install Widefleet on an existing cluster with your own ingress, TLS, PostgreSQL and object storage. One Helm release serves all your team's apps. This example uses two runtime pods for rolling updates.
 
-The example runs two copies of the app runtime. With two eligible nodes,
-Kubernetes places one on each. If a pod fails, the other ready pod can
-serve the same apps and read their data while Kubernetes replaces it.
+If you need a new cluster, [compare the cloud installers](/self-hosting/cloud). They also provision the database, storage and HTTPS.
 
 ## Prepare the cluster
 
-Use Helm 3, `kubectl`, OpenSSL and a checkout of the [Widefleet release](https://github.com/widefleet/widefleet/releases)
-you plan to install. Run the commands from the repository root.
+Use Helm 3.8 or later and `kubectl`. The examples use the [Widefleet v0.10.0 chart](https://hub.docker.com/r/widefleet/widefleet).
 
-| Prepare                       | What the example uses                                                                                                         |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Cluster                       | Kubernetes 1.33 or later, Linux x86-64 nodes, IPv4, a default storage class and a network plugin that enforces NetworkPolicy  |
-| Management data               | An empty PostgreSQL database and a persistent volume for the control plane                                                    |
-| App data and deployment files | A dedicated S3-compatible bucket with read, write, conditional write, list and delete access                                  |
-| DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names |
+| Prepare                       | What the example uses                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cluster                       | Kubernetes 1.33 or later, Linux x86-64 nodes, IPv4, a default storage class and a network plugin that enforces NetworkPolicy                                      |
+| Management data               | An empty PostgreSQL database with permission to create tables and indexes. The chart requests a persistent volume for the control plane.                          |
+| App data and deployment files | A dedicated S3-compatible bucket with read, write, conditional write, list and delete access, or [Azure Blob Storage on AKS](#use-azure-workload-identity-on-aks) |
+| DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names                                     |
 
 Replace the example hosts with your own. The ingress controller must preserve
-the `Host` header and set `X-Forwarded-Proto` to `https`. Runtime pods need to
-reach the app URLs to verify changes to app access.
+the `Host` header and set `X-Forwarded-Proto` to `https`.
 
 Check `kubectl config current-context` before creating resources. Restrict
 access to setup until you create the owner account.
@@ -35,43 +31,32 @@ access to setup until you create the owner account.
 
 ### Create the namespace and secrets
 
-For password authentication, set `DATABASE_URL` in your shell. To [use a cloud identity](#connect-to-postgresql-without-a-stored-password), omit the `--from-literal=DATABASE_URL` line below.
-Set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in your shell.
 Use your certificate chain and private key in the TLS command.
 
 ```sh
 kubectl create namespace widefleet
 kubectl -n widefleet create secret tls widefleet-tls --cert=fullchain.pem --key=privkey.pem
+```
+
+For PostgreSQL and S3 with static credentials, set `DATABASE_URL`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in your shell. Skip this Secret if you use [workload identity for both PostgreSQL and storage](#alternative-configurations).
+
+```sh
 kubectl -n widefleet create secret generic widefleet-credentials \
   --from-literal=DATABASE_URL="${DATABASE_URL:?}" \
   --from-literal=S3_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID:?}" \
   --from-literal=S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:?}"
-
-key=$(openssl rand -hex 32)
-kubectl -n widefleet create secret generic widefleet-runtime \
-  --from-literal=control-token="$key" \
-  --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
-unset key
 ```
 
-Keep the `widefleet-runtime` Secret with this installation. Use the same
-Secret when you update the chart or restore the data.
+For GitOps, [prepare stable credentials](#use-gitops-without-rotating-credentials) before the first sync.
 
 ### Configure the Helm release
 
-[Verify the image manifest](/self-hosting/installation#pull-the-release-images)
-and copy the two image references including their digests from `release-images.env`
-into `values.yaml`. Use the names of the buckets you prepared. The example uses
-one bucket for both purposes. To manage them separately, set `artifacts` to the
+Create `values.yaml` with your hostnames, storage endpoint, region, owner email and bucket names. This example uses one bucket for deployments and app data. To manage them separately, set `artifacts` to the
 deployment bucket and `fleets` to the runtime bucket.
 
-If your cluster has several ingress controllers, set `ingress.className` to the
-one that serves your hosts.
+Set `ingress.className` if your controller requires an explicit class. For private access, select an internal ingress controller.
 
 ```yaml
-images:
-  controlPlane: "<PLATFORM_CONTROL_PLANE_IMAGE>"
-  runtime: "<PLATFORM_RUNTIME_IMAGE>"
 platformHost: platform.example.test
 appDomain: apps.example.test
 ingress:
@@ -81,91 +66,95 @@ storage:
   region: us-east-1
   artifacts: widefleet
   fleets: widefleet
-controlPlane:
-  env:
-    LOGIN_CODE_DELIVERY: console
+ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
+
+To use workload identity, replace the storage settings before installing. Follow the example for [AKS](#use-azure-workload-identity-on-aks), [EKS](#use-eks-pod-identity-for-rds-and-s3) or [GKE](#use-workload-identity-federation-on-gke).
 
 ### Start Widefleet
 
 ```sh
-helm upgrade --install wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+VERSION=0.10.0
+helm upgrade --install wf oci://registry-1.docker.io/widefleet/widefleet \
+  --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet get pods -o wide
 ```
 
 Check that `wf-control`, `wf-builder` and two `wf-runtime` pods are ready.
-Open `https://platform.example.test` using your management hostname and
-create the owner account. Enter your organization, name and email address,
-then request a sign-in code. This example sends codes to the control plane
-log. Limit log access to administrators.
+
+### Sign in as the owner
+
+Read the one-time setup link in a private terminal. Anyone with the link can claim the owner account.
 
 ```sh
-kubectl -n widefleet logs deploy/wf-control -c control --since=5m
+kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d
+echo
 ```
 
-Enter the code to finish setup.
-
-## Enable deployments
-
-Register one agent in **Settings → Agents**. All runtime pods use this registration,
-including replicas you add later. Copy the token into `PLATFORM_AGENT_TOKEN` in your shell.
-
-```sh
-kubectl -n widefleet create secret generic widefleet-agent \
-  --from-literal=PLATFORM_AGENT_TOKEN="${PLATFORM_AGENT_TOKEN:?}"
-unset PLATFORM_AGENT_TOKEN
-```
-
-Add `agentSecret: widefleet-agent` at the top level of `values.yaml` and
-keep the setting for future upgrades.
-
-```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
-```
-
-Refresh **Settings → Agents** and check for a recent **Last seen** time.
+Open the link and choose **Create passkey**. Follow your device's prompts. You can reopen the link until you register the passkey.
 
 ## Verify the first deployment
 
-[Create the starter app](/self-hosting/installation#deploy-your-first-app)
-on your computer using the same management URL. Once you can reopen a saved
-note and its photo, [connect company sign-in](/guides/company-sign-in) and
-[share the app](/guides/applications#choose-who-can-open-it) with a colleague.
+[Install the CLI and create the starter app](/getting-started/installation#install-the-cli). At **Connect and deploy**, run these commands from the starter project. Replace the example address with your management URL.
 
-The wildcard DNS record and certificate also cover [previews](/reference/previews)
-such as `review-notes.apps.example.test`.
+```sh
+widefleet login --url https://platform.example.test
+pnpm check
+widefleet deploy
+```
 
-## Connect to PostgreSQL without a stored password
+Open the app URL printed by the CLI and save a note with a photo. Reload the page. If both reappear, the app can read its database and file storage.
 
-On EKS, AKS or GKE, Widefleet can sign in to PostgreSQL with the control
-plane's cloud identity. Use this option in place of the `DATABASE_URL` key
-in `widefleet-credentials`. Keep any keys you use for object storage.
+For team access, [connect your identity provider](/guides/company-sign-in). You need access to its admin console and DNS for your email domain.
 
-Create a Kubernetes ServiceAccount named `widefleet-control` in the
-`widefleet` namespace. Link it to a dedicated cloud identity with access to
-deployment artifacts. Give its database user permission to create and update
-tables and indexes in the Widefleet database.
+## Alternative configurations
 
-Use a separate identity for the runtime pods and storage setup job. If you
-store deployment artifacts separately from app data, give the storage
-identity permission to check that the artifact bucket or container exists.
-It doesn't need to read the artifacts.
+### Use Azure Workload Identity on AKS
 
-Add the settings for your provider to the [Helm values](#configure-the-helm-release).
-Merge the `controlPlane` entries with your existing settings.
+To use Azure Blob Storage and Microsoft Entra authentication for PostgreSQL, keep the hostnames, ingress, owner and replica settings from [the example](#configure-the-helm-release). Replace its `storage` block with the settings below.
 
-### Amazon RDS for PostgreSQL
+- Enable the [AKS OIDC issuer and Workload Identity](https://learn.microsoft.com/en-us/azure/aks/workload-identity-deploy-cluster). Federate two managed identities with the `widefleet-control` and `widefleet-storage` service accounts in the `widefleet` namespace.
+- Create a Blob container and grant both identities **Storage Blob Data Contributor** on it.
+- Enable Microsoft Entra authentication on PostgreSQL Flexible Server. Map the control identity to a database role with permission to connect and create objects in the database and its public schema.
 
-Enable [IAM database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.DBAccounts.html)
-and grant `rds_iam` to the PostgreSQL user. Give the EKS Pod Identity role
-`rds-db:connect` for that user. Use the RDS endpoint and region for your instance.
-Download the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
-for that region and mount it for certificate verification.
+Replace the sample storage account, container, managed identity client IDs and PostgreSQL URL. The URL uses the mapped role and contains no password.
+
+```yaml
+createServiceAccounts: true
+controlPlane:
+  serviceAccountName: widefleet-control
+  serviceAccountAnnotations:
+    azure.workload.identity/client-id: "00000000-0000-0000-0000-000000000001"
+database:
+  auth: azure
+  url: postgres://widefleet@example.postgres.database.azure.com/widefleet
+storage:
+  provider: azure
+  initialize: false
+  azureAccount: examplestorage
+  artifacts: widefleet
+  fleets: widefleet
+  serviceAccountName: widefleet-storage
+  serviceAccountAnnotations:
+    azure.workload.identity/client-id: "00000000-0000-0000-0000-000000000002"
+```
+
+Continue with [Start Widefleet](#start-widefleet).
+
+### Use EKS Pod Identity for RDS and S3
+
+Create the `widefleet-control` and `widefleet-storage` Kubernetes service accounts in the `widefleet` namespace. [Associate each account with its own IAM role](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html).
+
+- Create an S3 bucket. Allow both roles `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its objects.
+- Enable [IAM database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.DBAccounts.html) on RDS. Grant the PostgreSQL user `rds_iam` and permission to create tables and indexes in the Widefleet schema. Grant only the control role `rds-db:connect` for that user.
+- Download the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) for the database region. Mount it for certificate verification using a ConfigMap:
 
 ```sh
 kubectl -n widefleet create configmap widefleet-rds-ca --from-file=postgres-ca.pem=us-east-1-bundle.pem
 ```
+
+Replace the example's `storage` block with the following settings. Use your RDS region in `AWS_REGION`, your instance endpoint in the database URL and your bucket's region in both S3 fields.
 
 ```yaml
 controlPlane:
@@ -176,31 +165,27 @@ database:
   auth: aws
   caConfigMap: widefleet-rds-ca
   url: postgres://widefleet@db.example.us-east-1.rds.amazonaws.com/widefleet?sslrootcert=/etc/widefleet/database/postgres-ca.pem
+storage:
+  provider: s3
+  initialize: false
+  serviceAccountName: widefleet-storage
+  region: us-east-1
+  endpoint: https://s3.us-east-1.amazonaws.com
+  artifacts: example-widefleet
+  fleets: example-widefleet
 ```
 
-### Azure Database for PostgreSQL
+Continue with [Start Widefleet](#start-widefleet).
 
-Use AKS Workload Identity and [create a PostgreSQL role for your managed identity](https://learn.microsoft.com/en-us/azure/postgresql/security/security-connect-with-managed-identity).
-Use that role name as the username in the URL.
+### Use Workload Identity Federation on GKE
 
-```yaml
-controlPlane:
-  serviceAccountName: widefleet-control
-database:
-  auth: azure
-  url: postgres://widefleet-control@myserver.postgres.database.azure.com/widefleet
-```
+Create the `widefleet-control` and `widefleet-storage` Kubernetes service accounts in the `widefleet` namespace. [Link each to a separate Google service account](https://cloud.google.com/kubernetes-engine/docs/how-to/workload-identity).
 
-### Google Cloud SQL for PostgreSQL
+- Create a Cloud Storage bucket and grant both identities **Storage Object User** and `storage.buckets.get` on that bucket.
+- Enable [IAM database authentication](https://cloud.google.com/sql/docs/postgres/iam-logins) on Cloud SQL for PostgreSQL. Give the control identity **Cloud SQL Client** and **Cloud SQL Instance User**. Add it as a database user with permission to create tables and indexes in the Widefleet schema.
+- Check that the cluster can reach the instance's private IP. Widefleet uses the Cloud SQL connector for TLS.
 
-Enable [IAM database authentication](https://docs.cloud.google.com/sql/docs/postgres/iam-logins)
-and add the Google service account as a database user. Give it the Cloud SQL
-Client and Cloud SQL Instance User roles. The cluster needs access to the
-instance's private IP. Widefleet uses the Cloud SQL connector for TLS.
-
-For `widefleet-control@example.iam.gserviceaccount.com`, omit
-`.gserviceaccount.com` and encode `@` as `%40`. Keep `cloudsql` as the URL
-host and set `instance` to your instance connection name.
+Replace the example's `storage` block with the following settings. Use your bucket and instance connection name. For a service account such as `widefleet-control@example.iam.gserviceaccount.com`, omit `.gserviceaccount.com` and encode `@` as `%40` in the URL. Keep `cloudsql` as the host.
 
 ```yaml
 controlPlane:
@@ -209,25 +194,44 @@ database:
   auth: gcp
   instance: example:us-central1:mydb
   url: postgres://widefleet-control%40example.iam@cloudsql/widefleet
+storage:
+  provider: gcs
+  initialize: false
+  serviceAccountName: widefleet-storage
+  artifacts: example-widefleet
+  fleets: example-widefleet
 ```
 
-### Verify the connection
+Continue with [Start Widefleet](#start-widefleet).
 
-[Start Widefleet](#start-widefleet) and check that `wf-control` becomes ready.
-If it stays unavailable, run `kubectl -n widefleet logs deploy/wf-control -c control`.
-For a login error, check the database username and the identity linked to
-`widefleet-control`. For a schema permission error, check the role's grants
-in the target database.
+### Use GitOps without rotating credentials
+
+When Helm can read the cluster, it reuses the connection and bootstrap Secrets on upgrade. An offline `helm template` run generates new values each time. Supply stable Secrets through your secret manager before the first sync.
+
+- Set `connectionSecret` to a Secret with a `runtime-token` key. Generate its value once with `printf 'runtime_widefleet.%s' "$(openssl rand -hex 32)"`. Keep the token out of Git.
+- For a new installation, render the bootstrap Secret once with `ownerEmail` in your values file. Run the command below in a private terminal with the same release name, chart version and hostnames you will deploy.
+
+```sh
+helm template wf oci://registry-1.docker.io/widefleet/widefleet \
+  --version 0.10.0 -n widefleet -f values.yaml --show-only templates/bootstrap.tpl
+```
+
+Store the rendered Secret securely outside Git. Have your secret manager provision it in the `widefleet` namespace. Replace `ownerEmail` with `bootstrapSecret: wf-bootstrap` before syncing. Use the [owner link](#sign-in-as-the-owner) from that Secret.
+
+To rotate the connection token, update the Secret and restart both deployments with `kubectl -n widefleet rollout restart deployment/wf-control deployment/wf-runtime`. Keep the current token on rollback.
 
 ## Scale and operate
+
+The Helm commands below assume you installed Widefleet with your own `values.yaml`. For installations created by a [cloud installer](/self-hosting/cloud#availability-and-upgrades), keep using the provider's deployment configuration.
 
 ### Add capacity
 
 To double the number of pods serving your apps, change `runtimeReplicas` from
-`2` to `4` in `values.yaml`. Apply the change and check the placement.
+`2` to `4` in `values.yaml`. Keep `VERSION` at the installed version, apply the change and check the placement.
 
 ```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+helm upgrade wf oci://registry-1.docker.io/widefleet/widefleet \
+  --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet get pods -l app=wf-runtime -o wide
 ```
 
@@ -235,23 +239,26 @@ Look for four pods with `1/1` in the **READY** column. The **NODE** column shows
 how they are distributed. Reopen the starter app and check that the note
 and photo are still there. Scaling applies to all published apps at once.
 
-### What happens during a control plane restart?
+### Control plane restarts
 
 The runtime pods keep serving published apps. People using company sign-in
 can authenticate directly with your identity provider. With Widefleet sign-in,
 new logins and membership checks resume when the control plane is ready.
 
-The chart runs one control plane pod and one builder pod. Wait for the
-control plane to be ready before managing apps or starting a deployment.
+Once the control plane is ready, you can manage apps and start deployments again.
 
-### Update the runtime
+### Upgrade a Helm installation
 
-Back up the installation and check the release notes. Keep the existing storage
-names and Secrets. Use the chart and both image digests from the target release. Allow room for one extra runtime pod so
+[Back up the installation](#back-up-your-installation) and check the [release notes](https://github.com/widefleet/widefleet/releases). Keep the existing storage names and Secrets. Set `VERSION` to the target release number without the leading `v`. Remove the `images` overrides from `values.yaml` so the chart selects matching images, or pin both images to digests from the target release.
+
+When upgrading from v0.9.0 to v0.10.0, remove `runtimeSecret` and `agentSecret` from your values.
+
+Allow room for one extra runtime pod so
 Kubernetes can bring its replacement online before retiring an existing pod.
 
 ```sh
-helm upgrade wf infra/helm/widefleet -n widefleet -f values.yaml --wait
+helm upgrade wf oci://registry-1.docker.io/widefleet/widefleet \
+  --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet rollout status deployment/wf-runtime
 widefleet runtime status
 ```
@@ -268,16 +275,34 @@ helm rollback wf REVISION -n widefleet --wait
 
 ### Back up your installation
 
-Save `values.yaml` and the release version alongside a consistent backup of
-PostgreSQL, every configured bucket, the control plane volume and the installation Secrets. Keep the original `widefleet-runtime` Secret with the backup.
-Helm retains the control plane volume claim on uninstall. To reuse it, set
+Schedule a maintenance window. Pause new deployments and incoming traffic, let active jobs finish and stop writes before capturing the following data together.
+
+| Back up                                                | What you recover                                                           |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| PostgreSQL                                             | Users, configuration and deployment records                                |
+| Every [object storage location](/self-hosting/storage) | App code, databases, files and the secrets keyring                         |
+| Control plane volume                                   | Signing and encryption keys                                                |
+| Installation Secrets and release configuration         | Credentials, addresses and the settings needed to reconnect the components |
+
+Record the version and your Helm values or cloud deployment inputs. Encrypt the backup and restrict access. Test the complete set in an isolated environment with the same version. Verify sign-in and reopen a saved note and its photo.
+
+By default, Helm retains the control plane volume claim on uninstall. To reuse it, set
 `controlPlane.existingClaim` to the retained claim name.
+
+### Recover an administrator passkey
+
+If passkeys are the only sign-in method configured, use a private terminal with access to the cluster. Confirm the cluster with `kubectl config current-context`. Replace the email with the existing administrator's address.
+
+```sh
+kubectl -n widefleet exec deploy/wf-control -c control -- node tools/recover.ts owner@example.com
+```
+
+Open the one-use link privately and choose **Create new passkey** within ten minutes. Sign in with the replacement and remove the lost key under **Your account → Passkeys**.
 
 ### Troubleshoot setup
 
-| Symptom                                      | What to check                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime pods share a node                    | Check how many nodes can schedule these pods. Inspect pending pods with `kubectl -n widefleet describe pods -l app=wf-runtime`. |
-| A pod or setup job fails to start            | Run `kubectl -n widefleet get jobs,pods` and inspect the logs of the affected job or container.                                 |
-| Deployments stay queued                      | Check the token in `widefleet-agent` and run `kubectl -n widefleet logs -l app=wf-runtime --prefix`.                            |
-| The runtime reports a control token mismatch | Restore the original `widefleet-runtime` Secret for the storage you are using.                                                  |
+| Symptom                           | What to check                                                                                                                             |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime pods share a node         | Check how many nodes can schedule these pods. Inspect pending pods with `kubectl -n widefleet describe pods -l app=wf-runtime`.           |
+| A pod or setup job fails to start | Run `kubectl -n widefleet get jobs,pods` and inspect the logs of the affected job or container.                                           |
+| Deployments stay queued           | Check that the runtime pods are ready. Run `kubectl -n widefleet logs -l app=wf-runtime --prefix` and check connectivity to `wf-control`. |

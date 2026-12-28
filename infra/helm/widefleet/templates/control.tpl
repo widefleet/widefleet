@@ -3,7 +3,9 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ .Release.Name }}-control
+  {{- if ne .Values.controlPlane.retainClaim false }}
   annotations: {helm.sh/resource-policy: keep}
+  {{- end }}
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -50,9 +52,11 @@ spec:
         - name: platform
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-control" .Release.Name) .Values.controlPlane.existingClaim }}
-        {{- if .Values.bootstrapSecret }}
+        {{- if or .Values.bootstrapSecret .Values.ownerEmail }}
         - name: bootstrap
-          secret: {secretName: {{ .Values.bootstrapSecret }}}
+          secret:
+            secretName: {{ default (printf "%s-bootstrap" .Release.Name) .Values.bootstrapSecret | quote }}
+            items: [{key: bootstrap.json, path: bootstrap.json}]
         {{- end }}
         {{- if .Values.database.caConfigMap }}
         - name: database-ca

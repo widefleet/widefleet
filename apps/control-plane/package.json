@@ -65,6 +65,7 @@
     "@azure/storage-blob": "12.34.0",
     "@better-auth/core": "1.7.27",
     "@better-auth/oauth-provider": "1.7.27",
+    "@better-auth/passkey": "1.7.27",
     "@better-auth/sso": "1.7.27",
     "@google-cloud/cloud-sql-connector": "1.11.3",
     "@google-cloud/storage": "8.2.0",

@@ -3,10 +3,9 @@ import { createProductAnalytics } from "./analytics.ts";
 import { createRuntimeExtension } from "#runtime-extension";
 import type { RuntimeExtension, RuntimeExtensionContext } from "./runtime-extension.ts";
 import { createAppSignIn } from "./app-sign-in-node.ts";
-import { bootstrapConfiguration } from "@platform/contracts";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { resolve } from "node:path";
-import { initializeBootstrap } from "./bootstrap.ts";
+import { initializeBootstrap, installationBootstrap } from "./bootstrap.ts";
 import { createAuthentication, registerCli } from "./auth.ts";
 import { readConfiguration, type Configuration } from "./config.ts";
 import { createNodeDatabase } from "./database-node.ts";
@@ -27,7 +26,7 @@ const readBootstrap = async (configuration: Configuration) => {
 
   if (source === null) throw new Error("The configured bootstrap file could not be read");
 
-  return bootstrapConfiguration.parse(JSON.parse(source));
+  return installationBootstrap.parse(JSON.parse(source));
 };
 
 export const prepareInstallation = async (

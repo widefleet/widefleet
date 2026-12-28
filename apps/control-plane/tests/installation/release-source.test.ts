@@ -10,7 +10,7 @@ const execute = promisify(execFile);
 
 const script = fileURLToPath(new URL("../../../../tools/check-release.sh", import.meta.url));
 
-const fixture = async () => {
+const fixture = async (version = "0.3.0") => {
   const directory = await mkdtemp(join(tmpdir(), "widefleet-release-source-"));
 
   const git = (...args: string[]) =>
@@ -21,12 +21,12 @@ const fixture = async () => {
   await git("init", "--initial-branch=main", "--template=");
   await git("config", "user.name", "Release fixture");
   await git("config", "user.email", "release@example.test");
-  await writeFile(join(directory, "package.json"), JSON.stringify({ version: "0.3.0" }));
-  await writeFile(join(directory, "Cargo.toml"), '[workspace.package]\nversion = "0.3.0"\n');
+  await writeFile(join(directory, "package.json"), JSON.stringify({ version }));
+  await writeFile(join(directory, "Cargo.toml"), `[workspace.package]\nversion = "${version}"\n`);
   await git("add", "package.json", "Cargo.toml");
   await git("commit", "-m", "Fixture");
   await git("update-ref", "refs/remotes/origin/main", "HEAD");
-  await git("tag", "v0.3.0");
+  await git("tag", `v${version}`);
 
   const run = (environment = {}) =>
     execute("bash", [script], {
@@ -34,7 +34,7 @@ const fixture = async () => {
       env: {
         PATH: `${directory}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
         GITHUB_REPOSITORY: "widefleet/widefleet",
-        RELEASE_TAG: "v0.3.0",
+        RELEASE_TAG: `v${version}`,
         GITHUB_ENV: join(directory, "environment"),
         GITHUB_OUTPUT: join(directory, "outputs"),
         ...environment,
@@ -57,6 +57,32 @@ it("accepts a version tag from main without requiring a published release", asyn
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it("routes a matching candidate tag to npm rc", async () => {
+  const { directory, run } = await fixture("0.3.0-rc.1");
+
+  try {
+    await run();
+    expect(await readFile(join(directory, "environment"), "utf8")).toContain(
+      "NPM_DIST_TAG=rc\nVERSION=0.3.0-rc.1\n",
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it.each(["0.3.0-rc.0", "0.3.0-rc.01", "0.3.0-beta.1"])(
+  "rejects unsupported version %s even with matching source",
+  async (version) => {
+    const { directory, run } = await fixture(version);
+
+    try {
+      await expect(run()).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
 
 it("resolves annotated version tags to the tested commit", async () => {
   const { directory, git, run } = await fixture();

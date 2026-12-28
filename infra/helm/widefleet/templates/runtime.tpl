@@ -32,7 +32,7 @@ spec:
             matchLabels: {app: {{ .Release.Name }}-runtime}
       containers:
         - name: runtime
-          image: {{ required "Set images.runtime" .Values.images.runtime | quote }}
+          image: {{ include "widefleet.runtimeImage" . | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

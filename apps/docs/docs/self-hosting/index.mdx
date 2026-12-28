@@ -1,39 +1,34 @@
 ---
-title: Self-hosting
-description: Choose Docker Compose or Kubernetes and connect Widefleet to your company infrastructure.
+title: Self-host Widefleet
+description: Compare cloud installers, Docker Compose and Kubernetes. Plan infrastructure, storage, backups and company sign-in.
 sidebar:
   label: Overview
-lastModified: 2026-12-16
+lastModified: 2026-12-28
 ---
 
-Run Widefleet in your own infrastructure and let colleagues publish apps
-with their company accounts. You choose where deployment files, app data
-and backups live.
+Host your team's apps on a single server or in your own cloud account. One [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE) Widefleet installation serves multiple apps. You choose where they run, how people sign in and when to apply updates.
 
-## Choose an installation
+## Deployment options
 
-To try Widefleet on your computer, use the [local quickstart](/getting-started/quickstart).
-For a shared installation, choose based on how you want to operate it.
+| Goal                                                      | Start here                                                                                           | What you need                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Try a working app with test users                         | [Local quickstart](/getting-started/quickstart)                                                      | Docker on Linux x86-64. The demo includes a notes app and a test identity provider.               |
+| Run on one Linux server                                   | [Docker Compose](/self-hosting/installation)                                                         | A host, DNS and TLS. Compose includes PostgreSQL and object storage by default.                   |
+| Create a new cluster in your cloud account                | [AWS](/self-hosting/aws), [Azure](/self-hosting/azure) or [Google Cloud](/self-hosting/google-cloud) | Permission to provision cloud resources. [Compare cloud requirements](/self-hosting/cloud).       |
+| Use an existing cluster or keep apps on a private network | [Kubernetes with Helm](/self-hosting/kubernetes)                                                     | Your own ingress, TLS, PostgreSQL and object storage. Use an internal ingress for private access. |
 
-| Decision             | [Docker Compose](/self-hosting/installation)                                          | [Kubernetes](/self-hosting/kubernetes)                                 |
-| -------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Where it runs        | One Linux server                                                                      | An existing cluster                                                    |
-| Database and storage | Bundled PostgreSQL and RustFS or [your own services](/self-hosting/external-services) | Your PostgreSQL and S3-compatible storage                              |
-| App traffic          | One runtime container                                                                 | Multiple runtime pods across nodes                                     |
-| Runtime updates      | A brief pause as Compose replaces the container                                       | Kubernetes brings up a replacement pod before retiring an existing one |
+The cloud installers provision PostgreSQL and object storage. To use services you already manage, choose [Compose with external services](/self-hosting/external-services) or [Helm](/self-hosting/kubernetes#prepare-the-cluster).
 
-Both setups use a management address such as `platform.example.com` and a
-wildcard such as `*.apps.example.com` for apps and previews.
+For rolling updates, [run multiple replicas on Kubernetes](/self-hosting/kubernetes#scale-and-operate). On a single Compose server, schedule a brief pause in app traffic for updates.
 
-## Set up your team
+## Architecture
 
-1. Keep setup private until the installing administrator has created the owner account.
-2. Connect [company sign-in](/guides/company-sign-in) and test access with a colleague.
-3. [Configure your team's computers and AI assistants](/self-hosting/company-setup) so they can find your installation.
-4. [Deploy your first app](/self-hosting/installation#deploy-your-first-app) and [choose who can open it](/guides/applications#choose-who-can-open-it).
+Your team can deploy apps through Widefleet without access to the server or cluster. Administrators manage all apps at one address. Each app has its own URL and storage.
 
-## Operate Widefleet
+PostgreSQL stores users, settings and deployment records. Object storage holds app code, databases and files. See [what to back up](/self-hosting/storage).
 
-- [Choose storage and credentials](/self-hosting/storage).
-- [Back up and restore a Compose installation](/self-hosting/installation#whole-installation-backup-and-restore) or [manage your Kubernetes installation](/self-hosting/kubernetes#scale-and-operate).
-- [Inspect app logs](/self-hosting/runtime-logs) and [update Compose](/self-hosting/installation#versions-and-updates) or [roll out a new runtime on Kubernetes](/self-hosting/kubernetes#update-the-runtime).
+## After installation
+
+- Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in) for company sign-in.
+- [Set up discovery](/self-hosting/company-setup) so colleagues and their AI assistants can find Widefleet with a work email address.
+- Test recovery using the [Compose guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).

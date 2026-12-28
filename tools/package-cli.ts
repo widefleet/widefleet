@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { build } from "esbuild";
 import { cliPlatform, cliPlatforms } from "./cli-platforms.ts";
-import { esbuildBinary, runPnpm } from "./cli-tools.ts";
+import { cliDistTag, esbuildBinary, runPnpm } from "./cli-tools.ts";
 
 const execute = promisify(execFile);
 
@@ -43,8 +43,7 @@ const binary = resolve(root, values.binary ?? `target/release/${executableName}`
 
 const version = (await execute(binary, ["--version"])).stdout.trim().replace(/^widefleet /, "");
 
-if (!/^\d+\.\d+\.\d+(-canary\.[1-9]\d*\.g[0-9a-f]{12})?$/.test(version))
-  throw new Error("Unexpected CLI version output");
+const tag = cliDistTag(version);
 
 const esbuild = esbuildBinary();
 
@@ -172,7 +171,7 @@ const metadata = {
   publishConfig: {
     registry: "https://registry.npmjs.org",
     access: "public",
-    tag: version.includes("-canary.") ? "canary" : "latest",
+    tag,
   },
 };
 
