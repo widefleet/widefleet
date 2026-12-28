@@ -10,8 +10,8 @@ Launch Widefleet in a new VPC from the AWS console. CloudFormation sets up the c
 
 <div class="cloud-launch" data-provider="aws">
 
-[Launch on AWS](https://eu-north-1.console.aws.amazon.com/cloudformation/home?region=eu-north-1#/stacks/create/review?stackName=Widefleet&templateURL=https%3A%2F%2Fs3.eu-north-1.amazonaws.com%2Fwidefleet-releases-templates-xtvqemg0gmim%2Fcloudformation%2Fv0.10.1%2Fwidefleet-aws.yaml)
-[Review CloudFormation template](https://github.com/widefleet/widefleet/releases/download/v0.10.1/widefleet-aws.yaml)
+[Launch on AWS](https://eu-north-1.console.aws.amazon.com/cloudformation/home?region=eu-north-1#/stacks/create/review?stackName=Widefleet&templateURL=https%3A%2F%2Fs3.eu-north-1.amazonaws.com%2Fwidefleet-releases-templates-xtvqemg0gmim%2Fcloudformation%2Fv0.10.2%2Fwidefleet-aws.yaml)
+[Review CloudFormation template](https://github.com/widefleet/widefleet/releases/download/v0.10.2/widefleet-aws.yaml)
 
 </div>
 
@@ -39,7 +39,7 @@ Launch Widefleet in a new VPC from the AWS console. CloudFormation sets up the c
 
 ## If setup stops
 
-- **CloudFormation cannot load the template.** Download [widefleet-aws.yaml](https://github.com/widefleet/widefleet/releases/download/v0.10.1/widefleet-aws.yaml). In CloudFormation, create a stack by uploading the file and use the same parameters.
+- **CloudFormation cannot load the template.** Download [widefleet-aws.yaml](https://github.com/widefleet/widefleet/releases/download/v0.10.2/widefleet-aws.yaml). In CloudFormation, create a stack by uploading the file and use the same parameters.
 - **Certificate validation stays pending.** Check that the domain delegates to the selected public Route 53 zone. Compare the validation records in Certificate Manager with that zone.
 - **The stack rolls back.** In **Events**, find the first resource that failed before rollback. If **Release** failed, use the build ID in the event to find the CodeBuild logs in CloudWatch under `/aws/codebuild/`. Check for retained resources. If the stack reaches [`ROLLBACK_COMPLETE`](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/view-stack-events.html), delete the failed stack before reusing its name.
 
