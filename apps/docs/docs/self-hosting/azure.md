@@ -10,8 +10,8 @@ Evaluate Widefleet with an `aksapp.io` address and automatic certificate renewal
 
 <div class="cloud-launch" data-provider="azure">
 
-[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.1%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json)
-[Review the Azure template](https://github.com/widefleet/widefleet/blob/v0.10.1/infra/cloud/azure/azuredeploy.json)
+[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.2%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json)
+[Review the Azure template](https://github.com/widefleet/widefleet/blob/v0.10.2/infra/cloud/azure/azuredeploy.json)
 
 </div>
 
@@ -48,7 +48,7 @@ If AKS assigns `<id>.westeurope.aksapp.io`, management runs at `apps.<id>.westeu
 
 ## If setup stops
 
-- **The portal cannot load the template.** Download [azuredeploy.json](https://github.com/widefleet/widefleet/releases/download/v0.10.1/azuredeploy.json) and load it in **Deploy a custom template**.
+- **The portal cannot load the template.** Download [azuredeploy.json](https://github.com/widefleet/widefleet/releases/download/v0.10.2/azuredeploy.json) and load it in **Deploy a custom template**.
 - **PostgreSQL reports a conflict.** Check **Error details** for `RegionalAllocationFailed`. If Azure has no capacity for that size, review the resources already created and retry in a new resource group in another region.
 - **The deployment succeeded but the setup link is missing.** Open **Outputs** on the parent deployment in the resource group.
 

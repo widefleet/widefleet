@@ -10,9 +10,9 @@ Install Widefleet from a browser form in Google Cloud Shell. Choose your project
 
 <div class="cloud-launch" data-provider="google-cloud">
 
-[Install on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.1)
-[Review the installer](https://github.com/widefleet/widefleet/tree/v0.10.1/infra/cloud/gcp-installer)
-[Review Terraform configuration](https://github.com/widefleet/widefleet/tree/v0.10.1/infra/cloud/gcp)
+[Install on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.2)
+[Review the installer](https://github.com/widefleet/widefleet/tree/v0.10.2/infra/cloud/gcp-installer)
+[Review Terraform configuration](https://github.com/widefleet/widefleet/tree/v0.10.2/infra/cloud/gcp)
 
 </div>
 
@@ -32,7 +32,7 @@ Create a [public Cloud DNS zone](https://console.cloud.google.com/net-services/d
 
 ## Install from Cloud Shell
 
-1. Open **Install on Google Cloud** above. Check that the custom image matches the link in the [Widefleet release](https://github.com/widefleet/widefleet/releases/tag/v0.10.1) before trusting it. Authorize Cloud Shell when Google asks.
+1. Open **Install on Google Cloud** above. Check that the custom image matches the link in the [Widefleet release](https://github.com/widefleet/widefleet/releases/tag/v0.10.2) before trusting it. Authorize Cloud Shell when Google asks.
 2. Select **Open the Widefleet installer** in the tutorial. If the panel is missing, open the private installer link shown in the terminal. Keep the Cloud Shell tab open until you have the setup link.
 3. Choose the project. If prompted, enable Cloud DNS and IAM so the installer can list zones and accounts. This step enables APIs immediately.
 4. Choose the region and Widefleet address. Enter the first administrator's email. Leave **Advanced settings → Deployment service account** set to **Create automatically**.
