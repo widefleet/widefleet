@@ -22,6 +22,8 @@ buckets on your server. To use your own service, follow
 [External services](/self-hosting/external-services#object-storage).
 The [Helm chart](/self-hosting/kubernetes#configure-the-helm-release) shares object storage across runtime pods. It supports S3-compatible storage, Azure Blob Storage and Google Cloud Storage.
 
+For access without stored keys, use the Helm examples for [Azure Blob Storage on AKS](/self-hosting/kubernetes#use-azure-workload-identity-on-aks), [Amazon S3 on EKS](/self-hosting/kubernetes#use-eks-pod-identity-for-rds-and-s3) or [Cloud Storage on GKE](/self-hosting/kubernetes#use-workload-identity-federation-on-gke).
+
 For a new S3 installation, set both names to the same dedicated bucket or use
 two buckets to manage backups separately. Both configurations use the same
 credentials. Grant access to read, list, write and delete objects and support

@@ -316,7 +316,7 @@ See [source code](/guides/source-code) for cloning and deletion behavior.
 Use the returned `hostname` and `url`; do not derive addresses from the app slug or
 organization name. Organization hostname suffixes can place apps and named previews
 under the shared app domain. See [preview addresses](/reference/previews#organization-addresses)
-for naming and version requirements. Occupied complete hostnames return `409 CONFLICT`;
+for examples. Occupied complete hostnames return `409 CONFLICT`;
 invalid or overlong hostnames return `400 BAD_REQUEST` before app creation.
 
 Upload sessions expire after one hour. Repeating an identical publish within its valid session returns the original deployment. A session's Worker content is immutable. Asset hashes follow Wrangler's BLAKE3 algorithm over base64 content plus the case-sensitive file extension; modules use SHA-256. Preview apps have separate identities and artifact prefixes.
