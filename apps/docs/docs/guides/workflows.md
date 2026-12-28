@@ -1,7 +1,7 @@
 ---
 title: Workflows
 description: Wait for an approval, run a Workflow on a schedule and restart a failed step without repeating earlier work.
-lastModified: 2026-12-17
+lastModified: 2026-12-28
 ---
 
 A Workflow can wait for an approval after the person who submitted the request
@@ -11,6 +11,7 @@ the approval arrives.
 | What starts the work?                          | Use                                                                                            |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | A request in your app                          | [Create an instance](#wait-for-an-approval) and send it an event when someone responds.        |
+| A person whose connected accounts it needs     | [Work for that person](#work-for-the-person-who-started-it) for up to 24 hours.                |
 | A fixed time for the whole app                 | [Declare a schedule](#run-a-workflow-on-a-schedule) in `wrangler.jsonc`.                       |
 | A person enabling automation for their account | [Ask for approval](#give-each-person-their-own-schedule) when the person sets up the schedule. |
 
@@ -114,6 +115,40 @@ decision, [restart the approval step](/reference/workflows#restart-from-a-step).
 A restart runs the selected step and everything after it again, using the
 original input and code. To run a fix you just deployed, start a new instance.
 Resumed runs use current network permissions, app connections and secrets.
+
+## Work for the person who started it
+
+A Workflow that a signed-in person starts in your app or through [MCP](/guides/mcp)
+can use their connected accounts for 24 hours, even after they close the app. Its
+steps call [app services](/guides/app-services) and [templates](/guides/app-templates)
+as that person and find them in `this.ctx.props.caller`.
+
+This example archives the messages someone selected. It uses a mail app
+[connected](/guides/app-services#connect-a-caller) as `MAIL`.
+
+```ts
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import type { MAIL } from "./mail.d.ts";
+
+type SortEnvironment = { MAIL: MAIL };
+type SortParameters = { ids: string[] };
+
+export class Sort extends WorkflowEntrypoint<SortEnvironment, SortParameters> {
+  async run(event: WorkflowEvent<SortParameters>, step: WorkflowStep) {
+    const result = await step.do("archive", () => this.env.MAIL.archive(event.payload.ids));
+
+    return { archived: result.status !== "approval_required" };
+  }
+}
+```
+
+If a change needs the person's approval, Widefleet asks them on the app page they
+have open. When the result is `approval_required`, ask them to open the app and
+start the Workflow again.
+
+For work that continues beyond a day, let people
+[set up their own schedule](#give-each-person-their-own-schedule). Each scheduled
+run gets a new 24 hours with their accounts.
 
 ## Run a Workflow on a schedule
 

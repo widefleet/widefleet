@@ -209,13 +209,14 @@ the directory. A call through another app's binding also carries that app in
 app.
 
 Always use this verified caller for permission checks, rather than a user ID from a
-header or method argument. The identity stays valid for five minutes across all
-service calls in a chain.
+header or method argument. The identity from a request stays valid for five minutes
+across all service calls in a chain.
 
 A [fixed Workflow schedule](/guides/workflows#run-a-workflow-on-a-schedule) runs for
 the app itself, so the service receives `caller: null`. For tasks that need a
 person's connected account, use a
-[personal schedule](/guides/workflows#give-each-person-their-own-schedule).
+[personal schedule](/guides/workflows#give-each-person-their-own-schedule) or a
+[Workflow the person starts](/guides/workflows#work-for-the-person-who-started-it).
 
 Your app can also run its own OAuth flow with an external provider. Build the callback
 URL from `env.WIDEFLEET_ORIGIN`, the app's public address, and check the OAuth state
@@ -303,7 +304,9 @@ const result = await env.OFFERS.send(offerId);
 ```
 
 Without an answer, the method is called with the questions cancelled
-(`action: "cancel"`).
+(`action: "cancel"`). A call from a
+[Workflow a person started](/guides/workflows#work-for-the-person-who-started-it)
+returns `{ status: "approval_required" }` instead, so the Workflow can ask again later.
 
 Widefleet keeps `requestState` private to the service. Answers reach only the same
 method with the same arguments, for the same caller, and accepted content matches

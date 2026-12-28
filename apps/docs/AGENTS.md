@@ -7,8 +7,9 @@ root discovery aliases. Keep those responsibilities together here.
   and installation operators. Put self-hosting and operational reference here.
 - Keep user journeys inside the website. When moving a page, update its incoming
   links, navigation and any packaging inputs; validate and build the docs.
-- When changing a page's content, update its `lastModified` frontmatter date
-  (`YYYY-MM-DD`). Leave the date unchanged for formatting-only edits.
+- Update a page's `lastModified` frontmatter date (`YYYY-MM-DD`) only for a
+  significant content change, such as a new section or a substantial rewrite.
+  Keep the date for small corrections, rewording, link fixes and formatting.
 
 - `wrangler.jsonc` routes the six reserved prefixes on `widefleet.com` to the
   docs Worker. Keep the hostname exact and other website paths outside these routes.
