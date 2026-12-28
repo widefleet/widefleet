@@ -66,13 +66,13 @@ and the reported reason. After correcting a failure, repeat the change.
 For automation, supply `PLATFORM_ACCESS_TOKEN` with `platform:read` to inspect
 the policy and `network:manage` to change it as an owner or administrator.
 
-## Destinations and enforcement
+## Destinations
 
 Enter an exact HTTPS origin such as `https://api.example.com` or `https://erp.example.com:8443`. Leave out paths, credentials, wildcards and trailing slashes.
 
-**Backend requests.** Widefleet checks each redirect. If a request returns `403`, check the destination and any redirect origins against the backend list. Credentials are stripped when the origin changes. For uploads over 1 MiB, use the final URL directly to avoid replaying the upload on a redirect.
+**Backend requests.** Widefleet also checks redirects and removes credentials when a redirect leads to another origin. If a request returns `403`, allow the destination and any origins it redirects to. For uploads over 1 MiB, use the final URL directly.
 
-**Browser requests.** A browser grant allows connections, scripts, styles, images, fonts, media and forms from that origin. Grant backend access alone when only the server calls the API. Reload open pages to apply a changed browser policy.
+**Browser requests.** A browser grant allows connections, scripts, styles, images, fonts, media and forms from that origin. When only the server calls the API, backend access is enough. Reload open pages to apply a change.
 
 ## Activation and API
 
@@ -88,4 +88,4 @@ Enter an exact HTTPS origin such as `https://api.example.com` or `https://erp.ex
 
 Use `target: "browser"` to edit browser permissions and `action: "deny"` to remove origins. Each change applies only to the listed origins.
 
-Once a change is active, new requests use the updated rules. If activation fails, the previous rules stay in effect. Rolling back app code preserves network permissions. Set permissions separately for each preview.
+New requests use the updated rules as soon as the change is active. Until then, the previous rules apply. Rolling back app code keeps the current network permissions. Set permissions separately for each preview, for example to use a test API.
