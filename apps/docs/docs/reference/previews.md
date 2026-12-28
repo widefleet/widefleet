@@ -67,12 +67,10 @@ widefleet delete PREVIEW_UUID --yes
 
 Deleting an app also queues deletion of all its previews, including descendants created through the legacy `create --parent` workflow. They immediately stop accepting deployments and new previews; the runtime processes cleanup asynchronously. Deleting a preview leaves its parent and sibling previews intact. The [app removal rules](/reference/runtime#app-removal) also apply to previews.
 
-## DNS, HTTPS and upgrades
+## DNS and HTTPS
 
-For new previews, the app and preview URLs use the same wildcard DNS record
-and certificate, such as `*.apps.example.com`. The [Cloudflare ACME overlay](/self-hosting/external-services#automatic-https-with-cloudflare)
-requests that wildcard for the app domain.
-
-For an existing preview, check the URL returned by the CLI. An older nested
-hostname such as `review.notes.apps.example.com` needs DNS and TLS coverage
-for that hostname or `*.notes.apps.example.com`.
+The same wildcard DNS record and certificate cover apps and previews.
+For example, `*.apps.example.com` covers both `notes.apps.example.com` and
+`review-notes.apps.example.com`. The [Cloudflare ACME overlay](/self-hosting/external-services#automatic-https-with-cloudflare)
+requests that wildcard for the app domain. You can share the URL printed by
+the CLI without setting up DNS for each preview.
