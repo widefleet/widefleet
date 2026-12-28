@@ -108,6 +108,50 @@ widefleet services describe inventory-api --entrypoint Reader --method status
 The command accepts an app slug or UUID and reads the active deployment. Redeploy
 after editing comments; rolling back the app also restores its API documentation.
 
+## Publish skills for agents
+
+A skill teaches agents a task that uses several methods, such as which method to
+call first and which fields to trust. Search returns matching skills next to the
+methods, so agents can follow your steps from the start.
+
+Add one folder per skill to the app's static assets, under
+`static/.well-known/agent-skills/` in a SvelteKit app or
+`public/.well-known/agent-skills/` in a TanStack Start app or a template:
+
+```text
+static/.well-known/agent-skills/
+  find-stock/
+    SKILL.md
+```
+
+Start `SKILL.md` with the folder's name and a description of when to use the skill.
+Agents find it by the words of this description:
+
+```md
+---
+name: find-stock
+description: Find which warehouse has an item in stock and how many are reserved.
+---
+
+1. Call `Reader.findItems` with the item name or SKU.
+2. Pick the item whose `sku` matches exactly; names repeat across suppliers.
+3. Read `available`, not `onHand`: reserved units are already promised to orders.
+```
+
+Put longer details in other text files in the folder and link them from `SKILL.md`. An app can
+publish 16 skills with 32 files each. Each file can hold 256 KiB, and all skills
+together 1 MiB.
+
+`widefleet deploy` checks the skills and publishes them with the app. Open the app's
+**API** tab to see them, or run:
+
+```sh
+widefleet services describe inventory-api
+```
+
+Everyone who can open the app can use its skills through
+[MCP](/guides/mcp#use-app-services).
+
 ## Connect a caller
 
 An owner or collaborator of the caller connects it to any API in the organization.

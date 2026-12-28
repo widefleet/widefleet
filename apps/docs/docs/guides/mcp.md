@@ -52,7 +52,7 @@ The client gets these tools:
 | `describe`      | Read the signatures, documentation and types of methods. |
 | `call`          | Call a service method.                                   |
 | `execute`       | Combine several calls in a short JavaScript script.      |
-| `skills`        | Read the skills about writing an app's code.             |
+| `skills`        | Read Widefleet's skills and the skills of your apps.     |
 | `cli_login`     | Sign in the Widefleet CLI in the client's shell as you.  |
 | `browser_login` | Sign in the client's browser to one of your apps as you. |
 
@@ -72,6 +72,9 @@ Arguments and results are JSON. The method documentation comes from the
 service's [TSDoc comments](/guides/app-services#document-service-methods) and is
 published with every deployment. Each call carries your identity, so the service
 can apply its own permissions to individual records.
+
+When an app [publishes skills](/guides/app-services#publish-skills-for-agents), search
+also returns the ones that match the task.
 
 A service can [ask you to confirm](/guides/app-services#ask-the-user-before-continuing)
 an action or fill in a short form before it continues. Clients on protocol revision
