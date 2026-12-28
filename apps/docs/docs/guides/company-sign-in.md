@@ -1,7 +1,7 @@
 ---
 title: Set up company sign-in
 description: Connect Microsoft Entra, Google Workspace or another identity provider, then check that colleagues can sign in and open the right apps.
-lastModified: 2026-12-28
+lastModified: 2026-12-04
 ---
 
 Connect your company's login so colleagues can use their work accounts for
