@@ -23,12 +23,15 @@ import { createServerFn } from "@tanstack/react-start";
 export const getCurrentUser = createServerFn().handler(({ context }) => context.user);
 ```
 
-Preserve the generated authentication and error hooks. In TanStack Start, keep the CSRF middleware in `src/start.ts`; the verified identity comes from `src/server.ts`. App SSO strips request cookies and response `Set-Cookie` headers, so apps cannot use their own server-side cookie sessions.
+Preserve the generated authentication and error hooks. In TanStack Start, keep the CSRF middleware in `src/start.ts`; the verified identity comes from `src/server.ts`. Apps can set cookies for their own host. Widefleet filters out company sign-in cookies.
 
 ## People and groups
 
-The signed-in person has an `id`, `name`, `email`, `picture` and the IDs of their
-`groups`. To let people choose colleagues or teams, for example to assign a task,
+Use the signed-in person's `id` to associate records with their account. The starters also expose `name`,
+`picture`, `groups` and `email`. With Widefleet sign-in, `email` is `null` until
+the member verifies their address.
+
+To let people choose colleagues or teams, for example to assign a task,
 use the `WIDEFLEET_DIRECTORY` binding in server code. Every app has it:
 
 ```ts
