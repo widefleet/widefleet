@@ -8,11 +8,11 @@ Usage insights help us focus on the features you use and make Widefleet more rel
 
 ## What helps us improve Widefleet?
 
-- **Usage:** counts of apps, organizations, previews, agents and active management users; deployment outcomes and durations; CLI command categories, results and durations.
+- **Usage:** counts of apps, organizations, previews, enabled runtime agents and active management users; deployment outcomes and durations; CLI command categories, results and durations.
 - **Configuration:** component versions, operating system and architecture, storage and authentication types, TLS and logging availability, and counts of configured network policies and app connections.
 - **Reliability:** error categories and sanitized locations in Widefleet code.
 
-Installations and agents report at startup and hourly. Operations, CLI commands and errors are reported as they occur.
+Installations report at startup and hourly. Operations, CLI commands and errors are reported as they occur.
 
 Reports are limited to counts, technical metadata and sanitized code locations. App contents, log messages, credentials, command arguments and personal account details are excluded. [Application logs](/self-hosting/runtime-logs) stay in your infrastructure.
 
@@ -31,7 +31,7 @@ PLATFORM_USAGE_REPORTING=false
 PLATFORM_CRASH_REPORTING=false
 ```
 
-This example turns off both categories. Apply changes by recreating management and the agent through your normal deployment process.
+This example turns off both categories. Apply changes by recreating the control plane and runtime through your normal deployment process.
 
 Explicit environment values take precedence over saved preferences. Otherwise, Widefleet uses the saved preferences, which default to enabled and survive updates. Reporting is off in the local demo and CI.
 
