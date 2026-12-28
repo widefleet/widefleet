@@ -15,8 +15,6 @@ The AI writes the tool and deploys it to Widefleet. Every tool gets company sign
 [![Deploy to Azure](.github/assets/deploy-azure.svg)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.0%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json)
 [![Deploy to Google Cloud](.github/assets/deploy-google-cloud.svg)](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.0)
 
-Your cloud provider bills you for the resources you create.
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/apps-dark.png">
   <img src=".github/assets/apps-light.png" alt="Widefleet management showing apps, deployment status and an isolated preview">
