@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services and manage Widefleet from Claude and other MCP clients.
-lastModified: 2026-12-10
+lastModified: 2026-12-28
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
@@ -65,9 +65,8 @@ published with every deployment. Each call carries your identity, so the service
 can apply its own permissions to individual records.
 
 When an app [publishes skills](/guides/app-services#publish-skills-for-agents), search
-also returns the skills that match the task, so the client can read the matching skill
-before it calls the app. Clients that support skills from MCP servers also list them with their own
-skills.
+also returns the ones that match the task. The client can read them before it calls
+the app.
 
 A service can [ask you to confirm](/guides/app-services#ask-the-user-before-continuing)
 an action or fill in a short form before it continues. Clients on protocol revision
