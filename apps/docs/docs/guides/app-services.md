@@ -120,8 +120,7 @@ after editing comments; rolling back the app also restores its API documentation
 
 A skill teaches agents a task that uses several methods, such as which method to
 call first and which fields to trust. Search returns matching skills next to the
-methods, so agents can follow your steps from the start. An app can also hold only
-skills, for example to describe a task that spans other apps.
+methods, so agents can follow your steps from the start.
 
 Add one folder per skill to the app's static assets, under
 `static/.well-known/agent-skills/` in a SvelteKit app or
@@ -131,8 +130,6 @@ Add one folder per skill to the app's static assets, under
 static/.well-known/agent-skills/
   find-stock/
     SKILL.md
-    references/
-      warehouses.md
 ```
 
 Start `SKILL.md` with the folder's name and a description of when to use the skill.
@@ -147,11 +144,9 @@ description: Find which warehouse has an item in stock and how many are reserved
 1. Call `Reader.findItems` with the item name or SKU.
 2. Pick the item whose `sku` matches exactly; names repeat across suppliers.
 3. Read `available`, not `onHand`: reserved units are already promised to orders.
-
-Warehouses use the codes in [references/warehouses.md](references/warehouses.md).
 ```
 
-Put longer details in other text files and link them from `SKILL.md`. An app can
+Put longer details in other text files in the folder and link them from `SKILL.md`. An app can
 publish 16 skills with 32 files each. Each file can hold 256 KiB, and all skills
 together 1 MiB.
 
@@ -163,7 +158,7 @@ widefleet services describe inventory-api
 ```
 
 Everyone who can open the app can use its skills through
-[MCP](/guides/mcp#use-app-services). Rolling back the app also restores its skills.
+[MCP](/guides/mcp#use-app-services).
 
 ## Connect a caller
 

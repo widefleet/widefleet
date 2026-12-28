@@ -65,8 +65,7 @@ published with every deployment. Each call carries your identity, so the service
 can apply its own permissions to individual records.
 
 When an app [publishes skills](/guides/app-services#publish-skills-for-agents), search
-also returns the ones that match the task. The client can read them before it calls
-the app.
+also returns the ones that match the task.
 
 A service can [ask you to confirm](/guides/app-services#ask-the-user-before-continuing)
 an action or fill in a short form before it continues. Clients on protocol revision
