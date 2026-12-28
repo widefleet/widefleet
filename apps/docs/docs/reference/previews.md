@@ -69,14 +69,8 @@ Deleting an app also queues deletion of all its previews, including descendants 
 
 ## DNS and HTTPS
 
-The same wildcard DNS record and certificate cover apps and new previews.
+The same wildcard DNS record and certificate cover apps and previews.
 For example, `*.apps.example.com` covers both `notes.apps.example.com` and
 `review-notes.apps.example.com`. The [Cloudflare ACME overlay](/self-hosting/external-services#automatic-https-with-cloudflare)
 requests that wildcard for the app domain. You can share the URL printed by
 the CLI without setting up DNS for each preview.
-
-Existing previews keep their URLs. If you have a nested address such as
-`review.notes.apps.example.com`, keep its DNS record and a certificate for
-that address or `*.notes.apps.example.com`. With automatic HTTPS on Compose,
-preserve the `acme` volume when moving servers. A fresh installation requests
-certificates for Widefleet and the app wildcard only.
