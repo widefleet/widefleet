@@ -1,10 +1,12 @@
 ---
 title: Network permissions
-description: "Choose which external destinations each Widefleet app may reach. New apps start with none allowed, and backend and browser requests are both enforced."
-lastModified: 2026-12-04
+description: Choose which HTTPS origins an app can reach from its backend and the browser.
+lastModified: 2026-12-28
 ---
 
-New apps start with no external destinations allowed. The trusted runtime checks backend requests; browser responses carry a platform-controlled Content Security Policy (CSP). D1, R2, KV and static asset bindings continue to work without granting a network origin.
+App owners and administrators choose which external services an app can reach.
+Requests from the app's backend and from the browser have separate permissions.
+D1, R2, KV and bundled assets work without one.
 
 ## Request origins from your app
 
@@ -19,41 +21,50 @@ List the origins your app needs in `widefleet.jsonc` beside `wrangler.jsonc`:
 }
 ```
 
-The app's owner or an administrator allows them on the app's **Connections** tab
-under **Network permissions**, where **Add origin** allows further ones.
+This file requests access. The app owner or an administrator reviews the
+origins under **Connections → Network permissions**. Use **Add origin** to
+allow a destination directly. You can also grant access from the CLI.
 
 ## CLI
 
-Use one ordinary login with the scopes needed by your work:
+From the app project, sign in with `network:manage` and inspect the current
+permissions. Include the usual platform scopes because `--scope` replaces
+the defaults.
 
 ```sh
 widefleet login --scope platform:read platform:write network:manage
 widefleet network
-widefleet network allow https://api.example.com
-widefleet network deny https://api.example.com
-widefleet network allow https://assets.example.com --browser
-widefleet network show --app inventory
 ```
 
-Select an existing app using `name` from the current `wrangler.jsonc`, or an explicit `--app NAME`. `--config PATH` selects another project file. Without `--scope`, login requests `platform:read platform:write`; explicit scopes replace that default and can be repeated or comma-separated. Identity and refresh scopes are added automatically. The approval page shows the requested scopes. API access requires the signed-in user's current app permissions.
+Allow an API on the backend and an image host in the browser:
 
-`allow` and `deny` accept multiple origins and update the selected entries. Repeating an already applied change has no effect. Backend and browser permissions are independent: `--browser` changes the browser list, otherwise the backend list is selected.
+```sh
+widefleet network allow https://api.example.com
+widefleet network allow https://assets.example.com --browser
+widefleet network
+```
 
-Changes wait for activation by default. `--no-wait` returns after saving. `widefleet network` shows `saved` before the first deployment, `pending` during activation, `active` after acknowledgment, or `failed` with the reason. A failed activation returns a nonzero exit status; repeating the change retries it. If another change supersedes a waiting command, it stops with an explicit message. `--json` returns the full state; redirected output is JSON by default. Automation can use the same API token via `PLATFORM_ACCESS_TOKEN`.
+The change applies once it is `active`. If the app has not been deployed,
+`saved` means the rules will apply at first deployment.
 
-Only the app owner or an administrator may change network permissions. A token additionally needs `network:manage`; reading requires `platform:read`. These scopes can coexist with deployment permissions in one token.
+To remove a destination, use `widefleet network deny https://api.example.com`.
+Include `--browser` when removing a browser grant. Both commands accept
+multiple origins and leave other grants unchanged.
 
-## Destinations and enforcement
+For another app, use `widefleet network show --app inventory` or select a
+configuration with `--config PATH`. Changes wait for activation unless you
+pass `--no-wait`. Check `widefleet network --json` for `pending` or `failed`
+and the reported reason. After correcting a failure, repeat the change.
+For automation, supply `PLATFORM_ACCESS_TOKEN` with `platform:read` to inspect
+the policy and `network:manage` to change it as an owner or administrator.
 
-Origins are exact, canonical HTTPS origins, for example `https://api.example.com` or `https://erp.example.com:8443`. Paths, credentials, trailing slashes and wildcards are rejected. Grant only the origins you intend the app to reach, including any private addresses. No fixed count limit is imposed on the lists; transport and browser header limits still apply.
+## Destinations
 
-The Dynamic Worker's native `globalOutbound` binding sends requests to a trusted gateway carrying that app snapshot's allowed origins. The gateway checks the URL and removes authority/proxy headers controlled by the app. Every followed redirect is checked again; credentials are removed when the origin changes. Unapproved destinations return 403. Granting an HTTPS origin does not allow direct TCP connections.
+Enter an exact HTTPS origin such as `https://api.example.com` or `https://erp.example.com:8443`. Leave out paths, credentials, wildcards and trailing slashes.
 
-Redirect handling preserves manual/error modes and standard method rewriting. A body-preserving redirect can replay a fully sent body up to 1 MiB; larger or incomplete bodies fail that redirect. This bound is for the replay copy, not the original upload, which continues through native streaming transport.
+**Backend requests.** Widefleet also checks redirects and removes credentials when a redirect leads to another origin. If a request returns `403`, allow the destination and any origins it redirects to. For uploads over 1 MiB, use the final URL directly.
 
-One browser list permits that origin for connections, scripts, styles, images, fonts, media and forms. Same-origin resources and inline scripts/styles work by default, alongside data images/fonts and blob images/media. Frames, objects and Web Workers are blocked. The trusted parent enforces the CSP on both static and Worker responses.
-
-Top-level navigation to external pages remains possible. Reload open pages to receive a changed CSP. A browser grant also permits executable resources from that origin; use the backend list when only server-side access is needed.
+**Browser requests.** A browser grant allows connections, scripts, styles, images, fonts, media and forms from that origin. When only the server calls the API, backend access is enough. Reload open pages to apply a change.
 
 ## Activation and API
 
@@ -67,8 +78,6 @@ Top-level navigation to external pages remains possible. Reload open pages to re
 }
 ```
 
-Use `target: "browser"` or `action: "deny"` as appropriate. The server locks the app row while applying additions/removals, so concurrent changes do not replace unrelated grants. Revisions are maintained internally and returned for diagnostics; clients need not supply them.
+Use `target: "browser"` to edit browser permissions and `action: "deny"` to remove origins. Each change applies only to the listed origins.
 
-New requests use the updated rules after activation. In-flight requests can
-finish under their previous permissions. A code rollback keeps current
-network permissions, and previews have independent lists.
+New requests use the updated rules as soon as the change is active. Until then, the previous rules apply. Rolling back app code keeps the current network permissions. Set permissions separately for each preview, for example to use a test API.
