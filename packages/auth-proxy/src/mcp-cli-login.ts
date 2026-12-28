@@ -14,7 +14,7 @@ export const mcpCliLogin = z.strictObject({
   subject: z.string().min(1),
   // The company identity the organization's sign-in verified, so a first CLI login can
   // create the person's Widefleet account as a first company sign-in would.
-  email: z.email(),
+  email: z.email().nullable(),
   name: z.string().max(4096),
   expiresAt: z.number().int(),
 });

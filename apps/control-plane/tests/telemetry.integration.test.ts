@@ -1,3 +1,4 @@
+import { registerRuntime } from "../src/lib/server/agents.ts";
 import { createConnectionService } from "../src/lib/server/connections.ts";
 import { createAppSource } from "../src/lib/server/app-source.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
@@ -12,7 +13,7 @@ import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createServer as createPortReservation } from "node:net";
+import { prepareRuntime, startWorkerd } from "./runtime/workerd.fixture.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,6 @@ import { createApi } from "../src/lib/server/api.ts";
 import { createAppAccessService } from "../src/lib/server/app-access.ts";
 import { createNetworkService } from "../src/lib/server/network.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
-import { createAgentService } from "../src/lib/server/agents.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
 import { createMcpManagement } from "../src/lib/server/mcp-service.ts";
 import { createJobService } from "../src/lib/server/jobs.ts";
@@ -215,7 +215,6 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
         migrations: createMigrationService(environment.database.db, storage),
         connections: createConnectionService(environment.database.db, storage),
         appSecrets: createAppSecrets(environment.database.db, environment.encryption),
-        agents: createAgentService(environment.database.db),
         identity: createIdentityService(environment.auth, environment.database.db, configuration),
         mcpManagement: createMcpManagement(
           environment.database.db,
@@ -224,7 +223,7 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
           environment.auth,
         ),
         jobs: createJobService(environment.database.db, storage, environment.encryption),
-        releases: createRuntimeReleaseService(environment.database.db, storage),
+        releases: createRuntimeReleaseService(undefined, async () => ["0.8.0"]),
         uploads: createUploadService(environment.database.db, storage, configuration),
         builds: createBuildService(environment.database.db),
         templates: createTemplateInstalls(
@@ -251,15 +250,13 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
       headers.set("origin", configuration.PLATFORM_URL);
       headers.set("content-type", "application/json");
 
-      const registered = await api(
-        new Request(`${configuration.PLATFORM_URL}/api/v1/agents`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ name: "Telemetry fixture" }),
-        }),
-      );
-
-      agentId = z.object({ agent: contract.agent }).parse(await registered.json()).agent.id;
+      agentId = (
+        await registerRuntime(
+          environment.database.db,
+          "widefleet",
+          "runtime_" + crypto.randomUUID(),
+        )
+      ).id;
 
       for (const slug of ["telemetry-a", "telemetry-b"]) {
         const created = await api(
@@ -565,7 +562,7 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
       }
     });
 
-    it("runs celld and the CLI through real HTTP, including read-only resolution and follow", async () => {
+    it("runs workerd and the CLI through real HTTP, including read-only resolution and follow", async () => {
       await execute("bash", ["tools/cargo.sh", "build", "--locked", "--bin", "widefleet"], {
         cwd: root,
       });
@@ -589,7 +586,7 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
       const env = { PATH: process.env["PATH"], PLATFORM_ACCESS_TOKEN: token, PLATFORM_URL: origin };
       const binary = join(root, "target/debug/widefleet");
       let follow: ReturnType<typeof spawn> | undefined;
-      let runtime: ReturnType<typeof spawn> | undefined;
+      let runtime: Awaited<ReturnType<typeof startWorkerd>> | undefined;
       let runtimeOutput = "";
 
       try {
@@ -632,69 +629,39 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
           timeout: 10_000,
         });
 
-        const portReservation = createPortReservation();
-        portReservation.listen(0, "127.0.0.1");
-        await once(portReservation, "listening");
-        const port = z.object({ port: z.number() }).parse(portReservation.address()).port;
-        await new Promise<void>((resolve, reject) =>
-          portReservation.close((error) => (error ? reject(error) : resolve())),
-        );
+        const source = `export default { fetch(request) {
+          const path = new URL(request.url).pathname;
+          if (path === '/failure') throw new Error('live-fixture-native');
+          if (path === '/console') console.error('live-fixture-console');
+          return new Response('ready');
+        } };`;
+
         await writeFile(
-          join(directory, "worker.js"),
-          `export default { async fetch(request) {
-        const path = new URL(request.url).pathname;
-        if (path === '/failure') throw new Error('live-fixture-native');
-        if (path === '/console') console.error('live-fixture-console');
-        return new Response('ready');
-      } };`,
+          join(directory, "index.js"),
+          `
+          export * from "./runtime.js";
+          export default { fetch(request,env,ctx) {
+            const worker = env.WIDEFLEET_LOADER.get("telemetry", () => ({
+              compatibilityDate:"2026-10-01", mainModule:"worker.js",
+              modules:{"worker.js":${JSON.stringify(source)}}, globalOutbound:null,
+              tails:[ctx.exports.Telemetry({props:{
+                url:env.URL, token:env.TOKEN, deploymentId:env.DEPLOYMENT, buildId:"server-build"
+              }})],
+            }));
+            return worker.getEntrypoint().fetch(request);
+          } };
+        `,
         );
-        await writeFile(
-          join(directory, "runtime.json"),
-          JSON.stringify({
-            name: "telemetry-fixture",
-            main: "worker.js",
-            compatibility_date: "2026-01-01",
-            no_bundle: true,
-          }),
-        );
-        runtime = spawn(
-          join(root, ".tools/celld"),
-          [
-            "dev",
-            "runtime.json",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            String(port),
-            "--logs",
-            "--no-watch",
-          ],
-          {
-            cwd: directory,
-            env: {
-              PATH: process.env["PATH"],
-              RUST_LOG: "info",
-              CELLD_OTEL: `${origin}/api/v1/telemetry/${appId}`,
-              CELLD_OTEL_FLUSH_MS: "100",
-              OTEL_TRACES_SAMPLER: "always_on",
-              OTEL_SERVICE_NAME: otherId,
-              OTEL_EXPORTER_OTLP_HEADERS: `Authorization=Bearer ${telemetry.credentials(appId)?.token}`,
-            },
-            stdio: ["ignore", "pipe", "pipe"],
-          },
-        );
-        runtime.stdout?.on("data", (bytes: Buffer) => {
-          runtimeOutput += bytes.toString();
+        await prepareRuntime(directory, {
+          URL: `${origin}/api/v1/telemetry/${appId}`,
+          TOKEN: z.string().parse(telemetry.credentials(appId)?.token),
+          DEPLOYMENT: deploymentId,
         });
-        runtime.stderr?.on("data", (bytes: Buffer) => {
-          runtimeOutput += bytes.toString();
+        runtime = await startWorkerd(directory, "runtime.capnp", (chunk) => {
+          runtimeOutput += chunk;
         });
-        await vi.waitFor(
-          async () => expect((await fetch(`http://127.0.0.1:${port}`)).status).toBe(200),
-          { timeout: 20_000 },
-        );
-        await (await fetch(`http://127.0.0.1:${port}/console`)).text();
-        const failure = await fetch(`http://127.0.0.1:${port}/failure`);
+        expect(await (await fetch(`${runtime.origin}/console`)).text()).toBe("ready");
+        const failure = await fetch(`${runtime.origin}/failure`);
         expect(failure.status).toBe(500);
         await failure.text();
         await vi.waitFor(
@@ -710,19 +677,28 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
           .split("\n")
           .map((line) => contract.runtimeLog.parse(JSON.parse(line)));
 
-        expect(emitted.some((entry) => entry.kind === "span_error")).toBe(true);
+        expect(emitted).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "log", message: "live-fixture-console", deploymentId }),
+            expect.objectContaining({
+              kind: "error",
+              message: "live-fixture-native",
+              deploymentId,
+            }),
+          ]),
+        );
         expect(new Set(emitted.map((entry) => entry.id)).size).toBe(emitted.length);
       } catch (cause) {
         throw new Error(`CLI/runtime telemetry fixture failed: ${runtimeOutput.slice(-4000)}`, {
           cause,
         });
       } finally {
-        for (const child of [follow, runtime]) {
-          if (child && child.exitCode === null) {
-            const closed = once(child, "close");
-            child.kill("SIGINT");
-            await closed;
-          }
+        await runtime?.stop();
+
+        if (follow && follow.exitCode === null) {
+          const closed = once(follow, "close");
+          follow.kill("SIGINT");
+          await closed;
         }
 
         await rm(directory, { recursive: true, force: true });

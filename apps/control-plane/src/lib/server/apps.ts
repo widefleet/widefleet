@@ -69,7 +69,7 @@ const live = (principal: Pick<Principal, "application">) =>
     isNotNull(apps.activeDeploymentId),
   );
 
-// The apps that the catalog shows to everyone in the organization.
+// The published catalog also supplies connector metadata outside Home.
 const published = (principal: Pick<Principal, "application">) =>
   and(live(principal), eq(apps.catalogListed, true));
 
@@ -303,6 +303,16 @@ export const enqueueDeployment = async (
   if (!artifact)
     throw new InvalidOperation({ code: "NOT_FOUND", message: "App artifact not found" });
   const metadata = contract.workerMetadata.parse(artifact.metadata);
+
+  if (!hosted && metadata.crons.length)
+    return Result.err(
+      new InvalidOperation({
+        code: "BAD_REQUEST",
+        message:
+          "Self-hosted apps use Workflow schedules. Replace triggers.crons with workflows[].schedules.",
+      }),
+    );
+
   await checkServiceConsumers(transaction, record, metadata.entrypoints ?? []);
 
   // As `wrangler deploy`, every deployment and rollback of a version needs the
@@ -481,12 +491,11 @@ const provisionApp = async (
             }),
           );
 
-        // A suffixed execution shares one wildcard domain for apps and named previews.
-        hostname = `${previewName}${execution.appHostnameSuffix === null ? "." : "-"}${parent.value.hostname}`;
+        hostname = `${previewName}-${parent.value.hostname}`;
       }
     }
 
-    await requireAvailableHostname(transaction, hostname, configuration.APP_DOMAIN);
+    await requireAvailableHostname(transaction, hostname, configuration);
 
     const [record] = await transaction
       .insert(apps)
@@ -550,9 +559,39 @@ export const createAppService = (
 
       return Result.ok(records.map((record) => presentCatalogEntry(record, configuration)));
     }),
+  homeCandidates: (principal: Principal) =>
+    readOnly(database, async (transaction) => {
+      const records = await transaction
+        .select({
+          ...catalogColumns,
+          accessGroups: apps.accessGroups,
+          accessPeople: apps.accessPeople,
+        })
+        .from(apps)
+        .leftJoin(deployments, eq(deployments.id, apps.activeDeploymentId))
+        .leftJoin(artifacts, eq(artifacts.id, deployments.artifactId))
+        .where(
+          and(
+            published(principal),
+            eq(apps.appliedAccessRevision, apps.accessRevision),
+            isNull(apps.accessError),
+          ),
+        )
+        .orderBy(apps.displayName, apps.id);
+
+      return Result.ok(
+        records.map(({ accessGroups, accessPeople, ...record }) => ({
+          entry: presentCatalogEntry(record, configuration),
+          access: {
+            groups: contract.appAccessGroups.parse(accessGroups),
+            people: contract.appAccessPeople.parse(accessPeople),
+          },
+        })),
+      );
+    }),
   /**
    * The running apps the caller owns, newest first, whether the catalog lists them or not.
-   * Home shows the unlisted ones to their owner, who decides when everyone may find them.
+   * Home shows the unlisted ones to their owner, who decides when to publish them.
    * Connectors have their place on My connections instead.
    */
   ownedLiveApps: (principal: Principal) =>

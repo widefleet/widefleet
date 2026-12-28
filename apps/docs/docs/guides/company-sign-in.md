@@ -1,7 +1,7 @@
 ---
 title: Set up company sign-in
 description: Connect Microsoft Entra, Google Workspace or another identity provider, then check that colleagues can sign in and open the right apps.
-lastModified: 2026-12-14
+lastModified: 2026-12-04
 ---
 
 Connect your company's login so colleagues can use their work accounts for
@@ -144,9 +144,10 @@ the relevant groups' settings. No service account or private key is needed.
 
 At sign-in, users may be asked to allow Widefleet to read their Google groups.
 If your organization blocks that request, a Workspace administrator needs to
-approve the OAuth app and scope under its API access policy. A user who declines
-the group permission can still sign in and use apps open to all signed-in users,
-but cannot open group-restricted apps.
+approve the OAuth app and scope under its API access policy. If a user declines,
+Widefleet can still check individual access and organization membership.
+To grant access through a Google group, ask the user to sign in again and
+allow the request.
 
 Widefleet checks the user's direct memberships using that permission. A nested
 group does not grant access, and a group hidden from the user is not returned.

@@ -95,7 +95,6 @@
       platformUrl={data.platformUrl}
       linked={data.linked}
       tested={data.tested}
-      emailSignIn={data.emailSignIn}
       loginFailed={page.url.searchParams.has("error")}
       {activationMessage}
     />
@@ -110,9 +109,7 @@
         ></EmptyState
       >
     </section>
-  {/if}
 
-  {#if data.emailSignIn && !view.sso}
     <section class="space-y-3 rounded-xl border p-6" aria-labelledby="app-sign-in-title">
       <h2 id="app-sign-in-title" class="text-base font-semibold">App sign-in</h2>
       <p class="text-muted-foreground text-sm">

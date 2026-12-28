@@ -9,7 +9,7 @@ export const organizationRole = z.enum(["owner", "admin", "member"]);
 export const organizationAccess = createAccessControl({
   ...defaultStatements,
   app: ["create"],
-  agent: ["manage"],
+  installation: ["manage"],
 });
 
 export const organizationRoles = {
@@ -17,13 +17,13 @@ export const organizationRoles = {
     member: ["update", "delete"],
     invitation: ["create", "cancel"],
     app: ["create"],
-    agent: ["manage"],
+    installation: ["manage"],
   }),
   admin: organizationAccess.newRole({
     member: ["update", "delete"],
     invitation: ["create", "cancel"],
     app: ["create"],
-    agent: ["manage"],
+    installation: ["manage"],
   }),
   member: organizationAccess.newRole({ app: ["create"] }),
 };

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: widefleet
+version: 0.1.0
+kubeVersion: ">=1.33.0-0"
+description: Widefleet control plane, builder and independent workerd replicas

@@ -56,7 +56,6 @@ const compile = async (entry: string, define: Record<string, string>) => {
     bundle: true,
     format: "esm",
     platform: "neutral",
-    // The runtime only runs in Workers runtimes (workerd and celld), so dependencies resolve their workerd builds.
     conditions: ["workerd"],
     mainFields: ["module", "main"],
     target: "es2023",
@@ -122,7 +121,7 @@ await writeFile(
     protocol: 3,
     auth: 1,
     version,
-    celld: "0.6.3-widefleet.2",
+    workerd: "2026-12-10",
     workflows: 1,
     cloudflare: 2,
     search: 1,

@@ -1,7 +1,7 @@
 ---
 title: Show apps in Microsoft Teams
 description: Embed published apps in a Teams tab or your own portal so colleagues use them without signing in again.
-lastModified: 2026-12-14
+lastModified: 2026-12-04
 ---
 
 Show your published apps inside a Microsoft Teams tab or another page your

@@ -3,7 +3,7 @@ import { buildSignIn, isBuildToken } from "./build-tokens.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { verifyAccessToken } from "./access-token.ts";
 import { copilotTokenUser, isEntraToken } from "./copilot-token.ts";
-import type { CliLoginSettings } from "./mcp-cli-login.ts";
+import { createCompanyAdmission, mcpAccount, type CliLoginSettings } from "./mcp-cli-login.ts";
 import { Result, TaggedError, type InferOk } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import { organizationLogo } from "../organization-logo.ts";
@@ -166,7 +166,7 @@ export const createIdentityService = (
           message: `Sign in with company SSO for ${record.organizationName}. Open /sign-in?organization=${encodeURIComponent(record.organizationSlug)} before authorizing the CLI.`,
         });
 
-      const admin = organizationRoles[record.role].authorize({ agent: ["manage"] }).success;
+      const admin = organizationRoles[record.role].authorize({ installation: ["manage"] }).success;
 
       return Result.ok({
         principal: {
@@ -419,6 +419,23 @@ export const createIdentityService = (
     });
 
   return {
+    admitCompanyUser: companySettings
+      ? createCompanyAdmission(database, configuration, companySettings, access, allowUser)
+      : null,
+    async companyMember(caller: { organizationId: string; issuer: string; subject: string }) {
+      if (!companySettings) return null;
+      const userId = await mcpAccount(database, configuration, companySettings, caller);
+
+      if (!userId || (allowUser && !(await allowUser(userId)))) return null;
+      const { organizationId } = caller;
+
+      const membership = await resolveMember(
+        { userId, identityOrganizationId: organizationId, recovery: false },
+        { organizationId },
+      );
+
+      return membership.isOk() ? membership.value : null;
+    },
     authenticate,
     organizations,
     authenticateUser: verify,

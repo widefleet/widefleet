@@ -3,7 +3,6 @@ import { configuredSecretEncryption } from "./secret-encryption.ts";
 import { storedAppSecrets } from "./app-secrets.ts";
 import { checkServiceConsumers } from "./app-services.ts";
 import { resolveCloudflareCapabilities } from "./cloudflare-capabilities.ts";
-import { validateAppQueues } from "./cloudflare-app-package.ts";
 import { checkCapabilityNames } from "./capability-changes.ts";
 import { CloudflareSubscriptionPending } from "./cloudflare-subscription-updates.ts";
 import { createCloudflareEvents } from "./cloudflare-events.ts";
@@ -134,7 +133,6 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
               message: "The app is no longer available for deployment",
             });
           const release = await artifact(command.artifactId);
-          validateAppQueues(bindings, release.metadata);
 
           const prepared = await provisioner.provision(release);
 
@@ -245,8 +243,6 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
             if (!record) throw new Error("Deployment artifact not found");
 
             const metadata = contract.workerMetadata.parse(record.metadata);
-
-            if (command.kind === "deploy") validateAppQueues(bindings, metadata);
 
             const access = contract.publishedAppAccess({
               revision: app.accessRevision,
@@ -404,9 +400,7 @@ export const createCloudflareDeployment = (bindings: CloudflareBindings, transpo
             const hasEvents =
               command.kind === "deploy" &&
               (published.metadata.crons.length ||
-                published.metadata.queue_consumers.length ||
                 serving?.metadata.crons.length ||
-                serving?.metadata.queue_consumers.length ||
                 (await createCloudflareEvents(
                   bindings.ARTIFACTS,
                   db,

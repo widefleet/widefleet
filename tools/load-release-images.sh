@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-for component in runtime agent control-plane; do
+for component in runtime control-plane; do
   image="docker.io/widefleet/$component:${VERSION:?}"
   docker load --input "$RELEASE_IMAGES/$component.tar"
   test "$(docker image inspect "$image" --format '{{.Id}}')" = "$(cat "$RELEASE_IMAGES/$component.id")"

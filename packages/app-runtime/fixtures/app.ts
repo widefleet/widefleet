@@ -4,7 +4,6 @@ type FixtureEnvironment = {
   DB: D1Database;
   FILES: R2Bucket;
   KV: KVNamespace;
-  JOBS: Queue<{ mode: string }>;
   ASSETS: Fetcher;
   UPSTREAM: Fetcher;
 };
@@ -55,6 +54,11 @@ export default {
 
         if (query.has("host")) headers.set("host", query.get("host") ?? "");
 
+        if (query.has("credentials")) {
+          headers.set("authorization", "Bearer fixture");
+          headers.set("cookie", "session=fixture");
+        }
+
         const response = await fetch(query.get("target") ?? "", {
           redirect,
           headers,
@@ -80,6 +84,10 @@ export default {
 
       if (operation === "websocket") {
         const socket = new WebSocket(query.get("target") ?? "");
+        await new Promise<void>((resolve, reject) => {
+          socket.addEventListener("open", () => resolve());
+          socket.addEventListener("error", () => reject(new Error("WebSocket connection failed")));
+        });
         socket.close();
 
         return Response.json({ connected: true });
@@ -193,35 +201,6 @@ export default {
         return Response.json({ error, stored: await env.KV.get("oversized") });
       }
 
-      if (operation === "queue-probe") {
-        if (request.method === "POST") await env.JOBS.send({ mode: "probe" });
-
-        return Response.json(await env.KV.get("probe"));
-      }
-
-      if (operation === "enqueue") {
-        await env.JOBS.sendBatch(
-          new Set(
-            ["implicit", "retry", "dead", "settled", "background"].map((mode) => ({
-              body: { mode },
-            })),
-          ),
-        );
-
-        return Response.json(true);
-      }
-
-      if (operation === "queue-result") {
-        const result: Record<string, boolean> = {};
-
-        for (const key of ["implicit", "retried", "dead", "settled", "background"])
-          result[key] = (await env.KV.get(key)) === "yes";
-
-        return Response.json(result);
-      }
-
-      if (operation === "cron-result") return Response.json((await env.KV.get("cron")) === "yes");
-
       return env.ASSETS.fetch(request);
     } catch (error) {
       return Response.json({
@@ -230,51 +209,4 @@ export default {
       });
     }
   },
-  async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(env.KV.put("cron", "yes"));
-  },
-  async queue(batch, env, ctx) {
-    for (const message of batch.messages) {
-      const mode = message.body.mode;
-
-      if (batch.queue === "dead") {
-        await env.KV.put("dead", "yes");
-        continue;
-      }
-
-      if (mode === "probe") {
-        await env.KV.put("probe", "probe-old");
-        continue;
-      }
-
-      if (mode === "dead") {
-        message.retry({ delaySeconds: 1 });
-        continue;
-      }
-
-      if (mode === "retry" && message.attempts === 1) {
-        message.retry({ delaySeconds: 1 });
-        message.ack();
-        continue;
-      }
-
-      if (mode === "retry") {
-        await env.KV.put("retried", "yes");
-        continue;
-      }
-
-      if (mode === "settled") {
-        await env.KV.put("settled", "yes");
-        message.ack();
-        throw new Error("Fixture failure after acknowledgement");
-      }
-
-      if (mode === "background") {
-        ctx.waitUntil(env.KV.put("background", "yes"));
-        continue;
-      }
-
-      await env.KV.put("implicit", "yes");
-    }
-  },
-} satisfies ExportedHandler<FixtureEnvironment, { mode: string }>;
+} satisfies ExportedHandler<FixtureEnvironment>;

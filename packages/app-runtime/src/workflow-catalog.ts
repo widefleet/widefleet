@@ -204,7 +204,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     }
   }
   protected async restartTarget(from: z.infer<typeof workflowRestartFrom>) {
-    // celld's adapter prepares each operation in a separate native checkpoint.
+    // The self-hosted adapter prepares each operation in a separate native checkpoint.
     return workflowRestartFrom.parse({ name: await nativeStepName(stepId(from)), type: "do" });
   }
   protected status(instance: WorkflowInstance) {

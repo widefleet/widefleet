@@ -229,6 +229,27 @@ describe("personal social sign-in", () => {
     };
   };
 
+  it("binds the HTTPS management session to its host and ignores the old cookie", async () => {
+    const f = await fixture();
+    const response = await f.login();
+    const name = "__Host-platform.session_token";
+
+    const cookie = z
+      .string()
+      .parse(response.headers.getSetCookie().find((value) => value.startsWith(name + "=")));
+
+    expect(cookie).toContain("Path=/");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).not.toMatch(/;\s*Domain=/i);
+    expect(await (await f.request("/get-session")).json()).toMatchObject({ user: { email } });
+
+    const token = z.string().parse(f.cookies.get(name));
+    f.cookies.clear();
+    f.cookies.set("__Secure-platform.session_token", token);
+    expect(await (await f.request("/get-session")).json()).toBeNull();
+  });
+
   it.each([
     { provider: "google" as const, claims: { email_verified: true, hd: "example.test" } },
     { provider: "microsoft" as const, claims: { xms_edov: true } },
@@ -279,7 +300,7 @@ describe("personal social sign-in", () => {
 
       if (existing) expect(created).toMatchObject({ user: { email }, accounts: [] });
       else expect(created).toBeNull();
-      expect(f.cookies.has("platform.session_token")).toBe(false);
+      expect(f.cookies.has("__Host-platform.session_token")).toBe(false);
     }
   });
 
@@ -647,7 +668,7 @@ describe("personal social sign-in", () => {
               "content-type": "application/json",
               "sec-fetch-site": "cross-site",
               "sec-fetch-mode": "cors",
-              cookie: "platform.session_token=synthetic",
+              cookie: "__Host-platform.session_token=synthetic",
             },
             body: JSON.stringify({ provider: "widefleet-google" }),
           }),

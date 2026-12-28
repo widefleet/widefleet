@@ -1,27 +1,24 @@
+import { executor } from "./runtime-management-node.ts";
 import { createProductAnalytics } from "./analytics.ts";
 import { createRuntimeExtension } from "#runtime-extension";
 import type { RuntimeExtension, RuntimeExtensionContext } from "./runtime-extension.ts";
-import { organizationIdentifier } from "@platform/contracts";
 import { createAppSignIn } from "./app-sign-in-node.ts";
-import { bootstrapConfiguration } from "@platform/contracts";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { join, resolve } from "node:path";
-import { initializeBootstrap } from "./bootstrap.ts";
+import { resolve } from "node:path";
+import { initializeBootstrap, installationBootstrap } from "./bootstrap.ts";
 import { createAuthentication, registerCli } from "./auth.ts";
 import { readConfiguration, type Configuration } from "./config.ts";
-import { createDatabase } from "./database.ts";
+import { createNodeDatabase } from "./database-node.ts";
+import { requireUnusedHostname } from "./hostnames.ts";
+import { platformHostname } from "../../../tools/edge-configuration.ts";
 import { initializeEdge } from "./edge.ts";
-import {
-  installationKeys,
-  persistentKey,
-  readOptionalFile,
-  writePrivateFile,
-} from "./installation-files.ts";
+import { installationKeys, runtimeCredential, readOptionalFile } from "./installation-files.ts";
 import { initializeInstallation, readInstallation } from "./installation-store.ts";
 import { initializeOrganization } from "./organization.ts";
 import { createSettingsService } from "./settings.ts";
-import { installationRuntime } from "./organization-runtime.ts";
-import { z } from "zod";
+import { lockOrganizationRuntime } from "./organization-runtime.ts";
+import { installationOrganizationId } from "../organization.ts";
+import { registerRuntime } from "./agents.ts";
 
 const readBootstrap = async (configuration: Configuration) => {
   if (!configuration.PLATFORM_BOOTSTRAP_FILE) return null;
@@ -29,48 +26,35 @@ const readBootstrap = async (configuration: Configuration) => {
 
   if (source === null) throw new Error("The configured bootstrap file could not be read");
 
-  return bootstrapConfiguration.parse(JSON.parse(source));
+  return installationBootstrap.parse(JSON.parse(source));
 };
 
 export const prepareInstallation = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
 ) => {
+  const hostname = platformHostname(input);
   const keys = await installationKeys(input);
   const configuration = { ...input, BETTER_AUTH_SECRET: keys.authentication };
-  await initializeEdge(configuration);
-  const database = createDatabase(configuration);
+  const database = await createNodeDatabase(configuration);
 
   try {
     await migrate(database.db, { migrationsFolder });
+
+    if (hostname.endsWith(`.${configuration.APP_DOMAIN}`))
+      await requireUnusedHostname(database.db, hostname);
+
+    await initializeEdge(configuration);
     await initializeOrganization(database.db);
-    await initializeInstallation(database.db);
 
-    const execution = await database.db.transaction(installationRuntime);
-    const path = join(configuration.PLATFORM_RUNTIME_DIRECTORY, "installation.json");
-    const existing = await readOptionalFile(path);
+    const token = await runtimeCredential(configuration);
+    await database.db.transaction(async (transaction) => {
+      await initializeInstallation(transaction);
+      const runtime = await lockOrganizationRuntime(transaction, installationOrganizationId);
 
-    const controlToken = await persistentKey(
-      configuration.PLATFORM_RUNTIME_DIRECTORY,
-      "control-token",
-    );
-
-    if (existing !== null) {
-      const installed = z
-        .object({ organizationId: organizationIdentifier, controlToken: z.string() })
-        .parse(JSON.parse(existing));
-
-      if (
-        installed.organizationId !== execution.organizationId ||
-        installed.controlToken !== controlToken
-      )
-        throw new Error("Runtime configuration belongs to a different installation");
-    } else {
-      await writePrivateFile(
-        path,
-        JSON.stringify({ organizationId: execution.organizationId, controlToken }),
-      );
-    }
+      if (runtime.executor === "agent")
+        await registerRuntime(transaction, runtime.organizationId, token);
+    });
 
     return { keys, configuration, database };
   } catch (cause) {
@@ -82,11 +66,15 @@ export const prepareInstallation = async (
 export const initializeRuntime = async (
   input = readConfiguration(),
   migrationsFolder = resolve("migrations"),
+  createExtension?: Parameters<typeof initializePreparedRuntime>[1],
+) => initializePreparedRuntime(await prepareInstallation(input, migrationsFolder), createExtension);
+
+export const initializePreparedRuntime = async (
+  { keys, configuration, database }: Awaited<ReturnType<typeof prepareInstallation>>,
   createExtension: (
     context: RuntimeExtensionContext,
   ) => RuntimeExtension | Promise<RuntimeExtension> = createRuntimeExtension,
 ) => {
-  const { keys, configuration, database } = await prepareInstallation(input, migrationsFolder);
   const observation = createProductAnalytics(configuration);
   database.db.$client.on("error", (error) => observation.exception(error));
 
@@ -124,11 +112,16 @@ export const initializeRuntime = async (
         );
       }
     } else {
-      // Publication failures remain visible in settings and can be retried there.
-      // Keep the control plane available so an operator can perform that recovery.
-      await settings.republish().catch((cause: unknown) => {
-        console.error("App sign-in configuration could not be republished", cause);
-      });
+      // A returning executor needs the current settings. Do not hold a settings
+      // transaction or block control-plane startup while it is offline.
+      const republish = async () => {
+        await settings.republish().catch((cause: unknown) => {
+          console.error("App sign-in configuration could not be republished", cause);
+        });
+      };
+
+      if (executor) void executor.ready.then(republish);
+      else await republish();
     }
 
     await registerCli(database.db, configuration, keys.encryption);

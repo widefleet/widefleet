@@ -11,10 +11,17 @@ export const removalResource = z.object({
   name: z.string(),
 });
 
-export const removalResources = (
-  appId: string,
-  metadata: z.infer<typeof contract.workerMetadata>[],
-) => {
+// App deletion still owns resources from versions deployed before Queues were retired.
+const storedResources = z.object({
+  bindings: z.array(
+    z.union([contract.workerBinding, z.object({ type: z.literal("queue"), queue: z.string() })]),
+  ),
+  queue_consumers: z
+    .array(z.object({ queue: z.string(), dead_letter_queue: z.string().optional() }))
+    .optional(),
+});
+
+export const removalResources = (appId: string, metadata: unknown[]) => {
   const resources = new Map<string, z.infer<typeof removalResource>>();
 
   const add = (kind: z.infer<typeof removalResource>["kind"], logicalName: string) => {
@@ -22,7 +29,9 @@ export const removalResources = (
     resources.set(name, { kind, name });
   };
 
-  for (const version of metadata) {
+  for (const record of metadata) {
+    const version = storedResources.parse(record);
+
     for (const binding of version.bindings) {
       switch (binding.type) {
         case "d1":
@@ -40,7 +49,7 @@ export const removalResources = (
       }
     }
 
-    for (const consumer of version.queue_consumers) {
+    for (const consumer of version.queue_consumers ?? []) {
       add("queue", consumer.queue);
 
       if (consumer.dead_letter_queue) add("queue", consumer.dead_letter_queue);

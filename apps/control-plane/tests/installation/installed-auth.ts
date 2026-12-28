@@ -34,7 +34,7 @@ export const installedAuth = async () => {
   const client = `${name}-client`;
   const volume = `${name}-state`;
   const image = process.env["PLATFORM_RUNTIME_IMAGE"] ?? "widefleet-runtime:setup-check";
-  const organizationId = randomUUID();
+  const organizationId = "org-42_West";
   const controlToken = `test-runtime-control-${randomUUID()}`;
   let trustedProvider = false;
 
@@ -46,16 +46,23 @@ export const installedAuth = async () => {
   });
 
   const configuration = authConfiguration.parse({
-    organizationId: "widefleet",
+    organizationId,
     provider: { type: "oidc", issuer: "http://127.0.0.1:4181", label: "Test" },
     clientId: "test-client",
     clientSecret: "test-secret",
     cookieSecret: Buffer.alloc(32, 1).toString("base64url"),
     domain: "apps.example.test",
-    redirectUrl: "https://auth.apps.example.test/oauth2/widefleet/callback",
+    redirectUrl: `https://auth.apps.example.test/oauth2/${organizationId}/callback`,
   });
 
   await s3.send(new CreateBucketCommand({ Bucket: name }));
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: name,
+      Key: `organizations/${organizationId}/control-token`,
+      Body: controlToken,
+    }),
+  );
   await build({
     entryPoints: [fileURLToPath(new URL("rotation-provider.ts", import.meta.url))],
     outfile: join(directory, "provider.mjs"),
@@ -80,17 +87,28 @@ export const installedAuth = async () => {
       )
     ).stdout.trim();
 
+  // PID 1 supervises workerd. Track the child's PID and start time across updates.
+  const workerIdentity = async () => {
+    const stat = `awk '$2 == "(workerd)" && $4 == 1 { print $1, $22 }' /proc/[0-9]*/stat`;
+    const { stdout } = await docker("exec", name, "sh", "-ec", stat);
+
+    return z
+      .string()
+      .regex(/^\d+ \d+$/)
+      .parse(stdout.trim());
+  };
+
   const inspect = async () => ({
     status: activationStatus.parse(
       JSON.parse(
         await node(
           'import {readFile} from "node:fs/promises"; const key=(await readFile("/runtime-config/control-token","utf8")).trim(); const response=await fetch("http://127.0.0.1:8080' +
-            "/.well-known/widefleet/auth/organizations/widefleet/configuration" +
+            `/.well-known/widefleet/auth/organizations/${organizationId}/configuration` +
             '",{headers:{authorization:"Bearer "+key}}); if(!response.ok)throw new Error("Auth proxy unavailable");console.log(await response.text());',
         ),
       ),
     ),
-    process: (await docker("exec", name, "cat", "/proc/1/stat")).stdout.split(" ")[21],
+    worker: await workerIdentity(),
   });
 
   const control = async (path: string, method: string, body?: string) =>
@@ -107,13 +125,13 @@ export const installedAuth = async () => {
         ),
       );
 
-  const route = async (groups: string[], revision = 1) => {
+  const route = async (groups: string[], revision = 1, hostname = "notes.apps.example.test") => {
     expect(
       await control(
-        "/apps/notes.apps.example.test",
+        `/apps/${hostname}`,
         "PUT",
         JSON.stringify({
-          organizationId: "widefleet",
+          organizationId,
           appId: "00000000-0000-4000-8000-000000000001",
           access: { revision, groups },
         }),
@@ -141,6 +159,7 @@ export const installedAuth = async () => {
         ARTIFACT_STORAGE_PROVIDER: "s3",
       },
       input.cookieSecret,
+      organizationId,
     );
 
     const revision = await signIn.publish(
@@ -218,10 +237,10 @@ export const installedAuth = async () => {
       "--entrypoint=sh",
       image,
       "-ec",
-      'umask 077; printf "%s" "$1" > /runtime-config/installation.json; printf "%s" "$2" > /runtime-config/control-token; chown -R 1000:1000 /runtime-config',
+      'umask 077; printf "%s" "$1" > /runtime-config/control-token; printf "%s" "$2" > /runtime-config/runtime-token; chown -R 1000:1000 /runtime-config',
       "fixture",
-      JSON.stringify({ organizationId, controlToken }),
       controlToken,
+      `runtime_${organizationId}.${randomUUID()}`,
     );
 
     const source = `export default { async fetch(request, env) {
@@ -261,7 +280,7 @@ export const installedAuth = async () => {
       await s3.send(
         new PutObjectCommand({
           Bucket: name,
-          Key: `organizations/${organizationId}/r2/widefleet-packages/${key}`,
+          Key: `organizations/${organizationId}/workerd/v1/services/r2/widefleet-packages/${key}`,
           Body: body,
         }),
       );
@@ -275,6 +294,7 @@ export const installedAuth = async () => {
       "--network=internal-app-platform-test_default",
       "--publish",
       "127.0.0.1::8080",
+      "--env=PLATFORM_PUBLIC_LISTEN=0.0.0.0:8082",
       "--volume",
       `${volume}-config:/runtime-config:ro`,
       "--volume",
@@ -290,6 +310,7 @@ export const installedAuth = async () => {
       "--env",
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       image,
+      "--standalone",
     );
     await startClient();
     await vi.waitFor(async () => expect((await inspect()).status.state).toBe("waiting"), {
@@ -297,19 +318,42 @@ export const installedAuth = async () => {
     });
   };
 
+  // Traefik preserves Host. Node fetch replaces an explicit Host with the
+  // loopback destination, so send the same request as the proxy via node:http.
+  const proxyRequest = `
+    import { request } from "node:http";
+    const proxy = (host, path, headers={}, body) => new Promise((resolve,reject) => {
+      const req=request({
+        host:"127.0.0.1", port:8080, path, method:body ? "POST":"GET",
+        headers:{host,"x-forwarded-host":host,"x-forwarded-proto":"https",...headers},
+      },(response)=>{
+        let text="";
+        response.setEncoding("utf8");
+        response.on("data",chunk=>{text+=chunk});
+        response.on("error",reject);
+        response.on("end",()=>resolve({
+          status:response.statusCode,body:text,location:response.headers.location??null,
+          cookies:response.headers["set-cookie"]??[],
+        }));
+      });
+      req.on("error",reject);
+      req.end(body);
+    });
+  `;
+
   const login = async () =>
     z.object({ status: z.number(), cookie: z.string(), location: z.string().nullable() }).parse(
       JSON.parse(
         await node(`
-    const base="http://127.0.0.1:8080";
-    const headers={"x-forwarded-host":"auth.apps.example.test","x-forwarded-proto":"https"};
-    const started=await fetch(base+"/oauth2/widefleet/start?rd=https://notes.apps.example.test/",{redirect:"manual",headers});
+    ${proxyRequest}
+    const host="auth.apps.example.test";
+    const started=await proxy(host,"/oauth2/${organizationId}/start?rd=https://notes.apps.example.test/");
     if(started.status!==302){console.log(JSON.stringify({status:started.status,cookie:"",location:null}));}else{
-      const authorized=await fetch(started.headers.get("location"),{redirect:"manual"});
+      const authorized=await fetch(started.location,{redirect:"manual"});
       const callback=new URL(authorized.headers.get("location"));
-      const state=started.headers.getSetCookie().map(value=>value.split(";")[0]).join("; ");
-      const result=await fetch(base+callback.pathname+callback.search,{redirect:"manual",headers:{...headers,cookie:state}});
-      console.log(JSON.stringify({status:result.status,cookie:result.headers.getSetCookie().filter(value=>!value.includes("Max-Age=0")).map(value=>value.split(";")[0]).join("; "),location:result.headers.get("location")}));
+      const state=started.cookies.map(value=>value.split(";")[0]).join("; ");
+      const result=await proxy(host,callback.pathname+callback.search,{cookie:state});
+      console.log(JSON.stringify({status:result.status,cookie:result.cookies.filter(value=>!value.includes("Max-Age=0")).map(value=>value.split(";")[0]).join("; "),location:result.location}));
     }
   `),
       ),
@@ -320,8 +364,9 @@ export const installedAuth = async () => {
       JSON.parse(
         await node(
           `
-    const response=await fetch("http://127.0.0.1:8080"+process.argv[2],{redirect:"manual",method:"POST",body:"app-request",headers:{"x-forwarded-host":"notes.apps.example.test","x-forwarded-proto":"https",cookie:process.argv[1],authorization:"Bearer must-not-reach-app","x-auth-request-user":"forged"}});
-    console.log(JSON.stringify({status:response.status,body:await response.text(),cookies:response.headers.getSetCookie()}));
+    ${proxyRequest}
+    const result=await proxy("notes.apps.example.test",process.argv[2],{cookie:process.argv[1],authorization:"Bearer must-not-reach-app","x-auth-request-user":"forged"},"app-request");
+    console.log(JSON.stringify(result));
   `,
           cookie,
           path,

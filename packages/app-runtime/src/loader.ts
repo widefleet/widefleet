@@ -55,11 +55,11 @@ import { readApp, readServingApp } from "./catalog.ts";
 import { refreshServiceIndex } from "./service-index.ts";
 import type { WorkflowRunner } from "./workflow-runner.ts";
 import type { Events } from "./events.ts";
-import type { ParentEnvironment, PublishedApp, Json } from "./types.ts";
+import type { ParentEnvironment, PublishedApp } from "./types.ts";
 import { readOrganizationAvailability } from "./availability.ts";
 import { executionOptions } from "./execution-limits.ts";
 
-export { Database, KeyValue, Producer } from "./storage.ts";
+export { Database, KeyValue } from "./storage.ts";
 
 export { Objects } from "./objects.ts";
 
@@ -101,25 +101,9 @@ const eventConfiguration = async (environment: ParentEnvironment) => {
   return {
     events: object
       ? z.object({ configuration: appEventConfiguration }).parse(await object.json()).configuration
-      : { crons: {}, queues: {} },
+      : { crons: {} },
     concurrency: 4,
   };
-};
-
-const run = async <T>(
-  app: PublishedApp,
-  environment: ParentEnvironment,
-  context: ExecutionContext,
-  operation: (worker: WorkerStub) => Promise<T>,
-) => {
-  const worker = appWorker(app, environment, context);
-
-  try {
-    return await operation(worker);
-  } catch (cause) {
-    worker.dispose?.();
-    throw cause;
-  }
 };
 
 const managementRequest = (request: Request, environment: ParentEnvironment) => {
@@ -207,14 +191,12 @@ const dispatchApp = async (
 
   if (url.pathname === "/.well-known/widefleet/ready") {
     try {
-      await run(app, environment, context, (worker) =>
-        worker
-          .getEntrypoint<Events>(
-            "Events",
-            executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-          )
-          .ready(),
-      );
+      await appWorker(app, environment, context)
+        .getEntrypoint<Events>(
+          "Events",
+          executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
+        )
+        .ready();
 
       for (const binding of app.metadata.bindings) {
         if (binding.type !== "workflow") continue;
@@ -223,16 +205,12 @@ const dispatchApp = async (
           await workerCode(app, environment, context, binding.workflow_name),
         );
 
-        try {
-          await worker
-            .getEntrypoint<WorkflowRunner>(
-              "WorkflowRunner",
-              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
-            )
-            .ready();
-        } finally {
-          worker.dispose?.();
-        }
+        await worker
+          .getEntrypoint<WorkflowRunner>(
+            "WorkflowRunner",
+            executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "readiness"),
+          )
+          .ready();
       }
     } catch (cause) {
       // The deployment shows this as its failure, so whoever deploys sees why the app did not
@@ -323,20 +301,16 @@ const dispatchApp = async (
       )
     : undefined;
 
-  // celld forwards incoming request cancellation only when the signal is
-  // explicitly supplied to the subrequest.
-  const response = await run(app, environment, context, (worker) =>
-    worker
-      .getEntrypoint(undefined, {
-        ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
-        props: {
-          caller: authenticated ? callerProps(authenticated.caller) : null,
-          callerApp: null,
-          callerProof: proof,
-        },
-      })
-      .fetch(request, { signal: request.signal }),
-  );
+  const response = await appWorker(app, environment, context)
+    .getEntrypoint(undefined, {
+      ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "http"),
+      props: {
+        caller: authenticated ? callerProps(authenticated.caller) : null,
+        callerApp: null,
+        callerProof: proof,
+      },
+    })
+    .fetch(request);
 
   return browserPolicy(
     preparePage(app, response),
@@ -540,14 +514,12 @@ export default {
 
           if (await organizationBlocked(environment, app)) return;
 
-          const result = await run(app, environment, context, (worker) =>
-            worker
-              .getEntrypoint<Events>(
-                "Events",
-                executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
-              )
-              .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime }),
-          );
+          const result = await appWorker(app, environment, context)
+            .getEntrypoint<Events>(
+              "Events",
+              executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "cron"),
+            )
+            .runScheduled({ cron: controller.cron, scheduledTime: controller.scheduledTime });
 
           if (result.error && !result.noRetry) throw new Error(result.error);
         }),
@@ -557,43 +529,5 @@ export default {
     }
 
     if (failed) throw new Error("App cron delivery failed");
-  },
-
-  async queue(
-    batch: MessageBatch<Json | ArrayBuffer>,
-    environment: ParentEnvironment,
-    context: ExecutionContext,
-  ) {
-    const target = (await eventConfiguration(environment)).events.queues[batch.queue];
-
-    if (!target) throw new Error("Queue has no application consumer");
-    const app = await readApp(environment, `hosts/${target.hostname}.json`);
-
-    if (!app || !app.metadata.queue_consumers.some((consumer) => consumer.queue === target.queue))
-      throw new Error("Queue consumer is not published");
-
-    const result = await run(app, environment, context, (worker) =>
-      worker.getEntrypoint<Events>("Events").runQueue({
-        queue: target.queue,
-        metadata: batch.metadata,
-        messages: batch.messages.map((message) => ({
-          id: message.id,
-          body: message.body,
-          timestamp: message.timestamp,
-          attempts: message.attempts,
-        })),
-      }),
-    );
-
-    const messages = new Map(batch.messages.map((message) => [message.id, message]));
-
-    for (const decision of result.decisions) {
-      const message = messages.get(decision.id);
-
-      if (decision.action === "ack") message?.ack();
-      else message?.retry(decision.options);
-    }
-
-    if (result.error) throw new Error(result.error);
   },
 };

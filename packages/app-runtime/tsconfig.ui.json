@@ -1,7 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "types": ["svelte", "vite/client"]
-  },
-  "include": ["src/ui"]
-}

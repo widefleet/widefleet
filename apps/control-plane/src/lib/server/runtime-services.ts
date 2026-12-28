@@ -19,8 +19,7 @@ import { createAuthentication } from "./auth.ts";
 import { createIdentityService } from "./identity.ts";
 import { createMcpManagement } from "./mcp-service.ts";
 import { createAppService } from "./apps.ts";
-import { createAgentService } from "./agents.ts";
-import { createRuntimeReleaseService, type BundledRuntime } from "./runtime-releases.ts";
+import { createRuntimeReleaseService, type RuntimeVersions } from "./runtime-releases.ts";
 import { createAppAccessService } from "./app-access.ts";
 import { createNetworkService } from "./network.ts";
 import { createWorkflowService } from "./workflows.ts";
@@ -76,7 +75,7 @@ export const createRuntime = ({
   builds,
   buildPolicy,
   ci,
-  bundledRuntime,
+  runtimeVersions,
 }: {
   configuration: Configuration & { BETTER_AUTH_SECRET: string };
   database: ReturnType<typeof createDatabase>;
@@ -105,7 +104,7 @@ export const createRuntime = ({
   builds?: { start: (id: string) => Promise<void>; ended: (id: string) => Promise<boolean> };
   /** Resolves packages a project adds; installations without an app CI leave it out. */
   ci?: Pick<AppCi, "lock">;
-  bundledRuntime?: BundledRuntime;
+  runtimeVersions?: RuntimeVersions;
 }) => {
   const publicSignup = Boolean(createOrganization);
 
@@ -230,7 +229,6 @@ export const createRuntime = ({
     cliLogin: createCliLogin(database.db, configuration),
     source: appSource,
     apps,
-    agents: createAgentService(database.db),
     jobs: createJobService(
       database.db,
       storage,
@@ -238,7 +236,6 @@ export const createRuntime = ({
       reporting.operation,
       configuration.APP_HTTPS_PORT,
       source,
-      bundledRuntime,
     ),
     network,
     appAccess: createAppAccessService(
@@ -250,7 +247,7 @@ export const createRuntime = ({
     migrations: createMigrationService(database.db, storage, execution),
     connections: createConnectionService(database.db, storage, execution),
     appSecrets,
-    releases: createRuntimeReleaseService(database.db, storage, execution),
+    releases: createRuntimeReleaseService(execution, runtimeVersions),
     uploads,
     builds: createBuildService(database.db, source, builds, buildPolicy, ci),
     templates: createTemplateInstalls(

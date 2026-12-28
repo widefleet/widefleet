@@ -11,10 +11,12 @@ export type NativeBindings = {
   d1: D1Database;
   r2_bucket: R2Bucket;
   kv_namespace: KVNamespace;
-  queue: Queue<Json | ArrayBuffer>;
 };
 
+type StorageFactory = <K extends keyof NativeBindings>(kind: K, id: string) => NativeBindings[K];
+
 export type ParentEnvironment = {
+  WIDEFLEET_STORAGE?: StorageFactory;
   AUTH_CONFIG: KVNamespace;
   USER_PICTURES: KVNamespace;
   WIDEFLEET_WORKFLOW_CATALOG: DurableObjectNamespace<
@@ -46,6 +48,7 @@ export type ParentEnvironment = {
     | NativeBindings[keyof NativeBindings]
     | string
     | Fetcher
+    | StorageFactory
     | WorkerLoader
     | Workflow<import("./workflow-protocol.ts").Start>
     | DurableObjectNamespace<import("./workflow-catalog.ts").WorkflowCatalog>
@@ -59,11 +62,3 @@ export type ParentEnvironment = {
 export type BindingProperties = { name: string };
 
 export type ScheduledInput = { cron: string; scheduledTime: number };
-
-export type QueueInput = {
-  queue: string;
-  metadata: MessageBatch<Json>["metadata"];
-  messages: { id: string; body: Json | ArrayBuffer; timestamp: Date; attempts: number }[];
-};
-
-export type Settlement = { id: string; action: "ack" | "retry"; options?: QueueRetryOptions };

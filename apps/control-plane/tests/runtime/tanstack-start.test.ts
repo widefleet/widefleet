@@ -1,8 +1,7 @@
+import { startWorkerd } from "./workerd.fixture.ts";
 import { chromium } from "@playwright/test";
-import { execFile, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFile } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,22 +25,12 @@ const record = z.object({
   stack: z.string().nullable().optional(),
 });
 
-describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("TanStack Start on celld", () => {
+describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("TanStack Start on workerd", () => {
   it("serves authenticated SSR, server functions and private storage with versioned error capture", async () => {
     const directory = await mkdtemp(join(tmpdir(), "widefleet-tanstack-test-"));
     const starter = join(root, "starters/tanstack-start");
-    const listener = createServer();
-
-    listener.listen(0, "127.0.0.1");
-    await once(listener, "listening");
-    const { port } = z.object({ port: z.number() }).parse(listener.address());
-
-    await new Promise<void>((resolve, reject) =>
-      listener.close((error) => (error ? reject(error) : resolve())),
-    );
-    const origin = `http://127.0.0.1:${port}`;
     const browser = await chromium.launch({ headless: true });
-    let runtime: ReturnType<typeof spawn> | undefined;
+    let runtime: Awaited<ReturnType<typeof startWorkerd>> | undefined;
     let output = "";
 
     const entries = () =>
@@ -168,7 +157,7 @@ describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("TanStack Start on cell
         );
 
       await writeFile(
-        join(directory, "runtime.json"),
+        join(directory, "wrangler.json"),
         JSON.stringify({
           ...z
             .object({
@@ -185,30 +174,10 @@ describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("TanStack Start on cell
           assets: { directory: "build/public", binding: "ASSETS" },
         }),
       );
-      runtime = spawn(
-        join(root, ".tools/celld"),
-        [
-          "dev",
-          "runtime.json",
-          "--host",
-          "127.0.0.1",
-          "--port",
-          String(port),
-          "--logs",
-          "--no-watch",
-        ],
-        {
-          cwd: directory,
-          env: { PATH: process.env["PATH"], RUST_LOG: "info", CELLD_OTEL: "0" },
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-      runtime.stdout?.on("data", (bytes: Buffer) => {
-        output += bytes.toString();
+      runtime = await startWorkerd(directory, "wrangler.json", (chunk) => {
+        output += chunk;
       });
-      runtime.stderr?.on("data", (bytes: Buffer) => {
-        output += bytes.toString();
-      });
+      const { origin } = runtime;
 
       const headers = {
         "x-auth-request-user": "tanstack-test",
@@ -368,11 +337,7 @@ describe.runIf(process.env["RUN_CAPTURE_TESTS"] === "1")("TanStack Start on cell
     } finally {
       await browser.close();
 
-      if (runtime && runtime.exitCode === null) {
-        runtime.kill("SIGTERM");
-        await once(runtime, "exit");
-      }
-
+      await runtime?.stop();
       await rm(directory, { recursive: true, force: true });
     }
   }, 120_000);

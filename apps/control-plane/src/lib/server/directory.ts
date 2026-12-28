@@ -1,4 +1,5 @@
 import {
+  googleGroupsScope,
   groupLookup,
   groupLookupResult,
   groupMembers,
@@ -56,6 +57,11 @@ const team = ({ id, name }: { id: string; name: string }) => ({
 
 // Apps signed in through Widefleet receive the member's teams as groups.
 const createTeamGroups = (members: MemberDirectory, organizationId: string) => ({
+  memberships: (subject: string, ids: string[]) =>
+    Result.tryPromise({
+      try: () => members.memberships(organizationId, subject, ids),
+      catch: teamsUnavailable,
+    }),
   search: (input: z.infer<typeof groupSearch>) =>
     Result.tryPromise({
       try: async () => {
@@ -144,7 +150,12 @@ const createMemberPeople = (members: MemberDirectory, organizationId: string) =>
 const unavailableSource = (message: string) => {
   const fail = () => Promise.resolve(Result.err(new DirectoryUnavailable({ message })));
 
-  return { search: fail, lookup: fail, members: fail };
+  return {
+    search: fail,
+    lookup: fail,
+    members: fail,
+    memberships: async () => Result.ok<string[]>([]),
+  };
 };
 
 export const createDirectory = (
@@ -222,6 +233,14 @@ export const createDirectory = (
           Result.tryPromise({ try: () => people.lookup(input), catch: queryFailed }),
       },
       groups: {
+        memberships: (subject: string, ids: string[]) =>
+          Result.tryPromise({
+            try: async () =>
+              provider.type === "google" && !identity.scopes?.includes(googleGroupsScope)
+                ? []
+                : groups.memberships(subject, ids),
+            catch: queryFailed,
+          }),
         search: (input: z.infer<typeof groupSearch>) =>
           Result.tryPromise({ try: () => groups.search(input), catch: queryFailed }),
         lookup: (input: z.infer<typeof groupLookup>) =>
@@ -293,6 +312,14 @@ export const createDirectory = (
     },
     /** The groups of the organization, as its apps and agents receive them. */
     groups: {
+      /** Only memberships that app sign-in can assert. A disconnected company
+       * directory cannot establish a grant, even for a local team of the same name. */
+      memberships: (organizationId: string, subject: string, ids: string[]) =>
+        ids.length
+          ? fromSources(organizationId, ({ groups }) =>
+              groups.memberships(subject, [...new Set(ids)]),
+            )
+          : Promise.resolve(Result.ok<string[]>([])),
       search: (organizationId: string, input: z.infer<typeof groupSearch>) =>
         fromSources(organizationId, ({ groups }) => groups.search(input)),
       lookup: (organizationId: string, input: z.infer<typeof groupLookup>) =>

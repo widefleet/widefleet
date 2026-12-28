@@ -33,12 +33,12 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       ["ada", "Ada Lovelace", true, organizationId],
       ["alan", "Alan Turing", true, organizationId],
       ["grace", "Grace Hopper", true, organizationId],
-      ["unverified", "Ada Unverified", false, organizationId],
+      ["unverified", "Una Confirming", false, organizationId],
       ["elsewhere", "Ada Elsewhere", true, otherOrganizationId],
     ] as const) {
       const user = environment.users.createUser({
         name,
-        email: `${key}-${organizationId}@example.test`,
+        email: `directory-${key}@example.test`,
         emailVerified: verified,
       });
 
@@ -70,14 +70,14 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
   const person = (key: keyof typeof people, name: string) => ({
     id: people[key],
     name,
-    email: `${key}-${organizationId}@example.test`,
+    email: key === "unverified" ? null : `directory-${key}@example.test`,
     jobTitle: null,
     department: null,
     picture: `/oauth2/pictures/${people[key]}`,
     fields: {},
   });
 
-  it("lists verified members under the user IDs apps receive, a page at a time", async () => {
+  it("lists members under the user IDs apps receive, a page at a time", async () => {
     const people = directory().people;
 
     const first = await people.search(organizationId, { limit: 2 });
@@ -90,7 +90,7 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     expect(cursor).toBeDefined();
 
     expect((await people.search(organizationId, { limit: 2, cursor })).unwrap()).toEqual({
-      people: [person("grace", "Grace Hopper")],
+      people: [person("grace", "Grace Hopper"), person("unverified", "Una Confirming")],
       cursor: null,
     });
 
@@ -99,6 +99,10 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       cursor: null,
     });
 
+    expect(
+      (await people.search(organizationId, { query: "directory-unverified", limit: 25 })).unwrap()
+        .people,
+    ).toEqual([]);
     const elsewhere = await people.search(organizationId, { query: "grace", limit: 2, cursor });
     expect(elsewhere.isErr()).toBe(true);
 
@@ -114,7 +118,11 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
     });
 
     expect(found.unwrap()).toEqual({
-      people: [person("grace", "Grace Hopper"), person("ada", "Ada Lovelace")],
+      people: [
+        person("grace", "Grace Hopper"),
+        person("unverified", "Una Confirming"),
+        person("ada", "Ada Lovelace"),
+      ],
     });
   });
 
@@ -179,7 +187,6 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       ).unwrap(),
     ).toEqual({ groups: [group(sales, "Sales"), group(purchasing, "Purchasing")] });
 
-    // A team's members are its verified members, as apps receive the team in their groups.
     await environment.database.db.insert(teamMember).values(
       [people.grace, people.ada, people.unverified].map((userId) => ({
         id: crypto.randomUUID(),
@@ -189,6 +196,15 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       })),
     );
 
+    expect(
+      (await groups.memberships(organizationId, people.ada, [purchasing, sales, foreign])).unwrap(),
+    ).toEqual([purchasing]);
+    expect(
+      (await groups.memberships(organizationId, people.unverified, [purchasing])).unwrap(),
+    ).toEqual([purchasing]);
+    expect(
+      (await groups.memberships(otherOrganizationId, people.ada, [purchasing])).unwrap(),
+    ).toEqual([]);
     const roster = (await groups.members(organizationId, { id: purchasing, limit: 1 })).unwrap();
     expect(roster.people).toEqual([person("ada", "Ada Lovelace")]);
 
@@ -196,11 +212,14 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
       (
         await groups.members(organizationId, {
           id: purchasing,
-          limit: 1,
+          limit: 2,
           cursor: roster.cursor ?? "",
         })
       ).unwrap(),
-    ).toEqual({ people: [person("grace", "Grace Hopper")], cursor: null });
+    ).toEqual({
+      people: [person("grace", "Grace Hopper"), person("unverified", "Una Confirming")],
+      cursor: null,
+    });
 
     // Another organization's team and unknown teams have no members here.
     for (const id of [foreign, "unknown"])
@@ -251,6 +270,9 @@ describe("people of organizations whose apps sign in through Widefleet", () => {
         createMemberDirectory(environment.database.db),
       );
 
+      expect(
+        (await directory.groups.memberships(organizationId, "unknown", ["group"])).unwrap(),
+      ).toEqual([]);
       const listed = await directory.people.search(organizationId, { limit: 5 });
       expect(listed.isErr() && listed.error.message).toBe(people);
 
