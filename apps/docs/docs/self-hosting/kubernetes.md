@@ -1,6 +1,6 @@
 ---
 title: Install Widefleet on Kubernetes
-description: Use Helm to run Widefleet across Kubernetes nodes, deploy a first app and scale the pods that serve it.
+description: Install Widefleet with Helm on an existing Kubernetes cluster. Connect managed PostgreSQL and object storage on EKS, AKS or GKE.
 sidebar:
   label: Kubernetes (Helm)
 lastModified: 2026-12-28
@@ -8,18 +8,20 @@ lastModified: 2026-12-28
 
 Install Widefleet on an existing cluster with your own ingress, TLS, PostgreSQL and object storage. One Helm release serves all your team's apps. This example uses two runtime pods for rolling updates.
 
+To use managed PostgreSQL and object storage without storing passwords or access keys, follow the example for [EKS](#use-eks-pod-identity-for-rds-and-s3), [AKS](#use-azure-workload-identity-on-aks) or [GKE](#use-workload-identity-federation-on-gke).
+
 If you need a new cluster, [compare the cloud installers](/self-hosting/cloud). They also provision the database, storage and HTTPS.
 
 ## Prepare the cluster
 
 Use Helm 3.8 or later and `kubectl`. The examples use the [Widefleet v0.10.0 chart](https://hub.docker.com/r/widefleet/widefleet).
 
-| Prepare                       | What the example uses                                                                                                                                             |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cluster                       | Kubernetes 1.33 or later, Linux x86-64 nodes, IPv4, a default storage class and a network plugin that enforces NetworkPolicy                                      |
-| Management data               | An empty PostgreSQL database with permission to create tables and indexes. The chart requests a persistent volume for the control plane.                          |
-| App data and deployment files | A dedicated S3-compatible bucket with read, write, conditional write, list and delete access, or [Azure Blob Storage on AKS](#use-azure-workload-identity-on-aks) |
-| DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names                                     |
+| Prepare                       | What the example uses                                                                                                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cluster                       | Kubernetes 1.33 or later, Linux x86-64 nodes, IPv4, a default storage class and a network plugin that enforces NetworkPolicy                                                                          |
+| Management data               | An empty PostgreSQL database with permission to create tables and indexes. The chart requests a persistent volume for the control plane.                                                              |
+| App data and deployment files | A dedicated S3-compatible bucket, Azure Blob container or Google Cloud Storage bucket with permission to list, read, write and delete objects. S3-compatible storage must support conditional writes. |
+| DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names                                                                         |
 
 Replace the example hosts with your own. The ingress controller must preserve
 the `Host` header and set `X-Forwarded-Proto` to `https`.
@@ -70,7 +72,7 @@ ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
 
-To use workload identity, replace the storage settings before installing. Follow the example for [AKS](#use-azure-workload-identity-on-aks), [EKS](#use-eks-pod-identity-for-rds-and-s3) or [GKE](#use-workload-identity-federation-on-gke).
+For [workload identity](#alternative-configurations), replace the storage settings with your provider’s example before installing.
 
 ### Start Widefleet
 
