@@ -8,7 +8,12 @@ lastModified: 2026-12-28
 
 Launch Widefleet in a new VPC from the AWS console. CloudFormation sets up the cluster, database, storage and HTTPS for your domain.
 
-[Launch on AWS](https://eu-north-1.console.aws.amazon.com/cloudformation/home?region=eu-north-1#/stacks/create/review?stackName=Widefleet&templateURL=https%3A%2F%2Fs3.eu-north-1.amazonaws.com%2Fwidefleet-releases-templates-xtvqemg0gmim%2Fcloudformation%2Fv0.10.0%2Fwidefleet-aws.yaml) · [Review the CloudFormation template](https://github.com/widefleet/widefleet/releases/download/v0.10.0/widefleet-aws.yaml)
+<div class="aws-launch">
+
+[Launch on AWS](https://eu-north-1.console.aws.amazon.com/cloudformation/home?region=eu-north-1#/stacks/create/review?stackName=Widefleet&templateURL=https%3A%2F%2Fs3.eu-north-1.amazonaws.com%2Fwidefleet-releases-templates-xtvqemg0gmim%2Fcloudformation%2Fv0.10.0%2Fwidefleet-aws.yaml)
+[Review CloudFormation template](https://github.com/widefleet/widefleet/releases/download/v0.10.0/widefleet-aws.yaml)
+
+</div>
 
 ## Before you create the stack
 
