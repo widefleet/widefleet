@@ -65,7 +65,10 @@ If you cannot sign in, replace `admin@example.com` with an existing owner or adm
 docker compose --env-file release-images.env --env-file "$WF_ENV" exec control-plane node tools/recover.ts admin@example.com
 ```
 
-Open the one-use link privately. You have ten minutes to correct the settings in the browser. Test company sign-in in a separate browser profile. The recovery session cannot authorize a CLI login.
+Open the one-use link privately within ten minutes. If passkeys are the only
+sign-in method, choose **Create new passkey** and follow your device's prompts.
+Otherwise, correct the sign-in settings and test them in a separate browser
+profile. The recovery session cannot authorize a CLI login.
 
 ## Rotate encryption keys
 
