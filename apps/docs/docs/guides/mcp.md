@@ -34,6 +34,14 @@ finds your organization from your work email when you connect.
 The client then shows Widefleet as connected. Ask it which Widefleet services are
 available to you to check the connection.
 
+**Your account** lists the AI assistants you connected. Choose **Connect** to add
+another one or **Disconnect** to remove one. You can do the same in the CLI:
+
+```sh
+widefleet my-assistants list
+widefleet my-assistants disconnect ID
+```
+
 ## Use app services
 
 The client gets these tools:
