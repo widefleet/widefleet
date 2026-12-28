@@ -6,9 +6,8 @@ description: Give colleagues access to a deployed app and publish it on Home.
 lastModified: 2026-12-28
 ---
 
-Choose who can open your app, then publish it on **Home** so colleagues can
-find it. You can also share the app's URL directly. The same access rules apply
-either way.
+Choose who can open your app, then publish it on **Home** or share its URL with
+colleagues.
 
 Start with a [deployed app](/getting-started/installation) you own or manage
 as an organization administrator.
@@ -30,7 +29,7 @@ access rules for the app named in `wrangler.jsonc`.
 ## Choose who can open it
 
 Open the app and choose **Access → App access**. Under **Allowed people and groups**,
-search for a colleague or a group and choose them. Each group shows who is in it.
+search for a colleague or a group and choose them.
 Check for **Active** on the app and each preview to confirm the change.
 
 Allowed people and members of any allowed group can open the app. Leave the list
@@ -118,7 +117,7 @@ Publish an app so colleagues find it on **Home**:
   widefleet catalog list
   ```
 
-Publishing keeps the people and groups you selected. To unlist the app, choose
+Publishing keeps the selected people and groups. To unlist it, choose
 **Unpublish** on its card or run `widefleet catalog unpublish APP_UUID`.
 
 ## Install it as an app
@@ -141,4 +140,4 @@ apply until you save the change again and it becomes **Active**.
 
 Next, [publish a preview or update the app](/guides/deployments).
 
-See [app access reference](/reference/app-access) for activation states, the API and membership checks.
+See [app access reference](/reference/app-access) for activation states and the API.

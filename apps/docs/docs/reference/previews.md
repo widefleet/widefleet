@@ -8,7 +8,6 @@ lastModified: 2026-12-28
 
 A preview lets colleagues try changes at a separate URL. For example, a
 `review` preview of `notes.apps.example.com` opens at `review-notes.apps.example.com`.
-You can save test notes there without changing the main app's notes.
 
 From an existing app project, create a branch and publish the preview.
 
@@ -30,9 +29,6 @@ to update the preview and keep its data.
 | Plain-text variables and bindings  | The preview uses the configuration from your work branch.                                                           |
 | Network access and app connections | Configure these on the preview before testing integrations.                                                         |
 
-When you connect a preview to an external system, use a test account to keep trial
-changes separate from your live data.
-
 ## Names and repeated deployments
 
 Widefleet names the preview after your Git branch. Names such as `feature/login` are adapted for the URL and get a short suffix that keeps them unique. Your own names can have 1–48 lowercase letters, digits and hyphens between them.
@@ -52,12 +48,9 @@ See [source code](/guides/source-code) for saving and recovering preview code.
 
 ## Organization addresses
 
-If your organization has a hostname suffix such as `acme`, Widefleet includes it in app and preview URLs. Renaming the organization keeps those addresses stable.
-
-| App                           | Preview named `review`               |
-| ----------------------------- | ------------------------------------ |
-| `notes.apps.example.com`      | `review-notes.apps.example.com`      |
-| `notes-acme.apps.example.com` | `review-notes-acme.apps.example.com` |
+If your organization has a hostname suffix such as `acme`, Widefleet includes it in app
+and preview URLs, for example `review-notes-acme.apps.example.com`. Renaming the
+organization keeps those addresses stable.
 
 Use the URL printed by the CLI. If the part before `.apps.example.com` exceeds 63 characters, choose a shorter preview name.
 
@@ -65,17 +58,10 @@ Use the URL printed by the CLI. If the part before `.apps.example.com` exceeds 6
 
 `--config PATH`, `--no-wait` and `--json` have the same meaning as with `widefleet deploy`. JSON output includes the preview's `appId`, deployment status and URL. Build and progress logs go to stderr. With `--no-wait`, the command returns as soon as the deployment is queued.
 
-Use the preview's `appId` from `widefleet preview --json`. Check the history
-before removing it.
-
-```sh
-widefleet history PREVIEW_UUID
-```
-
-When the review is complete, verify the ID belongs to the preview and run
-`widefleet delete PREVIEW_UUID --yes`. Its source branch stays in the app repository if you use source storage. Deleting a preview keeps the main app and all other
-previews. Deleting the main app removes its previews too.
+When the review is complete, run `widefleet delete PREVIEW_UUID --yes` with the
+preview's `appId`. The main app, its other previews and the saved source branch stay
+in place. Deleting the main app removes its previews too.
 
 ## DNS and HTTPS
 
-One wildcard DNS record and certificate, such as `*.apps.example.com`, covers your apps and all their previews. New previews are ready to share without further setup. The [Cloudflare overlay](/self-hosting/external-services#automatic-https-with-cloudflare) can request the certificate for you.
+One wildcard DNS record and certificate, such as `*.apps.example.com`, covers your apps and all their previews. The [Cloudflare overlay](/self-hosting/external-services#automatic-https-with-cloudflare) can request the certificate for you.
