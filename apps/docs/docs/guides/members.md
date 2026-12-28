@@ -154,8 +154,9 @@ For automated configuration, use the [CLI and API reference](/reference/company-
 Owners and administrators can remove a person under **Members**. How you block
 future access depends on how the organization signs in:
 
-- **Widefleet sign-in:** remove their organization membership. They cannot start
-  another app session, and existing app access ends at the next membership check.
+- **Widefleet sign-in:** remove their organization membership. Existing app access ends
+  at the next membership check. If [joining by email domain](#let-colleagues-join-by-email-domain)
+  is enabled, someone with a verified address on that domain can join again.
 - **Company sign-in:** revoke their access to Widefleet at the company provider,
   then remove their Widefleet membership. Removing the membership alone allows
   a person still admitted by the provider to join again and open apps.
