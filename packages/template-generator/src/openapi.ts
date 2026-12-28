@@ -20,6 +20,7 @@ import {
   jsonEntries,
   jsonObject,
 } from "./rules.ts";
+import type { Patch } from "./patches.ts";
 import { isSwagger, upgradeSwagger } from "./swagger.ts";
 
 /** Header inputs of an operation, by input name: the header's name and what it carries. */
@@ -113,6 +114,15 @@ export interface OpenapiRules {
    * addresses for a collection. Graph adds a chat's members by binding `user`.
    */
   bindings?: Readonly<Record<string, readonly string[]>> | undefined;
+  /**
+   * Corrections to the description, as JSON Patch operations on the document
+   * as the provider publishes it, joined from its parts. They apply before
+   * anything else reads it, for mistakes the other rules cannot reach, such as
+   * a schema that requires two alternative fields or a misspelled media type.
+   * A `test` before each `replace` makes regenerating fail once the provider
+   * changes what is corrected.
+   */
+  patches?: readonly Patch[] | undefined;
 }
 
 type OperationRule = OpenapiRules["operations"][string];
