@@ -1,7 +1,7 @@
 ---
 title: Database migrations
 description: "Run D1 database migrations for Widefleet apps with explicit CLI commands, write the SQL by hand or with Drizzle, and retry safely after a failure."
-lastModified: 2026-12-28
+lastModified: 2026-10-12
 ---
 
 Update your app's database schema with two CLI commands, separately from code deployments. Write the SQL yourself or generate it with an ORM such as Drizzle.
