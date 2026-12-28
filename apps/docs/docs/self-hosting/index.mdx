@@ -1,12 +1,12 @@
 ---
 title: Self-host Widefleet
-description: Compare cloud installers, Docker Compose and Kubernetes. See where app data lives, what your team operates and how to verify access.
+description: Compare cloud installers, Docker Compose and Kubernetes. See how to host apps in your own account, connect company sign-in and control access.
 sidebar:
   label: Overview
 lastModified: 2026-12-28
 ---
 
-Run Widefleet in your own cloud account, on a Linux server or in an existing Kubernetes cluster. One installation can serve many internal apps. Colleagues can use those apps without access to the underlying infrastructure.
+Run Widefleet in your own cloud account, on a Linux server or in an existing Kubernetes cluster. One installation hosts your team's apps, provides [databases and file storage](/reference/configuration#resources) for each app and handles company sign-in. Colleagues can open the apps you share with them without a cloud account.
 
 ## Which installation fits my team?
 
@@ -17,15 +17,7 @@ Run Widefleet in your own cloud account, on a Linux server or in an existing Kub
 | One Linux server                | [Docker Compose](/self-hosting/installation)      | One host with bundled or [external data services](/self-hosting/external-services). A runtime update briefly interrupts apps. |
 | An existing Kubernetes cluster  | [Helm](/self-hosting/kubernetes)                  | Your own ingress, TLS, PostgreSQL and object storage. You can spread runtime replicas across nodes.                           |
 
-Widefleet is [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE), including company sign-in. You pay for the infrastructure you run and handle access, upgrades, backups and recovery.
-
-## Where does my data go?
-
-- **Accounts and configuration** live in PostgreSQL. Keep the control plane volume and installation secrets with your backups so you can restore signing and encryption keys.
-- **App code, files and databases** use [object storage](/self-hosting/storage). Rolling back an app changes its code and leaves users' records in place.
-- **Usage and crash reports** go to PostHog in the EU by default. See [what Widefleet reports and how to configure it](/self-hosting/installation-reporting). [Application logs](/self-hosting/runtime-logs) stay on your infrastructure.
-
-Review the [network destinations](/guides/network) you grant each app and the systems your team connects. For example, an app that sends an invoice to an external accounting API shares that invoice with the API.
+Widefleet is [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE), including company sign-in. Your team manages the infrastructure, [storage](/self-hosting/storage), upgrades and backups.
 
 ## Can we use our existing sign-in?
 
