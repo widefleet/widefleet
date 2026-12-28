@@ -1,11 +1,11 @@
 import { CreateBucketCommand, HeadBucketCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import { z } from "zod";
-import { readConfiguration } from "../src/lib/server/config.ts";
+import { artifactStorageSchema } from "../src/lib/server/storage/config.ts";
 import { createAzureClient } from "../src/lib/server/storage/azure.ts";
 import { createGcsClient } from "../src/lib/server/storage/gcs.ts";
 import { createS3Client } from "../src/lib/server/storage/s3.ts";
 
-const configuration = readConfiguration();
+const configuration = artifactStorageSchema.parse(process.env);
 
 const provider = process.env["FLEET_STORAGE_PROVIDER"] ?? "s3";
 

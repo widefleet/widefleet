@@ -2,6 +2,7 @@ import {
   DeleteBucketCommand,
   DeleteObjectsCommand,
   HeadBucketCommand,
+  PutObjectCommand,
   ListObjectsV2Command,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -112,10 +113,13 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
 
       const configuration = z.unknown().parse(JSON.parse(rendered.stdout));
       expect(configuration).toHaveProperty(
-        "routes.http.services.app-sso.loadBalancer.servers.0.url",
-        "http://runtime:8080",
+        "routes.http.services.apps.loadBalancer.servers.0.url",
+        "http://runtime:8082",
       );
-      expect(configuration).toHaveProperty("proxy.providers.file.directory", "/config/routes");
+      expect(configuration).toHaveProperty(
+        "proxy.providers.file.filename",
+        "/config/routes/platform.yaml",
+      );
       expect(configuration).not.toHaveProperty("proxy.certificatesResolvers");
 
       // Only this fixture's randomly named database is reset.
@@ -151,24 +155,27 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         ).toBe(200);
       }
 
-      const installed = await execute("docker", [
+      const controlToken = crypto.randomUUID();
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: fleetBucket,
+          Key: "organizations/widefleet/control-token",
+          Body: controlToken,
+        }),
+      );
+      await execute("docker", [
         "run",
         "--rm",
         "--network=none",
         "--user=0:0",
         "--volume",
-        `${state}:/installation:ro`,
+        `${state}:/installation`,
         image,
         "node",
-        "--input-type=module",
         "--eval",
-        'import {readFile} from "node:fs/promises"; console.log(await readFile("/installation/runtime/installation.json", "utf8"));',
+        'require("node:fs").writeFileSync("/installation/runtime/control-token",process.argv[1])',
+        controlToken,
       ]);
-
-      const installation = z
-        .object({ organizationId: contract.organizationIdentifier, controlToken: z.string() })
-        .parse(JSON.parse(installed.stdout));
-
       await execute("docker", [
         "run",
         "--detach",
@@ -257,10 +264,6 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         return z.unknown().parse(await result.json());
       };
 
-      const registration = z
-        .object({ agent: contract.agent, token: z.string() })
-        .parse(await request("/agents", "POST", JSON.stringify({ name: "Image fixture" })));
-
       await execute("docker", [
         "run",
         "--detach",
@@ -272,8 +275,7 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         "--env",
         `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
         "--env",
-        `PLATFORM_AGENT_TOKEN=${registration.token}`,
-        "--env=PLATFORM_ROUTING_DIRECTORY=/state/routes",
+        "PLATFORM_RUNTIME_TOKEN_FILE=/runtime-config/runtime-token",
         "--env=PLATFORM_USAGE_REPORTING=false",
         "--env=PLATFORM_CRASH_REPORTING=false",
         "--volume",
@@ -297,7 +299,7 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
       const runtimeRequest = async (path: string, init?: RequestInit) =>
         fetch(`${await runtimeUrl()}${path}`, init);
 
-      const controlHeaders = { authorization: `Bearer ${installation.controlToken}` };
+      const controlHeaders = { authorization: `Bearer ${controlToken}` };
       await vi.waitFor(
         async () =>
           expect(
@@ -327,7 +329,7 @@ describe.runIf(process.env["RUN_IMAGE_TESTS"] === "1")("release container images
         ),
       );
 
-      expect(app.organizationId).toBe(installation.organizationId);
+      expect(app.organizationId).toBe("widefleet");
 
       const session = contract.uploadSession.parse(
         await request(

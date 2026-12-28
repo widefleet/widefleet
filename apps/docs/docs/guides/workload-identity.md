@@ -1,7 +1,7 @@
 ---
 title: Authenticate apps to external APIs
 description: Use short-lived app identities to call APIs without storing an API key in each app.
-lastModified: 2026-12-17
+lastModified: 2026-12-28
 ---
 
 An orders dashboard can identify itself to your data API even when nobody

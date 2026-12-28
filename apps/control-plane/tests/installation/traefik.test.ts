@@ -57,28 +57,14 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
             });
 
           await configure("production");
-          await writeFile(
-            join(directory, "config/routes/preview.yaml"),
-            JSON.stringify({
-              http: {
-                routers: {
-                  preview: {
-                    rule: "Host(`review.notes.apps.example.test`)",
-                    entryPoints: ["websecure"],
-                    service: "noop@internal",
-                    tls:
-                      mode === "cloudflare"
-                        ? {
-                            certResolver: "letsencrypt",
-                            domains: [{ main: "*.notes.apps.example.test" }],
-                          }
-                        : {},
-                  },
-                },
-              },
-            }),
-          );
           await mkdir(join(directory, "acme"), { recursive: true });
+
+          // The normal app wildcard alone cannot serve an old nested preview.
+          const primary = await createCertificates(await mkdtemp(join(directory, "primary-")));
+          await writeFile(
+            join(directory, "roots.pem"),
+            Buffer.concat([await readFile(primary.ca), await readFile(certificates.ca)]),
+          );
 
           const cached = JSON.stringify({
             letsencrypt: {
@@ -94,8 +80,8 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
               Certificates: [
                 {
                   domain: { main: "platform.example.test", sans: ["*.apps.example.test"] },
-                  certificate: (await readFile(certificates.certificate)).toString("base64"),
-                  key: (await readFile(certificates.key)).toString("base64"),
+                  certificate: (await readFile(primary.certificate)).toString("base64"),
+                  key: (await readFile(primary.key)).toString("base64"),
                   Store: "default",
                 },
                 {
@@ -149,7 +135,7 @@ describe.runIf(process.env["RUN_INSTALLATION_TESTS"] === "1")(
            import { readFileSync } from "node:fs";
            for (const servername of ["platform.example.test", "notes.apps.example.test", "auth.apps.example.test", "mcp.apps.example.test", "review.notes.apps.example.test", "another.notes.apps.example.test"]) {
              await new Promise((resolve, reject) => {
-               const socket = connect({ host: "127.0.0.1", port: 8443, servername, ca: readFileSync("/fixtures/ca.pem") }, () => { socket.end(); resolve(); });
+               const socket = connect({ host: "127.0.0.1", port: 8443, servername, ca: readFileSync("/fixtures/roots.pem") }, () => { socket.end(); resolve(); });
                socket.setTimeout(3000, () => socket.destroy(new Error("TLS handshake timed out")));
                socket.once("error", reject);
              });

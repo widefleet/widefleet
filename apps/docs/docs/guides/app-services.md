@@ -1,7 +1,7 @@
 ---
 title: Connect apps
 description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
-lastModified: 2026-12-17
+lastModified: 2026-12-28
 ---
 
 Let an orders app check an inventory service without copying the inventory

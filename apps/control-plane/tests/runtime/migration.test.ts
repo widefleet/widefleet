@@ -144,7 +144,11 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
     const listen = await port();
     const address = "127.0.0.1:" + String(listen);
 
+    const credential = join(directory, "runtime-token");
+    await writeFile(credential, "runtime_widefleet." + randomBytes(32).toString("base64url"));
+
     const env = {
+      PLATFORM_RUNTIME_TOKEN_FILE: credential,
       PATH: process.env["PATH"],
       AWS_ACCESS_KEY_ID: credentials.accessKeyId,
       AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
@@ -156,11 +160,11 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
       FLEET_S3_ACCESS_KEY_ID: credentials.accessKeyId,
       FLEET_S3_SECRET_ACCESS_KEY: credentials.secretAccessKey,
       WORKERD_BINARY: join(root, ".tools/workerd"),
-      PLATFORM_RUNTIME_CONFIGURATION: join(directory, "installation.json"),
       PLATFORM_RUNTIME_RELEASE: join(root, "packages/app-runtime/dist/release.json"),
     };
 
     const args = [
+      "--standalone",
       "--state",
       join(directory, "state"),
       "--listen",
@@ -229,10 +233,6 @@ it.runIf(process.env["RUN_MIGRATION_TESTS"] === "1")(
 
     try {
       await mkdir(old);
-      await writeFile(
-        env.PLATFORM_RUNTIME_CONFIGURATION,
-        JSON.stringify({ organizationId: "widefleet", controlToken: token }),
-      );
       await copyFile(join(root, "packages/app-runtime/dist/loader.js"), join(old, "loader.js"));
       await writeFile(
         join(old, "wrangler.json"),

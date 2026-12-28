@@ -9,9 +9,6 @@ services:
       TLS_MODE: cloudflare
       ACME_ENVIRONMENT: ${ACME_ENVIRONMENT:-production}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
-  runtime:
-    environment:
-      TLS_MODE: cloudflare
   proxy:
     environment:
       CF_DNS_API_TOKEN_FILE: /run/secrets/cloudflare_dns_token

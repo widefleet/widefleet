@@ -31,18 +31,13 @@ cluster_command rollout status deploy/storage --timeout=90s
 cluster_command create secret generic widefleet-credentials \
   --from-literal=DATABASE_URL=postgres://postgres:pg-local@pg/postgres \
   --from-literal=S3_ACCESS_KEY_ID=local-tests --from-literal=S3_SECRET_ACCESS_KEY=local-tests-only
-key=$(openssl rand -hex 32)
-cluster_command create secret generic widefleet-runtime --from-literal=control-token="$key" \
-  --from-literal=installation.json="{\"organizationId\":\"widefleet\",\"controlToken\":\"$key\"}"
-cluster_command create secret generic fixture \
-  --from-literal=bootstrap.json='{"owner":{"email":"owner@example.test","name":"Test Owner"}}'
 cat >"$scratch/values.yaml" <<EOF
 images:
   controlPlane: "$PLATFORM_CONTROL_PLANE_IMAGE"
   runtime: "$PLATFORM_RUNTIME_IMAGE"
 platformHost: platform.example.test
 appDomain: apps.example.test
-bootstrapSecret: fixture
+ownerEmail: owner@example.test
 storage:
   endpoint: http://storage:9000
 ingress:
@@ -55,10 +50,21 @@ controlPlane:
 EOF
 chart=infra/helm/widefleet
 helm lint "$chart" -f "$scratch/values.yaml"
+render_control() {
+  helm template wf "$chart" --kube-version 1.33.0 -f "$scratch/values.yaml" --show-only templates/control.tpl "$@"
+}
+render_control >"$scratch/default.yaml"
+grep -q 'helm.sh/resource-policy: keep' "$scratch/default.yaml"
+render_control --set controlPlane.retainClaim=false >"$scratch/disposable.yaml"
+grep -q 'kind: PersistentVolumeClaim' "$scratch/disposable.yaml"
+if grep -q 'helm.sh/resource-policy' "$scratch/disposable.yaml"; then exit 1; fi
+render_control --set controlPlane.existingClaim=shared >"$scratch/shared.yaml"
+if grep -q 'kind: PersistentVolumeClaim' "$scratch/shared.yaml"; then exit 1; fi
 install_chart() {
   helm upgrade --install wf "$chart" -n "$namespace" --wait -f "$scratch/values.yaml" "$@"
 }
 install_chart
+cluster_command exec deploy/wf-control -c control -- sh -ec 'test -z "${PLATFORM_AGENT_TOKEN+x}"'
 # Sign a disposable owner session with the installation's own authentication service.
 token=$(cluster_command exec -i deploy/wf-control -c control -- node --input-type=module <<'JS'
 import { prepareInstallation } from "./src/lib/server/runtime-initialization.ts";
@@ -95,10 +101,15 @@ request() {
 }
 forward_control
 request "$api/settings" | jq -e '.activation.state == "active"'
-agent=$(request --json '{"name":"kind"}' "$api/agents" | jq -er .token)
-cluster_command create secret generic agent --from-literal=PLATFORM_AGENT_TOKEN="$agent"
-install_chart --set agentSecret=agent
-# The control plane stays available with no serving pods.
+setup_url=$(cluster_command get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d)
+[[ $setup_url == https://platform.example.test/setup/passkey#token=?* ]]
+cluster_command exec deploy/wf-control -c control -- sh -ec 'test ! -e /bootstrap/setup-url'
+connection=$(cluster_command get secret wf-connection -o jsonpath='{.data.runtime-token}')
+test -n "$connection"
+install_chart
+test "$setup_url" = "$(cluster_command get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d)"
+test "$connection" = "$(cluster_command get secret wf-connection -o jsonpath='{.data.runtime-token}')"
+# Management stays available when the runtime is offline.
 cluster_command scale deploy/wf-runtime --replicas=0
 cluster_command wait --for=delete pod -l app=wf-runtime --timeout=90s
 request --max-time 5 "$api/me" >/dev/null
@@ -161,6 +172,18 @@ node --input-type=module -e '
   import {runtimeIdentity} from "./apps/control-plane/tests/runtime-identity.ts";
   console.log(JSON.stringify(await runtimeIdentity()));
 ' >"$scratch/identity"
+# Only the disposable test cluster gives the fixture access to the runtime bucket.
+key=$(cluster_command exec -i deploy/wf-control -c control -- node --input-type=module <<'JS'
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { createS3Client } from "./src/lib/server/storage/s3.ts";
+const client = createS3Client(process.env);
+const result = await client.send(new GetObjectCommand({
+  Bucket: process.env.FLEET_S3_BUCKET, Key: "organizations/widefleet/control-token"
+}));
+console.log(await result.Body.transformToString());
+JS
+)
+test -n "$key"
 cookie=$(jq -er .cookie "$scratch/identity")
 jq .configuration "$scratch/identity" | cluster_command exec -i deploy/wf-runtime -- \
   curl -fsS -X PUT -H "Authorization: Bearer $key" --json @- "http://127.0.0.1:8080/.well-known/widefleet/auth/organizations/widefleet/configuration"
@@ -211,7 +234,7 @@ verify_version() {
 }
 verify_version "$original"
 if [[ -n ${PLATFORM_NEXT_RUNTIME_IMAGE:-} ]]; then
-  install_chart --set agentSecret=agent --set-string images.runtime="$PLATFORM_NEXT_RUNTIME_IMAGE"
+  install_chart --set-string images.runtime="$PLATFORM_NEXT_RUNTIME_IMAGE"
   verify 2
   next=$(cluster_command exec "${pods[0]}" -- cat /opt/widefleet-runtime/release.json | jq -er .version)
   test "$next" != "$original"
@@ -221,7 +244,7 @@ if [[ -n ${PLATFORM_NEXT_RUNTIME_IMAGE:-} ]]; then
   verify 2
   verify_version "$next"
 fi
-install_chart --set agentSecret=agent --set runtimeReplicas=5
+install_chart --set runtimeReplicas=5
 verify 5
 verify_version "$original"
 writer=${pods[0]}

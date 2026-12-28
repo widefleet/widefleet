@@ -1,7 +1,7 @@
 ---
 title: Network permissions
 description: Choose which HTTPS origins an app can reach from its backend and the browser.
-lastModified: 2026-12-16
+lastModified: 2026-12-28
 ---
 
 Grant access where the request starts. For example, if your server looks up an

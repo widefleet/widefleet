@@ -166,7 +166,7 @@ export const createIdentityService = (
           message: `Sign in with company SSO for ${record.organizationName}. Open /sign-in?organization=${encodeURIComponent(record.organizationSlug)} before authorizing the CLI.`,
         });
 
-      const admin = organizationRoles[record.role].authorize({ agent: ["manage"] }).success;
+      const admin = organizationRoles[record.role].authorize({ installation: ["manage"] }).success;
 
       return Result.ok({
         principal: {

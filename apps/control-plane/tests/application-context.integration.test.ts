@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { prepareInstallation } from "../src/lib/server/runtime-initialization.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -10,7 +12,6 @@ import {
   jobs,
   artifacts,
   deployments,
-  agents,
 } from "../src/lib/server/schema.ts";
 import { createIdentityService } from "../src/lib/server/identity.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
@@ -103,7 +104,7 @@ describe("Mandatory application context", () => {
       },
     })();
 
-  it("scopes app API and agent discovery and denies installation administration", async () => {
+  it("scopes app API discovery and denies installation administration", async () => {
     const current = await runtime();
 
     for (const target of [first, second]) {
@@ -138,12 +139,6 @@ describe("Mandatory application context", () => {
         .update(apps)
         .set({ state: "active", activeDeploymentId: deploymentId })
         .where(eq(apps.id, app.id));
-      await environment.database.db.insert(agents).values({
-        id: crypto.randomUUID(),
-        organizationId: target.organizationId,
-        name: target === first ? "First agent" : "Second agent",
-        tokenHash: crypto.randomUUID(),
-      });
     }
 
     const catalog = (await current.connections.services(first.principal)).unwrap();
@@ -153,15 +148,6 @@ describe("Mandatory application context", () => {
       displayName: "ERP",
       entrypoints: ["default", "FirstReader"],
     });
-    const listing = (await current.agents.list(first.principal)).unwrap();
-    expect(listing.map((agent) => agent.name)).toEqual(["First agent"]);
-    expect(await current.agents.create(first.principal, { name: "Forbidden" })).toMatchObject({
-      error: { code: "FORBIDDEN" },
-    });
-    // Even installation administration cannot mutate an agent outside its selected organization.
-    expect(
-      await current.agents.disable({ ...second.principal, admin: true }, listing[0]?.id ?? ""),
-    ).toMatchObject({ error: { code: "NOT_FOUND" } });
     const api = createApi(current);
 
     const request = (path: string) =>
@@ -170,7 +156,7 @@ describe("Mandatory application context", () => {
       });
 
     expect(await (await api(request("/app-services"))).json()).toEqual(catalog);
-    expect(await (await api(request("/agents"))).json()).toEqual(listing);
+    expect((await api(request("/agents"))).status).toBe(404);
 
     for (const path of ["/runtime", "/reporting"])
       expect((await api(request(path))).status).toBe(403);
@@ -302,6 +288,61 @@ describe("Mandatory application context", () => {
     expect(repeated).toEqual(retried);
     expect(await environment.database.db.select().from(jobs)).toHaveLength(before.length + 1);
     expect((await network.view(first.principal, created.id)).unwrap().canManage).toBe(true);
+  });
+
+  it.each(["auth", "mcp"])("reserves the %s host even without Traefik", async (name) => {
+    await expect(
+      prepareInstallation({
+        ...environment.configuration,
+        PLATFORM_URL: `https://${name}.${environment.configuration.APP_DOMAIN}`,
+      }),
+    ).rejects.toThrow("sign-in or MCP");
+  });
+
+  it("rejects moving the portal onto an existing app during setup", async () => {
+    const app = (
+      await service.create(first.principal, {
+        slug: "portal",
+        displayName: "Portal",
+        parentId: null,
+      })
+    ).unwrap();
+
+    await expect(
+      prepareInstallation(
+        {
+          ...environment.configuration,
+          PLATFORM_URL: `https://${app.hostname}`,
+        },
+        fileURLToPath(new URL("../migrations", import.meta.url)),
+      ),
+    ).rejects.toThrow("already used by an app");
+  });
+
+  it("reserves the management hostname for both apps and previews without banning the slug", async () => {
+    const shared = createAppService(environment.database.db, {
+      ...environment.configuration,
+      PLATFORM_URL: "https://review-notes-first.apps.localhost:9443",
+    });
+
+    const input = { slug: "review-notes", displayName: "Review", parentId: null };
+
+    expect(await shared.create(first.principal, input)).toMatchObject({
+      error: { code: "CONFLICT" },
+    });
+    const parent = (await shared.create(first.principal, { ...input, slug: "notes" })).unwrap();
+
+    expect(
+      await shared.create(first.principal, {
+        ...input,
+        slug: "notes-preview",
+        parentId: parent.id,
+        previewName: "review",
+      }),
+    ).toMatchObject({ error: { code: "CONFLICT" } });
+    expect((await shared.create(second.principal, input)).unwrap().hostname).toBe(
+      "review-notes-second.apps.localhost",
+    );
   });
 
   it("keeps named previews in the same flat namespace and rejects occupied hostnames", async () => {

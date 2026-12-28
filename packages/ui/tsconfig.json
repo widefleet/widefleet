@@ -3,5 +3,11 @@
   "compilerOptions": {
     "types": ["svelte", "vite/client"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  "contentMappers": [
+    {
+      "package": "@sveltejs/ts-content-mapper",
+      "include": ["src/**/*"]
+    }
+  ]
 }

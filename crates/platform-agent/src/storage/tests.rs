@@ -42,6 +42,42 @@ fn preserves_s3_defaults() -> Result<()> {
 }
 
 #[test]
+fn s3_uses_the_projected_pod_token_only_without_static_keys() -> Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    let uri = "http://169.254.170.23/v1/credentials";
+    let mut options = StorageOptions {
+        aws_credentials_uri: Some(uri.into()),
+        aws_token_file: Some(file.path().into()),
+        ..s3()
+    };
+    assert!(matches!(
+        options.resolve()?,
+        FleetStorage::S3 {
+            identity: S3Identity::Keys { .. },
+            ..
+        }
+    ));
+    options.fleet_access_key = None;
+    assert!(options.resolve().is_err());
+    options.fleet_secret_key = None;
+    let storage = options.resolve()?;
+    assert_eq!(
+        storage.environment(),
+        vec![
+            ("AWS_CONTAINER_CREDENTIALS_FULL_URI".into(), uri.into()),
+            (
+                "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE".into(),
+                file.path().to_string_lossy().into_owned()
+            ),
+        ]
+    );
+    storage.object_store()?;
+    drop(file);
+    assert!(options.resolve().is_err());
+    Ok(())
+}
+
+#[test]
 fn cloud_backends_use_native_bucket_schemes_without_s3_flags_or_keys() -> Result<()> {
     for (options, scheme) in [(azure(), "az"), (gcs(), "gs")] {
         let storage = options.resolve()?;

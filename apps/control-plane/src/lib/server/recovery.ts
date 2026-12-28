@@ -3,8 +3,26 @@ import { and, eq, inArray } from "drizzle-orm";
 import { installationOrganizationId } from "../organization.ts";
 import type { Authentication } from "./auth.ts";
 import type { Configuration } from "./config.ts";
-import type { Database } from "./database.ts";
+import type { Database, DatabaseExecutor } from "./database.ts";
+import { readSsoProvider } from "./sso-settings.ts";
 import { member, user } from "./auth-schema.ts";
+import { availableSocialProviders } from "./social-sign-in.ts";
+
+// Keep recovery limited to settings when another sign-in method is configured.
+export const canRecoverPasskey = async (
+  database: DatabaseExecutor,
+  configuration: Configuration,
+  emailSignIn: boolean,
+) => {
+  if (
+    configuration.ARTIFACT_STORAGE_PROVIDER === "r2" ||
+    emailSignIn ||
+    availableSocialProviders(configuration).length
+  )
+    return false;
+
+  return !(await readSsoProvider(database, installationOrganizationId));
+};
 
 export const createRecoverySession = async (
   auth: Authentication,
