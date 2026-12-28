@@ -32,7 +32,6 @@ import {
   team,
 } from "../../src/lib/server/auth-schema.ts";
 import {
-  agents,
   appGrants,
   apps,
   artifacts,
@@ -132,7 +131,6 @@ const builder = createServer((request, response) => {
             web: true,
             entrypoints: [],
             crons: [],
-            queue_consumers: [],
             required_secrets: wrangler.secrets?.required,
           },
           warnings: [],
@@ -1391,52 +1389,6 @@ test("returns 503 from the session hook when the session store is unavailable", 
   expect((await context.request.get("/organizations")).status()).toBe(200);
 });
 
-test("shows deployment agents only to administrators", async ({ browser }) => {
-  const creator = environment.users.createUser({
-    name: "Agent viewer",
-    email: "agent-viewer@example.test",
-  });
-
-  await environment.users.saveUser(creator);
-  await environment.linkMicrosoftUser(creator.id);
-
-  const context = await browser.newContext({
-    baseURL: environment.configuration.PLATFORM_URL,
-    extraHTTPHeaders: { "x-forwarded-proto": "http" },
-  });
-
-  const login = await environment.users.login({ userId: creator.id });
-  await context.addCookies(
-    login.cookies.map((cookie) => ({
-      ...cookie,
-      domain: "localhost",
-      sameSite: "Lax" as const,
-      secure: false,
-    })),
-  );
-
-  try {
-    const page = await context.newPage();
-    const denied = page.getByRole("heading", { name: "You don't have access to this page." });
-    const response = await page.goto("/widefleet/settings/agents");
-    expect(response?.status()).toBe(403);
-    await expect(denied).toBeVisible();
-
-    await page.goto("/widefleet");
-    await page.evaluate(() => {
-      const link = document.createElement("a");
-      link.href = "/widefleet/settings/agents";
-      document.body.append(link);
-      link.click();
-    });
-    await expect(page).toHaveURL(/\/widefleet\/settings\/agents$/);
-    await expect(denied).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Deployment agents" })).toHaveCount(0);
-  } finally {
-    await context.close();
-  }
-});
-
 test("does not show a private page again with Back after sign-out", async ({ browser }) => {
   const context = await browser.newContext({
     baseURL: environment.configuration.PLATFORM_URL,
@@ -1483,7 +1435,6 @@ test("protects auth-group documents and data requests even when every layout is 
   for (const path of [
     "/",
     "/widefleet/account",
-    "/widefleet/settings/agents",
     "/widefleet/apps",
     "/widefleet/apps/00000000-0000-4000-8000-000000000000/connections",
     "/widefleet/catalog/templates?q=mail",
@@ -1732,7 +1683,9 @@ test("completes Microsoft login against emulate through the built SvelteKit serv
   await page.getByLabel("Email", { exact: true }).fill("sso@EXAMPLE.TEST");
   await page.getByRole("button", { name: "Continue with email", exact: true }).click();
   await page.getByRole("button", { name: /sso@example.test/ }).click();
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Home|Welcome to Widefleet)$/ }),
+  ).toBeVisible();
   await expect(page.getByText("SSO Test User", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -1956,7 +1909,9 @@ test("requires code confirmation in the browser, grants the CLI, then signs out"
 
   expect(token.status()).toBe(200);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Home|Welcome to Widefleet)$/ }),
+  ).toBeVisible();
   await expect(page.getByText("Example User", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -1965,7 +1920,7 @@ test("requires code confirmation in the browser, grants the CLI, then signs out"
   await expect(page).toHaveURL(/\/sign-in\?next=/);
 });
 
-test("registers an agent, creates an app and an isolated preview, then requests deletion", async ({
+test("creates an app and an isolated preview, then requests deletion", async ({
   page,
   context,
 }) => {
@@ -1989,14 +1944,7 @@ test("registers an agent, creates an app and an isolated preview, then requests 
     })),
   );
 
-  await page.goto("/widefleet/settings/agents");
-  await page.getByText("Register deployment agent", { exact: true }).click();
-  await page.getByLabel("Agent name", { exact: true }).fill("Local deployment host");
-  await page.getByRole("button", { name: "Register agent" }).click();
-  await expect(page.getByRole("status")).toContainText("agent_");
-  await page.goto("/widefleet/settings/agents");
-  await expect(page.getByRole("status")).toHaveCount(0);
-  await page.getByRole("link", { name: "Manage", exact: true }).click();
+  await page.goto("/widefleet/apps");
   const api = { headers: { origin: environment.configuration.PLATFORM_URL } };
 
   const created = await context.request.post("/api/v1/apps", {
@@ -2341,6 +2289,11 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
     .set({ state: "active", activeDeploymentId: deploymentId })
     .where(eq(apps.id, record.id));
   await page.goto(`/widefleet/apps/${record.id}/workflows`, { waitUntil: "networkidle" });
+  // Removing a schedule asks for its own ID; an instance's does not carry over.
+  await page.getByLabel("Action", { exact: true }).selectOption("status");
+  await page.getByLabel("Instance ID", { exact: true }).fill("morning");
+  await page.getByLabel("Action", { exact: true }).selectOption("cancelSchedule");
+  await expect(page.getByLabel("Schedule ID", { exact: true })).toHaveValue("");
   await page.getByLabel("Action", { exact: true }).selectOption("restartFrom");
   await page.getByLabel("Instance ID", { exact: true }).fill("run-1");
   await page.getByLabel("Step name", { exact: true }).fill("approval");
@@ -2349,7 +2302,9 @@ test("submits a selective Workflow restart and waits for the agent's confirmatio
   await page.getByLabel("Occurrence", { exact: true }).fill("2");
   await page.getByLabel("Step type", { exact: true }).selectOption("waitForEvent");
   await page.getByRole("button", { name: "Run action", exact: true }).click();
-  await expect(page.getByText("Requested — waiting for the agent.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Requested — waiting for the runtime.", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Processing request …", exact: true }),
   ).toBeDisabled();
@@ -2590,7 +2545,7 @@ test("refreshes queued rollbacks and distinguishes pending requests from accepte
     await expect(restoredButtons).toHaveCount(2);
 
     for (const button of await restoredButtons.all()) await expect(button).toBeDisabled();
-    await expect(page.getByText("Waiting for agent", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Waiting for runtime", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("region", { name: "Deployment history" }).getByRole("status"),
     ).toHaveCount(0);
@@ -2601,14 +2556,103 @@ test("refreshes queued rollbacks and distinguishes pending requests from accepte
   await expect(
     page.getByRole("region", { name: "Deployment history" }).getByRole("status"),
   ).toContainText("Restoration requested");
-  await expect(page.getByText("Waiting for agent", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Waiting for runtime", { exact: true })).toHaveCount(1);
   await rollback.last().click();
-  await expect(page.getByText("Waiting for agent", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Waiting for runtime", { exact: true })).toHaveCount(2);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test.describe(`app catalog`, () => {
   test.use({});
+
+  test("opens Embedded Home in a portal and returns from an app to the filtered list", async ({
+    page,
+  }) => {
+    const db = environment.database.db;
+    const [original] = await db.select().from(organizationSettings);
+
+    if (!original) throw new Error("Missing test settings");
+    const portal = "https://portal.example.test";
+    const origin = "https://workspace.example.test";
+    const catalog = origin + "/organizations/widefleet/embed";
+    const app = "https://ledger.apps.localhost/";
+    const signIn = "https://auth.apps.localhost/embedded";
+    const id = crypto.randomUUID();
+
+    await db.update(ssoProvider).set({ domainVerified: true });
+    await db.update(organizationSettings).set({ settings: { embeddingOrigins: [portal] } });
+
+    try {
+      // Serve the built workspace on a synthetic HTTPS origin like the embedding portal.
+      await page.route(origin + "/**", async (route) => {
+        const url = new URL(route.request().url());
+        const response = await page.request.get(url.pathname + url.search);
+        await route.fulfill({ response });
+      });
+      await page.route(portal + "/", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<iframe title="Portal" width="100%" height="600" src="${catalog}"></iframe>
+        <script>addEventListener("message",e=>{
+          if(e.origin==="${origin}" && e.data.type==="widefleet:host-token-request")e.source.postMessage({type:"widefleet:host-token",version:1,token:"fixture"},e.origin)
+        })</script>`,
+        }),
+      );
+      await page.route(catalog + "/catalog", (route) => {
+        if (route.request().method() === "POST") {
+          expect(route.request().postDataJSON()).toEqual({ token: "fixture" });
+
+          return route.fulfill({ status: 204 });
+        }
+
+        return route.fulfill({
+          json: {
+            name: "Example",
+            apps: [
+              {
+                displayName: "Ledger",
+                description: "Sales report",
+                hostname: new URL(app).hostname,
+                id,
+                url: app,
+              },
+            ],
+          },
+        });
+      });
+      await page.route(catalog + "/icons/*", (route) => route.fulfill({ status: 404 }));
+      await page.route(app, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<script>location.replace("${signIn}")</script>`,
+        }),
+      );
+      await page.route(signIn, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<body><script>
+       addEventListener("message",e=>{if(e.origin==="${origin}" && e.data.token==="fixture")document.body.textContent="Signed in"});
+       parent.postMessage({type:"widefleet:host-token-request",version:1},"${origin}");
+      </script></body>`,
+        }),
+      );
+      await page.goto(portal);
+      const frame = page.frameLocator('iframe[title="Portal"]');
+      const search = frame.getByRole("searchbox");
+      await expect(search).toBeVisible();
+      await search.fill("missing");
+      await expect(frame.getByText("No matching apps")).toBeVisible();
+      await search.fill("sales");
+      const card = frame.getByRole("button", { name: "Ledger" });
+      await card.press("Enter");
+      await expect(frame.frameLocator("iframe").getByText("Signed in")).toBeVisible();
+      await frame.getByRole("button", { name: "Apps" }).click();
+      await expect(search).toHaveValue("sales");
+      await expect(card).toBeFocused();
+    } finally {
+      await db.update(organizationSettings).set({ settings: original.settings });
+    }
+  });
 
   test("publishes and withdraws apps for members without granting management access", async ({
     page,
@@ -2660,7 +2704,7 @@ test.describe(`app catalog`, () => {
     expect(record.catalogListed).toBe(false);
     await environment.database.db
       .update(apps)
-      .set({ state: "active", activeDeploymentId: crypto.randomUUID() })
+      .set({ state: "active", activeDeploymentId: crypto.randomUUID(), appliedAccessRevision: 0 })
       .where(eq(apps.id, record.id));
 
     const readerContext = await browser.newContext({
@@ -2728,6 +2772,8 @@ test.describe(`app catalog`, () => {
 
       // The owner finds the unlisted app on Home and publishes it there.
       await page.goto("/widefleet");
+      // Home loads the getting-started status after rendering; the button needs its handlers.
+      await page.waitForLoadState("networkidle");
       // The explanation opens from the keyboard and leaves focus free to move on.
       const info = page.getByRole("button", { name: "About unlisted apps" });
       await info.focus();
@@ -2954,23 +3000,6 @@ test("remote endpoints recheck sessions, roles, input and request origin", async
       secure: false,
     })),
   );
-  await page.goto("/widefleet/settings/agents");
-  await page.getByText("Register deployment agent", { exact: true }).click();
-  const form = page.locator("form").filter({ has: page.getByLabel("Agent name", { exact: true }) });
-
-  const fieldName = z
-    .string()
-    .parse(await form.getByLabel("Agent name", { exact: true }).getAttribute("name"));
-
-  const action = z.string().parse(await form.getAttribute("action"));
-
-  const remote = z
-    .string()
-    .parse(new URL(action, environment.configuration.PLATFORM_URL).searchParams.get("/remote"));
-
-  const module = remote.split("/")[0];
-  const queryUrl = organizationQuery(`/_app/remote/${module}/getApps`);
-  const formUrl = `/_app/remote/${remote}`;
   const origin = environment.configuration.PLATFORM_URL;
   const ownerSession = await environment.users.login({ userId: environment.owner.id });
 
@@ -2981,13 +3010,43 @@ test("remote endpoints recheck sessions, roles, input and request origin", async
 
   expect(fixture.ok()).toBe(true);
 
+  const target = z.object({ id: z.uuid() }).parse(await fixture.json());
+  await page.goto(`/widefleet/apps/${target.id}/settings`);
+  await page.getByText("Permanently delete app", { exact: true }).click();
+
+  const form = page
+    .locator("form")
+    .filter({ has: page.getByRole("button", { name: "Delete app", exact: true }) });
+
+  await form.getByRole("checkbox").check();
+
+  const data = await form.evaluate((node) => {
+    if (!(node instanceof HTMLFormElement)) throw new Error("Missing deletion form");
+
+    return Object.fromEntries(
+      [...new FormData(node)].map(([key, value]) => [
+        key,
+        value instanceof File ? value.name : value,
+      ]),
+    );
+  });
+
+  const action = z.string().parse(await form.getAttribute("action"));
+
+  const remote = z
+    .string()
+    .parse(new URL(action, environment.configuration.PLATFORM_URL).searchParams.get("/remote"));
+
+  const module = remote.split("/")[0];
+  const queryUrl = organizationQuery(`/_app/remote/${module}/getApps`);
+  const formUrl = `/_app/remote/${remote}`;
   const anonymous = await request.get(queryUrl);
   expect(anonymous.headers()["cache-control"]).toBe("private, no-store");
   expect(await remoteRedirect(anonymous)).toBe("/sign-in");
 
   // Remote callers control their page-context headers. Neither an auth-group
   // page nor a public page may replace the remote function's own authorization.
-  for (const pathname of ["/widefleet/settings/agents", "/sign-in"]) {
+  for (const pathname of ["/widefleet/apps", "/sign-in"]) {
     const response = await request.get(queryUrl, {
       headers: { "x-sveltekit-pathname": pathname },
       maxRedirects: 0,
@@ -3001,23 +3060,23 @@ test("remote endpoints recheck sessions, roles, input and request origin", async
   expect(await authenticated.json()).toMatchObject({ type: "result" });
   expect(await authenticated.text()).toContain("remote-private-app");
 
-  const before = await environment.database.db.select().from(agents);
+  const before = await environment.database.db.select().from(apps).where(eq(apps.id, target.id));
 
   const foreignOrigin = await context.request.post(formUrl, {
-    form: { [fieldName]: "Forged Agent" },
+    form: data,
     headers: { origin: "https://other.example.test" },
   });
 
   expect(foreignOrigin.status()).toBe(403);
 
   const missingOrigin = await context.request.post(formUrl, {
-    form: { [fieldName]: "Forged Agent" },
+    form: data,
   });
 
   expect(missingOrigin.status()).toBe(403);
 
   const invalidInput = await context.request.post(formUrl, {
-    form: { [fieldName]: "" },
+    form: {},
     headers: { origin },
   });
 
@@ -3029,12 +3088,14 @@ test("remote endpoints recheck sessions, roles, input and request origin", async
     .where(eq(member.userId, person.id));
 
   const denied = await context.request.post(formUrl, {
-    form: { [fieldName]: "Forged Agent" },
+    form: data,
     headers: { origin },
   });
 
   expect(await denied.text()).toContain("issues");
-  expect(await environment.database.db.select().from(agents)).toEqual(before);
+  expect(await environment.database.db.select().from(apps).where(eq(apps.id, target.id))).toEqual(
+    before,
+  );
   const visible = await context.request.get(queryUrl);
   const otherApps = await environment.database.db.select().from(apps);
   expect(otherApps.length).toBeGreaterThan(0);
@@ -3108,8 +3169,8 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
       })),
     );
 
-    const picker = page.getByRole("combobox", { name: "Add a group" });
-    const rows = page.getByRole("list", { name: "Allowed groups" });
+    const picker = page.getByRole("combobox", { name: "Add a person or group" });
+    const rows = page.getByRole("list", { name: "Allowed people and groups" });
 
     await page.goto(`/widefleet/apps/${parent.id}/access`, { waitUntil: "networkidle" });
     await picker.fill("Fin");
@@ -3142,7 +3203,7 @@ test(`edits app and inherited preview access`, async ({ browser }) => {
     await shown("QA", "Ops");
 
     // A change the server does not take is undone and reported.
-    await page.route("**/*changeAccessGroup*", (route) => route.abort(), { times: 1 });
+    await page.route("**/*changeAccess*", (route) => route.abort(), { times: 1 });
     await picker.fill("Fin");
 
     // After a failure the page reads the list again.
@@ -3298,7 +3359,7 @@ test.describe("workspace experience", () => {
     const record = app.parse(await response.json());
     await page.goto("/widefleet/apps");
     await expect(page.getByLabel("App name", { exact: true })).toHaveCount(0);
-    await expect(page.getByLabel("Agent name", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Deployment agents" })).toHaveCount(0);
     await page.getByRole("search").getByRole("searchbox").fill("searchable");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByRole("list", { name: "Apps" }).getByRole("listitem")).toHaveCount(1);
@@ -3467,47 +3528,6 @@ test.describe("workspace experience", () => {
       page.getByRole("heading", { name: "You don't have access to this page." }),
     ).toBeVisible();
     await expect(page.getByText("Current version", { exact: true })).toHaveCount(0);
-  });
-
-  test("preserves a newly registered agent key when refreshing the list fails", async ({
-    page,
-    context,
-  }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto("/widefleet/settings/agents");
-
-    const previousAgents = await page
-      .getByRole("list", { name: "Deployment agents" })
-      .getByRole("listitem")
-      .allTextContents();
-
-    await page.getByText("Register deployment agent", { exact: true }).click();
-    await page.getByLabel("Agent name", { exact: true }).fill("Resilient Agent");
-    await page.route("**/_app/remote/*/getAgents*", (route) => route.abort());
-    await page.getByRole("button", { name: "Register agent", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("Could not refresh the agent list");
-    await expect(
-      page.getByRole("heading", { name: "Agent Resilient Agent registered" }),
-    ).toBeVisible();
-    const credential = page.locator("code[data-private]");
-    await expect(credential).toHaveText(/^agent_/);
-    const token = await credential.innerText();
-    expect(
-      await page
-        .getByRole("list", { name: "Deployment agents" })
-        .getByRole("listitem")
-        .allTextContents(),
-    ).toEqual(previousAgents);
-    await page.getByRole("button", { name: "Copy agent key", exact: true }).click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(token);
-    await page.unroute("**/_app/remote/*/getAgents*");
-    await page.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("listitem").filter({ hasText: "Resilient Agent" })).toBeVisible();
-    await expect(credential).toHaveText(token);
-    expect(
-      await environment.database.db.select().from(agents).where(eq(agents.name, "Resilient Agent")),
-    ).toHaveLength(1);
   });
 });
 
@@ -4029,6 +4049,9 @@ test(`personal connections account controls and workspace entry`, async ({ brows
   let statusReads = 0;
   let completion = "";
 
+  // While set, the connector does not answer status requests.
+  let statusHeld: Promise<void> | null = null;
+
   // Stands in for the connector's origin, which completes authorization and
   // returns the browser to its completion URL.
   const connectorServer = createServer((_request, response) => {
@@ -4078,6 +4101,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
         organizationId: "widefleet",
         state: "active",
         catalogListed: true,
+        appliedAccessRevision: 0,
         description: slug === "personal-github" ? "Tracks your repositories." : null,
       });
       await environment.database.db.insert(artifacts).values({
@@ -4130,6 +4154,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
         organizationId: "widefleet",
         state: "active",
         catalogListed: true,
+        appliedAccessRevision: 0,
         activeDeploymentId: crypto.randomUUID(),
         appliedCapabilities: {
           revision: 1,
@@ -4137,7 +4162,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
         },
       });
     connected.add(files);
-    environment.authControl.userConnection((input) => {
+    environment.authControl.userConnection(async (input) => {
       expect(input.identity.subject).toBe(expectedUser);
 
       if (denied) return new Response(null, { status: 404 });
@@ -4145,6 +4170,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
       if (unavailable && input.appId === files) return new Response(null, { status: 503 });
 
       if (input.operation.action === "status") {
+        await statusHeld;
         statusReads++;
 
         return Response.json({
@@ -4441,16 +4467,12 @@ test(`personal connections account controls and workspace entry`, async ({ brows
     await page.goto("/widefleet/connections");
     await expect(page.getByText("No personal connections available")).toBeVisible();
     denied = false;
-    // The list shows while each connector's status is still loading.
+    // The list shows while each connector's status is still loading. The connector itself
+    // withholds its answer: the server asks it while it renders the page, and a status that is
+    // ready by then arrives with the page, so the browser never asks.
     let releaseStatus = () => {};
 
-    const statusHeld = new Promise<void>((resolve) => (releaseStatus = resolve));
-
-    // Later status requests pass straight through once the first one is released.
-    await page.route("**/getUserConnectionStatus?**", async (route) => {
-      await statusHeld;
-      await route.continue();
-    });
+    statusHeld = new Promise<void>((resolve) => (releaseStatus = resolve));
     await page.goto("/widefleet/connections?success=true");
     await expect(githubRow.getByText("Checking account…", { exact: true })).toBeVisible();
     // The way to the connector's page does not wait for the check.
@@ -4459,6 +4481,7 @@ test(`personal connections account controls and workspace entry`, async ({ brows
       `/widefleet/catalog/apps/${github}`,
     );
     releaseStatus();
+    statusHeld = null;
     await expect(githubRow.getByRole("button", { name: "Connect GitHub" })).toBeVisible();
     // Duplicate names retain the hostnames needed to distinguish deployments.
     await environment.database.db

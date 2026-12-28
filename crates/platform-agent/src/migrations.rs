@@ -1,5 +1,5 @@
-use crate::{artifact, config::Configuration, docker, execution};
-use bollard::Docker;
+use crate::{artifact, config::Configuration, execution, node::Node};
+
 use platform_core::{
     Error, Result,
     http::Api,
@@ -7,11 +7,9 @@ use platform_core::{
     model::Job,
     sha256,
 };
-use serde::Deserialize;
-use serde_json::json;
+use serde_json::Value;
 use std::{
     collections::BTreeSet,
-    path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -24,7 +22,7 @@ fn migration_sql(request: &Request, file: &platform_core::migrations::File) -> R
         .sql
         .as_ref()
         .ok_or_else(|| Error::invalid("Migration has no SQL".into()))?;
-    // celld executes the complete file in one native D1 transaction. A duplicate
+    // workerd executes the complete file in one native D1 transaction. A duplicate
     // history insert prevents re-execution, including after a lost acknowledgement.
     // Insert before the source so a trailing SQL comment cannot swallow it.
     // A SQL failure rolls back the history row as well as all schema/data changes.
@@ -37,39 +35,22 @@ fn migration_sql(request: &Request, file: &platform_core::migrations::File) -> R
 }
 
 async fn execute(
-    docker: &Docker,
-    configuration: &Configuration,
-    job: &Job,
-    directory: &Path,
+    node: &Node,
+    database: &str,
     sql: &str,
     cancelled: &AtomicBool,
-) -> Result<Vec<u8>> {
-    tokio::fs::write(directory.join("query.sql"), sql).await?;
-    let name = directory
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| Error::invalid("Invalid migration staging directory".into()))?;
-    let command = vec![
-        "celld".into(),
-        "d1".into(),
-        "execute".into(),
-        "migration".into(),
-        "--file".into(),
-        format!("/agent-state/{}/{name}/query.sql", job.organization_id),
-        format!("/agent-state/{}/{name}", job.organization_id),
-        "--json".into(),
-    ];
+) -> Result<Vec<Value>> {
     if cancelled.load(Ordering::Relaxed) {
         return Err(Error::invalid(
             "Migration interrupted before the next SQL command".into(),
         ));
     }
-    docker::execute_native(docker, configuration, job, command).await
+    node.query(database, sql).await
 }
 
 pub async fn run(
     api: &Api,
-    docker: &Docker,
+    node: &Node,
     configuration: &Configuration,
     job: &Job,
     cancelled: &AtomicBool,
@@ -96,18 +77,10 @@ pub async fn run(
     let mut request: Request = serde_json::from_slice(&bytes)?;
     request.validate()?;
     let database = execution::migration_database(configuration, job, &request).await?;
-    tokio::fs::create_dir_all(configuration.state.join(&job.organization_id)).await?;
-    let temporary = tempfile::Builder::new()
-        .prefix("migrations-")
-        .tempdir_in(configuration.state.join(&job.organization_id))?;
-    tokio::fs::write(temporary.path().join("wrangler.jsonc"), serde_json::to_vec(&json!({
-        "name": "migration", "d1_databases": [{ "binding": "DB", "database_name": "migration", "database_id": database }],
-    }))?).await?;
+    node.ready().await?;
     let exists = execute(
-        docker,
-        configuration,
-        job,
-        temporary.path(),
+        node,
+        &database,
         &format!(
             "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = {} COLLATE NOCASE;",
             literal(&request.table),
@@ -124,10 +97,8 @@ pub async fn run(
             .collect::<Vec<_>>()
             .join(",");
         let rows = execute(
-            docker,
-            configuration,
-            job,
-            temporary.path(),
+            node,
+            &database,
             &format!(
                 "SELECT name FROM \"{}\" WHERE name IN ({names});",
                 request.table,
@@ -135,12 +106,11 @@ pub async fn run(
             cancelled,
         )
         .await?;
-        #[derive(Deserialize)]
-        struct Row {
-            name: String,
-        }
-        for row in serde_json::Deserializer::from_slice(&rows).into_iter::<Row>() {
-            applied.insert(row?.name);
+        for row in rows {
+            let name = row["name"]
+                .as_str()
+                .ok_or_else(|| Error::invalid("Invalid D1 migration name".into()))?;
+            applied.insert(name.to_owned());
         }
     }
     if request.action == Action::Apply {
@@ -148,16 +118,11 @@ pub async fn run(
             if applied.contains(&file.name) {
                 continue;
             }
-            execute(
-                docker,
-                configuration,
-                job,
-                temporary.path(),
-                &migration_sql(&request, file)?,
-                cancelled,
-            )
-            .await
-            .map_err(|cause| Error::invalid(format!("Migration {} failed: {cause}", file.name)))?;
+            execute(node, &database, &migration_sql(&request, file)?, cancelled)
+                .await
+                .map_err(|cause| {
+                    Error::invalid(format!("Migration {} failed: {cause}", file.name))
+                })?;
             applied.insert(file.name.clone());
         }
     }

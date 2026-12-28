@@ -8,7 +8,7 @@ import {
   type mcpClaims,
 } from "@platform/contracts";
 import type { z } from "zod";
-import { readServiceDocumentation } from "./catalog.ts";
+import { readAppSkills, readServiceDocumentation } from "./catalog.ts";
 import { serviceRoute, type McpCredential } from "./mcp-authorization.ts";
 import { appWorker } from "./worker.ts";
 import { invokeApp } from "./app-rpc.ts";
@@ -18,6 +18,7 @@ import { executionOptions } from "./execution-limits.ts";
 import {
   methodTerms,
   rankMethods,
+  rankSkills,
   type SearchableMethod,
   type SearchRequest,
 } from "./mcp-search.ts";
@@ -70,6 +71,9 @@ const managementMethods = async (
   );
 };
 
+// Skills an app publishes about its methods; a search returns the best few.
+const skillResultLimit = 5;
+
 export const searchMcpMethods = async (
   environment: ParentEnvironment,
   claims: z.infer<typeof mcpClaims>,
@@ -85,7 +89,7 @@ export const searchMcpMethods = async (
   ]);
 
   const permitted: SearchableMethod[] = Object.entries(services).flatMap(([hostname, service]) =>
-    hasAppAccess(service.access.groups, claims.mcp.identity.groups)
+    hasAppAccess(service.access, claims.mcp.identity)
       ? service.entrypoints.flatMap((entrypoint) =>
           entrypoint.methods.map((method) => ({
             appId: service.appId,
@@ -102,12 +106,30 @@ export const searchMcpMethods = async (
 
   const page = rankMethods([...permitted, ...managed], request);
 
+  // Skills come with the first page; they are few and found by the same words.
+  const skills =
+    request.offset === 0
+      ? rankSkills(
+          Object.entries(services).flatMap(([hostname, service]) =>
+            hasAppAccess(service.access, claims.mcp.identity)
+              ? service.skills.map((skill) => ({ hostname, ...skill }))
+              : [],
+          ),
+          request,
+          // Listing one app's skills without a query returns all of them.
+          request.hostname !== undefined && !request.query.trim()
+            ? Number.POSITIVE_INFINITY
+            : skillResultLimit,
+        )
+      : [];
+
   // The index can trail a failed refresh. Authorize each returned service against
   // its current route; describe and call check it again.
   const hostnames = [
-    ...new Set(
-      page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
-    ),
+    ...new Set([
+      ...page.methods.flatMap((method) => (method.appId === undefined ? [] : [method.hostname])),
+      ...skills.map((skill) => skill.hostname),
+    ]),
   ];
 
   const allowed = new Set(
@@ -119,7 +141,7 @@ export const searchMcpMethods = async (
           return route &&
             route.organizationId === claims.mcp.organizationId &&
             route.appId === services[hostname]?.appId &&
-            hasAppAccess(route.access.groups, claims.mcp.identity.groups)
+            hasAppAccess(route.access, claims.mcp.identity)
             ? [hostname]
             : [];
         }),
@@ -136,6 +158,11 @@ export const searchMcpMethods = async (
         : allowed.has(hostname)
           ? [{ appId, hostname, entrypoint, method, summary }]
           : [],
+    ),
+    skills: skills.flatMap(({ hostname, name, description }) =>
+      allowed.has(hostname)
+        ? [{ hostname, name, description, uri: `skill://${hostname}/${name}/SKILL.md` }]
+        : [],
     ),
   };
 };
@@ -154,9 +181,12 @@ export const describeMcpMethods = async (
       ? null
       : await target(environment, claims, hostname, entrypoint);
 
-  const documentation = app
-    ? await readServiceDocumentation(environment, app)
-    : await readManagementDocumentation(environment, claims);
+  const [documentation, skills] = app
+    ? await Promise.all([
+        readServiceDocumentation(environment, app),
+        readAppSkills(environment, app),
+      ])
+    : [await readManagementDocumentation(environment, claims), null];
 
   if (!documentation)
     throw new Error(`${hostname} has no API documentation; deploy it with the current CLI`);
@@ -187,6 +217,14 @@ export const describeMcpMethods = async (
     documentation: selection.entrypoint,
     types: selection.types,
     omittedTypes: selection.omittedTypes,
+    // What the app's own skills explain about using its methods together.
+    ...(skills?.skills.length && {
+      skills: skills.skills.map(({ name, description }) => ({
+        name,
+        description,
+        uri: `skill://${hostname}/${name}/SKILL.md`,
+      })),
+    }),
   };
 };
 
@@ -249,7 +287,7 @@ export const runMcpService = async (
         claims.mcp.organizationId,
         caller,
         claims.exp * 1000,
-        run.id,
+        { run: run.id },
       )
     : undefined;
 

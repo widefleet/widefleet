@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import app from "widefleet:app";
-import type { QueueInput, ScheduledInput, Settlement } from "./types.ts";
+import type { ScheduledInput } from "./types.ts";
 import { withBindings } from "widefleet:bindings";
 
 const background = (context: ExecutionContext) => {
@@ -67,50 +67,5 @@ export class Events extends WorkerEntrypoint {
     }
 
     return { noRetry, error: await work.finish() };
-  }
-  async runQueue(input: QueueInput) {
-    const decisions = new Map<string, Settlement>();
-
-    const settle = (decision: Settlement) => {
-      if (!decisions.has(decision.id)) decisions.set(decision.id, decision);
-    };
-
-    const messages = input.messages.map((message) => ({
-      ...message,
-      ack() {
-        settle({ id: message.id, action: "ack" });
-      },
-      retry(options?: QueueRetryOptions) {
-        const decision: Settlement = { id: message.id, action: "retry" };
-
-        if (options !== undefined) decision.options = options;
-        settle(decision);
-      },
-    }));
-
-    const work = background(this.ctx);
-
-    try {
-      if (!app.queue) throw new Error("The app has no queue handler");
-      await app.queue(
-        {
-          queue: input.queue,
-          messages,
-          metadata: input.metadata,
-          ackAll() {
-            for (const message of messages) message.ack();
-          },
-          retryAll(options?: QueueRetryOptions) {
-            for (const message of messages) message.retry(options);
-          },
-        },
-        withBindings(this.env),
-        work.ctx,
-      );
-    } catch (cause) {
-      work.record(cause);
-    }
-
-    return { decisions: [...decisions.values()], error: await work.finish() };
   }
 }

@@ -20,7 +20,7 @@ describe("Hosted app resource removal", () => {
   it("collects all app-owned resources from historical artifacts and deduplicates shared logical names", () => {
     const appId = crypto.randomUUID();
 
-    const metadata = contract.workerMetadata.parse({
+    const metadata = {
       main_module: "app.js",
       compatibility_date: "2026-10-01",
       assets: { binding: "ASSETS", upload_session: crypto.randomUUID() },
@@ -31,7 +31,7 @@ describe("Hosted app resource removal", () => {
         { type: "queue", name: "JOBS", queue: "jobs" },
       ],
       queue_consumers: [{ queue: "jobs", dead_letter_queue: "failed" }],
-    });
+    };
 
     const old = contract.workerMetadata.parse({
       main_module: "app.js",

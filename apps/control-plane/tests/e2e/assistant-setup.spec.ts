@@ -122,7 +122,11 @@ test("guides a member to connect an AI assistant to this installation", async ({
     await expect(
       page.getByRole("heading", { name: "Connect your AI assistant", level: 1 }),
     ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Add Widefleet to Claude" })).toBeVisible();
+    // A local installation opens on an assistant that can reach it.
+    await expect(
+      page.getByRole("heading", { name: "Add Widefleet to Claude Code", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("tab", { name: "Claude", exact: true }).click();
 
     // The organization's own address on the installation's MCP server, which hosted
     // assistants cannot reach on a local domain.

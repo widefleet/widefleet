@@ -10,7 +10,12 @@ const assertion = z.strictObject({
   // The agent's MCP run that started the call, which receives its questions. Absent for
   // calls a person makes from an app's page, whose questions appear on that page.
   run: z.uuid().optional(),
+  // Set for the steps of a Workflow instance a person started: they act for that person for a
+  // day, and once that ends their calls run without a person, like other background work.
+  workflow: z.literal(true).optional(),
 });
+
+type Delegation = Pick<z.infer<typeof assertion>, "run" | "workflow">;
 
 // What app code receives as `ctx.props.caller`: the verified caller with `id`, the person's ID
 // as the app's pages and the directory name it. `subject` keeps the same value for older apps.
@@ -54,7 +59,7 @@ export const signAppCaller = async (
   organizationId: string,
   caller: z.infer<typeof appCaller>,
   expiresAt = Date.now() + 300_000,
-  run?: string,
+  { run, workflow }: Delegation = {},
 ) => {
   const value = new TextEncoder().encode(
     JSON.stringify(
@@ -65,6 +70,7 @@ export const signAppCaller = async (
         caller,
         expiresAt,
         ...(run && { run }),
+        ...(workflow && { workflow }),
       }),
     ),
   );
@@ -74,7 +80,8 @@ export const signAppCaller = async (
   return `${encode(value)}.${encode(new Uint8Array(signature))}`;
 };
 
-export const verifyAppCaller = async (
+/** The verified assertion, including an expired one; `verifyAppCaller` also requires it current. */
+export const readAppCaller = async (
   secret: string,
   appId: string,
   organizationId: string,
@@ -90,11 +97,21 @@ export const verifyAppCaller = async (
     throw new Error("Invalid app caller");
   const result = assertion.parse(JSON.parse(new TextDecoder().decode(value)));
 
-  if (
-    result.appId !== appId ||
-    result.organizationId !== organizationId ||
-    result.expiresAt <= Date.now()
-  )
+  if (result.appId !== appId || result.organizationId !== organizationId)
+    throw new Error("App caller is expired or belongs to another app");
+
+  return result;
+};
+
+export const verifyAppCaller = async (
+  secret: string,
+  appId: string,
+  organizationId: string,
+  proof: string,
+) => {
+  const result = await readAppCaller(secret, appId, organizationId, proof);
+
+  if (result.expiresAt <= Date.now())
     throw new Error("App caller is expired or belongs to another app");
 
   return result;

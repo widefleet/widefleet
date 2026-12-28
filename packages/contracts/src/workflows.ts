@@ -67,6 +67,17 @@ const request = z.discriminatedUnion("action", [
     workflow: workflowName,
     id: workflowInstanceId,
   }),
+  // Schedules app code created, and removing one of them.
+  z.strictObject({
+    action: z.literal("schedules"),
+    workflow: workflowName,
+    cursor: z.string().max(256).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("cancelSchedule"),
+    workflow: workflowName,
+    id: workflowInstanceId,
+  }),
   z.strictObject({
     action: z.literal("sendEvent"),
     workflow: workflowName,
@@ -81,8 +92,8 @@ export const workflowRequest = request.refine(
 );
 
 export const workflowQuery = workflowRequest.refine(
-  (value) => value.action === "list" || value.action === "status",
-  "Only list and status are read operations",
+  (value) => value.action === "list" || value.action === "status" || value.action === "schedules",
+  "Only list, status and schedules are read operations",
 );
 
 export const workflowOperation = z.strictObject({

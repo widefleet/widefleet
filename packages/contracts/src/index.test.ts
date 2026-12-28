@@ -16,7 +16,11 @@ describe("runtime versions", () => {
     { value: "0.7.20", accepted: true },
     { value: "0.7.20+5f67a8c3d2e1", accepted: true },
     { value: "0.7.20+build.12", accepted: true },
-    { value: "0.7.20-rc.1", accepted: false },
+    { value: "0.7.20-rc.1", accepted: true },
+    { value: "0.7.20-rc.12+build.3", accepted: true },
+    { value: "0.7.20-rc.0", accepted: false },
+    { value: "0.7.20-rc.01", accepted: false },
+    { value: "0.7.20-beta.1", accepted: false },
     { value: "0.7.20+", accepted: false },
     { value: "0.7.20+a..b", accepted: false },
     { value: "0.7.20+a/b", accepted: false },
@@ -49,6 +53,21 @@ describe("worker variables", () => {
       bindings,
       assets: { upload_session: "93d8fffd-d0ed-48cf-8fb7-570219c62a70" },
     }).success;
+
+  it("reads legacy metadata and hosted cron triggers but rejects queues", () => {
+    const app = { ...metadata, assets: { upload_session: crypto.randomUUID() } };
+
+    expect(workerMetadata.safeParse({ ...app, crons: [], queue_consumers: [] }).success).toBe(true);
+
+    expect(workerMetadata.safeParse({ ...app, crons: ["* * * * *"] }).success).toBe(true);
+
+    for (const declaration of [
+      { queue_consumers: [{ queue: "jobs" }] },
+      { bindings: [{ type: "queue", name: "JOBS", queue: "jobs" }] },
+    ]) {
+      expect(workerMetadata.safeParse({ ...app, ...declaration }).success).toBe(false);
+    }
+  });
 
   it.each([
     { value: "", accepted: true },

@@ -6,6 +6,17 @@ Use the installed `widefleet` CLI for deployment, previews, history and rollback
 
 Agents and other apps use the app through the methods in `src/service.ts`; Widefleet publishes them with their TSDoc comments. Give every action a person can take in the app a documented method there. Call the same server code as the pages, with the same validation and permission checks. Methods take and return JSON values. `this.ctx.props.caller` is the person behind a call, or `null` without one; `caller.id` is the same ID as `context.user.id` in the pages, so find the person's data with it, and reject calls without a caller when the result depends on the person. See https://widefleet.com/docs/guides/app-services.md#user-identity.
 
+When a task combines several of these methods, such as which method to call first or which field to trust, add a skill for agents: a folder in `public/.well-known/agent-skills/` named like the skill, with a `SKILL.md` that starts with its name and when to use it, followed by the steps.
+
+```md
+---
+name: approve-requests
+description: Approve or reject open requests one by one, with the reason for each decision.
+---
+```
+
+`widefleet deploy` publishes the skills with the API. Change or remove a skill together with the methods it describes. See https://widefleet.com/docs/guides/app-services.md#publish-skills-for-agents.
+
 Widefleet adds bindings such as `WIDEFLEET_DIRECTORY`, `WIDEFLEET_SECRETS` and `WIDEFLEET_IDENTITY` to every deployed app; `src/widefleet-env.d.ts` describes their methods, and Widefleet's `apps` and `connections` skills explain how to use them. Read them with `import { env } from "cloudflare:workers"` in server code. Do not declare them in `wrangler.jsonc` or edit that file; `widefleet types` updates it when a binding is missing.
 
 `src/server.ts` is the Worker entry: it serves the app and exports the API.
@@ -31,7 +42,7 @@ After the first deploy, set one sentence with `widefleet catalog describe APP_UU
 
 External destinations require platform grants. Inspect `widefleet network` before assuming an API is reachable. An authorized owner/admin can use `widefleet network allow https://api.example.com`; add `--browser` only for browser access. Use the normal login with `network:manage` when changing grants. Network state is separate from Wrangler configuration and survives code rollback.
 CSP allows same-origin worker scripts when enabled by an organization administrator and blocks frames and objects; do not bypass platform controls in app code.
-Inspect `widefleet connector bindings` for granted IT connectors. Call their native RPC methods, such as `env.ERP.listCustomers()`, using the interface supplied by IT. There is no connection initialization or generic invocation API.
+To use another app, such as an installed template for Gmail or Outlook or a company system, connect this app to it. After the first deploy, the app's owner or a collaborator connects it with `widefleet connect` and generates the binding's types with `widefleet services types`; agents on Widefleet's MCP server use the `bind` method of Widefleet's own service. Name the other app's entrypoint as `widefleet services` or `search` lists it. Call the binding's methods directly from server code while handling the person's request; there is no generic invocation API. Widefleet's `connections` skill explains the results these calls return. See https://widefleet.com/docs/guides/app-services.md#connect-a-caller.
 
 ## Error reporting
 

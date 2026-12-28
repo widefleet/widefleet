@@ -33,7 +33,6 @@ const workerBindings = z.object({
       bucket_name: z.string().optional(),
       jurisdiction: z.string().optional(),
       namespace_id: z.string().optional(),
-      queue_name: z.string().optional(),
       service: z.string().optional(),
       entrypoint: z.string().optional(),
     }),
@@ -55,7 +54,6 @@ export const cloudflareResource = z.discriminatedUnion("type", [
     jurisdiction: jurisdiction.optional(),
   }),
   z.object({ type: z.literal("kv_namespace"), name: z.string(), namespace_id: z.string() }),
-  z.object({ type: z.literal("queue"), name: z.string(), queue_name: z.string() }),
 ]);
 
 export const createCloudflareProvisioner = (
@@ -163,26 +161,9 @@ export const createCloudflareProvisioner = (
       }
     });
 
-  const ensureQueue = async (name: string) => {
-    const existing = await findQueue(name);
-
-    if (existing) return existing;
-
-    const created = queue.parse(
-      await call("create queue", () =>
-        client.queues.create({ ...account, queue_name: name, ...placement }),
-      ),
-    );
-
-    if (created.queue_name !== name) throw new Error("Cloudflare returned an unexpected queue");
-
-    return created;
-  };
-
   const provisionWorker = async (
     scope: string,
     bindings: z.infer<typeof contract.workerBinding>[],
-    consumers: z.infer<typeof contract.queueConsumer>[] = [],
   ) => {
     const nativeBindings: Record<string, string> = {};
     const resources: z.infer<typeof cloudflareResource>[] = [];
@@ -190,16 +171,14 @@ export const createCloudflareProvisioner = (
     for (const binding of bindings) {
       if (binding.type === "plain_text" || binding.type === "workflow") continue;
 
-      const kind = { d1: "d1", r2_bucket: "r2", kv_namespace: "kv", queue: "queue" }[binding.type];
+      const kind = { d1: "d1", r2_bucket: "r2", kv_namespace: "kv" }[binding.type];
 
       const logicalName =
         binding.type === "d1"
           ? (binding.database_id ?? binding.database_name)
           : binding.type === "r2_bucket"
             ? binding.bucket_name
-            : binding.type === "kv_namespace"
-              ? binding.id
-              : binding.queue;
+            : binding.id;
 
       // App IDs isolate production and previews; names remain stable across retries.
       const name = cloudflareResourceName(scope, kind, logicalName);
@@ -213,23 +192,13 @@ export const createCloudflareProvisioner = (
       } else if (binding.type === "r2_bucket") {
         await ensureBucket(name);
         resources.push({ type: "r2_bucket", name: native, bucket_name: name, ...placement });
-      } else if (binding.type === "kv_namespace") {
+      } else {
         resources.push({
           type: "kv_namespace",
           name: native,
           namespace_id: await ensureNamespace(name),
         });
-      } else {
-        await ensureQueue(name);
-        resources.push({ type: "queue", name: native, queue_name: name });
       }
-    }
-
-    for (const consumer of consumers) {
-      await ensureQueue(cloudflareResourceName(scope, "queue", consumer.queue));
-
-      if (consumer.dead_letter_queue)
-        await ensureQueue(cloudflareResourceName(scope, "queue", consumer.dead_letter_queue));
     }
 
     return { nativeBindings, resources };
@@ -241,7 +210,6 @@ export const createCloudflareProvisioner = (
     ensureDatabase,
     ensureBucket,
     ensureNamespace,
-    ensureQueue,
     client,
     account,
     buckets,
@@ -280,6 +248,6 @@ export const createCloudflareProvisioner = (
     },
     provisionWorker,
     provision: (app: Pick<z.infer<typeof contract.artifact>, "appId" | "metadata">) =>
-      provisionWorker(app.appId, app.metadata.bindings, app.metadata.queue_consumers),
+      provisionWorker(app.appId, app.metadata.bindings),
   };
 };

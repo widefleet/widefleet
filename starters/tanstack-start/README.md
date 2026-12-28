@@ -74,4 +74,4 @@ report that failure rather than assuming there are no errors.
 
 Next, [publish an isolated preview](https://widefleet.com/docs/guides/deployments)
 or follow [app development](https://widefleet.com/docs/guides/app-development)
-for resources, network permissions and IT connectors.
+for resources, network permissions and connections to other apps.

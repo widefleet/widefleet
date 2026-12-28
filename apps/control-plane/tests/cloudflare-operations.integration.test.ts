@@ -428,7 +428,7 @@ describe("Cloudflare operation history", () => {
     expect(
       await createJobService(environment.database.db, storage, environment.encryption).claim(
         agentId,
-        true,
+        2,
       ),
     ).toMatchObject({ error: { code: "CONFLICT" } });
     await environment.database.db

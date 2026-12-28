@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { methodTerms, rankMethods, type SearchableMethod } from "./mcp-search.ts";
+import {
+  methodTerms,
+  rankMethods,
+  rankSkills,
+  skillTerms,
+  type SearchableMethod,
+} from "./mcp-search.ts";
 
 const methods = (
   hostname: string,
@@ -169,5 +175,45 @@ describe("MCP method search", () => {
     expect(seen).toHaveLength(catalog.length);
     expect(new Set(seen).size).toBe(catalog.length);
     expect(seen).toEqual(seen.toSorted());
+  });
+});
+
+describe("MCP skill search", () => {
+  const skill = (hostname: string, name: string, description: string) => ({
+    hostname,
+    name,
+    description,
+    ...skillTerms(hostname, { name, description }),
+  });
+
+  const skills = [
+    skill("jira.apps.example.test", "move-issues", "Moves Jira issues to another status."),
+    skill("jira-ops.apps.example.test", "move-issues", "Moves Jira issues to another status."),
+    skill("jira.apps.example.test", "triage", "Assigns and labels new issues."),
+    skill("crm.apps.example.test", "log-calls", "Records calls with customers."),
+  ];
+
+  const request = (query: string, hostname?: string) => ({ query, hostname, limit: 10, offset: 0 });
+
+  it("finds skills by the words of a task, from every app that publishes one", () => {
+    const found = rankSkills(skills, request("move an issue to done"), 5).map(
+      (entry) => `${entry.hostname}/${entry.name}`,
+    );
+
+    // Two installations of one template publish the same skill; both are found.
+    expect(found.slice(0, 2).toSorted()).toEqual([
+      "jira-ops.apps.example.test/move-issues",
+      "jira.apps.example.test/move-issues",
+    ]);
+    expect(found.slice(2)).toEqual(["jira.apps.example.test/triage"]);
+    expect(rankSkills(skills, request("calendar"), 5)).toEqual([]);
+    expect(rankSkills(skills, request("issue"), 1)).toHaveLength(1);
+  });
+
+  it("lists one service's skills without a query, and none for a search of all services", () => {
+    expect(
+      rankSkills(skills, request("", "jira.apps.example.test"), 5).map((entry) => entry.name),
+    ).toEqual(["move-issues", "triage"]);
+    expect(rankSkills(skills, request(""), 5)).toEqual([]);
   });
 });

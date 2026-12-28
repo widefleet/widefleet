@@ -1,8 +1,7 @@
+import { prepareRuntime, startWorkerd } from "./runtime/workerd.fixture.ts";
 import { workloadToken } from "@platform/app-runtime/workload";
 import { chromium, expect as expectPage } from "@playwright/test";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { once } from "node:events";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -18,6 +17,7 @@ import {
   appSecretPreparation,
   appAccessSnapshot,
   serviceDocumentation,
+  appSkills,
   runtimeRekeyInput,
   appQuestionsPath,
   pageQuestion,
@@ -196,12 +196,12 @@ const snapshot = (appId: string, source: string, version = "v1") =>
     network: { revision: 1, policy: { backend: [], browser: [] } },
   });
 
-describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld"])(
+describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["cloudflare", "workerd"])(
   "App-to-app runtime on %s",
   (backend) => {
     let directory: string;
     let harness: TestHarness | undefined;
-    let native: ReturnType<typeof spawn> | undefined;
+    let native: Awaited<ReturnType<typeof startWorkerd>> | undefined;
     let origin: string;
     let identityIssuer: string;
     // The organization's publication with a connected Entra directory, which apps read themselves.
@@ -230,6 +230,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
             source: string;
             assets: Record<string, string>;
             documentation?: z.input<typeof serviceDocumentation> | undefined;
+            skills?: z.input<typeof appSkills> | undefined;
           }
         | z.infer<typeof appSecretPreparation>
         | { key: string }
@@ -267,10 +268,22 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
       changes: Partial<z.infer<typeof publishedApp>> = {},
       assets: Record<string, string> = {},
       documentation?: z.input<typeof serviceDocumentation>,
+      skills?: z.input<typeof appSkills>,
     ) => {
       const app = { ...snapshot(appId, code, version), ...changes };
-      const response = await request("/seed", { app, source: code, assets, documentation });
+
+      const response = await request("/seed", {
+        app,
+        source: code,
+        assets,
+        documentation,
+        skills,
+      });
+
       expect(response.status, await response.clone().text()).toBe(200);
+
+      // Only the browser-facing source is reused across consecutive HTTP tests.
+      if (appId === identitySourceId) await new Promise((resolve) => setTimeout(resolve, 1_000));
 
       return app;
     };
@@ -353,7 +366,7 @@ describe.runIf(process.env["RUN_SERVICE_TESTS"] === "1").each(["workerd", "celld
         logLevel: "silent",
       });
       await writeFile(
-        join(directory, "fixture.js"),
+        join(directory, "index.js"),
         `
 import * as workers from 'cloudflare:workers';
 import {mcpFixture} from './mcp-fixture.js';
@@ -459,10 +472,11 @@ export default { async fetch(request, env, ctx) {
     if(url.pathname.startsWith('/workload/')) return runtime.fetch(new Request((url.searchParams.get('origin') ?? 'https://auth.apps.example.test')+url.pathname),env,ctx);
     if(url.pathname === '/executions') return Response.json(executions);
     if(url.pathname === '/seed') {
-      const {app,source,assets,documentation} = await request.json();
+      const {app,source,assets,documentation,skills} = await request.json();
       await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/modules/'+app.modules[0].sha256,source);
       for(const [path,content] of Object.entries(assets)) await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/assets/'+app.manifest[path].hash,content);
       if(documentation) await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/service-documentation/'+app.id+'.json',JSON.stringify(documentation));
+      if(skills) await env.WIDEFLEET_PACKAGES.put('apps/'+app.appId+'/skills/'+app.id+'.json',JSON.stringify(skills));
       await env.WIDEFLEET_PACKAGES.put('hosts/'+app.hostname+'.json',JSON.stringify(app));
       await env.AUTH_CONFIG.put('organizations/widefleet/configuration',${JSON.stringify(encrypted)});
       await env.AUTH_CONFIG.put('apps/'+app.hostname, JSON.stringify({organizationId:'widefleet',appId:app.appId,access:{revision:1,groups:[]}}));
@@ -507,95 +521,73 @@ export default { async fetch(request, env, ctx) {
   } catch (cause) { return new Response(String(cause), {status:409}); }
 }};`,
       );
-      await build({
-        entryPoints: [join(directory, "fixture.js")],
-        outfile: join(directory, "bundle.js"),
-        bundle: true,
-        format: "esm",
-        platform: "neutral",
-        external: ["cloudflare:*", "node:*"],
-        logLevel: "silent",
-      });
-      await writeFile(
-        join(directory, "wrangler.json"),
-        JSON.stringify({
-          name: "app-service-test",
-          main: "bundle.js",
-          no_bundle: true,
-          compatibility_date: "2026-10-01",
-          compatibility_flags: ["nodejs_compat"],
-          vars: {
-            WIDEFLEET_EXECUTION_LIMITS: JSON.stringify(executionProfiles),
-            WIDEFLEET_HTTP_AVAILABILITY: "kv",
-            WIDEFLEET_CONTROL_TOKEN: token,
-            WIDEFLEET_SECRETS_KEYS: keySet(
-              keyVersion("test", Buffer.alloc(32, 0xab).toString("base64url")),
-              earlierKey,
-            ),
-            WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
-            WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
-            WIDEFLEET_MCP_HOSTNAMES: JSON.stringify({ "widefleet-mcp.example.org": "widefleet" }),
-            WIDEFLEET_CONFIGURATION: '{"crons":{},"queues":{}}',
-            POSTHOG_PROJECT_TOKEN: "phc_synthetic_fixture",
-            POSTHOG_SCOPE: "fixture",
-          },
-          worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
-          r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: "packages" }],
-          kv_namespaces: [
-            { binding: "AUTH_CONFIG", id: "auth" },
-            { binding: "STATE", id: "state" },
-          ],
-          durable_objects: {
-            bindings: [
-              { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
-              { name: "WIDEFLEET_MCP_RUNNERS", class_name: "McpRunner" },
-              { name: "WIDEFLEET_MCP_QUESTIONS", class_name: "McpQuestions" },
-              { name: "WIDEFLEET_BROWSER_LOGINS", class_name: "BrowserLogins" },
-            ],
-          },
-          migrations: [
-            {
-              tag: "v1",
-              new_sqlite_classes: ["AppQuestions", "McpRunner", "McpQuestions", "BrowserLogins"],
-            },
-          ],
-        }),
-      );
 
-      if (backend === "workerd") {
+      const vars = {
+        WIDEFLEET_EXECUTION_LIMITS: JSON.stringify(executionProfiles),
+        WIDEFLEET_HTTP_AVAILABILITY: "kv",
+        WIDEFLEET_CONTROL_TOKEN: token,
+        WIDEFLEET_SECRETS_KEYS: keySet(
+          keyVersion("test", Buffer.alloc(32, 0xab).toString("base64url")),
+          earlierKey,
+        ),
+        WIDEFLEET_WORKLOAD_ISSUER: "https://auth.apps.example.test/workload",
+        WIDEFLEET_MCP_ORIGIN: "https://mcp.apps.example.test",
+        WIDEFLEET_MCP_HOSTNAMES: JSON.stringify({ "widefleet-mcp.example.org": "widefleet" }),
+        POSTHOG_PROJECT_TOKEN: "phc_synthetic_fixture",
+        POSTHOG_SCOPE: "fixture",
+      };
+
+      if (backend === "cloudflare") {
+        await build({
+          entryPoints: [join(directory, "index.js")],
+          outfile: join(directory, "bundle.js"),
+          bundle: true,
+          format: "esm",
+          platform: "neutral",
+          external: ["cloudflare:*", "node:*"],
+          logLevel: "silent",
+        });
+        await writeFile(
+          join(directory, "wrangler.json"),
+          JSON.stringify({
+            name: "app-service-test",
+            main: "bundle.js",
+            no_bundle: true,
+            compatibility_date: "2026-10-01",
+            compatibility_flags: ["nodejs_compat"],
+            vars,
+            worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
+            r2_buckets: [{ binding: "WIDEFLEET_PACKAGES", bucket_name: "packages" }],
+            kv_namespaces: [
+              { binding: "AUTH_CONFIG", id: "auth" },
+              { binding: "STATE", id: "state" },
+            ],
+            durable_objects: {
+              bindings: [
+                { name: "WIDEFLEET_APP_QUESTIONS", class_name: "AppQuestions" },
+                { name: "WIDEFLEET_MCP_RUNNERS", class_name: "McpRunner" },
+                { name: "WIDEFLEET_MCP_QUESTIONS", class_name: "McpQuestions" },
+                { name: "WIDEFLEET_BROWSER_LOGINS", class_name: "BrowserLogins" },
+              ],
+            },
+            migrations: [
+              {
+                tag: "v1",
+                new_sqlite_classes: ["AppQuestions", "McpRunner", "McpQuestions", "BrowserLogins"],
+              },
+            ],
+          }),
+        );
+
         const { createTestHarness } = await import("wrangler");
         harness = createTestHarness({
           workers: [{ configPath: join(directory, "wrangler.json") }],
         });
         origin = String((await harness.listen()).url).replace(/\/$/, "");
       } else {
-        const reservation = createServer();
-        reservation.listen(0, "127.0.0.1");
-        await once(reservation, "listening");
-        const port = z.object({ port: z.number() }).parse(reservation.address()).port;
-        await new Promise<void>((resolve, reject) =>
-          reservation.close((error) => (error ? reject(error) : resolve())),
-        );
-        native = spawn(
-          process.env["CELLD_BINARY"] ?? join(root, ".tools/celld"),
-          ["dev", directory, "--port", String(port), "--no-watch"],
-          { stdio: ["ignore", "pipe", "pipe"] },
-        );
-        let output = "";
-        native.stdout?.on("data", (chunk: Buffer) => {
-          output += chunk.toString();
-        });
-        native.stderr?.on("data", (chunk: Buffer) => {
-          output += chunk.toString();
-        });
-        origin = `http://127.0.0.1:${port}`;
-        await vi.waitFor(
-          async () => {
-            if (native?.exitCode !== null) throw new Error(output);
-            expect((await fetch(`${origin}/.well-known/celld/health`)).ok).toBe(true);
-          },
-          { timeout: 20000 },
-        );
+        await prepareRuntime(directory, vars);
+        native = await startWorkerd(directory, "runtime.capnp");
+        origin = native.origin;
       }
 
       await secrets(1, "synthetic-one");
@@ -606,13 +598,7 @@ export default { async fetch(request, env, ctx) {
       await harness?.close();
       collector.close();
 
-      if (native && native.exitCode === null) {
-        const exited = once(native, "exit");
-        native.kill("SIGTERM");
-        const timeout = setTimeout(() => native?.kill("SIGKILL"), 5000);
-        await exited;
-        clearTimeout(timeout);
-      }
+      await native?.stop();
 
       if (directory) await rm(directory, { recursive: true, force: true });
     });
@@ -944,6 +930,22 @@ export default { async fetch(request, env, ctx) {
       expect(browserRefused.isError).toBe(true);
       expect(browserRefused.content[0]?.text).toContain("You do not have access to this app.");
 
+      // A person the rule names may use the app without membership in its groups.
+      await request("/mcp-setup", {
+        hostname: `${targetId}.apps.example.test`,
+        appId: targetId,
+        access: { ...access, people: [{ issuer: identityIssuer, subject: "bob" }] },
+      });
+
+      const admitted = await rpc(
+        "browser_login",
+        { url: `https://${targetId}.apps.example.test/` },
+        await issue("bob"),
+      );
+
+      expect(admitted.isError, admitted.content[0]?.text).toBeFalsy();
+      await setup();
+
       const foreign = await rpc("browser_login", { url: "https://unknown.apps.example.test/" });
       expect(foreign.isError).toBe(true);
 
@@ -1260,6 +1262,164 @@ export default { async fetch(request, env, ctx) {
         types: docs.types,
         omittedTypes: [],
       });
+
+      // An app's skills reach the agents of people who may use the app, from its serving artifact.
+      const appSkillUri = `skill://${service.hostname}/count-stock/SKILL.md`;
+
+      const referenceUri = `skill://${service.hostname}/count-stock/references/fields.md`;
+
+      const codesUri = `skill://${service.hostname}/count-stock/references/codes.json`;
+
+      const appSkillText =
+        "---\nname: count-stock\ndescription: Counts warehouse stock from inventory records.\n---\nRead each record with Reader.read.\n";
+
+      const skillMatches = z.looseObject({ skills: z.array(z.json()) });
+
+      const skillList = z.looseObject({ appSkills: z.array(z.json()) });
+
+      const parsed = async <T extends z.ZodType>(schema: T, response: ReturnType<typeof rpc>) =>
+        schema.parse(JSON.parse((await response).content[0]?.text ?? "null"));
+
+      await publish(targetId, target("v1"), "v1", {}, {}, docs, {
+        format: 1,
+        skills: [
+          { name: "count-stock", description: "Counts warehouse stock from inventory records." },
+        ],
+        files: {
+          "count-stock/SKILL.md": appSkillText,
+          "count-stock/references/fields.md": "Each record has a version.",
+          "count-stock/references/codes.json": '{"HAM":"Hamburg"}',
+        },
+      });
+      await setup();
+
+      const skillSearch = await parsed(
+        skillMatches,
+        rpc("search", { query: "count warehouse stock" }),
+      );
+
+      expect(skillSearch.skills).toEqual([
+        {
+          hostname: service.hostname,
+          name: "count-stock",
+          description: "Counts warehouse stock from inventory records.",
+          uri: appSkillUri,
+        },
+      ]);
+      expect(
+        (await parsed(skillMatches, rpc("search", { hostname: service.hostname }))).skills,
+      ).toEqual(skillSearch.skills);
+
+      const readSkill = await parsed(
+        z.strictObject({
+          hostname: z.string(),
+          uri: z.string(),
+          files: z.array(z.string()),
+          content: z.string(),
+        }),
+        rpc("skills", { uri: appSkillUri }),
+      );
+
+      expect({ ...readSkill, files: readSkill.files.toSorted() }).toEqual({
+        hostname: service.hostname,
+        uri: appSkillUri,
+        files: [appSkillUri, referenceUri, codesUri].toSorted(),
+        content: appSkillText,
+      });
+      expect(await parsed(z.json(), rpc("skills", { uri: referenceUri }))).toMatchObject({
+        content: "Each record has a version.",
+      });
+      expect((await parsed(skillList, rpc("skills", {}))).appSkills).toMatchObject([
+        { hostname: service.hostname, name: "count-stock", uri: appSkillUri },
+      ]);
+      expect(await parsed(z.json(), rpc("describe", selection))).toMatchObject({
+        skills: [{ name: "count-stock", uri: appSkillUri }],
+      });
+      expect(
+        z
+          .object({ result: z.object({ skills: z.array(z.object({ uri: z.string() })) }) })
+          .parse(await send("skills/list", {}))
+          .result.skills.map(({ uri }) => uri),
+      ).toContain(appSkillUri);
+      expect(await send("resources/read", { uri: referenceUri })).toMatchObject({
+        result: {
+          contents: [
+            { uri: referenceUri, text: "Each record has a version.", mimeType: "text/markdown" },
+          ],
+        },
+      });
+
+      expect(await send("resources/read", { uri: codesUri })).toMatchObject({
+        result: { contents: [{ uri: codesUri, mimeType: "application/json" }] },
+      });
+
+      // Directory reads list the files of Widefleet's own skills, as before.
+      const folder = (uri: string) =>
+        send("resources/directory/read", { uri }).then(
+          (response) =>
+            z
+              .object({
+                result: z.object({
+                  resources: z.array(
+                    z.object({ uri: z.string(), name: z.string(), mimeType: z.string() }),
+                  ),
+                }),
+              })
+              .parse(response).result.resources,
+        );
+
+      expect((await folder("skill://apps")).map(({ uri }) => uri)).toEqual([skillUri]);
+
+      // resources/list keeps naming Widefleet's own skills.
+      expect(
+        z
+          .object({ result: z.object({ resources: z.array(z.object({ uri: z.string() })) }) })
+          .parse(await send("resources/list", {}))
+          .result.resources.map(({ uri }) => uri),
+      ).toContain(skillUri);
+
+      // Someone without access to the app neither finds nor reads its skills.
+      const outsider = await issue("bob");
+
+      expect(
+        (await parsed(skillMatches, rpc("search", { query: "count warehouse stock" }, outsider)))
+          .skills,
+      ).toEqual([]);
+      expect((await rpc("skills", { uri: appSkillUri }, outsider)).isError).toBe(true);
+      expect((await parsed(skillList, rpc("skills", {}, outsider))).appSkills).toEqual([]);
+      expect(await send("resources/read", { uri: appSkillUri }, outsider)).toHaveProperty("error");
+
+      // An app without entrypoints, which only holds skills, serves them as well.
+      await publish(
+        targetId,
+        target("v1"),
+        "v1",
+        { metadata: { ...snapshot(targetId, target("v1")).metadata, entrypoints: [] } },
+        {},
+        undefined,
+        {
+          format: 1,
+          skills: [
+            { name: "count-stock", description: "Counts warehouse stock from inventory records." },
+          ],
+          files: { "count-stock/SKILL.md": appSkillText },
+        },
+      );
+      await setup();
+      expect(
+        (await parsed(skillMatches, rpc("search", { query: "count warehouse stock" }))).skills,
+      ).toMatchObject([{ uri: appSkillUri }]);
+      expect(await parsed(z.json(), rpc("skills", { uri: appSkillUri }))).toMatchObject({
+        content: appSkillText,
+      });
+
+      // A version without skills takes them away.
+      await publish(targetId, target("v1"), "v1", {}, {}, docs);
+      await setup();
+      expect((await rpc("skills", { uri: appSkillUri })).isError).toBe(true);
+      expect(
+        (await parsed(skillMatches, rpc("search", { query: "count warehouse stock" }))).skills,
+      ).toEqual([]);
 
       const called = await rpc("call", service);
       expect(called.isError).not.toBe(true);
@@ -1985,7 +2145,7 @@ export default { async fetch(request, env, ctx) {
           (event) =>
             event.properties["$mcp_tool_name"] === "skills" &&
             event.properties["$mcp_error_message"] ===
-              `Unknown skill "widefleet". Available: ${skillNames.join(", ")}`,
+              `Unknown skill "widefleet". Available: ${skillNames.join(", ")}. Read an app's skill by its uri.`,
         ),
       ).toHaveLength(1);
 

@@ -1,0 +1,449 @@
+use crate::{Configuration, access, artifact, execution, migrations, node, reporting, telemetry};
+#[cfg(test)]
+#[path = "execution_tests.rs"]
+mod execution_tests;
+use platform_core::{
+    Error, Result,
+    http::{Api, json},
+    model::{Job, JobKind, RuntimePackages},
+};
+use reqwest::Method;
+use serde_json::{Value, json as value};
+use std::{
+    fs::OpenOptions,
+    future::Future,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+
+async fn event(api: &Api, configuration: &Configuration, job: &Job, message: &str) -> Result<()> {
+    let _: Value = json(
+        api.authenticated(
+            Method::POST,
+            &format!("/agent/jobs/{}/events", job.id),
+            &configuration.token,
+        )
+        .json(&value!({ "leaseToken": job.lease_token, "message": message }))
+        .send()
+        .await?,
+    )
+    .await?;
+    tracing::info!(app = ?job.app_id, job = %job.id, "{message}");
+    Ok(())
+}
+
+#[derive(Default, serde::Deserialize)]
+struct RekeyCounts {
+    current: u64,
+    rewritten: u64,
+    unreadable: u64,
+    conflicts: u64,
+}
+
+#[derive(serde::Deserialize)]
+struct RekeyPage {
+    #[serde(flatten)]
+    counts: RekeyCounts,
+    cursor: Option<String>,
+}
+
+// Run once per installation after changing the active key on every replica.
+pub async fn rekey_storage(
+    state: &std::path::Path,
+    organization_id: String,
+    token: String,
+) -> Result<String> {
+    let node = node::Node::new(state, organization_id, token)?;
+    let node = &node;
+    rekey(|request| async move { node.runtime_request("rekey", &request).await }).await
+}
+
+async fn rekey<F, P>(mut page: F) -> Result<String>
+where
+    F: FnMut(Value) -> P,
+    P: Future<Output = Result<Value>>,
+{
+    let mut total = RekeyCounts::default();
+    let mut cursor: Option<String> = None;
+    loop {
+        let request = match &cursor {
+            Some(cursor) => value!({ "cursor": cursor }),
+            None => value!({}),
+        };
+        let next: RekeyPage = serde_json::from_value(page(request).await?)?;
+        total.current += next.counts.current;
+        total.rewritten += next.counts.rewritten;
+        total.unreadable += next.counts.unreadable;
+        total.conflicts += next.counts.conflicts;
+        cursor = next.cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    let message = format!(
+        "Runtime storage: {} current, {} rewritten, {} unreadable, {} conflicts",
+        total.current, total.rewritten, total.unreadable, total.conflicts
+    );
+    if total.unreadable > 0 || total.conflicts > 0 {
+        return Err(Error::invalid(format!(
+            "{message}. Keep earlier key versions and run rekey again"
+        )));
+    }
+    Ok(message)
+}
+
+async fn recover(node: &node::Node, configuration: &Configuration, job: &Job) -> Result<()> {
+    if let Some(app) = execution::recover(configuration, job).await? {
+        // Keep the journal until the serving version's schedules are active.
+        node.ready().await?;
+        node.app_workflow_request(
+            &app.artifact.app_id,
+            &app.hostname,
+            &job.id,
+            value!({ "action": "schedule" }),
+        )
+        .await?;
+        execution::finish_recovery(configuration, job).await?;
+    }
+    Ok(())
+}
+
+async fn execute(
+    api: &Api,
+    node: &node::Node,
+    configuration: &Configuration,
+    job: &Job,
+    cancelled: &AtomicBool,
+) -> Result<Option<Value>> {
+    node.verify(job)?;
+    recover(node, configuration, job).await?;
+    if matches!(job.kind, JobKind::Migrations) {
+        return migrations::run(api, node, configuration, job, cancelled)
+            .await
+            .map(|entries| Some(value!({ "migrations": entries })));
+    }
+    if matches!(job.kind, JobKind::Workflows) {
+        let request = job
+            .workflow
+            .clone()
+            .ok_or_else(|| Error::invalid("Workflow job has no request".into()))?;
+        node.ready().await?;
+        let result = node.workflow_request(job, request).await?;
+        return Ok(Some(value!({ "workflow": result })));
+    }
+    if matches!(job.kind, JobKind::Configure) && job.artifact_id.is_none() {
+        return Ok(None);
+    }
+    if matches!(job.kind, JobKind::Runtime) {
+        return Err(Error::invalid(
+            "Update the runtime container image instead".into(),
+        ));
+    }
+    if matches!(job.kind, JobKind::Delete) {
+        event(
+            api,
+            configuration,
+            job,
+            "Removing this app and its owned files from the shared fleet",
+        )
+        .await?;
+
+        node.ready().await?;
+        loop {
+            let result = node
+                .workflow_request(job, value!({ "action": "purge" }))
+                .await?;
+            if result.get("done").and_then(Value::as_bool) == Some(true) {
+                break;
+            }
+            if cancelled.load(Ordering::Relaxed) {
+                return Err(Error::invalid("App deletion interrupted".into()));
+            }
+        }
+        node.update_access(job.hostname()?, None).await?;
+        execution::remove(configuration, job).await?;
+        refresh_index(node, job).await;
+        return Ok(None);
+    }
+    let packages = json::<RuntimePackages>(
+        api.authenticated(
+            Method::GET,
+            &format!("/agent/jobs/{}/packages", job.id),
+            &configuration.token,
+        )
+        .query(&[("leaseToken", job.lease_token)])
+        .send()
+        .await?,
+    )
+    .await?;
+    event(api, configuration, job, "Verifying the app artifact").await?;
+    let temporary = tempfile::tempdir_in(&configuration.state)?;
+    let artifact = if job.artifact_id.is_some() {
+        Some(artifact::fetch(api, &configuration.token, job, temporary.path()).await?)
+    } else {
+        None
+    };
+    let telemetry = if artifact.is_none() {
+        None
+    } else {
+        telemetry::destination(api, configuration, job).await?
+    };
+    let prepared = execution::prepare(
+        configuration,
+        job,
+        artifact,
+        &packages,
+        temporary.path(),
+        telemetry,
+    )
+    .await?;
+    node.ready().await?;
+    if let Some(secrets) = &packages.app_secrets
+        && secrets["revision"].as_u64().unwrap_or(0) > 0
+    {
+        node.runtime_request("app-secrets", secrets).await?;
+    }
+    if let Some(app) = prepared {
+        node.check_candidate(&app).await?;
+        // Publish the access rule before making the new code available.
+        node.update_access(job.hostname()?, Some(access::publication(job)?))
+            .await?;
+        execution::commit(configuration, job, &app).await?;
+        recover(node, configuration, job).await?;
+    }
+    refresh_index(node, job).await;
+    Ok(None)
+}
+
+async fn refresh_index(node: &node::Node, job: &Job) {
+    if let Some(hostname) = job.hostname.as_deref()
+        && let Err(error) = node
+            .runtime_request(
+                "service-index",
+                &value!({ "organizationId": job.organization_id, "hostname": hostname }),
+            )
+            .await
+    {
+        tracing::warn!(job = %job.id, %error, "Could not refresh the service search index");
+    }
+}
+
+async fn leased_execute(
+    api: &Api,
+    token: &str,
+    job: &Job,
+    cancelled: &AtomicBool,
+    operation: impl Future<Output = Result<Option<Value>>>,
+) -> Result<Option<Value>> {
+    tokio::pin!(operation);
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
+    let mut interruption = None;
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut operation => return interruption.map_or(result, Err),
+            renewed = async {
+                heartbeat.tick().await;
+                let _: Value = json(api.authenticated(Method::POST, &format!("/agent/jobs/{}/heartbeat", job.id), token)
+                    .json(&value!({ "leaseToken": job.lease_token, "message": "Agent is processing the operation" })).send().await?).await?;
+                Ok::<_, Error>(())
+            } => {
+                if let Err(error) = renewed {
+                    if !matches!(job.kind, JobKind::Migrations | JobKind::Workflows) {
+                        return Err(error);
+                    }
+                    // Closing the connection does not stop an in-flight transaction. Drain
+                    // the current SQL file before reporting failure, and keep trying
+                    // to renew the lease while waiting. Do not start another file.
+                    cancelled.store(true, Ordering::Relaxed);
+                    interruption.get_or_insert(error);
+                }
+            },
+            signal = tokio::signal::ctrl_c(), if interruption.is_none() => {
+                let error = signal.err().map(Error::from).unwrap_or_else(|| Error::invalid("Agent interrupted".into()));
+                if !matches!(job.kind, JobKind::Migrations | JobKind::Workflows) {
+                    return Err(error);
+                }
+                cancelled.store(true, Ordering::Relaxed);
+                interruption = Some(error);
+            },
+        }
+    }
+}
+
+async fn run(
+    control: Option<Api>,
+    node: node::Node,
+    mut configuration: Configuration,
+    reporting: Option<tokio::sync::mpsc::Sender<platform_core::reporting::Report>>,
+) -> Result<()> {
+    configuration.storage.resolve()?;
+    tokio::fs::create_dir_all(&configuration.state).await?;
+    configuration.state = configuration.state.canonicalize()?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(configuration.state.join("agent.lock"))?;
+    lock.try_lock().map_err(|error| {
+        Error::invalid(format!(
+            "Another agent is using this state directory: {error}"
+        ))
+    })?;
+    let api = match control {
+        Some(api) => api,
+        None => Api::new(&configuration.url)?,
+    };
+
+    loop {
+        let claimed = async {
+            json::<Option<Job>>(
+                api.authenticated(Method::POST, "/agent/jobs/claim", &configuration.token)
+                    .json(&value!({ "accessRules": 2 }))
+                    .send()
+                    .await?,
+            )
+            .await
+        }
+        .await;
+        match claimed {
+            Ok(Some(job)) => {
+                tracing::info!(app = ?job.app_id, job = %job.id, attempt = job.attempt, "Job claimed");
+                let cancelled = AtomicBool::new(false);
+                let result = leased_execute(
+                    &api,
+                    &configuration.token,
+                    &job,
+                    &cancelled,
+                    execute(&api, &node, &configuration, &job, &cancelled),
+                )
+                .await;
+                if let (Some(sender), Err(error)) = (&reporting, &result) {
+                    let _ = sender.try_send(platform_core::reporting::error(error));
+                }
+                let (outcome, message) = match &result {
+                    Ok(_) => ("succeeded", "Operation completed".into()),
+                    Err(error) => {
+                        tracing::error!(job = %job.id, %error, "Job failed");
+                        (
+                            "failed",
+                            error.to_string().chars().take(4000).collect::<String>(),
+                        )
+                    }
+                };
+                let mut completion = value!({ "leaseToken": job.lease_token, "outcome": outcome, "message": message });
+                if result.is_ok()
+                    && job.deployment_id.is_some()
+                    && matches!(job.kind, JobKind::Deploy | JobKind::Configure)
+                    && let Some(access) = &job.access
+                {
+                    completion["accessRevision"] = value!(access.revision);
+                }
+                if let Ok(Some(fields)) = &result
+                    && let Some(fields) = fields.as_object()
+                {
+                    for (name, value) in fields {
+                        completion[name] = value.clone();
+                    }
+                }
+                for attempt in 0..3 {
+                    let acknowledged = async {
+                        json::<Value>(
+                            api.authenticated(
+                                Method::POST,
+                                &format!("/agent/jobs/{}/complete", job.id),
+                                &configuration.token,
+                            )
+                            .json(&completion)
+                            .send()
+                            .await?,
+                        )
+                        .await
+                    }
+                    .await;
+                    match acknowledged {
+                        Ok(_) => break,
+                        Err(error) if attempt == 2 => {
+                            tracing::error!(job = %job.id, %error, "Completion was not acknowledged; the lease will be retried")
+                        }
+                        Err(_) => tokio::time::sleep(Duration::from_secs(2)).await,
+                    }
+                }
+            }
+            Ok(None) => {}
+
+            Err(error) => tracing::warn!(%error, "Could not poll management API"),
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(configuration.poll_seconds.max(1))) => {},
+            signal = tokio::signal::ctrl_c() => { signal?; return Ok(()); }
+        }
+    }
+}
+
+pub async fn agent(
+    configuration: Configuration,
+    organization_id: String,
+    token: String,
+    control: Option<Api>,
+) -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+
+    let reporting = reporting::start(&configuration);
+    let capture = reporting
+        .as_ref()
+        .map(|_| platform_core::reporting::PanicCapture::install());
+    let sender = reporting.as_ref().map(|(sender, _)| sender.clone());
+    let node = node::Node::new(&configuration.runtime_state, organization_id, token)?;
+    let joined = tokio::spawn(run(control, node, configuration, sender)).await;
+
+    let result = joined.unwrap_or_else(|_| Err(Error::invalid("Widefleet agent panicked".into())));
+    if let Some((sender, task)) = reporting {
+        let panic = capture.and_then(|capture| capture.take());
+        if let Some(report) =
+            panic.or_else(|| result.as_ref().err().map(platform_core::reporting::error))
+        {
+            let _ = sender.try_send(report);
+        }
+        drop(sender);
+        let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rekey_adds_up_every_page() {
+        let mut requests = Vec::new();
+        let mut pages = vec![
+            value!({ "current": 0, "rewritten": 3, "unreadable": 0, "conflicts": 0, "cursor": "next" }),
+            value!({ "current": 2, "rewritten": 1, "unreadable": 1, "conflicts": 0, "cursor": null }),
+        ]
+        .into_iter();
+        let message = rekey(|request| {
+            requests.push(request);
+            let page = pages.next();
+            async move { page.ok_or_else(|| Error::invalid("No page left".into())) }
+        })
+        .await;
+        assert!(matches!(message, Err(error) if error.to_string().contains(
+            "Runtime storage: 2 current, 4 rewritten, 1 unreadable, 0 conflicts. Keep earlier key versions and run rekey again"
+        )));
+        assert_eq!(requests, vec![value!({}), value!({ "cursor": "next" })]);
+    }
+
+    #[tokio::test]
+    async fn rekey_reports_a_failed_page() {
+        let message = rekey(|_| async { Err(Error::invalid("runtime unavailable".into())) }).await;
+        assert!(message.is_err());
+    }
+}

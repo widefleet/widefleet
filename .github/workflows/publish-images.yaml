@@ -1,4 +1,4 @@
-name: Publish Docker Hub images
+name: Publish Docker Hub images and Helm chart
 
 on:
   workflow_call:
@@ -64,6 +64,11 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
       - name: Publish and verify anonymous digest pulls
         run: bash tools/publish-release-images.sh
+      - name: Publish and verify the versioned Helm chart on Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash tools/publish-release-chart.sh
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-manifest

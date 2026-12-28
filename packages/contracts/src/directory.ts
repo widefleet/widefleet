@@ -40,7 +40,7 @@ export const groupSearchResult = z.strictObject({
 });
 
 export const groupLookup = z.strictObject({
-  ids: z.array(directoryGroup.shape.id).min(1).max(100),
+  ids: z.array(directoryGroup.shape.id).min(1),
 });
 
 export const groupLookupResult = z.strictObject({
@@ -91,7 +91,7 @@ export const groupMembers = z.strictObject({
 });
 
 export const peopleLookup = z.strictObject({
-  ids: z.array(directoryPerson.shape.id).min(1).max(100),
+  ids: z.array(directoryPerson.shape.id).min(1),
 });
 
 export const peopleLookupResult = z.strictObject({

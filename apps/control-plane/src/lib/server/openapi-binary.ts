@@ -196,7 +196,7 @@ export const binaryPaths = {
   "/agent/jobs/{jobId}/assets/{hash}": {
     get: {
       operationId: "downloadAsset",
-      summary: "Download an asset belonging to the job's artifact with an active agent lease",
+      summary: "Download an asset belonging to the job's artifact with an active runtime lease",
       parameters: [
         { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         {
@@ -223,7 +223,7 @@ export const binaryPaths = {
   "/agent/jobs/{jobId}/modules/{sha256}": {
     get: {
       operationId: "downloadModule",
-      summary: "Download a module belonging to the job's artifact with an active agent lease",
+      summary: "Download a module belonging to the job's artifact with an active runtime lease",
       parameters: [
         { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         {
@@ -250,7 +250,7 @@ export const binaryPaths = {
   "/agent/jobs/{jobId}/migrations/{sha256}": {
     get: {
       operationId: "downloadMigrationArtifact",
-      summary: "Download the migration artifact belonging to the job with an active agent lease",
+      summary: "Download the migration artifact belonging to the job with an active runtime lease",
       parameters: [
         { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         {

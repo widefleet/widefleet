@@ -1,10 +1,10 @@
 ---
 title: Network permissions
-description: Allow external destinations and understand backend and browser enforcement.
+description: "Choose which external destinations each Widefleet app may reach. New apps start with none allowed, and backend and browser requests are both enforced."
 lastModified: 2026-12-04
 ---
 
-New apps start with no external destinations allowed. The trusted runtime checks backend requests; browser responses carry a platform-controlled Content Security Policy (CSP). D1, R2, KV, Queues and static asset bindings continue to work without granting a network origin.
+New apps start with no external destinations allowed. The trusted runtime checks backend requests; browser responses carry a platform-controlled Content Security Policy (CSP). D1, R2, KV and static asset bindings continue to work without granting a network origin.
 
 ## Request origins from your app
 
@@ -47,7 +47,7 @@ Only the app owner or an administrator may change network permissions. A token a
 
 Origins are exact, canonical HTTPS origins, for example `https://api.example.com` or `https://erp.example.com:8443`. Paths, credentials, trailing slashes and wildcards are rejected. Grant only the origins you intend the app to reach, including any private addresses. No fixed count limit is imposed on the lists; transport and browser header limits still apply.
 
-The Dynamic Worker's native `globalOutbound` binding sends requests to a trusted gateway carrying that app snapshot's allowed origins. The gateway checks the URL and removes authority/proxy headers controlled by the app. Every followed redirect is checked again; credentials are removed when the origin changes. Unapproved destinations return 403. With this outbound binding, celld 0.6.2 rejects TCP connections and outgoing WebSockets. See the [celld/Cloudflare comparison](/reference/runtime-compatibility).
+The Dynamic Worker's native `globalOutbound` binding sends requests to a trusted gateway carrying that app snapshot's allowed origins. The gateway checks the URL and removes authority/proxy headers controlled by the app. Every followed redirect is checked again; credentials are removed when the origin changes. Unapproved destinations return 403. Granting an HTTPS origin does not allow direct TCP connections.
 
 Redirect handling preserves manual/error modes and standard method rewriting. A body-preserving redirect can replay a fully sent body up to 1 MiB; larger or incomplete bodies fail that redirect. This bound is for the replay copy, not the original upload, which continues through native streaming transport.
 
@@ -69,6 +69,6 @@ Top-level navigation to external pages remains possible. Reload open pages to re
 
 Use `target: "browser"` or `action: "deny"` as appropriate. The server locks the app row while applying additions/removals, so concurrent changes do not replace unrelated grants. Revisions are maintained internally and returned for diagnostics; clients need not supply them.
 
-A configuration job takes the serving code when it runs, after earlier fleet jobs. It creates an immutable app snapshot and validates its network revision before activation. Failed evaluation retains the serving snapshot. New requests use the selected snapshot; in-flight requests can finish under their previous permissions. Activation does not interrupt those requests. A code rollback keeps current network permissions, and previews have independent lists. Ordinary network edits do not require a celld reload.
-
-Install matching management, executor and runtime components. The runtime reports the network revision during readiness checks before activation. Published snapshots enforce their rules with the control plane and executor stopped.
+New requests use the updated rules after activation. In-flight requests can
+finish under their previous permissions. A code rollback keeps current
+network permissions, and previews have independent lists.

@@ -165,6 +165,27 @@ describe("storage configuration", () => {
     );
   });
 
+  it("accepts EKS Pod Identity and rejects incomplete S3 credentials", () => {
+    const bucket = { S3_ENDPOINT: "https://s3.us-east-1.amazonaws.com", S3_BUCKET: "artifacts" };
+
+    const pod = {
+      ...bucket,
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.23/v1/credentials",
+      AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: "/run/identity/token",
+    };
+
+    expect(artifactStorageSchema.safeParse(pod).success).toBe(true);
+
+    for (const invalid of [
+      bucket,
+      { ...pod, AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: undefined },
+      { ...pod, AWS_CONTAINER_CREDENTIALS_FULL_URI: undefined },
+      { ...pod, S3_ACCESS_KEY_ID: "partial" },
+      { ...pod, S3_SECRET_ACCESS_KEY: "partial" },
+    ])
+      expect(artifactStorageSchema.safeParse(invalid).success).toBe(false);
+  });
+
   it("accepts cloud settings without any S3 variables", () => {
     expect(artifactStorageSchema.parse(azure)).toEqual(azure);
     expect(artifactStorageSchema.parse(gcs)).toEqual(gcs);

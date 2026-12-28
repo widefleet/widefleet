@@ -4,7 +4,7 @@ import * as contract from "@platform/contracts";
 import { z } from "zod";
 import { remoteContext, queryValue, formValue } from "#server/remote-support";
 import { getAppConnections } from "./connections.remote.ts";
-import { presentServiceDocumentation } from "#server/service-documentation";
+import { presentServiceDocumentation, presentSkills } from "#server/service-documentation";
 import { workspacePath } from "#lib/workspace-path";
 
 export const getAppServices = query(contract.organizationSelection, async (selection) => {
@@ -24,6 +24,7 @@ export const getServiceDescription = query(
       reference: description.documentation
         ? presentServiceDocumentation(description.documentation)
         : null,
+      skills: presentSkills(description.skills),
     };
   },
 );

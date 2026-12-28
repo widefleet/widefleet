@@ -126,7 +126,7 @@ test("routes an email to its company before requesting a Cloud sign-in code", as
   await expect(page).toHaveURL(
     "https://platform.example.test/sign-in?email=employee%40company.test",
   );
-  expect(authRequests).toEqual([]);
+  expect(authRequests).toEqual(["/api/auth/passkey/generate-authenticate-options"]);
 });
 
 test("keeps users without a published company mapping in Cloud", async ({ page }) => {
@@ -145,7 +145,7 @@ test("stops on invalid discovery without creating a Cloud login", async ({ page 
   await expect(
     page.getByText("Could not determine your company's platform.", { exact: false }),
   ).toBeVisible();
-  expect(authRequests).toEqual([]);
+  expect(authRequests).toEqual(["/api/auth/passkey/generate-authenticate-options"]);
 });
 
 test("preserves explicit organization sign-in for guests", async ({ page }) => {

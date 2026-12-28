@@ -1,3 +1,4 @@
+import { nativeWorkflowError, nativeWorkflowFault } from "./workflow-cloudflare-errors.ts";
 import {
   RpcTarget,
   WorkerEntrypoint,
@@ -5,7 +6,7 @@ import {
   type WorkflowEvent,
   type WorkflowStep,
 } from "cloudflare:workers";
-import { workflowApp } from "./workflow-app.ts";
+import { workflowApp, workflowProps } from "./workflow-app.ts";
 import { workerCode } from "./worker.ts";
 import type { ParentEnvironment } from "./types.ts";
 import type { WorkflowRunner } from "./workflow-runner.ts";
@@ -24,20 +25,18 @@ import {
 } from "./workflow-protocol.ts";
 
 class Session extends RpcTarget {
-  #worker;
   #runner;
   #control = new TransformStream<Uint8Array, Uint8Array>();
   #writer = this.#control.writable.getWriter();
   #request?: Promise<void>;
   #closing?: Promise<void>;
-  constructor(worker: WorkerStub, options: ReturnType<typeof executionOptions>) {
+  constructor(
+    worker: WorkerStub,
+    options: ReturnType<typeof executionOptions>,
+    props: Awaited<ReturnType<typeof workflowProps>>,
+  ) {
     super();
-    this.#worker = worker;
-    // A Workflow has no person or calling app behind it, like other background events.
-    this.#runner = worker.getEntrypoint<WorkflowRunner>("WorkflowRunner", {
-      ...options,
-      props: { caller: null, callerApp: null },
-    });
+    this.#runner = worker.getEntrypoint<WorkflowRunner>("WorkflowRunner", { ...options, props });
   }
   async begin(event: AppEvent) {
     await this.#runner.prepare(event);
@@ -73,12 +72,8 @@ class Session extends RpcTarget {
   }
   close() {
     return (this.#closing ??= (async () => {
-      try {
-        await this.#writer.close();
-        await this.#request;
-      } finally {
-        this.#worker.dispose?.();
-      }
+      await this.#writer.close();
+      await this.#request;
     })());
   }
   [Symbol.dispose]() {
@@ -95,15 +90,16 @@ export class WorkflowSessions extends WorkerEntrypoint<ParentEnvironment> {
     return new Session(
       this.env.WIDEFLEET_LOADER.load(await workerCode(app, this.env, this.ctx, start.workflow)),
       options,
+      await workflowProps(start, app, this.env),
     );
   }
 }
 
-type CelldWorkflowEnvironment = ParentEnvironment & {
+type WorkflowEnvironment = ParentEnvironment & {
   WIDEFLEET_WORKFLOW_SESSIONS: Service<WorkflowSessions>;
 };
 
-export class AppWorkflow extends WorkflowEntrypoint<CelldWorkflowEnvironment, Start> {
+export class AppWorkflow extends WorkflowEntrypoint<WorkflowEnvironment, Start> {
   override async run(event: WorkflowEvent<Start>, step: WorkflowStep) {
     const start = event.payload;
     let runner: Rpc.Stub<Session> | undefined;
@@ -214,7 +210,10 @@ export class AppWorkflow extends WorkflowEntrypoint<CelldWorkflowEnvironment, St
       let turn = await advance(null);
 
       for (;;) {
-        for (const recorded of turn.commands) {
+        // A long wait can suspend workerd immediately. Start parallel callbacks first.
+        for (const recorded of turn.commands.toSorted(
+          (a, b) => Number(b.kind === "do") - Number(a.kind === "do"),
+        )) {
           if (recorded.kind === "complete") return recorded.value;
 
           if (recorded.kind === "error") throw restore(recorded.error);
@@ -251,7 +250,7 @@ export class AppWorkflow extends WorkflowEntrypoint<CelldWorkflowEnvironment, St
                     step: { name: command.name, count: command.count },
                   });
 
-                  if (result.error) throw restore(result.error);
+                  if (result.error) throw nativeWorkflowError(result.error);
 
                   return result.value;
                 });
@@ -277,7 +276,7 @@ export class AppWorkflow extends WorkflowEntrypoint<CelldWorkflowEnvironment, St
             // the target's result, including while another branch is active.
             execute().then(
               (value) => ({ id: command.id, value }),
-              (cause: unknown) => ({ id: command.id, error: fault(cause) }),
+              (cause: unknown) => ({ id: command.id, error: nativeWorkflowFault(fault(cause)) }),
             ),
           );
         }

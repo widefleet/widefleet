@@ -150,7 +150,7 @@ declare global {
 
   /**
    * `this.ctx.props` of the app's WorkerEntrypoint classes and handlers. `caller` is null
-   * without a person, such as in scheduled and queue events. `callerApp` is the app whose
+   * without a person, such as in scheduled Workflows. `callerApp` is the app whose
    * binding made the call, and null for page requests, MCP calls and background events.
    * `input` is set when Widefleet calls a method again with the answers to the questions it
    * returned, together with its `requestState`.
@@ -159,6 +159,34 @@ declare global {
     caller: WidefleetCaller | null;
     callerApp: WidefleetCallerApp | null;
     input?: { inputResponses: Record<string, WidefleetInputResponse>; requestState: State };
+  }
+
+  /** A schedule app code created; `person` is who it works for, if anyone. */
+  interface WidefleetSchedule<PARAMS = unknown> {
+    id: string;
+    cron: string;
+    params?: PARAMS;
+    person: { id: string; name: string } | null;
+    /** The next occurrence, as an ISO timestamp. */
+    next: string;
+  }
+
+  /**
+   * Widefleet adds schedules app code creates to every Workflow binding. A schedule a person's
+   * call creates works for that person; Widefleet asks them first. `approval_required` means
+   * nobody could be asked.
+   */
+  interface Workflow<PARAMS = unknown> {
+    schedule(
+      cron: string,
+      options?: { id?: string; params?: PARAMS },
+    ): Promise<
+      | { status: "scheduled"; schedule: WidefleetSchedule<PARAMS> }
+      | { status: "declined" }
+      | { status: "approval_required" }
+    >;
+    listSchedules(): Promise<WidefleetSchedule<PARAMS>[]>;
+    cancelSchedule(id: string): Promise<{ cancelled: boolean }>;
   }
 
   /** The bindings an app's `env` receives from Widefleet, on top of those in wrangler.jsonc. */

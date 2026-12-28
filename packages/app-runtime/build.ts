@@ -5,7 +5,7 @@ import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { runtimeVersion } from "@platform/contracts";
 import { buildInputForm, buildMcpUi, buildQuestionsScript } from "./build-ui.ts";
-import { mcpSkillCatalog } from "./src/mcp-skills.ts";
+import { platformSkills } from "./src/mcp-skills.ts";
 
 await buildMcpUi();
 
@@ -56,7 +56,6 @@ const compile = async (entry: string, define: Record<string, string>) => {
     bundle: true,
     format: "esm",
     platform: "neutral",
-    // The runtime only runs in Workers runtimes (workerd and celld), so dependencies resolve their workerd builds.
     conditions: ["workerd"],
     mainFields: ["module", "main"],
     target: "es2023",
@@ -101,7 +100,7 @@ const skills = Object.fromEntries(
 );
 
 // Markdown-only changes skip CI, so an invalid skill must fail the build instead of every MCP request.
-await mcpSkillCatalog(skills).read();
+await platformSkills(skills).catalog();
 
 const source = await compile("loader", {
   WIDEFLEET_BINDINGS_SOURCE: JSON.stringify(await compile("bindings", {})),
@@ -122,9 +121,9 @@ await writeFile(
     protocol: 3,
     auth: 1,
     version,
-    celld: "0.6.3-widefleet.2",
+    workerd: "2026-12-10",
     workflows: 1,
-    cloudflare: 1,
+    cloudflare: 2,
     search: 1,
     schedules: 1,
     main: "loader.js",

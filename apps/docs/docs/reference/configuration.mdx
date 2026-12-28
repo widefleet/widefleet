@@ -1,11 +1,11 @@
 ---
 title: Configuration
 description: App configuration fields, storage bindings and settings managed by the platform.
-lastModified: 2026-12-04
+lastModified: 2026-12-17
 ---
 
-App projects use `wrangler.jsonc`. Start with the generated starter and use the
-supported fields below. The CLI validates the configuration and rejects unknown fields.
+Edit `wrangler.jsonc` in your app project to choose the entry module, declare
+storage and schedule work. Widefleet validates this file when you deploy.
 
 ## Minimal app configuration
 
@@ -18,15 +18,15 @@ supported fields below. The CLI validates the configuration and rejects unknown 
 }
 ```
 
-| Field                                 | Meaning                                                                                                                                                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                                | App identifier within the selected installation. Use 1–48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. `auth` is reserved.                              |
-| `main`                                | Worker entry module, relative to the configuration file. The CLI runs the project's `build` script and bundles this module.                                                                                |
-| `compatibility_date`                  | Worker compatibility date; see [runtime compatibility](/reference/runtime-compatibility) for supported APIs.                                                                                               |
-| `compatibility_flags`                 | Optional. Supported flags are `nodejs_compat` and `nodejs_als`; dates from `2026-08-04` include Node.js compatibility. See [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility). |
-| `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                                                          |
-| `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                                                      |
-| `secrets.required`                    | Secrets every deployment needs. Set them with `widefleet secret put` or on the app's **Secrets** tab before deploying.                                                                                     |
+| Field                                 | Meaning                                                                                                                                                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                | App identifier within the selected installation. Use 1–48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. `auth` is reserved. |
+| `main`                                | Worker entry module, relative to the configuration file. The CLI runs the project's `build` script and bundles this module.                                                   |
+| `compatibility_date`                  | Selects the Worker compatibility date. Keep the starter value unless your app needs a different date.                                                                         |
+| `compatibility_flags`                 | Optional. Supported flags are `nodejs_compat` and `nodejs_als`; dates from `2026-08-04` include Node.js compatibility.                                                        |
+| `assets.directory` / `assets.binding` | Built static asset directory and the binding exposed to app code.                                                                                                             |
+| `vars`                                | Plain-text string values. Never put credentials here.                                                                                                                         |
+| `secrets.required`                    | Secrets every deployment needs. Set them with `widefleet secret put` or on the app's **Secrets** tab before deploying.                                                        |
 
 Service entrypoints come from the Worker module exports; there is no additional
 service declaration in `wrangler.jsonc`. Workflow classes declared in `workflows`
@@ -39,73 +39,33 @@ platform URL to select the installation; see [CLI configuration](/reference/cli-
 
 ## Resources
 
-| Configuration                           | Resource                                                                                                                                |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `d1_databases`                          | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                 |
-| `r2_buckets`                            | File storage bindings with `binding` and `bucket_name`.                                                                                 |
-| `kv_namespaces`                         | Key-value bindings with `binding` and `id`.                                                                                             |
-| `queues.producers` / `queues.consumers` | Queue producers and Worker queue handlers.                                                                                              |
-| `workflows`                             | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
+| Configuration   | Resource                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `d1_databases`  | D1 database bindings with `binding`, `database_name` and optional `database_id` and migration settings.                                 |
+| `r2_buckets`    | File storage bindings with `binding` and `bucket_name`.                                                                                 |
+| `kv_namespaces` | Key-value bindings with `binding` and `id`.                                                                                             |
+| `workflows`     | Named Workflow classes with `binding`, `name`, `class_name` and optional [`schedules`](/guides/workflows#run-a-workflow-on-a-schedule). |
 
-Resources are scoped to each app or preview. Keep resource identifiers stable to
-preserve access to existing data. Native data remains after a declaration is removed.
-Export Queue and Workflow handlers from the Worker entry module.
+Use `binding` to access a resource from code, for example `env.DB`.
+Keep the database name, bucket name and KV ID stable across deployments
+to keep using the same data. Removing the declaration removes access from
+the new code. A preview gets separate storage.
 
-### Queue deployment availability
-
-Cloudflare installation operators can set `queues: false` in the hosted installation
-profile to reject app deployments with Queue producers or consumers. The setting
-defaults to `true` and belongs to the installation profile, not the app's `wrangler.jsonc`.
-
-If deployment reports `Queues are disabled for this installation`, remove the Queue
-declarations and code that requires them, or ask your installation operator to enable
-Queues. Rollbacks to artifacts that use Queues are also rejected. Existing apps keep
-running, and the setting does not delete Queue data or pause existing consumers.
+For a Workflow, `class_name` must match the export in `main`. Use `name`
+to find its runs in the CLI or on the app's **Workflows** page.
+[See a complete configuration](/guides/workflows#wait-for-an-approval).
 
 ### Dynamic Worker execution limits
 
-With Widefleet **0.5.0 or newer**, Cloudflare installation operators can set CPU
-and subrequest budgets in the versioned installation profile, then deploy it
-through their normal deployment process. For example:
+On Cloudflare, administrators can set CPU and subrequest budgets for app requests,
+service calls, Workflow runs and readiness checks in the installation profile.
+These settings apply to new invocations. A Workflow shares its budget across
+the steps in one invocation.
 
-```json
-{
-  "executionLimits": {
-    "http": { "cpuMs": 100, "subRequests": 50 },
-    "service": { "cpuMs": 250, "subRequests": 50 },
-    "cron": { "cpuMs": 1000, "subRequests": 200 },
-    "workflow": { "cpuMs": 5000, "subRequests": 500 },
-    "readiness": { "cpuMs": 100, "subRequests": 10 }
-  }
-}
-```
-
-Choose budgets for your workloads; these values are examples. When configuring
-`executionLimits`, supply all five profiles with a positive integer `cpuMs` and
-a nonnegative integer `subRequests`. Omitting `executionLimits` keeps the
-platform's existing limits.
-
-| Profile     | Applies to                                                                                            |
-| ----------- | ----------------------------------------------------------------------------------------------------- |
-| `http`      | Each app HTTP invocation that executes Worker code.                                                   |
-| `service`   | Each HTTP or RPC invocation through a granted app connection.                                         |
-| `cron`      | Each app's scheduled invocation.                                                                      |
-| `workflow`  | A Workflow runner invocation, shared across its steps rather than a lifetime budget for the workflow. |
-| `readiness` | App and Workflow readiness checks.                                                                    |
-
-CPU time measures active computation, excluding time spent waiting for network
-or storage. Cloudflare ends an invocation that exceeds its CPU or subrequest
-budget. Static asset serving and Queue consumers keep their existing limits;
-these profiles control Dynamic Worker execution rather than total service costs.
-
-Changes apply to new invocations, including cached Workers. Running invocations
-keep their selected budget. These are installation settings; app `wrangler.jsonc`
-files use the operator's limits.
-
-If an invocation exceeds its budget, check its runtime logs, reduce the work per
-call or ask the operator to adjust that profile. See
-[Cloudflare's Dynamic Worker limits](https://developers.cloudflare.com/dynamic-workers/usage/limits/)
-for runtime constraints.
+If your app reaches a limit, check its logs to identify the expensive operation.
+Try a smaller batch or split long tasks into [Workflow steps](/guides/workflows).
+For larger workloads, ask your administrator to review the
+[Dynamic Worker limits](https://developers.cloudflare.com/dynamic-workers/usage/limits/).
 
 ## Database migrations
 

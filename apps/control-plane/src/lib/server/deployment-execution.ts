@@ -45,7 +45,7 @@ export const deploymentCommand = z.discriminatedUnion("kind", [
   command.extend({
     kind: z.literal("access"),
     actor: deploymentActor,
-    input: contract.appAccessChange,
+    input: contract.appAccessUpdate,
   }),
 ]);
 
@@ -154,7 +154,7 @@ export type HostedExecution = {
   access: (
     actor: z.infer<typeof deploymentActor>,
     appId: string,
-    input: z.infer<typeof contract.appAccessChange>,
+    input: z.infer<typeof contract.appAccessUpdate>,
   ) => Promise<
     Result<
       z.infer<typeof contract.appAccessState>,

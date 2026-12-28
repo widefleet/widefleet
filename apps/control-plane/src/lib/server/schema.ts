@@ -97,6 +97,7 @@ export const apps = pgTable(
     appliedSecretRevision: integer("applied_secret_revision"),
     secretDeploymentId: uuid("secret_deployment_id"),
     accessGroups: jsonb("access_groups").notNull().default([]),
+    accessPeople: jsonb("access_people").notNull().default([]),
     accessRevision: integer("access_revision").notNull().default(0),
     appliedAccessRevision: integer("applied_access_revision"),
     accessError: text("access_error"),

@@ -79,6 +79,11 @@ export const methodTerms = (
   };
 };
 
+export const skillTerms = (hostname: string, skill: { name: string; description: string }) => ({
+  nameTerms: [...words(skill.name), ...surface(skill.name)].join(" "),
+  terms: words(`${hostname} ${skill.description}`).slice(0, maximumTerms).join(" "),
+});
+
 // A word in a method's name counts this many times as one in its documentation.
 const nameWeight = 3;
 
@@ -181,4 +186,51 @@ export const rankMethods = (methods: SearchableMethod[], request: SearchRequest)
     remaining,
     next: remaining ? { ...request, offset: request.offset + page.length } : null,
   };
+};
+
+export interface SearchableSkill {
+  hostname: string;
+  name: string;
+  description: string;
+  nameTerms: string;
+  terms: string;
+}
+
+// Skills an app publishes about using its methods. Agents look for them by the
+// task, so they rank by the same words as methods. Without a query, a search
+// limited to one service lists all its skills.
+export const rankSkills = (skills: SearchableSkill[], request: SearchRequest, limit: number) => {
+  const query = [...new Set([...words(request.query), ...surface(request.query)])];
+
+  const candidates = skills.filter(
+    (skill) => request.hostname === undefined || skill.hostname === request.hostname,
+  );
+
+  if (!query.length)
+    return request.hostname === undefined
+      ? []
+      : candidates.toSorted((left, right) => left.name.localeCompare(right.name, "en"));
+
+  const scores = score(
+    candidates.map((skill) => ({
+      name: skill.nameTerms.split(" ").filter(Boolean),
+      rest: skill.terms.split(" ").filter(Boolean),
+    })),
+    query,
+  );
+
+  return candidates
+    .flatMap((skill, index) => {
+      const value = scores[index] ?? 0;
+
+      return value > 0 ? [{ skill, score: value }] : [];
+    })
+    .sort(
+      (left, right) =>
+        right.score - left.score ||
+        left.skill.hostname.localeCompare(right.skill.hostname, "en") ||
+        left.skill.name.localeCompare(right.skill.name, "en"),
+    )
+    .slice(0, limit)
+    .map((entry) => entry.skill);
 };

@@ -46,7 +46,8 @@ import { inputFormMeta, inputFormUri } from "./mcp-input-form.ts";
 import { mcpResult } from "./mcp-media.ts";
 import { createMcpCliLogin } from "./mcp-cli-login.ts";
 import { createMcpBrowserLogin } from "./mcp-browser-login.ts";
-import { mcpInstructions, mcpSkillCatalog } from "./mcp-skills.ts";
+import { mcpInstructions, platformSkills } from "./mcp-skills.ts";
+import { mcpSkills } from "./mcp-app-skills.ts";
 
 const resultSchema = z.json().transform(mcpResult);
 
@@ -66,10 +67,10 @@ const envelope = z
 // The person's answers, one per question the service asked.
 const answers = z.record(z.string(), inputResponse);
 
-let skillCatalog: ReturnType<typeof mcpSkillCatalog> | undefined;
+let platform: ReturnType<typeof platformSkills> | undefined;
 
 // The build embeds the skills about app code, which the docs site publishes as well.
-const skills = () => (skillCatalog ??= mcpSkillCatalog(WIDEFLEET_SKILLS));
+const ownSkills = () => (platform ??= platformSkills(WIDEFLEET_SKILLS));
 
 export const mcpRequest = async (request: Request, environment: ParentEnvironment) => {
   const url = new URL(request.url);
@@ -121,8 +122,8 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
 
   const principal = claims;
   const instrumentAnalytics = mcpAnalytics(environment, principal.mcp.organizationId);
-  const catalog = skills();
-  const extension = await catalog.extension();
+  // Apps' skills are read per caller, only when a request asks for skills.
+  const skills = mcpSkills(environment, principal, ownSkills());
 
   return createMcpHandler(
     ({ era }) => {
@@ -131,22 +132,32 @@ export const mcpRequest = async (request: Request, environment: ParentEnvironmen
         { instructions: mcpInstructions },
       );
 
-      extension.attach(server);
+      skills.extension().attach(server);
       server.registerTool(
         "skills",
         {
           description:
-            "List Widefleet skills, or read one by name. Skills explain how to write the code of Widefleet apps, such as using the organization's people and groups or connecting other systems.",
-          inputSchema: { name: z.string().min(1).max(64).optional() },
+            "List skills, or read one. Widefleet's own skills explain how to write the code of Widefleet apps, such as using the organization's people and groups or connecting other systems; read them by name. " +
+            "Apps publish skills about using their methods together; search finds them by the task, and you read one by its uri. " +
+            "A skill's files lists its reference files, which you read by uri as well.",
+          inputSchema: {
+            name: z.string().min(1).max(64).optional().describe("Name of a Widefleet skill."),
+            uri: z
+              .string()
+              .startsWith("skill://")
+              .max(1024)
+              .optional()
+              .describe("URI of a skill or one of its files, as listed or searched."),
+          },
           annotations: { readOnlyHint: true },
         },
-        async ({ name }) => result(await catalog.read(name)),
+        async (input) => result(await skills.tool(input)),
       );
       server.registerTool(
         "search",
         {
           description:
-            "Find methods of permitted app services by words in their names, parameters and documentation. Returns each method's hostname, entrypoint, name and summary, best matches first. Pass hostname and entrypoint without query to list every method of a service. To read the following page, call search again with the returned next object as the whole input; next is null on the last page. complete is false while the service list is being rebuilt; search again to include the remaining services.",
+            "Find methods of permitted app services by words in their names, parameters and documentation. Returns each method's hostname, entrypoint, name and summary, best matches first, and on the first page the apps' skills that match, each with the uri to read it by with the skills tool. Read a matching skill before calling the app's methods. Pass hostname and entrypoint without query to list every method of a service; with hostname, the first page lists all its skills. To read the following page, call search again with the returned next object as the whole input; next is null on the last page. complete is false while the service list is being rebuilt; search again to include the remaining services.",
           inputSchema: {
             query: z
               .string()

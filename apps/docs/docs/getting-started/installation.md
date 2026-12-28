@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Set up the Widefleet CLI and create an app for an existing installation.
+description: "Install the Widefleet CLI, join an organization, then create an app and deploy it to an existing installation. Covers headless login and runtime logs."
 lastModified: 2026-12-04
 ---
 

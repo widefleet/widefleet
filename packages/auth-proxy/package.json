@@ -11,6 +11,7 @@
     "./company-oauth": "./src/company-oauth.ts",
     "./browser-login": "./src/browser-login.ts",
     "./embedded": "./src/embedded.ts",
+    "./session-cookie": "./src/session-cookie.ts",
     "./mcp-login": "./src/mcp-login.ts",
     "./mcp-cli-login": "./src/mcp-cli-login.ts",
     "./mcp-management": "./src/mcp-management.ts",

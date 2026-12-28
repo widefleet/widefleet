@@ -1,5 +1,4 @@
 import { createCloudflareRemoval } from "./cloudflare-removal-admission.ts";
-import { validateAppQueues } from "./cloudflare-app-package.ts";
 import { createCloudflareRuntimeReleases } from "./cloudflare-runtime-releases.ts";
 import { resolveCloudflareCapabilities } from "./cloudflare-capabilities.ts";
 import { validateCapabilityChange } from "./capability-changes.ts";
@@ -138,15 +137,13 @@ export const createCloudflareExecution = (
             message: "Deployment artifact not found",
           });
 
-        const release = contract.artifact.parse({
+        contract.artifact.parse({
           id: artifact.id,
           appId: artifact.appId,
           metadata: artifact.metadata,
           manifest: artifact.manifest,
           modules: artifact.modules,
         });
-
-        validateAppQueues(bindings, release.metadata);
 
         await resolveCloudflareCapabilities(
           transaction,

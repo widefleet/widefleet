@@ -13,6 +13,15 @@ pub struct Api {
 
 impl Api {
     pub fn new(value: &str) -> Result<Self> {
+        Self::connect(value, false)
+    }
+
+    /// Explicit private service origin within the installation network.
+    pub fn internal(value: &str) -> Result<Self> {
+        Self::connect(value, true)
+    }
+
+    fn connect(value: &str, internal: bool) -> Result<Self> {
         let origin = Url::parse(value).map_err(|error| Error::invalid(error.to_string()))?;
         let loopback = matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         if !origin.username().is_empty()
@@ -20,13 +29,19 @@ impl Api {
             || origin.path() != "/"
             || origin.query().is_some()
             || origin.fragment().is_some()
-            || !(origin.scheme() == "https" || origin.scheme() == "http" && loopback)
+            || !(origin.scheme() == "https" || origin.scheme() == "http" && (loopback || internal))
         {
             return Err(Error::invalid(
                 "Use an HTTPS platform origin, or HTTP on loopback for development".into(),
             ));
         }
-        let client = Client::builder()
+        let builder = Client::builder();
+        let builder = if internal {
+            builder.no_proxy()
+        } else {
+            builder
+        };
+        let client = builder
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))

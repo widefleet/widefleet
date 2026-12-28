@@ -9,6 +9,7 @@ import { PostHog } from "posthog-node";
 import { z } from "zod";
 import type { Configuration } from "./config.ts";
 import type { Database } from "./database.ts";
+import type { RuntimeVersions } from "./runtime-releases.ts";
 import type { Principal } from "./identity.ts";
 import { InvalidOperation } from "./errors.ts";
 import { agents, apps, organizationRuntimes, installation } from "./schema.ts";
@@ -32,6 +33,7 @@ export const createReporting = (
   configuration: Configuration,
   database: Database,
   transport: typeof fetch = fetch,
+  connectedVersions?: RuntimeVersions,
 ) => {
   const symbolicate = createReportingSymbolicator();
   let stopped = false;
@@ -196,11 +198,13 @@ export const createReporting = (
       .from(agents)
       .where(eq(agents.enabled, true));
 
-    const runtimeRows = await database
-      .selectDistinct({ runtime: organizationRuntimes.appliedRuntime })
-      .from(organizationRuntimes)
-      .where(isNotNull(organizationRuntimes.appliedRuntime))
-      .limit(21);
+    const runtimeRows = connectedVersions
+      ? (await connectedVersions()).map((version) => ({ runtime: { version } }))
+      : await database
+          .selectDistinct({ runtime: organizationRuntimes.appliedRuntime })
+          .from(organizationRuntimes)
+          .where(isNotNull(organizationRuntimes.appliedRuntime))
+          .limit(21);
 
     const runtimeVersions: string[] = [];
 

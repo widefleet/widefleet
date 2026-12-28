@@ -4,6 +4,7 @@ import {
   text,
   timestamp,
   boolean,
+  bigint,
   integer,
   jsonb,
   index,
@@ -25,6 +26,26 @@ export const userColumns = () => ({
 });
 
 export const user = pgTable("user", userColumns());
+
+export const passkey = pgTable(
+  "passkey",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    publicKey: text("public_key").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    credentialID: text("credential_id").notNull().unique(),
+    counter: bigint("counter", { mode: "number" }).notNull(),
+    deviceType: text("device_type").notNull(),
+    backedUp: boolean("backed_up").notNull(),
+    transports: text("transports"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    aaguid: text("aaguid"),
+  },
+  (table) => [index("passkey_user_idx").on(table.userId)],
+);
 
 export const sessionColumns = () => ({
   id: text("id").primaryKey(),
@@ -96,6 +117,7 @@ export const member = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").notNull().default("member"),
     createdAt: timestamp("created_at").notNull(),
+    getStartedSkippedAt: timestamp("get_started_skipped_at"),
   },
   (table) => [
     uniqueIndex("member_organization_user_uidx").on(table.organizationId, table.userId),

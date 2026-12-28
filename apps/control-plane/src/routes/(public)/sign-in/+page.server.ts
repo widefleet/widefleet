@@ -120,6 +120,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
         : (target?.name ?? "your company"),
     organizationSlug: slug,
     organizationName: target?.name ?? null,
+    passkeySignIn: !companyOnly && !url.searchParams.has("setup"),
     emailSignIn: runtime.emailSignIn && !companyOnly,
     email,
     autoStart,

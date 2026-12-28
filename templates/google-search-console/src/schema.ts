@@ -22,10 +22,10 @@ export type Operation = {
 export const base = "https://searchconsole.googleapis.com/";
 
 export const operations = {
-  urlInspectionIndexInspect: {
+  searchanalyticsQuery: {
     httpMethod: "POST",
-    path: "v1/urlInspection/index:inspect",
-    pathParameters: {},
+    path: "webmasters/v3/sites/{siteUrl}/searchAnalytics/query",
+    pathParameters: { siteUrl: null },
     queryParameters: [],
     requiredParameters: [],
     body: true,
@@ -34,10 +34,10 @@ export const operations = {
     upload: null,
     change: null,
   },
-  searchanalyticsQuery: {
+  urlInspectionIndexInspect: {
     httpMethod: "POST",
-    path: "webmasters/v3/sites/{siteUrl}/searchAnalytics/query",
-    pathParameters: { siteUrl: null },
+    path: "v1/urlInspection/index:inspect",
+    pathParameters: {},
     queryParameters: [],
     requiredParameters: [],
     body: true,
@@ -58,18 +58,6 @@ export const operations = {
     upload: null,
     change: "delete",
   },
-  sitesAdd: {
-    httpMethod: "PUT",
-    path: "webmasters/v3/sites/{siteUrl}",
-    pathParameters: { siteUrl: null },
-    queryParameters: [],
-    requiredParameters: [],
-    body: false,
-    response: null,
-    altMedia: false,
-    upload: null,
-    change: "create",
-  },
   sitesList: {
     httpMethod: "GET",
     path: "webmasters/v3/sites",
@@ -81,6 +69,18 @@ export const operations = {
     altMedia: false,
     upload: null,
     change: null,
+  },
+  sitesAdd: {
+    httpMethod: "PUT",
+    path: "webmasters/v3/sites/{siteUrl}",
+    pathParameters: { siteUrl: null },
+    queryParameters: [],
+    requiredParameters: [],
+    body: false,
+    response: null,
+    altMedia: false,
+    upload: null,
+    change: "create",
   },
   sitesGet: {
     httpMethod: "GET",
@@ -106,17 +106,17 @@ export const operations = {
     upload: null,
     change: null,
   },
-  sitemapsDelete: {
-    httpMethod: "DELETE",
+  sitemapsSubmit: {
+    httpMethod: "PUT",
     path: "webmasters/v3/sites/{siteUrl}/sitemaps/{feedpath}",
-    pathParameters: { siteUrl: null, feedpath: null },
+    pathParameters: { feedpath: null, siteUrl: null },
     queryParameters: [],
     requiredParameters: [],
     body: false,
     response: null,
     altMedia: false,
     upload: null,
-    change: "delete",
+    change: "update",
   },
   sitemapsList: {
     httpMethod: "GET",
@@ -130,8 +130,8 @@ export const operations = {
     upload: null,
     change: null,
   },
-  sitemapsSubmit: {
-    httpMethod: "PUT",
+  sitemapsDelete: {
+    httpMethod: "DELETE",
     path: "webmasters/v3/sites/{siteUrl}/sitemaps/{feedpath}",
     pathParameters: { siteUrl: null, feedpath: null },
     queryParameters: [],
@@ -140,7 +140,7 @@ export const operations = {
     response: null,
     altMedia: false,
     upload: null,
-    change: "update",
+    change: "delete",
   },
 } satisfies Record<string, Operation>;
 

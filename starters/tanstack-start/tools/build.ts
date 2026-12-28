@@ -22,5 +22,5 @@ const [code] = z
 
 if (code !== 0) throw new Error("App build failed");
 
-// This upload exclusion file is specific to Wrangler; celld does not interpret it.
+// This upload exclusion file is specific to Wrangler.
 await rm(new URL("../build/public/.assetsignore", import.meta.url), { force: true });

@@ -1,5 +1,10 @@
+import { Result } from "better-result";
+import { createAppUserIdentity } from "../src/lib/server/app-user-identity.ts";
+import { createDirectory, DirectoryUnavailable } from "../src/lib/server/directory.ts";
+import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
+import { homeCatalog } from "../src/lib/server/home.ts";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppService } from "../src/lib/server/apps.ts";
 import { apps } from "../src/lib/server/schema.ts";
 import { createTestEnvironment } from "./environment.ts";
@@ -62,6 +67,80 @@ describe("App catalog", () => {
 
     return activeDeploymentId;
   };
+
+  const home = () => ({
+    ...environment,
+    apps: service,
+    directory: createDirectory(
+      async (id) => (await environment.settings.resolve(id)).identity,
+      createMemberDirectory(environment.database.db),
+    ),
+  });
+
+  const publish = async (slug: string, rules: Partial<typeof apps.$inferInsert> = {}) => {
+    const app = await createApp(slug);
+    await activate(app.id);
+    await environment.database.db
+      .update(apps)
+      .set({ catalogListed: true, appliedAccessRevision: 0, ...rules })
+      .where(eq(apps.id, app.id));
+
+    return app;
+  };
+
+  it("filters Home once per member and keeps access rules out of the response", async () => {
+    const runtime = home();
+
+    const { issuer, subject } = await createAppUserIdentity(
+      runtime.database.db,
+      runtime.configuration,
+      runtime.settings,
+    )(colleague);
+
+    await publish("open-app");
+    await publish("direct-app", {
+      accessPeople: [{ issuer, subject }],
+      accessGroups: ["irrelevant"],
+    });
+    await publish("wrong-issuer", { accessPeople: [{ issuer: "https://other.example", subject }] });
+    await publish("group-app", { accessGroups: ["team"] });
+    await publish("private-app", { accessGroups: ["other"] });
+    await publish("pending-app", { accessRevision: 1 });
+    await publish("failed-app", { accessError: "failed" });
+    const memberships = vi.spyOn(runtime.directory.groups, "memberships");
+    const names = async () => (await homeCatalog(runtime, colleague)).map((app) => app.displayName);
+    expect(await names()).toEqual(["direct-app", "open-app"]);
+    expect(memberships).toHaveBeenCalledExactlyOnceWith(
+      colleague.application.organizationId,
+      subject,
+      ["team", "other"],
+    );
+    memberships.mockResolvedValueOnce(Result.ok(["team"]));
+    const visible = await homeCatalog(runtime, colleague);
+    expect(visible.map((app) => app.displayName)).toEqual(["direct-app", "group-app", "open-app"]);
+    expect(visible).toEqual(
+      (await service.catalog(colleague))
+        .unwrap()
+        .filter((app) => visible.some((entry) => entry.id === app.id)),
+    );
+    memberships.mockResolvedValueOnce(Result.err(new DirectoryUnavailable({ message: "offline" })));
+    expect(await names()).toEqual(["direct-app", "open-app"]);
+    expect((await service.catalog(colleague)).unwrap()).toHaveLength(7);
+  });
+
+  it("does not grant usage through ownership or query the directory for direct rules", async () => {
+    const runtime = home();
+    const memberships = vi.spyOn(runtime.directory.groups, "memberships");
+    await publish("restricted-app", {
+      accessPeople: [{ issuer: "https://other.example", subject: "other" }],
+    });
+    await activate((await createApp("unlisted-app")).id);
+    expect(await homeCatalog(runtime, creator)).toEqual([]);
+    expect(await homeCatalog(runtime, admin())).toEqual([]);
+    expect(await homeCatalog(runtime, { ...creator, id: crypto.randomUUID() })).toEqual([]);
+    expect((await service.ownedLiveApps(creator)).unwrap()).toHaveLength(2);
+    expect(memberships).not.toHaveBeenCalled();
+  });
 
   it("requires explicit listing and exposes only launch information without management access", async () => {
     const app = await createApp("team-notes");

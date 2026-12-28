@@ -1,10 +1,12 @@
 <script lang="ts">
   import { getApps } from "#lib/apps.remote";
-  import { getCatalog, getOwnedApps, setHomeListing } from "#lib/catalog.remote";
+  import { getHomeCatalog, getOwnedApps, setHomeListing } from "#lib/catalog.remote";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { Button, buttonVariants } from "@platform/ui/button";
   import * as DropdownMenu from "@platform/ui/dropdown-menu";
+  import HomeCard from "#shadcn/components/HomeCard.svelte";
+  import { matchesApp } from "#lib/home-catalog";
   import * as Popover from "@platform/ui/popover";
   import { toast } from "@platform/ui/sonner";
   import { failureMessage } from "#lib/sso-setup.svelte";
@@ -13,6 +15,12 @@
   import EmptyState from "#shadcn/components/EmptyState.svelte";
   import AppIcon from "#shadcn/components/AppIcon.svelte";
   import OpenApp from "#shadcn/components/OpenApp.svelte";
+  import GetStarted from "#shadcn/components/GetStarted.svelte";
+  import {
+    getAssistantConnections,
+    getGetStartedSkipped,
+    skipGetStarted,
+  } from "#lib/account.remote";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import Search from "@lucide/svelte/icons/search";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -27,12 +35,12 @@
 
   const workspace = getWorkspaceContext();
 
-  // The published apps are the organization's, so their section carries its name.
-  const organizationName = $derived(
-    (await getWorkspace({ organization: params.organization })).organization.name,
-  );
+  const current = $derived(await getWorkspace({ organization: params.organization }));
 
-  const catalog = $derived(await getCatalog({ organizationId: workspace.organizationId }));
+  // The published apps are the organization's, so their section carries its name.
+  const organizationName = $derived(current.organization.name);
+
+  const catalog = $derived(await getHomeCatalog({ organizationId: workspace.organizationId }));
 
   // The running apps the reader owns. Until they publish one, only its link leads to it.
   const owned = $derived(await getOwnedApps({ organizationId: workspace.organizationId }));
@@ -78,10 +86,7 @@
   };
 
   // One search covers both sections.
-  const found = (app: { displayName: string; description: string | null; hostname: string }) =>
-    `${app.displayName} ${app.description ?? ""} ${app.hostname}`
-      .toLocaleLowerCase("en")
-      .includes(search.toLocaleLowerCase("en"));
+  const found = (app: (typeof catalog)[number]) => matchesApp(app, search);
 
   const matches = $derived(apps.filter(found));
 
@@ -115,6 +120,39 @@
     search || expanded ? unlistedMatches : unlistedMatches.slice(0, 3),
   );
 
+  const owner = $derived(current.principal.role === "owner");
+
+  // An unreadable list leaves the connect step open instead of breaking Home.
+  const connected = $derived(
+    await getAssistantConnections({ organizationId: workspace.organizationId }).then(
+      (connections) => connections.length > 0,
+      () => false,
+    ),
+  );
+
+  // Until its steps are done or skipped, Home leads to the first app.
+  const skipped = $derived(
+    await getGetStartedSkipped({ organizationId: workspace.organizationId }),
+  );
+
+  const skipGetStartedSteps = async () => {
+    try {
+      await skipGetStarted({ organizationId: workspace.organizationId });
+    } catch (cause) {
+      toast.error("Could not skip the steps.", {
+        description: failureMessage(cause, "Try again."),
+      });
+    }
+  };
+
+  // An owner is done once an app is published; a member once their assistant is connected.
+  const gettingStarted = $derived(
+    !skipped && !search && (owner ? !owned.some((app) => app.catalogListed) : !connected),
+  );
+
+  // A new organization welcomes its owner; Home with apps keeps its search.
+  const welcome = $derived(gettingStarted && owner && !apps.length);
+
   // Each save returns both lists whole, so saves run one after another in the order they were
   // chosen. An earlier answer cannot then undo a later choice, also for another app.
   let listingSaves = Promise.resolve();
@@ -131,7 +169,7 @@
 
     const { catalogListed: _, ...entry } = app;
 
-    const catalogOverride = getCatalog({ organizationId }).withOverride((current) => {
+    const catalogOverride = getHomeCatalog({ organizationId }).withOverride((current) => {
       const others = current.filter((other) => other.id !== app.id);
 
       return listed
@@ -141,121 +179,137 @@
         : others;
     });
 
-    listingSaves = listingSaves.then(async () => {
+    const saved = listingSaves.then(async () => {
       try {
         await setHomeListing({ organizationId, appId: app.id, listed }).updates(
           ownedOverride,
           catalogOverride,
         );
+
+        return true;
       } catch (cause) {
         toast.error(`Could not ${listed ? "publish" : "unpublish"} ${app.displayName}.`, {
           description: failureMessage(cause, "Try again."),
         });
+
+        return false;
       }
     });
+
+    listingSaves = saved.then(() => {});
+
+    return saved;
   };
 </script>
 
 {#snippet card(app: (typeof catalog)[number], unlistedApp: (typeof owned)[number] | null)}
   {@const used = app.uses.flatMap((id) => connectors.get(id) ?? [])}
-  <li>
-    <div
-      class={[
-        "hover:border-primary/30 hover:bg-muted/30 relative flex h-full flex-col rounded-xl border transition-colors",
-        unlistedApp && "border-dashed",
-      ]}
-    >
-      <div class="flex-1 p-5">
-        <div class="flex items-center gap-3">
-          <span
-            class="bg-primary/5 text-primary grid size-10 shrink-0 place-items-center rounded-xl"
-            ><AppIcon appId={app.id} deploymentId={app.activeDeploymentId} /></span
+  <HomeCard
+    {app}
+    unlisted={!!unlistedApp}
+    icon={app.activeDeploymentId
+      ? workspace.path(`/apps/${app.id}/icon?deployment=${app.activeDeploymentId}`)
+      : null}
+    href={workspace.path(`${managed.has(app.id) ? "" : "/catalog"}/apps/${app.id}`)}
+  >
+    {#snippet options()}
+      {#if !unlistedApp && published.has(app.id)}
+        {@const own = owned.find((entry) => entry.id === app.id)}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            class={buttonVariants({
+              variant: "ghost",
+              size: "icon-sm",
+              class: "text-muted-foreground relative z-10 -my-1 ml-auto",
+            })}
+            aria-label={`Options for ${app.displayName}`}><Ellipsis /></DropdownMenu.Trigger
           >
-          <a
-            href={workspace.path(`${managed.has(app.id) ? "" : "/catalog"}/apps/${app.id}`)}
-            class="min-w-0 text-sm font-semibold wrap-anywhere after:absolute after:inset-0 after:rounded-xl"
-            >{app.displayName}</a
-          >
-          {#if !unlistedApp && published.has(app.id)}
-            {@const own = owned.find((entry) => entry.id === app.id)}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger
-                class={buttonVariants({
-                  variant: "ghost",
-                  size: "icon-sm",
-                  class: "text-muted-foreground relative z-10 -my-1 ml-auto",
-                })}
-                aria-label={`Options for ${app.displayName}`}><Ellipsis /></DropdownMenu.Trigger
-              >
-              <DropdownMenu.Content align="end" class="w-44">
-                <DropdownMenu.Item onclick={() => own && setListing(own, false)}
-                  ><EyeOff />Unpublish</DropdownMenu.Item
-                >
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
-          {/if}
-        </div>
-        <p class="text-muted-foreground mt-3 line-clamp-2 text-xs/5 wrap-anywhere">
-          {app.description ?? app.hostname}
-        </p>
-      </div>
-      <!-- Every card ends with the same bar, so the way into the app has a fixed place. -->
-      <div class="flex min-h-12 items-center justify-between gap-3 border-t py-1.5 pr-2 pl-5">
-        {#if unlistedApp}
-          <Button
-            variant="outline"
-            size="sm"
-            class="relative z-10"
-            onclick={() => setListing(unlistedApp, true)}
-            >Publish<span class="sr-only"> {app.displayName}</span></Button
-          >
-        {:else if used.length}
-          <span
-            role="img"
-            aria-label={`Uses ${names.format(used.map((connector) => connector.displayName))}`}
-            class="flex items-center"
-          >
-            {#each used.slice(0, 4) as connector (connector.id)}
-              <!-- The icon is drawn for a larger box, so it is scaled into the circle. -->
-              <span
-                title={connector.displayName}
-                class="bg-background ring-background -ml-1.5 grid size-6 place-items-center overflow-hidden rounded-full border ring-2 first:ml-0"
-                ><span class="scale-[0.6]"
-                  ><AppIcon
-                    appId={connector.id}
-                    deploymentId={connector.activeDeploymentId}
-                  /></span
-                ></span
-              >
-            {/each}
-            {#if used.length > 4}<span class="text-muted-foreground ml-1.5 text-xs"
-                >+{used.length - 4}</span
-              >{/if}
-          </span>
-        {/if}
-        <div class="relative z-10 ml-auto"><OpenApp {app} /></div>
-      </div>
-    </div>
-  </li>
+          <DropdownMenu.Content align="end" class="w-44">
+            <DropdownMenu.Item onclick={() => own && setListing(own, false)}
+              ><EyeOff />Unpublish</DropdownMenu.Item
+            >
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/if}
+    {/snippet}
+    {#snippet footer()}
+      {#if unlistedApp}
+        <Button
+          variant="outline"
+          size="sm"
+          class="relative z-10"
+          onclick={() => setListing(unlistedApp, true)}
+          >Publish<span class="sr-only"> {app.displayName}</span></Button
+        >
+      {:else if used.length}
+        <span
+          role="img"
+          aria-label={`Uses ${names.format(used.map((connector) => connector.displayName))}`}
+          class="flex items-center"
+        >
+          {#each used.slice(0, 4) as connector (connector.id)}
+            <!-- The icon is drawn for a larger box, so it is scaled into the circle. -->
+            <span
+              title={connector.displayName}
+              class="bg-background ring-background -ml-1.5 grid size-6 place-items-center overflow-hidden rounded-full border ring-2 first:ml-0"
+              ><span class="scale-[0.6]"
+                ><AppIcon appId={connector.id} deploymentId={connector.activeDeploymentId} /></span
+              ></span
+            >
+          {/each}
+          {#if used.length > 4}<span class="text-muted-foreground ml-1.5 text-xs"
+              >+{used.length - 4}</span
+            >{/if}
+        </span>
+      {/if}
+      <div class="relative z-10 ml-auto"><OpenApp {app} /></div>
+    {/snippet}
+  </HomeCard>
 {/snippet}
 
 <svelte:head><title>Home · Widefleet</title></svelte:head>
-<PageHeading title="Home">
-  <form role="search" class="relative w-full sm:w-64" onsubmit={(event) => event.preventDefault()}>
-    <Search
-      class="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
-    /><Input
-      type="search"
-      name="q"
-      value={term}
-      oninput={(event) => searchFor(event.currentTarget.value)}
-      maxlength={200}
-      placeholder="Search apps …"
-      aria-label="Search apps"
-      class="pl-8"
-    />
-  </form>
-</PageHeading>
+{#if welcome}
+  <PageHeading
+    title="Welcome to Widefleet"
+    description="Your AI assistant builds apps for your team, and Widefleet runs them securely. Here is how to get your first app running."
+  />
+{:else}
+  <PageHeading title="Home">
+    <form
+      role="search"
+      class="relative w-full sm:w-64"
+      onsubmit={(event) => event.preventDefault()}
+    >
+      <Search
+        class="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
+      /><Input
+        type="search"
+        name="q"
+        value={term}
+        oninput={(event) => searchFor(event.currentTarget.value)}
+        maxlength={200}
+        placeholder="Search apps …"
+        aria-label="Search apps"
+        class="pl-8"
+      />
+    </form>
+  </PageHeading>
+{/if}
+{#if gettingStarted}
+  <GetStarted
+    {owner}
+    {connected}
+    {organizationName}
+    apps={owned}
+    publish={async (app) => {
+      if (await setListing(app, true))
+        toast.success("You're all set.", {
+          description: `${app.displayName} is now on Home for people with access in ${organizationName}.`,
+        });
+    }}
+    skip={skipGetStartedSteps}
+  />
+{/if}
 {#if search && !matches.length && !unlistedMatches.length}
   <EmptyState title="No matching apps" description="Try another search or show all apps again."
     >{#snippet icon()}<Search />{/snippet}<Button variant="outline" onclick={() => searchFor("")}
@@ -263,7 +317,8 @@
     ></EmptyState
   >
 {:else}
-  {#if unlistedMatches.length}
+  <!-- While getting started, the last step offers the newest app, so one app is not shown twice. -->
+  {#if unlistedMatches.length && !(gettingStarted && owner && unlisted.length === 1)}
     <section aria-labelledby="unlisted-heading" class="mt-8">
       <div class="flex min-h-8 items-center justify-between gap-4">
         <div class="flex items-center gap-1">
@@ -291,7 +346,7 @@
               class="text-muted-foreground text-xs/5"
             >
               <p>Unlisted apps open through their link.</p>
-              <p>Publish an app to show it on Home for everyone in {organizationName}.</p>
+              <p>Publish an app to show it on Home for people with access in {organizationName}.</p>
               <p>Either way, app access decides who can open it.</p>
             </Popover.Content>
           </Popover.Root>
@@ -311,7 +366,7 @@
       </ul>
     </section>
   {/if}
-  {#if !search || matches.length}
+  {#if (!search || matches.length) && !(gettingStarted && !apps.length)}
     <section aria-labelledby="published-heading" class={unlistedMatches.length ? "mt-12" : "mt-8"}>
       <h2
         id="published-heading"
@@ -329,10 +384,10 @@
         >
           Nothing published yet
         </p>
-      {:else}
+      {:else if !gettingStarted}
         <EmptyState
           title="No apps to discover yet"
-          description="Apps appear here once their owners publish them. Build the first one with your AI assistant."
+          description="Published apps you can open will appear here."
           >{#snippet icon()}<LayoutGrid />{/snippet}
           <div class="flex flex-wrap justify-center gap-2">
             <Button href={workspace.path("/assistant")}>Connect your AI assistant</Button><Button

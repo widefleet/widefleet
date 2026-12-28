@@ -145,8 +145,8 @@ the relevant groups' settings. No service account or private key is needed.
 At sign-in, users may be asked to allow Widefleet to read their Google groups.
 If your organization blocks that request, a Workspace administrator needs to
 approve the OAuth app and scope under its API access policy. A user who declines
-the group permission can still sign in and use apps open to all signed-in users,
-but cannot open group-restricted apps.
+the group permission can still open apps that allow them individually or
+allow everyone in the organization.
 
 Widefleet checks the user's direct memberships using that permission. A nested
 group does not grant access, and a group hidden from the user is not returned.
