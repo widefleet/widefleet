@@ -1,41 +1,38 @@
 ---
 title: Runtime compatibility
-description: Supported app bindings, service entrypoints and scheduling on self-hosted Widefleet.
+description: Check a Workers project or Node.js dependency before deploying it to self-hosted Widefleet.
 lastModified: 2026-12-28
 ---
 
-Self-hosted Widefleet runs apps on `workerd`. The [app configuration](/reference/configuration)
-defines the Worker entry point, static assets, D1, R2 and KV bindings.
+Widefleet runs apps built for the Workers API. Self-hosted installations use
+[workerd](https://github.com/cloudflare/workerd), the open-source Workers runtime. If
+your project already exports a `fetch` handler, you can start with that entry point. For
+an app that starts an HTTP server, move the request handling into `fetch` and return a
+Web `Response`.
 
-## Widefleet implementation limits
+## Check an existing Workers project
 
-- Use [Workflows](/guides/workflows#run-a-workflow-on-a-schedule) for scheduled
-  jobs on self-hosted installations. Declare schedules in `workflows[].schedules`.
-- The CLI does not accept `queues` or `durable_objects` bindings in `wrangler.jsonc`.
-- [App services](/guides/app-services) expose Worker entrypoints. Service calls
-  transfer values. Use `fetch()` for HTTP bodies. Callbacks, returned RPC objects
-  and custom RPC streams are outside the common contract.
-- Cloudflare installations support [CPU and subrequest budgets](/reference/configuration#dynamic-worker-execution-limits)
-  for Dynamic Workers.
+Open `wrangler.jsonc` and compare your app with the
+[supported configuration](/reference/configuration).
 
-## Browser isolation comparison
+| If your app uses          | What to check                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A Worker and static files | Set `main` to the Worker entry point and `assets.directory` to the built files.                                                         |
+| D1, R2 or KV              | Declare the bindings in `d1_databases`, `r2_buckets` or `kv_namespaces`. Use the same binding names in your code.                       |
+| Secrets                   | List the names in `secrets.required` and set their values in the app's **Secrets** tab.                                                 |
+| Scheduled jobs            | Move scheduled work into a [Workflow](/guides/workflows#run-a-workflow-on-a-schedule) and set `workflows[].schedules` for self-hosting. |
+| Queues or Durable Objects | Use a [Workflow](/guides/workflows) for background jobs and D1 for shared state.                                                        |
+| External APIs             | Allow the destinations in [network permissions](/guides/network).                                                                       |
+| Calls to other apps       | Connect to the target through [app services](/guides/app-services).                                                                     |
 
-The following observations refer to the Cloudflare OS gadget interface at commit
-`9c2b76a067e9b34013de78f82a2dc9c4c627d763`.
+On Cloudflare installations, you can also set
+[CPU and subrequest budgets](/reference/configuration#dynamic-worker-execution-limits).
 
-| Area                | Cloudflare OS gadget                                                                      | Widefleet                                           |
-| ------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Embedding           | `srcDoc` in an iframe without `allow-same-origin`                                         | Separate app URL without an iframe                  |
-| Browser connections | `connect-src 'none'`; backend calls use Cap'n Web RPC through `postMessage` to the parent | Own origin and explicit `browser` origins           |
-| Images              | `data:` only                                                                              | Own origin, `data:`, `blob:` and `browser` origins  |
-| Fonts               | No dedicated grant; `default-src 'none'` applies                                          | Own origin, `data:` and `browser` origins           |
-| JavaScript/CSS      | Embedded or `data:`; inline code allowed                                                  | Own origin, inline code and granted browser origins |
+## Node.js compatibility
 
-The Cloudflare OS iframe allows popups to leave its sandbox.
-Widefleet uses one browser-origin list for connections and resources, separate from
-backend grants. The trusted loader enforces this policy on app responses.
-See [network permissions and limits](/guides/network).
+Apps with a compatibility date of `2026-08-04` or later can use Node.js
+built-ins such as `node:crypto` by default. For an earlier date, include
+`"compatibility_flags": ["nodejs_compat"]` in `wrangler.jsonc`.
 
-Sources: [gadget CSP](https://github.com/cloudflare/cloudflare-os/blob/9c2b76a067e9b34013de78f82a2dc9c4c627d763/packages/workshop-frontend/src/GadgetUI.tsx#L105),
-[iframe](https://github.com/cloudflare/cloudflare-os/blob/9c2b76a067e9b34013de78f82a2dc9c4c627d763/packages/workshop-frontend/src/GadgetUI.tsx#L507),
-[sandbox model](https://github.com/cloudflare/cloudflare-os/blob/9c2b76a067e9b34013de78f82a2dc9c4c627d763/README.md#security).
+Choose packages that run in a Worker. For packages that rely on native
+Node.js add-ons or child processes, look for a Web API or a Workers build.
