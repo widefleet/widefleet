@@ -1,6 +1,8 @@
 ---
-title: Connect apps
-description: "Let one Widefleet app call another: publish a service, connect callers with the user's identity, reach it from AI clients through MCP, and keep secrets private."
+title: Connect apps without sharing API keys
+sidebar:
+  label: Connect apps
+description: Let one app call another, check the signed-in user's access and expose selected methods to AI assistants through MCP.
 lastModified: 2026-12-28
 ---
 

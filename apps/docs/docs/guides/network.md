@@ -4,10 +4,15 @@ description: Choose which HTTPS origins an app can reach from its backend and th
 lastModified: 2026-12-28
 ---
 
-Grant access where the request starts. For example, if your server looks up an
-order, allow the API origin on the backend. If the browser loads product images
-directly, allow the image host in the browser. D1, R2, KV and static assets
-work without external permissions.
+App owners and administrators choose which external services an app can reach.
+For example, an orders app can look up a shipment on the server and display a
+product image in the browser. Grant each destination only where the app uses it.
+
+| What the app needs                                | Permission                            |
+| ------------------------------------------------- | ------------------------------------- |
+| Fetch an order from an external API on the server | Backend access to the API origin      |
+| Load images directly in the browser               | Browser access to the image host      |
+| Read D1, R2, KV or bundled assets                 | No external network permission needed |
 
 ## Request origins from your app
 
