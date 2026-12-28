@@ -19,7 +19,7 @@ const routes = edgeRoutes(configuration);
 
 routes.tls.certificates = [];
 
-routes.http.services["app-sso"].loadBalancer.servers = [{ url: "http://127.0.0.1:8080" }];
+routes.http.services.apps.loadBalancer.servers = [{ url: "http://127.0.0.1:8082" }];
 
 routes.http.routers.management.rule = "Host(`localhost`) || Host(`widefleet-local-proxy`)";
 

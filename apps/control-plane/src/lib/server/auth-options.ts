@@ -3,9 +3,16 @@ import {
   oauthProvider,
   type OAuthClaimExtensionInput,
 } from "@better-auth/oauth-provider";
+import { ownerPasskeyRegistration } from "./owner-passkey.ts";
+import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
 import { emailOTP, jwt, organization, oneTimeToken, lastLoginMethod } from "better-auth/plugins";
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  freshSessionMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { z } from "zod";
 import type { Configuration } from "./config.ts";
 import type { AuthenticationExtension } from "./runtime-extension.ts";
@@ -51,6 +58,7 @@ export const authenticationOptions = (
     initializeResources = false,
     sendEmail,
     allowEmail,
+    canRecoverPasskey,
     allowUser,
     signInLimit,
     domainSsoProvider,
@@ -63,6 +71,7 @@ export const authenticationOptions = (
   }: {
     initializeResources?: boolean;
     sendEmail?: SendEmail;
+    canRecoverPasskey?: (emailSignIn: boolean) => Promise<boolean>;
     allowEmail?: (email: string) => Promise<boolean>;
     allowUser?: AuthenticationExtension["allowUser"];
     signInLimit?: (signIn: SignIn) => Promise<string | null>;
@@ -79,12 +88,17 @@ export const authenticationOptions = (
     savePicture?: SavePicture;
   } = {},
 ) => {
+  const ownerSetup =
+    configuration.PLATFORM_BOOTSTRAP_FILE && configuration.ARTIFACT_STORAGE_PROVIDER !== "r2";
+
   const sendSignInEmail = createSignInEmail(configuration, sendEmail);
 
   const picture = (image: string | null | undefined) =>
     image ? new URL(image, configuration.PLATFORM_URL).href : undefined;
 
   const providers = socialProviders(configuration);
+  const portal = new URL(configuration.PLATFORM_URL);
+  const https = portal.protocol === "https:";
 
   if (publicSignup && (!sendEmail || configuration.LOGIN_CODE_DELIVERY !== "email"))
     throw new Error("Public signup requires email delivery");
@@ -131,6 +145,19 @@ export const authenticationOptions = (
     ],
     hooks: {
       before: createAuthMiddleware(async (context) => {
+        const registersPasskey = [
+          "/passkey/generate-register-options",
+          "/passkey/verify-registration",
+        ].includes(context.path);
+
+        const managesPasskeys =
+          registersPasskey ||
+          [
+            "/passkey/list-user-passkeys",
+            "/passkey/update-passkey",
+            "/passkey/delete-passkey",
+          ].includes(context.path);
+
         const accountPaths = [
           "/link-social",
           "/unlink-account",
@@ -151,6 +178,7 @@ export const authenticationOptions = (
           // their sessions, and new sessions are checked when they are created.
           (allowUser && context.path === "/token") ||
           ["/device/approve", "/device/deny"].includes(context.path) ||
+          managesPasskeys ||
           accountPaths.includes(context.path)
             ? await getSessionFromCtx(context)
             : null;
@@ -175,6 +203,26 @@ export const authenticationOptions = (
           .string()
           .nullable()
           .parse(current?.session["identityOrganizationId"] ?? null);
+
+        // A passkey signs into the whole account, even after company access ends.
+        if (current && managesPasskeys) {
+          const allowed =
+            current.session["recovery"] === true
+              ? registersPasskey && (await canRecoverPasskey?.(Boolean(sendSignInEmail)))
+              : identityOrganizationId === null;
+
+          if (!allowed)
+            throw new APIError("FORBIDDEN", {
+              message: "Use a personal sign-in to manage passkeys",
+            });
+        }
+
+        if (current && registersPasskey && ownerSetup) {
+          if (context.headers?.has("x-widefleet-setup"))
+            throw new APIError("FORBIDDEN", { message: "Sign out before using a setup link" });
+          // Enabling sessionless registration disables the plugin's normal freshness guard.
+          await freshSessionMiddleware(context);
+        }
 
         if (current && identityOrganizationId !== null) {
           if (
@@ -299,7 +347,10 @@ export const authenticationOptions = (
           ? { generateId: () => crypto.randomUUID(), validateSchema }
           : { generateId: () => crypto.randomUUID() },
       ipAddress: { ipAddressHeaders: ipAddressHeaders ?? ["x-forwarded-for"] },
-      cookiePrefix: "platform",
+      // Better Auth would prepend __Secure- to __Host-, disabling the browser's host check.
+      cookiePrefix: https ? "__Host-platform" : "platform",
+      useSecureCookies: false,
+      defaultCookieAttributes: { secure: https },
       crossSubDomainCookies: { enabled: false },
       // Keep browser protection enabled in integration tests too; Better Auth's
       // test-environment defaults otherwise skip these checks.
@@ -309,6 +360,12 @@ export const authenticationOptions = (
     rateLimit: rateLimit ?? { storage: "memory" },
     plugins: [
       personalSocialAccounts,
+      passkey({
+        registration: ownerSetup ? ownerPasskeyRegistration : undefined,
+        rpID: portal.hostname,
+        origin: portal.origin,
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      }),
       ...(savePicture ? [signInPicture(savePicture)] : []),
       lastLoginMethod({
         cookieName: "platform.last_used_login_method",

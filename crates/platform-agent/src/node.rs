@@ -1,4 +1,3 @@
-use crate::config::Configuration;
 use platform_core::{
     Error, Result,
     model::{Job, PublishedApp},
@@ -128,7 +127,7 @@ impl Node {
                 .send()
                 .await?
                 .status();
-            if status.is_success() {
+            if status == reqwest::StatusCode::NO_CONTENT {
                 return Ok(());
             }
             if status != reqwest::StatusCode::SERVICE_UNAVAILABLE
@@ -221,109 +220,5 @@ impl Node {
             retries -= 1;
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
-    }
-}
-
-pub async fn route(configuration: &Configuration, job: &Job) -> Result<()> {
-    let name = format!("platform-app-{}", job.app_id()?);
-    route_host(configuration, &name, job.hostname()?).await
-}
-
-async fn route_host(configuration: &Configuration, name: &str, hostname: &str) -> Result<()> {
-    let Some(directory) = &configuration.routing_directory else {
-        return Ok(());
-    };
-    tokio::fs::create_dir_all(directory).await?;
-    let tls = route_tls(configuration, hostname)?;
-    let upstream = format!("http://{}:8080", configuration.runtime_container);
-    let route = value!({ "http": {
-        "routers": { name: { "rule": format!("Host(`{hostname}`) && !PathPrefix(`/.well-known/widefleet/`) && !HeaderRegexp(`X-Widefleet-Candidate`, `.*`)") , "entryPoints": ["websecure"], "tls": tls, "service": &name } },
-        "services": { name: { "loadBalancer": { "servers": [{ "url": upstream }] } } },
-    } });
-    let temporary = directory.join(format!(".{name}.tmp"));
-    // JSON is valid YAML; Traefik's file provider discovers .yaml, not .json.
-    tokio::fs::write(&temporary, serde_json::to_vec_pretty(&route)?).await?;
-    tokio::fs::rename(temporary, directory.join(format!("{name}.yaml"))).await?;
-    Ok(())
-}
-
-fn route_tls(configuration: &Configuration, hostname: &str) -> Result<Value> {
-    if configuration.tls_mode == crate::config::TlsMode::Provided {
-        return Ok(value!({}));
-    }
-    let domain = configuration
-        .app_domain
-        .as_deref()
-        .ok_or_else(|| Error::invalid("Set APP_DOMAIN when TLS_MODE is cloudflare".into()))?;
-    let prefix = hostname
-        .strip_suffix(&format!(".{domain}"))
-        .ok_or_else(|| Error::invalid("App hostname is outside APP_DOMAIN".into()))?;
-    let Some((preview, parent)) = prefix.split_once('.') else {
-        return Ok(value!({}));
-    };
-    if preview.is_empty() || parent.is_empty() || parent.contains('.') {
-        return Err(Error::invalid(
-            "Expected one preview label below the parent app hostname".into(),
-        ));
-    }
-    // All previews of this app share one certificate. Traefik owns issuance, reuse and renewal.
-    Ok(
-        value!({ "certResolver": "letsencrypt", "domains": [{ "main": format!("*.{parent}.{domain}") }] }),
-    )
-}
-
-pub async fn remove(configuration: &Configuration, job: &Job) -> Result<()> {
-    let Some(directory) = &configuration.routing_directory else {
-        return Ok(());
-    };
-    let route = directory.join(format!("platform-app-{}.yaml", job.app_id()?));
-    match tokio::fs::remove_file(route).await {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::Parser;
-    #[test]
-    fn requests_one_wildcard_per_parent_and_reuses_the_app_certificate() -> Result<()> {
-        let mut configuration = Configuration::try_parse_from([
-            "platform-agent",
-            "--url",
-            "https://platform.example.test",
-            "--token",
-            "fixture-only",
-            "--routing-directory",
-            "/tmp/preview-routing",
-            "--tls-mode",
-            "cloudflare",
-            "--app-domain",
-            "apps.example.test",
-        ])
-        .map_err(|error| Error::invalid(error.to_string()))?;
-        assert_eq!(
-            route_tls(&configuration, "notes.apps.example.test")?,
-            value!({})
-        );
-        let expected = value!({ "certResolver": "letsencrypt", "domains": [{ "main": "*.notes.apps.example.test" }] });
-        assert_eq!(
-            route_tls(&configuration, "review.notes.apps.example.test")?,
-            expected
-        );
-        assert_eq!(
-            route_tls(&configuration, "other.notes.apps.example.test")?,
-            expected
-        );
-        assert!(route_tls(&configuration, "review.notes.attacker.test").is_err());
-        assert!(route_tls(&configuration, "deep.review.notes.apps.example.test").is_err());
-        configuration.tls_mode = crate::config::TlsMode::Provided;
-        assert_eq!(
-            route_tls(&configuration, "review.notes.apps.example.test")?,
-            value!({})
-        );
-        Ok(())
     }
 }

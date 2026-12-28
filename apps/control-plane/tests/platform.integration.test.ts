@@ -1,3 +1,4 @@
+import { registerRuntime } from "../src/lib/server/agents.ts";
 import { createConnectionService } from "../src/lib/server/connections.ts";
 import { createAppSource } from "../src/lib/server/app-source.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
@@ -16,15 +17,15 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
-  S3Client,
+  type S3Client,
 } from "@aws-sdk/client-s3";
+import { createS3Client } from "../src/lib/server/storage/s3.ts";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createAgentService } from "../src/lib/server/agents.ts";
 import { createApi } from "../src/lib/server/api.ts";
 import { apiResource } from "../src/lib/server/auth-options.ts";
 import { createAppAccessService } from "../src/lib/server/app-access.ts";
@@ -74,15 +75,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     environment = await createTestEnvironment();
     environment.configuration.S3_BUCKET = `test-${crypto.randomUUID()}`;
     const configuration = environment.configuration;
-    s3 = new S3Client({
-      endpoint: configuration.S3_ENDPOINT,
-      region: configuration.S3_REGION,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: configuration.S3_ACCESS_KEY_ID,
-        secretAccessKey: configuration.S3_SECRET_ACCESS_KEY,
-      },
-    });
+    s3 = createS3Client(configuration);
     await s3.send(new CreateBucketCommand({ Bucket: configuration.S3_BUCKET }));
     storage = createStorage(configuration);
     api = createApi({
@@ -175,7 +168,6 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       migrations: createMigrationService(environment.database.db, storage),
       connections: createConnectionService(environment.database.db, storage),
       appSecrets: createAppSecrets(environment.database.db, environment.encryption),
-      agents: createAgentService(environment.database.db),
       jobs: createJobService(environment.database.db, storage, environment.encryption, (event) => {
         reportedOperations.push(event);
       }),
@@ -201,19 +193,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     await environment.linkMicrosoftUser(outsider.id, crypto.randomUUID());
     adminHeaders = new Headers((await environment.users.login({ userId: admin.id })).headers);
     outsiderHeaders = new Headers((await environment.users.login({ userId: outsider.id })).headers);
-    const response = await json("/agents", "POST", { name: "Local test agent" });
-    expect(response.status).toBe(200);
-
-    const created = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await response.json());
-
-    agentId = created.agent.id;
+    const token = "runtime_" + crypto.randomUUID();
+    agentId = (await registerRuntime(environment.database.db, "widefleet", token)).id;
     const [execution] = await environment.database.db.select().from(organizationRuntimes);
 
     if (!execution) throw new Error("Missing default execution");
     organizationId = execution.organizationId;
-    agentHeaders = new Headers({ authorization: `Bearer ${created.token}` });
+    agentHeaders = new Headers({ authorization: `Bearer ${token}` });
   });
 
   afterAll(async () => {
@@ -697,17 +683,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     },
   );
 
-  it("keeps app identity independent of agent registration and replacement", async () => {
+  it("keeps app identity independent of the runtime and rejects old job credentials", async () => {
     const app = await createApp("stable-execution");
     expect(app.organizationId).toBe(organizationId);
     expect(app.organizationId).not.toBe(agentId);
-
-    const registration = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await json("/agents", "POST", { name: "Replacement executor" })).json());
-
-    expect((await createApp("same-execution")).organizationId).toBe(organizationId);
-    await json(`/agents/${registration.agent.id}`, "DELETE");
+    expect((await json("/agents", "POST", { name: "Legacy" })).status).toBe(404);
+    const old = new Headers({ authorization: "Bearer agent_" + crypto.randomUUID() });
+    expect((await json("/agent/jobs/claim", "POST", {}, old)).status).toBe(401);
     expect(contract.app.parse(await (await json(`/apps/${app.id}`, "GET")).json())).toEqual({
       ...app,
       source: { supported: false, branch: "main", deployed: null },

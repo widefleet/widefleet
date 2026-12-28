@@ -52,6 +52,8 @@ export const runtimeConfigurationSchema = z.object({
   ...socialSignInConfiguration.shape,
   ...analyticsEnvironmentSchema.shape,
   DATABASE_URL: z.url(),
+  DATABASE_AUTH: z.enum(["aws", "azure", "gcp"]).optional(),
+  CLOUD_SQL_INSTANCE: z.string().min(1).optional(),
   PLATFORM_USAGE_REPORTING: z
     .enum(["true", "false", ""])
     .transform((value) => (value === "" ? undefined : value === "true"))

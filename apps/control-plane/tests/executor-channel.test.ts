@@ -1,13 +1,10 @@
-import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createExecutorChannel } from "../src/lib/server/executor-channel.ts";
 
-const key = crypto.randomUUID();
+const credential = "runtime_" + crypto.randomUUID();
 
-const credential = createHash("sha256")
-  .update("widefleet-executor:" + key)
-  .digest("hex");
+const authorize = async (token: string) => token === credential;
 
 const poll = (signal?: AbortSignal, token = credential, version = "0.8.0") =>
   new Request("http://control/api/v1/agent/management", {
@@ -22,7 +19,7 @@ const reply = (id: string, status = 200) =>
 const call = z.object({ id: z.uuid(), path: z.string() });
 
 it("delivers requests only to the executor and correlates out-of-order replies", async () => {
-  const { dispatch, exchange } = createExecutorChannel(key);
+  const { dispatch, exchange } = createExecutorChannel(authorize);
   const waiting = exchange(poll());
   const first = dispatch("/sign-in", "PUT", "private");
   const second = dispatch("/connections", "POST");
@@ -38,9 +35,10 @@ it("delivers requests only to the executor and correlates out-of-order replies",
 });
 
 it("discards disconnected polls, canceled calls and late replies without replay", async () => {
-  const { dispatch, exchange } = createExecutorChannel(key);
+  const { dispatch, exchange, ready } = createExecutorChannel(authorize);
   const disconnect = new AbortController();
   const waiting = exchange(poll(disconnect.signal));
+  await ready;
   disconnect.abort();
   expect((await waiting).status).toBe(204);
   const stop = new AbortController();
@@ -62,10 +60,11 @@ it("discards disconnected polls, canceled calls and late replies without replay"
 });
 
 it("keeps replicas waiting independently and reports mixed images during a rollout", async () => {
-  const channel = createExecutorChannel(key);
+  const channel = createExecutorChannel(authorize);
   const second = new AbortController();
   const a = channel.exchange(poll());
   const b = channel.exchange(poll(second.signal, credential, "0.9.0"));
+  await channel.ready;
   expect(channel.versions()).toEqual(["0.8.0", "0.9.0"]);
   const pending = channel.dispatch("/sign-in", "GET");
   const first = call.parse(await (await a).json());
@@ -80,20 +79,43 @@ it("keeps replicas waiting independently and reports mixed images during a rollo
 it("expires only versions that stopped polling", async () => {
   const now = Date.now();
   using clock = vi.spyOn(Date, "now").mockReturnValue(now);
-  const channel = createExecutorChannel(key);
+  const channel = createExecutorChannel(authorize);
   const stop = new AbortController();
   const old = channel.exchange(poll(stop.signal));
   const current = channel.exchange(poll(stop.signal, credential, "0.9.0"));
+  await channel.ready;
   stop.abort();
   await Promise.all([old, current]);
   clock.mockReturnValue(now + 25_000);
   expect(channel.versions()).toEqual(["0.8.0", "0.9.0"]);
-  const renewed = new AbortController();
-  const next = channel.exchange(poll(renewed.signal, credential, "0.9.0"));
+  const next = channel.exchange(poll(undefined, credential, "0.9.0"));
+  const update = channel.dispatch("/update", "GET");
+  const received = call.parse(await (await next).json());
+  await channel.exchange(reply(received.id));
+  await update;
   clock.mockReturnValue(now + 50_000);
   expect(channel.versions()).toEqual(["0.9.0"]);
-  renewed.abort();
-  await next;
   clock.mockReturnValue(now + 75_000);
   expect(channel.versions()).toEqual([]);
+});
+
+it("checks revocation before handing work to a waiting replica and accepting replies", async () => {
+  let enabled = true;
+  const channel = createExecutorChannel(async (token) => enabled && token === credential);
+  const waiting = channel.exchange(poll());
+  await channel.ready;
+  enabled = false;
+  const blocked = channel.dispatch("/sign-in", "PUT", "private");
+  expect((await waiting).status).toBe(401);
+  expect((await blocked).status).toBe(503);
+  expect((await channel.exchange(poll())).status).toBe(401);
+
+  enabled = true;
+  const stop = new AbortController();
+  const pending = channel.dispatch("/login", "POST", null, stop.signal);
+  const sent = call.parse(await (await channel.exchange(poll())).json());
+  enabled = false;
+  expect((await channel.exchange(reply(sent.id))).status).toBe(401);
+  stop.abort();
+  await expect(pending).rejects.toThrow("aborted");
 });

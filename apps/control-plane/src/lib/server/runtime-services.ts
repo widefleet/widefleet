@@ -19,7 +19,6 @@ import { createAuthentication } from "./auth.ts";
 import { createIdentityService } from "./identity.ts";
 import { createMcpManagement } from "./mcp-service.ts";
 import { createAppService } from "./apps.ts";
-import { createAgentService } from "./agents.ts";
 import { createRuntimeReleaseService, type RuntimeVersions } from "./runtime-releases.ts";
 import { createAppAccessService } from "./app-access.ts";
 import { createNetworkService } from "./network.ts";
@@ -230,7 +229,6 @@ export const createRuntime = ({
     cliLogin: createCliLogin(database.db, configuration),
     source: appSource,
     apps,
-    agents: createAgentService(database.db),
     jobs: createJobService(
       database.db,
       storage,

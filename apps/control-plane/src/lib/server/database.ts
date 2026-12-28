@@ -111,9 +111,13 @@ export const createDatabase = (
   max = 10,
   span?: DatabaseSpan,
 ) => {
+  return createPoolDatabase({ connectionString: configuration.DATABASE_URL }, max, span);
+};
+
+export const createPoolDatabase = (connection: pg.PoolConfig, max = 10, span?: DatabaseSpan) => {
   const pool = new pg.Pool({
     ...(span && { Client: tracedClient(span) }),
-    connectionString: configuration.DATABASE_URL,
+    ...connection,
     max,
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,

@@ -8,7 +8,7 @@ export interface AppUserActivity {
   organizationId: string;
   appId?: string;
   issuer: string;
-  identity: { id: string; name: string; email: string };
+  identity: { id: string; name: string; email: string | null };
 }
 
 /**

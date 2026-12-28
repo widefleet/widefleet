@@ -1,3 +1,4 @@
+import { registerRuntime } from "../src/lib/server/agents.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter, once } from "node:events";
 import { eq } from "drizzle-orm";
@@ -592,9 +593,11 @@ describe("App source repositories", () => {
 
     (await source.prepare(creator, app.id)).unwrap();
 
-    const { agent } = (
-      await runtime.agents.create({ ...creator, admin: true }, { name: "Source removal" })
-    ).unwrap();
+    const agent = await registerRuntime(
+      environment.database.db,
+      creator.application.organizationId,
+      "runtime_" + crypto.randomUUID(),
+    );
 
     (await service.remove(creator, preview.id)).unwrap();
 

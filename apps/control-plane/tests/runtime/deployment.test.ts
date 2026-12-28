@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { edgeInfrastructure, edgeRoutes } from "../../tools/edge-configuration.ts";
 import { apiResource } from "../../src/lib/server/auth-options.ts";
 import { hashAsset } from "../../src/lib/server/asset-hash.ts";
 import { createTestEnvironment } from "../environment.ts";
@@ -313,9 +314,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     organizationId = execution.organizationId;
     identity = await runtimeIdentity("apps.localhost", ["finance"], ["engineering"]);
     await mkdir(join(state, organizationId), { recursive: true });
-    await writeFile(
-      join(state, "installation.json"),
-      JSON.stringify({ organizationId, controlToken: runtimeControlToken }),
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: `organizations/${organizationId}/control-token`,
+        Body: runtimeControlToken,
+      }),
     );
     await writeFile(
       join(environment.environment.PLATFORM_RUNTIME_DIRECTORY, "control-token"),
@@ -351,11 +355,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
     ]);
     await startServer();
 
-    const registration = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await request("/agents", "POST", { name: "Runtime fixture agent" })).json());
+    const key = await readFile(
+      join(environment.environment.PLATFORM_RUNTIME_DIRECTORY, "runtime-token"),
+      "utf8",
+    );
 
-    agentToken = registration.token;
+    agentToken = key;
+    await writeFile(join(state, "runtime-token"), key);
     await startRuntime();
     await publishIdentity();
 
@@ -469,22 +475,12 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ...(peer
         ? []
         : [
-            "--volume",
-            `${state}/routes:/routes`,
             "--env",
             `PLATFORM_URL=${environment.configuration.PLATFORM_URL}`,
             "--env",
-            `PLATFORM_AGENT_TOKEN=${agentToken}`,
+            "PLATFORM_RUNTIME_TOKEN_FILE=/runtime-config/runtime-token",
             "--env",
             "PLATFORM_AGENT_POLL_SECONDS=1",
-            "--env",
-            `PLATFORM_RUNTIME_CONTAINER=${primary}`,
-            "--env",
-            "PLATFORM_ROUTING_DIRECTORY=/routes",
-            "--env",
-            "TLS_MODE=cloudflare",
-            "--env",
-            `PLATFORM_PROXY_URL=https://${edgeName}:8443`,
             "--env",
             "PLATFORM_RUNTIME_PLATFORM_URL=http://telemetry.invalid",
             "--env",
@@ -495,9 +491,10 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "--volume",
       `${state}/${peer ?? organizationId}:/state`,
       "--volume",
-      `${state}/installation.json:/runtime-config/installation.json:ro`,
+      `${state}/runtime-token:/runtime-config/runtime-token:ro`,
       "--env",
       `APP_DOMAIN=${environment.configuration.APP_DOMAIN}`,
+      "--env=PLATFORM_PUBLIC_LISTEN=0.0.0.0:8082",
       "--env",
       "FLEET_S3_ENDPOINT=http://storage:9000",
       "--env",
@@ -508,7 +505,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       "FLEET_S3_SECRET_ACCESS_KEY=local-tests-only",
       runtimeImage,
       "-ec",
-      'exec platform-runtime --cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"',
+      `exec platform-runtime ${peer ? "--standalone " : ""}--cluster-addr=0.0.0.0:8081 --cluster-advertise="$(hostname -i):8081"`,
     ]);
 
     if (peer) {
@@ -791,7 +788,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         network,
         "--user=0",
         "--volume",
-        `${state}/installation.json:/runtime-config/installation.json:ro`,
+        `${state}/runtime-token:/runtime-config/runtime-token:ro`,
         "--env",
         "FLEET_S3_ENDPOINT=http://storage:9000",
         "--env",
@@ -835,11 +832,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ).status,
     ).toBe(409);
 
-    const replacement = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await request("/agents", "POST", { name: "Replacement executor" })).json());
-
-    agentToken = replacement.token;
     // Simulate abrupt loss directly before the next deployment writes auth KV.
     await execute("docker", ["rm", "-f", `platform-execution-${organizationId}`]);
     await startRuntime();
@@ -880,8 +872,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "curl",
             "--silent",
             "--show-error",
-            "--unix-socket",
-            "/state/public.sock",
             "-H",
             `Host: ${first.hostname}`,
             "-H",
@@ -893,7 +883,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             "--write-out",
             ":%{http_code}",
             ...headers,
-            `http://localhost${path}`,
+            `http://127.0.0.1:8082${path}`,
           ])
         ).stdout;
 
@@ -996,6 +986,11 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         interval: 500,
       });
       await verify(first.id, first.slug, peer);
+
+      // Reuse the same session on the peer immediately after the primary revokes access.
+      await request(`/apps/${first.id}/access`, "PATCH", { revision: 0, groups: ["engineering"] });
+      await agent();
+      expect(await ingress("/")).toMatch(/:403$/);
 
       for (const { id } of apps) {
         await request(`/apps/${id}`, "DELETE");
@@ -1190,9 +1185,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
 
     expect(previewPage.stdout).toContain("Angemeldet als Example User");
     expect(previewPage.stdout).not.toContain("Persisted starter note");
-    expect(
-      JSON.parse(await readFile(join(state, `routes/platform-app-${preview.id}.yaml`), "utf8")),
-    ).toHaveProperty(["http", "routers", `platform-app-${preview.id}`, "tls"], {});
     expect((await curl("http://127.0.0.1:8080/")).stdout).toContain("Persisted starter note");
     await cli("delete", preview.id, "--yes");
     await agent();
@@ -1575,7 +1567,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
             services: {
               "browser-fixture": {
                 loadBalancer: {
-                  servers: [{ url: `http://platform-execution-${organizationId}:8080` }],
+                  servers: [{ url: `http://platform-execution-${organizationId}:8082` }],
                 },
               },
             },
@@ -1880,9 +1872,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       appliedRevision: 1,
       policy: { backend: ["https://api.example.test"] },
     });
-    expect(await readFile(join(state, "routes", `platform-app-${app.id}.yaml`), "utf8")).toContain(
-      `http://platform-execution-${organizationId}:8080`,
-    );
     await stopServer();
     await execute("docker", ["restart", `platform-execution-${organizationId}`]);
     await expect
@@ -1965,9 +1954,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         ).toHaveLength(0);
       }
 
-      await expect(
-        readFile(join(state, "routes", `platform-app-${target.id}.yaml`)),
-      ).rejects.toThrow("ENOENT");
       await expect(request(`/apps/${target.id}`, "GET")).rejects.toThrow("404");
       await expect(appRequest(target.id)).rejects.toThrow("404");
     }
@@ -2345,12 +2331,64 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       },
     ]);
   }, 180_000);
-  it("confirms access through the real proxy before selecting new code", async () => {
-    const app = await createApp("runtime-app-access");
+  it("rejects unconfirmed access writes before switching app versions", async () => {
+    const app = await createApp("unconfirmed-access");
     const first = await publish(app.id, "one");
     await agent();
 
+    const fixture = join(state, "unconfirmed-access.json");
+
+    const runtime = await wrappedRuntime(
+      "0.1.99",
+      `
+      import runtime from './fixture-original.js';
+      export * from './fixture-original.js';
+      export default { ...runtime, fetch(request, env, ctx) {
+        if (request.method === 'PUT' && new URL(request.url).pathname.startsWith('/.well-known/widefleet/auth/apps/'))
+          return new Response(null, { status: 202 });
+        return runtime.fetch(request, env, ctx);
+      } };
+    `,
+    );
+
+    await writeFile(fixture, JSON.stringify(runtime));
+    await replaceRuntime(fixture);
+
+    try {
+      await publish(app.id, "two");
+      await expect(agent()).rejects.toThrow("Auth proxy configuration failed (HTTP 202");
+      expect(await appState(app.id)).toMatchObject({ version: "one" });
+      expect(await (await request(`/apps/${app.id}`, "GET")).json()).toMatchObject({
+        activeDeploymentId: first.id,
+      });
+    } finally {
+      await replaceRuntime();
+    }
+
+    await request(`/apps/${app.id}`, "DELETE");
+    await agent();
+  }, 120_000);
+
+  it("deploys code and applies access rules while Traefik is offline", async () => {
+    appDirectory = state;
+    const app = await createApp("runtime-app-access");
+    await publish(app.id, "one");
+    await agent();
+
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+
+    const routes = edgeRoutes(
+      edgeInfrastructure.parse({
+        PLATFORM_URL: "https://apps.localhost",
+        APP_DOMAIN: environment.configuration.APP_DOMAIN,
+      }),
+    );
+
+    routes.tls.certificates = [];
+    routes.http.services.apps.loadBalancer.servers = [
+      { url: `http://platform-execution-${organizationId}:8082` },
+    ];
+    await writeFile(join(state, "routes/platform.yaml"), JSON.stringify(routes));
 
     try {
       await execute("docker", [
@@ -2366,14 +2404,32 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         `${state}/routes:/routes:ro`,
         "traefik:v3.7.13@sha256:24841fe2de7304c149343d877d2923b4c8800a38ba015dea9174c23b20e344a0",
         "--entrypoints.websecure.address=:8443",
-        "--providers.file.directory=/routes",
+        "--providers.file.filename=/routes/platform.yaml",
         "--providers.file.watch=true",
       ]);
-      const published = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      const edge = { proxy: `https://${published}` };
-      let origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
       browser = await chromium.launch();
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
+
+      const edgeOrigin = async (hostname: string, expectedStatus = 401) => {
+        const published = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
+        const url = new URL(`https://${published}`);
+        url.hostname = hostname;
+        // Traefik loads the routes asynchronously, independently of job completion.
+        await vi.waitFor(
+          async () => {
+            const response = await context.request.get(url.origin, {
+              maxRedirects: 0,
+              headers: { host: hostname },
+            });
+
+            expect(response.status()).toBe(expectedStatus);
+          },
+          { timeout: 10_000 },
+        );
+
+        return url.origin;
+      };
+
       const path = `/apps/${app.id}/access`;
       expect(
         JSON.parse(
@@ -2389,11 +2445,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         revision: 1,
         appliedRevision: 1,
       });
-      expect(
-        (
-          await context.request.get(origin, { maxRedirects: 0, headers: { host: app.hostname } })
-        ).status(),
-      ).toBe(401);
+      const origin = await edgeOrigin(app.hostname);
 
       const allowed = await context.request.get(origin, {
         headers: { host: app.hostname, cookie: identity.cookie },
@@ -2412,7 +2464,7 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       const preview = await createApp("runtime-access-review", app.id, "review");
       await publish(preview.id, "preview");
       await agent();
-      let previewOrigin = `https://${preview.hostname}:${new URL(origin).port}`;
+      const previewOrigin = await edgeOrigin(preview.hostname);
       expect(
         (
           await context.request.get(previewOrigin, {
@@ -2429,19 +2481,6 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       ).toBe(403);
 
       await execute("docker", ["stop", edgeName]);
-      await publish(app.id, "two");
-      await expect(agent()).rejects.toThrow(
-        /The auth proxy has not confirmed.*error sending request/s,
-      );
-      expect(await appState(app.id)).toMatchObject({ version: "one" });
-      expect(await (await request(`/apps/${app.id}`, "GET")).json()).toMatchObject({
-        activeDeploymentId: first.id,
-      });
-      await execute("docker", ["start", edgeName]);
-      const restarted = (await execute("docker", ["port", edgeName, "8443/tcp"])).stdout.trim();
-      edge.proxy = `https://${restarted}`;
-      origin = `https://${app.hostname}:${new URL(edge.proxy).port}`;
-      previewOrigin = `https://${preview.hostname}:${new URL(origin).port}`;
       const second = await publish(app.id, "two");
       await agent();
       expect(await appState(app.id)).toMatchObject({ version: "two" });
@@ -2457,35 +2496,21 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
         groups: [],
         previews: [{ appId: preview.id, groups: [], state: "active", revision: 2 }],
       });
-      expect(
-        (
-          await context.request.get(`${origin}/note.txt`, {
-            headers: { host: app.hostname, cookie: z.string().parse(identity.otherCookie) },
-          })
-        ).status(),
-      ).toBe(200);
-      expect(
-        (
-          await context.request.get(previewOrigin, {
-            headers: { host: preview.hostname, cookie: z.string().parse(identity.otherCookie) },
-          })
-        ).status(),
-      ).toBe(200);
-      expect(
-        (
-          await context.request.get(origin, { maxRedirects: 0, headers: { host: app.hostname } })
-        ).status(),
-      ).toBe(401);
-      expect(
-        (
-          await context.request.get(previewOrigin, {
-            maxRedirects: 0,
-            headers: { host: preview.hostname },
-          })
-        ).status(),
-      ).toBe(401);
+      await execute("docker", ["start", edgeName]);
+
+      for (const { hostname } of [app, preview]) {
+        const url = await edgeOrigin(hostname);
+
+        const response = await context.request.get(`${url}/note.txt`, {
+          headers: { host: hostname, cookie: z.string().parse(identity.otherCookie) },
+        });
+
+        expect(response.status()).toBe(200);
+      }
+
       await request(`/apps/${preview.id}`, "DELETE");
       await agent();
+      await edgeOrigin(preview.hostname, 404);
       await request(`/apps/${app.id}`, "DELETE");
       await agent();
     } finally {
@@ -2607,13 +2632,13 @@ describe.runIf(runRuntime)("CLI, agent and workerd with persistent D1/R2", () =>
       expect(await page.getByLabel("Parameters (JSON)").inputValue()).toBe("{}");
       await page.getByLabel("Action", { exact: true }).selectOption("list");
       await page.getByRole("button", { name: "Run action", exact: true }).click();
-      await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
+      await page.getByText("Requested — waiting for the runtime.", { exact: true }).waitFor();
       const pendingOperation = await page.getByText("Operation:", { exact: false }).textContent();
 
       await page.getByRole("link", { name: "Status", exact: true }).click();
       await page.getByRole("heading", { name: "App address", exact: true }).waitFor();
       await page.getByRole("link", { name: "Workflows", exact: true }).click();
-      await page.getByText("Requested — waiting for the agent.", { exact: true }).waitFor();
+      await page.getByText("Requested — waiting for the runtime.", { exact: true }).waitFor();
       expect(await page.getByRole("button", { name: "Processing request …" }).isDisabled()).toBe(
         true,
       );

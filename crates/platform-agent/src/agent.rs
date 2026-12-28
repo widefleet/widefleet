@@ -160,7 +160,6 @@ async fn execute(
                 return Err(Error::invalid("App deletion interrupted".into()));
             }
         }
-        node::remove(configuration, job).await?;
         node.update_access(job.hostname()?, None).await?;
         execution::remove(configuration, job).await?;
         refresh_index(node, job).await;
@@ -206,11 +205,9 @@ async fn execute(
     }
     if let Some(app) = prepared {
         node.check_candidate(&app).await?;
-        // Do not publish the new snapshot until routing and permissions work.
+        // Publish the access rule before making the new code available.
         node.update_access(job.hostname()?, Some(access::publication(job)?))
             .await?;
-        node::route(configuration, job).await?;
-        access::verify(configuration, job).await?;
         execution::commit(configuration, job, &app).await?;
         recover(node, configuration, job).await?;
     }

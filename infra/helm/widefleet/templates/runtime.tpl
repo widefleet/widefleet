@@ -10,8 +10,15 @@ spec:
     matchLabels: {app: {{ .Release.Name }}-runtime}
   template:
     metadata:
-      labels: {app: {{ .Release.Name }}-runtime}
+      labels:
+        app: {{ .Release.Name }}-runtime
+        {{- if eq .Values.storage.provider "azure" }}
+        azure.workload.identity/use: "true"
+        {{- end }}
     spec:
+      {{- with .Values.storage.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
       securityContext:
@@ -19,12 +26,13 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
+          nodeTaintsPolicy: Honor
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels: {app: {{ .Release.Name }}-runtime}
       containers:
         - name: runtime
-          image: {{ required "Set images.runtime" .Values.images.runtime | quote }}
+          image: {{ include "widefleet.runtimeImage" . | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -42,13 +50,8 @@ spec:
             {{- include "widefleet.storage" (dict "values" .Values "prefix" "FLEET_") | nindent 12 }}
             - {name: PLATFORM_PUBLIC_LISTEN, value: "0.0.0.0:8082"}
             - {name: PLATFORM_CONTROL_PLANE_URL, value: "http://{{ .Release.Name }}-control:3000"}
-            {{- if .Values.agentSecret }}
-            - name: PLATFORM_AGENT_TOKEN
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.agentSecret }}, key: PLATFORM_AGENT_TOKEN}
+            - {name: PLATFORM_RUNTIME_TOKEN_FILE, value: /runtime-config/runtime-token}
             - {name: PLATFORM_URL, value: "https://{{ .Values.platformHost }}"}
-            - {name: PLATFORM_EXTERNAL_ROUTING, value: "true"}
-            {{- end }}
           volumeMounts:
             - {name: config, mountPath: /runtime-config, readOnly: true}
             - {name: state, mountPath: /state}
@@ -63,9 +66,6 @@ spec:
             failureThreshold: 1
       volumes:
         - name: config
-          secret:
-            secretName: {{ .Values.runtimeSecret }}
-            items:
-              - {key: installation.json, path: installation.json}
+          secret: {secretName: {{ include "widefleet.connection" . }}}
         - {name: state, emptyDir: {}}
         - {name: tmp, emptyDir: {}}
