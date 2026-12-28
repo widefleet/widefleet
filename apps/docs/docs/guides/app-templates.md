@@ -1,7 +1,7 @@
 ---
 title: Use an app template
 description: Install a ready-made app, connect accounts and use it from agents and other apps.
-lastModified: 2026-12-28
+lastModified: 2026-12-04
 ---
 
 App templates are ready-made apps for the tools your team already uses, such as
