@@ -1,7 +1,7 @@
 ---
 title: App development
 description: Develop an independent app with identity, storage and platform integrations.
-lastModified: 2026-12-04
+lastModified: 2026-12-28
 ---
 
 Start with an [installed CLI and a generated app](/getting-started/installation). SvelteKit is the default; the [CLI template option](/reference/cli#create-a-project) also supports TanStack Start for React. Both starters are independent projects with no workspace dependencies and include D1 notes, private R2 photos and platform error reporting.
@@ -55,11 +55,11 @@ apps receive.
 
 Run `pnpm check` before deployment. In TanStack Start, `pnpm types` regenerates route and Worker binding types after adding routes or changing configuration. Use `pnpm build` for production builds so browser and Worker errors share the deployment's build version; do not invoke Vite's build directly. JavaScript must be enabled to submit the TanStack example's note form.
 
-Declare resources in `wrangler.jsonc`. Keep their IDs and names stable to reuse data across deployments. Use `widefleet migrations list DB` and `widefleet migrations apply DB` for explicit app-schema migrations. See [D1 migrations](/guides/migrations) for SQL files and Drizzle configuration. Code rollback does not restore older database or file contents.
+Declare resources in `wrangler.jsonc`. Keep their IDs and names stable to reuse data across deployments. Use `widefleet migrations list DB` and `widefleet migrations apply DB` for explicit app-schema migrations. See [D1 migrations](/guides/migrations) for SQL files and Drizzle configuration. Rolling back code keeps the current database and files.
 
 Apps with a compatibility date from `2026-08-04`, such as the starters, use Node.js built-ins such as `node:crypto` without extra configuration. See [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility) for earlier dates and package requirements.
 
-Create a work branch and run `widefleet preview` from the app project to build and deploy an isolated preview. With source storage, the branch determines the preview's name and saved code. When source storage is disabled or unavailable, use `widefleet preview --name review` to choose a name. The CLI accepts the same `--config`, `--no-wait` and `--json` flags as `deploy`; `--app NAME_OR_UUID` selects another parent. See [previews](/reference/previews) for naming, TLS setup and isolated resources.
+Create a work branch and run `widefleet preview` from the app project to build and deploy an isolated preview. With source storage, the branch determines the preview's name and saved code. Without source storage, you can choose a name with `widefleet preview --name review`. The CLI accepts the same `--config`, `--no-wait` and `--json` flags as `deploy`; `--app NAME_OR_UUID` selects another parent. See [previews](/reference/previews) for naming, TLS setup and isolated resources.
 
 Use `widefleet rollback APP_UUID ARTIFACT_UUID` to restore retained code and `widefleet delete APP_UUID --yes` to remove an app and its published versions. See [app removal](/reference/runtime#app-removal) for how deletion affects previews.
 

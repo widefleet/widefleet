@@ -1,7 +1,7 @@
 ---
 title: API and uploads
 description: Authentication, app publication and the Worker upload contract.
-lastModified: 2026-12-04
+lastModified: 2026-12-28
 ---
 
 Authenticated clients can fetch `/api/v1/openapi.json`. The document covers management operations, runtime jobs, binary assets and multipart Workers.

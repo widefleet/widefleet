@@ -4,9 +4,11 @@ description: Check a Workers project or Node.js dependency before deploying it t
 lastModified: 2026-12-28
 ---
 
-Widefleet runs apps that use the Workers API. If your project already exports a
-`fetch` handler, start with that entry point. For an app that starts an HTTP
-server, move the request handling into `fetch` and return a Web `Response`.
+Widefleet runs apps built for the Workers API. Self-hosted installations use
+[workerd](https://github.com/cloudflare/workerd), the open-source Workers runtime. If
+your project already exports a `fetch` handler, you can start with that entry point. For
+an app that starts an HTTP server, move the request handling into `fetch` and return a
+Web `Response`.
 
 ## Check an existing Workers project
 
@@ -19,8 +21,12 @@ Open `wrangler.jsonc` and compare your app with the
 | D1, R2 or KV              | Declare the bindings in `d1_databases`, `r2_buckets` or `kv_namespaces`. Use the same binding names in your code.                       |
 | Secrets                   | List the names in `secrets.required` and set their values in the app's **Secrets** tab.                                                 |
 | Scheduled jobs            | Move scheduled work into a [Workflow](/guides/workflows#run-a-workflow-on-a-schedule) and set `workflows[].schedules` for self-hosting. |
+| Queues or Durable Objects | Use a [Workflow](/guides/workflows) for background jobs and D1 for shared state.                                                        |
 | External APIs             | Allow the destinations in [network permissions](/guides/network).                                                                       |
 | Calls to other apps       | Connect to the target through [app services](/guides/app-services).                                                                     |
+
+On Cloudflare installations, you can also set
+[CPU and subrequest budgets](/reference/configuration#dynamic-worker-execution-limits).
 
 ## Node.js compatibility
 

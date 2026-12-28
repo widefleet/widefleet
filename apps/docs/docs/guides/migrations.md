@@ -4,9 +4,9 @@ description: "Run D1 database migrations for Widefleet apps with explicit CLI co
 lastModified: 2026-12-28
 ---
 
-Widefleet runs SQL migrations through explicit CLI commands. Write SQL yourself or generate it with an ORM such as Drizzle. `widefleet deploy` does not apply migrations.
+Update your app's database schema with two CLI commands, separately from code deployments. Write the SQL yourself or generate it with an ORM such as Drizzle.
 
-Start with a connected runtime and an app that has a deployed D1 binding. For a new database, first deploy a version declaring the binding that can start without the new schema. Then apply migrations and deploy the code that uses the schema. For an existing database, keep migrations compatible with the currently serving code until the next deploy completes.
+Start with an app that has a deployed D1 binding. For a new database, first deploy a version declaring the binding that can start without the new schema. Then apply migrations and deploy the code that uses the schema. For an existing database, keep migrations compatible with the currently serving code until the next deploy completes.
 
 ## Commands
 
@@ -73,10 +73,10 @@ Each file runs in its own transaction. If a statement fails, Widefleet rolls bac
 2. Correct the first pending file. For changes to an applied migration, add a new file.
 3. Run `widefleet migrations apply DB` again, then check that every file is marked as applied.
 
-Widefleet identifies applied files by their relative paths. Keep those paths and the history table stable. When switching from another migration tool, reconcile its history first. Drizzle's `__drizzle_migrations` uses a different format.
+Widefleet identifies applied files by their relative paths, so keep those paths and the history table name stable. When switching from another migration tool, first add the files it already applied to Widefleet's history table. Drizzle's own `__drizzle_migrations` table uses a different format.
 
 ## Management API
 
 `POST /api/v1/apps/{appId}/migrations` accepts `action` (`list` or `apply`), `database` (binding name), `databaseId` (the configured ID, or database name when no ID is configured), `table` and `files`. Each file has a `name`; `sql` is required for `apply` and omitted for `list`. Supply a UUID `Idempotency-Key` header. Repeating the same request returns the original job; changing its content with the same key returns a conflict.
 
-Poll `GET /api/v1/apps/{appId}/migrations/{jobId}` for `state`, `message` and `entries`. Jobs do not activate code or update network/app connection permissions. The runtime checks the binding again before executing, so a queued migration cannot silently follow a binding that has changed identity.
+Poll `GET /api/v1/apps/{appId}/migrations/{jobId}` for `state`, `message` and `entries`. Migrations run against the database you selected and leave app code, network permissions and connections unchanged.

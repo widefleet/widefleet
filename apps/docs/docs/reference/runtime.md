@@ -8,10 +8,10 @@ Widefleet runs your app as a Worker and gives it an HTTPS address. Each
 [preview](/reference/previews) has its own address and data, so you can test
 changes while your team keeps using the published app.
 
-On a self-hosted installation, the runtime containers run your code with
-[workerd](https://github.com/cloudflare/workerd). Replicas serve the same apps
-and share persistent storage. Store data that needs to survive a restart in
-[D1, R2 or KV bindings](/reference/configuration).
+Store your app's data in [D1, R2 or KV](/reference/configuration). It stays in place
+across restarts, updates and code rollbacks. On a self-hosted installation, you can
+[add runtime replicas](/self-hosting/kubernetes#scale-and-operate) that serve the same
+apps from shared [storage](/self-hosting/storage).
 
 ## Versions and updates
 
@@ -22,9 +22,9 @@ widefleet login
 widefleet runtime status
 ```
 
-On a self-hosted installation, the active version appears when all connected
-replicas use the same image. During a rolling update you may see multiple
-versions. If none are connected, check the [runtime logs](/self-hosting/maintenance#check-service-logs).
+On a self-hosted installation, the active version appears once all replicas run the
+same image. During a rolling update, you see each version. If the list is empty, check
+the [runtime logs](/self-hosting/maintenance#check-service-logs).
 
 Update the runtime with the rest of the installation. Follow the guide for
 [Docker Compose](/self-hosting/maintenance#update-widefleet),
@@ -43,7 +43,7 @@ workflow, [inspect the deployment history](/guides/deployments#inspect-a-failure
 to find the last working version. You can [restore its code](/guides/deployments#roll-back-code)
 while keeping the current database, files and access rules.
 
-## Compatibility and current limits
+## Compatibility
 
 Check [runtime compatibility](/reference/runtime-compatibility) when bringing
 an existing Worker or Node.js package to Widefleet. Use
