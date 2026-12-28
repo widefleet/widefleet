@@ -1,30 +1,25 @@
 ---
 title: Widefleet documentation
-description: Let agents deploy apps and workflows with company login, databases, file storage, and controlled access to your systems.
+description: Build internal apps and workflows with your AI assistant, deploy them on Widefleet and give your team access through company sign-in.
 sidebar:
   label: Overview
 lastModified: 2026-12-28
 ---
 
-**Open-source platform for agent-built apps and workflows.**
-
-Start with the local demo to try the complete platform, or connect the CLI to an
-existing Widefleet installation.
-
-Explore the [roadmap](/roadmap) for planned product capabilities.
+Widefleet is an open-source platform for building and running internal apps and workflows with your AI assistant. It handles company sign-in, databases, file storage and access to your team's tools.
 
 <CardGroup cols={2}>
   <Card title="Try Widefleet locally" href="/getting-started/quickstart" icon="rocket">
-    Run the platform and the included Team Notes app on your machine.
+    Run Team Notes with Docker and sign in as a test user.
+  </Card>
+  <Card title="Connect your AI assistant" href="/guides/mcp" icon="bot">
+    Use Claude, ChatGPT, Codex or another MCP client to build and deploy apps.
   </Card>
   <Card title="Build your first app" href="/getting-started/installation" icon="terminal">
-    Set up the CLI, create a SvelteKit project and connect to your installation.
+    Create a starter app with the CLI and deploy it to Widefleet.
   </Card>
   <Card title="Self-host Widefleet" href="/self-hosting" icon="server">
-    Compare cloud installers, Docker Compose and Kubernetes.
-  </Card>
-  <Card title="Explore the source" href="https://github.com/widefleet/widefleet" icon="github">
-    Read the code, follow development and contribute on GitHub.
+    Choose a cloud installer, Docker Compose or Kubernetes.
   </Card>
 </CardGroup>
 
@@ -34,11 +29,12 @@ Use Widefleet Cloud or host Widefleet yourself. [Compare AWS, Azure and Google C
 
 ## Find the right guide
 
-- [Share an app](/guides/applications): choose access groups and publish a catalog listing.
-- [Deployments](/guides/deployments): preview changes, inspect failures and roll back code.
-- [CLI reference](/reference/cli): look up commands, app selection and output behavior.
-- [Configuration](/reference/configuration): understand app fields, bindings and migrations.
+- [Share an app](/guides/applications) with colleagues and publish it on Home.
+- [Manage deployments](/guides/deployments) to preview changes and roll back code.
+- [Set up company sign-in](/guides/company-sign-in) for your organization.
+- [Configure an app](/reference/configuration) and check which [runtime APIs](/reference/runtime) it can use.
+- Automate deployments with the [CLI](/reference/cli) or [management API](/reference/api).
 
-- [Self-hosting](/self-hosting): install, configure, upgrade and recover your platform.
-- [Runtime](/reference/runtime): understand activation, resource persistence and supported app APIs.
-- [API and uploads](/reference/api): integrate with the authenticated management API.
+Coding agents can use the [Widefleet skill](https://widefleet.com/SKILL.md) for deployment instructions and the [documentation index](https://widefleet.com/docs/llms.txt) to find individual guides.
+
+Explore the [source code](https://github.com/widefleet/widefleet) and [roadmap](/roadmap).

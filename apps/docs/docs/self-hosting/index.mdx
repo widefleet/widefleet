@@ -6,7 +6,7 @@ sidebar:
 lastModified: 2026-12-28
 ---
 
-Run Widefleet on your own infrastructure under the [MIT license](https://github.com/widefleet/widefleet/blob/main/LICENSE). One installation serves multiple apps. Your team manages upgrades, backups and company sign-in.
+Host your team's apps on a single server or in your own cloud account. One [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE) Widefleet installation serves multiple apps. You choose where they run, how people sign in and when to apply updates.
 
 ## Deployment options
 
@@ -17,18 +17,18 @@ Run Widefleet on your own infrastructure under the [MIT license](https://github.
 | Create a new cluster in your cloud account                | [AWS](/self-hosting/aws), [Azure](/self-hosting/azure) or [Google Cloud](/self-hosting/google-cloud) | Permission to provision cloud resources. [Compare cloud requirements](/self-hosting/cloud).       |
 | Use an existing cluster or keep apps on a private network | [Kubernetes with Helm](/self-hosting/kubernetes)                                                     | Your own ingress, TLS, PostgreSQL and object storage. Use an internal ingress for private access. |
 
-Use [Compose](/self-hosting/external-services) or [Helm](/self-hosting/kubernetes#prepare-the-cluster) to reuse PostgreSQL and object storage you already manage. The cloud installers provision both for you.
+The cloud installers provision PostgreSQL and object storage. To use services you already manage, choose [Compose with external services](/self-hosting/external-services) or [Helm](/self-hosting/kubernetes#prepare-the-cluster).
 
-Compose runs a single runtime container, so updates briefly interrupt apps. On Kubernetes, you can [spread runtime replicas across nodes](/self-hosting/kubernetes#scale-and-operate) and update them one at a time.
+For rolling updates, [run multiple replicas on Kubernetes](/self-hosting/kubernetes#scale-and-operate). On a single Compose server, schedule a brief pause in app traffic for updates.
 
 ## Architecture
 
-The **control plane** manages deployments, users and access rules. The **builder** packages apps installed from templates. The **runtime** picks up deployments from the control plane and serves each app and preview in its own Worker.
+Your team can deploy apps through Widefleet without access to the server or cluster. Administrators manage all apps at one address. Each app has its own URL and storage.
 
-PostgreSQL stores users, settings and deployment records. Object storage holds app code, databases and files. Include both services, the control plane volume and your keys in [backups](/self-hosting/storage).
+PostgreSQL stores users, settings and deployment records. Object storage holds app code, databases and files. See [what to back up](/self-hosting/storage).
 
 ## After installation
 
-- **Company sign-in.** Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in). You can use the same provider regardless of where you host Widefleet.
-- **Discovery.** [Configure your team's computers and assistants](/self-hosting/company-setup) so they can find the installation from a work email address.
-- **Recovery.** Test your backups before storing business data. Follow the [Compose recovery guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).
+- Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in) for company sign-in.
+- [Set up discovery](/self-hosting/company-setup) so colleagues and their AI assistants can find Widefleet with a work email address.
+- Test recovery using the [Compose guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).

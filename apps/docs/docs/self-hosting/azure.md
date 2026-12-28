@@ -1,12 +1,12 @@
 ---
 title: Deploy Widefleet on Azure
-description: Evaluate Widefleet without configuring DNS. Prepare the AKS default domain, choose a region, open the owner setup link and recover from a failed deployment.
+description: Deploy Widefleet from the Azure portal with an AKS default domain, automatic HTTPS and a private PostgreSQL database.
 sidebar:
   label: Azure
 lastModified: 2026-12-28
 ---
 
-Use Azure to evaluate Widefleet without registering a domain. Azure Kubernetes Service (AKS) provides an address under `aksapp.io` and renews the wildcard certificate. Microsoft classifies [AKS Default Domain](https://learn.microsoft.com/en-us/azure/aks/app-routing-default-domain) as a preview feature. For production, [install with Helm on AKS](/self-hosting/kubernetes#prepare-the-cluster) using your own domain and certificate.
+Evaluate Widefleet with an `aksapp.io` address and automatic certificate renewal through [AKS Default Domain](https://learn.microsoft.com/en-us/azure/aks/app-routing-default-domain). For production, [install with Helm on AKS](/self-hosting/kubernetes#prepare-the-cluster) using your own domain and certificate.
 
 [Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.0%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json) · [Review the Azure template](https://github.com/widefleet/widefleet/blob/v0.10.0/infra/cloud/azure/azuredeploy.json)
 
@@ -44,8 +44,8 @@ If AKS assigns `<id>.westeurope.aksapp.io`, management runs at `apps.<id>.westeu
 ## If setup stops
 
 - **The portal cannot load the template.** Download [azuredeploy.json](https://github.com/widefleet/widefleet/releases/download/v0.10.0/azuredeploy.json) and load it in **Deploy a custom template**.
-- **PostgreSQL reports a conflict.** Open **Error details** for the database. If the code is `RegionalAllocationFailed`, Azure lacks capacity for that size in this region. The template waits for PostgreSQL before creating AKS. Inspect the resource group for other resources already created. To change regions, use a new resource group.
-- **The deployment succeeded but the setup link is missing.** Check **Outputs** on the parent deployment in the resource group. A nested deployment may only show its own resources.
+- **PostgreSQL reports a conflict.** Check **Error details** for `RegionalAllocationFailed`. If Azure has no capacity for that size, review the resources already created and retry in a new resource group in another region.
+- **The deployment succeeded but the setup link is missing.** Open **Outputs** on the parent deployment in the resource group.
 
 ## Remove a test installation
 

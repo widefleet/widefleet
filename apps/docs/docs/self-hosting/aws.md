@@ -6,7 +6,7 @@ sidebar:
 lastModified: 2026-12-28
 ---
 
-Use the AWS installer if you have a public Route 53 hosted zone and want Widefleet to run in a new VPC. CloudFormation provisions the infrastructure and installs Widefleet. You can complete setup in the AWS console.
+Launch Widefleet in a new VPC from the AWS console. CloudFormation sets up the cluster, database, storage and HTTPS for your domain.
 
 [Launch on AWS](https://eu-north-1.console.aws.amazon.com/cloudformation/home?region=eu-north-1#/stacks/create/review?stackName=Widefleet&templateURL=https%3A%2F%2Fs3.eu-north-1.amazonaws.com%2Fwidefleet-releases-templates-xtvqemg0gmim%2Fcloudformation%2Fv0.10.0%2Fwidefleet-aws.yaml) · [Review the CloudFormation template](https://github.com/widefleet/widefleet/releases/download/v0.10.0/widefleet-aws.yaml)
 
@@ -16,12 +16,12 @@ Use the AWS installer if you have a public Route 53 hosted zone and want Widefle
 - Choose a dedicated hostname, such as `apps.example.com`. Reserve that name and `*.apps.example.com` for Widefleet. The parent zone `example.com` or a delegated zone `apps.example.com` can host both records.
 - Choose the first owner's email address. Restrict access to stack outputs before deploying. They contain the private link that grants ownership.
 
-**Estimate costs.** In the [AWS Pricing Calculator](https://calculator.aws/), include EKS Auto Mode and its nodes, RDS for PostgreSQL 17 (`db.t4g.small`, 20 GiB), S3, block storage, an Application Load Balancer, a NAT gateway and data transfer. The template uses [EKS standard support](https://docs.aws.amazon.com/eks/latest/userguide/view-upgrade-policy.html). Plan for automatic cluster upgrades when standard support ends.
+**Estimate costs.** In the [AWS Pricing Calculator](https://calculator.aws/), include EKS Auto Mode and its nodes, RDS for PostgreSQL 17 (`db.t4g.small`, 20 GiB), S3, block storage, an Application Load Balancer, a NAT gateway and data transfer.
 
 ## Create the stack
 
-1. Open **Launch on AWS** above. The link opens CloudFormation in Stockholm (`eu-north-1`). Check the account and choose your target region with EKS Auto Mode support before creating anything.
-2. Enter the stack parameters. For example, to give the team `https://apps.example.com`, use the following values.
+1. Open **Launch on AWS** above. The link opens CloudFormation in Stockholm (`eu-north-1`). Confirm your account and choose a region that supports EKS Auto Mode.
+2. Set the stack parameters for your domain and owner account.
 
    | Parameter        | Example             | Purpose                                               |
    | ---------------- | ------------------- | ----------------------------------------------------- |

@@ -6,7 +6,7 @@ sidebar:
 lastModified: 2026-12-28
 ---
 
-Widefleet runs the installer in your Google Cloud Shell session. You choose a project and review the resources in a browser form. Google Infrastructure Manager runs Terraform in your project. You can leave service account creation to the installer and complete setup without typing commands.
+Install Widefleet from a browser form in Google Cloud Shell. Choose your project and region, review permissions and let the installer create the service accounts for you.
 
 [Install on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.0) · [Review the installer](https://github.com/widefleet/widefleet/tree/v0.10.0/infra/cloud/gcp-installer) · [Review the Terraform configuration](https://github.com/widefleet/widefleet/tree/v0.10.0/infra/cloud/gcp)
 
@@ -35,23 +35,22 @@ Create a [public Cloud DNS zone](https://console.cloud.google.com/net-services/d
 
 ## Installer permissions
 
-Automatic setup creates a deployment account, a control plane account, a node account and three custom roles. Infrastructure Manager uses the deployment account to manage networking, clusters, databases, storage, DNS, certificates and specific IAM grants. The deployment account keeps its permissions after installation so Infrastructure Manager can update or remove resources.
+By default, the installer creates three service accounts and three custom roles. Google Infrastructure Manager uses the deployment account to manage infrastructure, DNS, certificates and IAM grants. It keeps these permissions for updates and removal.
 
-If your organization manages its own [deployment service account](https://docs.cloud.google.com/infrastructure-manager/docs/configure-service-account), select it in **Advanced settings**. The installer leaves its roles unchanged. You need Service Account User access to that account. The account must already have permissions for the resources and IAM bindings in the Terraform configuration.
+To use your own [deployment service account](https://docs.cloud.google.com/infrastructure-manager/docs/configure-service-account), select it in **Advanced settings**. You need **Service Account User** on that account. The installer preserves its roles, so grant it access to manage the resources and IAM bindings in the Terraform configuration first.
 
 ## If setup stops
 
-| What you see                                | What to check                                                                                                                                                                                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cloud Shell cannot start or reports a limit | Check **Usage Quota** in Cloud Shell. If Google cannot provision the session, the installer has not run in that session.                                                                                                                                                                          |
-| Google credentials are unavailable          | If the session is marked **Untrusted**, reopen the release link, review the image source and authorize the session only if you trust it.                                                                                                                                                          |
-| No address is available                     | Check that the public zone is in the selected project, then choose **Check again**. If DNS records already exist at one of the reserved names, choose another zone.                                                                                                                               |
-| The tab closed or deployment failed         | In [Infrastructure Manager](https://console.cloud.google.com/infra-manager), find `widefleet` in the selected project and region. Inspect its latest revision. The installer creates new deployments only. If the deployment is missing, check for accounts and roles created before the failure. |
-| Deployment completed but HTTPS is pending   | Check the domain delegation and the DNS authorization record in Certificate Manager. Wait for the certificate and gateway before opening the setup link.                                                                                                                                          |
+| What you see                                | What to check                                                                                                                                                                                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloud Shell cannot start or reports a limit | Check **Usage Quota** in Cloud Shell and retry when a session is available.                                                                                                                                                                     |
+| Google credentials are unavailable          | If the session is marked **Untrusted**, reopen the release link, review the image source and authorize the session only if you trust it.                                                                                                        |
+| No address is available                     | Check that the public zone is in the selected project, then choose **Check again**. If DNS records already exist at one of the reserved names, choose another zone.                                                                             |
+| The tab closed or deployment failed         | In [Infrastructure Manager](https://console.cloud.google.com/infra-manager), find `widefleet` in the selected project and region. Inspect its latest revision. If there is no deployment, check for service accounts and roles before retrying. |
+| Widefleet resources already exist           | Check the previous deployment in Infrastructure Manager. For a separate installation, use a new project.                                                                                                                                        |
+| Deployment completed but HTTPS is pending   | Check the domain delegation and the DNS authorization record in Certificate Manager. Wait for the certificate and gateway before opening the setup link.                                                                                        |
 
-If the installer reports that Widefleet resources already exist, check the previous deployment before retrying. The installer checks the network, cluster, database, bucket and the `widefleet-control` and `widefleet-nodes` service accounts. Use a clean project for a separate installation.
-
-If the deployment succeeded and you lost the setup link, open **Kubernetes Engine → Secrets & ConfigMaps**. In the `widefleet` namespace, open `wf-bootstrap` and reveal `setup-url` privately. Bookmark the management address for subsequent visits.
+If the deployment succeeded and you lost the setup link, open **Kubernetes Engine → Secrets & ConfigMaps**. In the `widefleet` namespace, open `wf-bootstrap` and reveal `setup-url` privately.
 
 ## Remove a test installation
 

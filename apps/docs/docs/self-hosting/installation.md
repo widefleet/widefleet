@@ -4,9 +4,7 @@ description: Run Widefleet on one Linux server, publish your first app and give 
 lastModified: 2026-12-28
 ---
 
-Your colleagues can publish apps from their own computers without server
-access. Set up Widefleet on one Linux server, then invite a colleague to open
-a notes app and check that it saves photos.
+Run Widefleet on one Linux server with PostgreSQL, object storage and HTTPS. Deploy a starter app to verify that notes and photos persist.
 
 For a trial on your laptop, use the [local quickstart](/getting-started/quickstart).
 Already running Widefleet? [Update your installation](/self-hosting/maintenance#update-widefleet).
@@ -84,8 +82,7 @@ docker run --rm --user 0 \
   chown 10001:10001 /data
 ```
 
-Compose reads `COMPOSE_FILE` from your private environment file. Check the
-list of services before starting them. For example, an external database
+Check the list of services before starting them. For example, an external database
 means the list should omit `postgres`.
 
 ```sh
@@ -116,7 +113,7 @@ read it with the following command.
 docker compose --env-file release-images.env --env-file "$WF_ENV" logs --since=5m control-plane
 ```
 
-Enter the code within five minutes to sign in as the owner. Compose connects the runtime automatically on startup.
+Enter the code within five minutes to sign in as the owner.
 
 ## Deploy your first app
 

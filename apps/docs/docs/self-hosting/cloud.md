@@ -6,41 +6,38 @@ sidebar:
 lastModified: 2026-12-28
 ---
 
-Each [Widefleet v0.10.0](https://github.com/widefleet/widefleet/releases/tag/v0.10.0) installer creates a new Kubernetes cluster, a private PostgreSQL database, object storage and HTTPS endpoints in your cloud account. One cluster serves all your team's apps. See [how Widefleet uses these services](/self-hosting#architecture).
+Choose a provider to run Widefleet in your cloud account. The installer sets up Kubernetes, private PostgreSQL, object storage and HTTPS for your team's apps.
 
-If you already operate a cluster or need private app addresses, [install with Helm](/self-hosting/kubernetes) and configure your own ingress.
-
-The first owner signs in with a passkey. For team access, you will need a company identity provider, access to its admin console and permission to add a DNS record for your email domain.
+Already have a cluster or need private app addresses? [Use Helm with your own ingress](/self-hosting/kubernetes).
 
 ## Compare installers
 
-| Provider                                   | Where you start                           | Account and domain                                                                                   | Infrastructure                                      |
-| ------------------------------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| [AWS](/self-hosting/aws)                   | AWS CloudFormation                        | Choose a hostname in a public Route 53 zone in the same account.                                     | EKS Auto Mode, RDS for PostgreSQL and S3            |
-| [Azure](/self-hosting/azure)               | Azure portal                              | Enable AKS Default Domain for an `aksapp.io` address.                                                | AKS, Azure Database for PostgreSQL and Blob Storage |
-| [Google Cloud](/self-hosting/google-cloud) | Widefleet installer in Google Cloud Shell | Use a billed project with IAM permissions and a public Cloud DNS zone. The address is `apps.<zone>`. | GKE Autopilot, Cloud SQL and Cloud Storage          |
+| Provider                                   | Start in       | Address                                                       | Services                                            |
+| ------------------------------------------ | -------------- | ------------------------------------------------------------- | --------------------------------------------------- |
+| [AWS](/self-hosting/aws)                   | CloudFormation | Choose a hostname in a public Route 53 zone in your account.  | EKS Auto Mode, RDS and S3                           |
+| [Azure](/self-hosting/azure)               | Azure portal   | Enable AKS Default Domain to get an `aksapp.io` address.      | AKS, Azure Database for PostgreSQL and Blob Storage |
+| [Google Cloud](/self-hosting/google-cloud) | Cloud Shell    | Use `apps.<zone>` in a public Cloud DNS zone in your project. | GKE Autopilot, Cloud SQL and Cloud Storage          |
 
-The Azure template is for evaluation because [AKS Default Domain is in preview](https://learn.microsoft.com/en-us/azure/aks/app-routing-default-domain). For production on AKS, [use Helm with your own domain](/self-hosting/kubernetes#use-azure-workload-identity-on-aks).
+Azure's [AKS Default Domain](https://learn.microsoft.com/en-us/azure/aks/app-routing-default-domain) lets you evaluate Widefleet without registering a domain. For production on AKS, [use Helm with your own domain](/self-hosting/kubernetes#prepare-the-cluster).
 
 ## Network access
 
-The cloud installers expose management and app addresses over the public internet. PostgreSQL uses private networking.
+The installers create public HTTPS addresses for management and apps. PostgreSQL uses private networking. [Company sign-in](/guides/company-sign-in) and [app access rules](/guides/applications#choose-who-can-open-it) determine who can open an app.
 
-Give Widefleet a dedicated set of hostnames. For example, on AWS or Google Cloud your team could manage apps at `apps.example.com` and open a notes app at `notes.apps.example.com`. Keep unrelated services off the wildcard domain.
-
-Cloud permissions control who can create and administer infrastructure. [Company sign-in](/guides/company-sign-in) and [app access rules](/guides/applications#choose-who-can-open-it) control who can use an app.
-
-## Availability and upgrades
-
-The installers run two copies of the app runtime. Each installation has a single control plane pod and a single PostgreSQL instance. The templates do not configure database failover. See [what stays available during a control plane restart](/self-hosting/kubernetes#control-plane-restarts).
-
-Keep the deployment inputs and release version with your backups. The installers supply their own Helm settings for storage, networking and identity. Manage changes through the original CloudFormation stack, Azure template or Infrastructure Manager deployment. Applying the standalone Helm example would replace those settings.
+For example, on AWS or Google Cloud you can manage Widefleet at `apps.example.com` and open a notes app at `notes.apps.example.com`. Reserve the wildcard `*.apps.example.com` for Widefleet.
 
 ## Finish setup
 
-1. **Claim the owner account.** Open the private setup link from your deployment and choose **Create passkey**. Anyone with the link can claim the account until you register the passkey. If you cancel, reopen the link.
-2. **Check sign-in.** Open the management address in a new browser session and sign in with the passkey. Bookmark the management address. The setup link works only once.
-3. **Verify the runtime and storage.** [Deploy the starter app and check that it saves a note and photo](/self-hosting/kubernetes#verify-the-first-deployment). Use your management address for CLI sign-in.
-4. **Connect your team.** [Set up company sign-in](/guides/company-sign-in) and verify access with a second account.
+1. **Create your passkey.** Open the setup link from your deployment and select **Create passkey**. Keep this one-time link private because it grants ownership.
+2. **Check sign-in.** Bookmark the management address. Open it in a new browser session and sign in with your passkey.
+3. **Deploy a notes app.** [Connect your AI assistant](/guides/mcp#connect-your-client) and ask it to “Build and deploy a notes app where I can attach a photo to each note.” You can also [deploy the starter with the CLI](/self-hosting/kubernetes#verify-the-first-deployment).
+4. **Verify storage.** Save a note with a photo and reload the app. Both should reappear.
+5. **Connect your team.** [Set up company sign-in](/guides/company-sign-in) and test with a second account. You need access to your identity provider's admin console and DNS for your email domain.
 
-Before using the installation for work, [back up the cluster's data and keys](/self-hosting/kubernetes#back-up-your-installation). If you lose your only passkey, follow [administrator recovery](/self-hosting/kubernetes#recover-an-administrator-passkey).
+## Availability and upgrades
+
+Two runtime replicas serve your apps during rolling updates. Each installer provisions one control plane and one PostgreSQL instance without automatic database failover. See [how control plane restarts affect sign-in](/self-hosting/kubernetes#control-plane-restarts).
+
+Manage changes through the original CloudFormation stack, Azure template or Infrastructure Manager deployment to preserve the provider's storage, networking and identity settings. Keep the deployment inputs and version with your [backups](/self-hosting/kubernetes#back-up-your-installation).
+
+If you lose your only passkey, follow [administrator recovery](/self-hosting/kubernetes#recover-an-administrator-passkey).

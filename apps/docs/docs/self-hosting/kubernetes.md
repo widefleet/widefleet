@@ -6,14 +6,13 @@ sidebar:
 lastModified: 2026-12-28
 ---
 
-Install Widefleet on an existing cluster with your own ingress, TLS, PostgreSQL and object storage. One Helm release serves all your team's apps. The example runs two runtime pods so a second pod can serve traffic if one fails.
+Install Widefleet on an existing cluster with your own ingress, TLS, PostgreSQL and object storage. One Helm release serves all your team's apps. This example uses two runtime pods for rolling updates.
 
 If you need a new cluster, [compare the cloud installers](/self-hosting/cloud). They also provision the database, storage and HTTPS.
 
 ## Prepare the cluster
 
-Use Helm 3.8 or later and `kubectl`. Helm downloads the chart from
-[Docker Hub](https://hub.docker.com/r/widefleet/widefleet). The example uses [Widefleet v0.10.0](https://github.com/widefleet/widefleet/releases/tag/v0.10.0). Helm takes the version number without the leading `v`.
+Use Helm 3.8 or later and `kubectl`. The examples use the [Widefleet v0.10.0 chart](https://hub.docker.com/r/widefleet/widefleet).
 
 | Prepare                       | What the example uses                                                                                                                                             |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -48,16 +47,11 @@ kubectl -n widefleet create secret generic widefleet-credentials \
   --from-literal=S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:?}"
 ```
 
-Helm connects the runtime pods to the control plane automatically and reuses
-the same token on upgrades.
-
 For GitOps, [prepare stable credentials](#use-gitops-without-rotating-credentials) before the first sync.
 
 ### Configure the Helm release
 
-Create `values.yaml`. The chart selects the control plane and runtime images
-for the chosen version. Replace the sample hosts, storage endpoint, region and owner email. Use the names of the buckets you prepared. The example uses
-one bucket for both purposes. To manage them separately, set `artifacts` to the
+Create `values.yaml` with your hostnames, storage endpoint, region, owner email and bucket names. This example uses one bucket for deployments and app data. To manage them separately, set `artifacts` to the
 deployment bucket and `fleets` to the runtime bucket.
 
 Set `ingress.className` if your controller requires an explicit class. For private access, select an internal ingress controller.
@@ -91,16 +85,14 @@ Check that `wf-control`, `wf-builder` and two `wf-runtime` pods are ready.
 
 ### Sign in as the owner
 
-With `ownerEmail`, Helm creates a private setup link. Read it in a private terminal.
+Read the one-time setup link in a private terminal. Anyone with the link can claim the owner account.
 
 ```sh
 kubectl -n widefleet get secret wf-bootstrap -o jsonpath='{.data.setup-url}' | base64 -d
 echo
 ```
 
-Anyone with the link can claim the owner account. Open it and choose **Create
-passkey**. Follow your device's prompts. If you cancel, reopen the same link.
-It works once and stays valid until you register the passkey.
+Open the link and choose **Create passkey**. Follow your device's prompts. You can reopen the link until you register the passkey.
 
 ## Verify the first deployment
 
@@ -191,15 +183,13 @@ The runtime pods keep serving published apps. People using company sign-in
 can authenticate directly with your identity provider. With Widefleet sign-in,
 new logins and membership checks resume when the control plane is ready.
 
-The chart runs one control plane pod and one builder pod. Wait for the
-control plane to be ready before managing apps or starting a deployment.
+Once the control plane is ready, you can manage apps and start deployments again.
 
 ### Upgrade a Helm installation
 
-Back up the installation and check the [release notes](https://github.com/widefleet/widefleet/releases). This command updates the whole Helm release, including the control plane. Keep the existing storage
-names and Secrets. Set `VERSION` to the target release number. Remove the `images` overrides from `values.yaml` so the chart selects matching images, or pin both images to digests from the target release.
+[Back up the installation](#back-up-your-installation) and check the [release notes](https://github.com/widefleet/widefleet/releases). Keep the existing storage names and Secrets. Set `VERSION` to the target release number without the leading `v`. Remove the `images` overrides from `values.yaml` so the chart selects matching images, or pin both images to digests from the target release.
 
-When upgrading from v0.9.0 to v0.10.0, remove `runtimeSecret` and `agentSecret` from your values. The chart now manages the runtime connection. Keep the existing database, volume and storage credentials.
+When upgrading from v0.9.0 to v0.10.0, remove `runtimeSecret` and `agentSecret` from your values.
 
 Allow room for one extra runtime pod so
 Kubernetes can bring its replacement online before retiring an existing pod.
@@ -223,7 +213,7 @@ helm rollback wf REVISION -n widefleet --wait
 
 ### Back up your installation
 
-Schedule a maintenance window. Pause new deployments and incoming traffic, let active jobs finish and stop writes before capturing the following data together. A database snapshot alone cannot restore app files or sign-in keys.
+Schedule a maintenance window. Pause new deployments and incoming traffic, let active jobs finish and stop writes before capturing the following data together.
 
 | Back up                                                | What you recover                                                           |
 | ------------------------------------------------------ | -------------------------------------------------------------------------- |
