@@ -53,7 +53,7 @@ that organization. The top-level `admin` field remains installation
 administration. The app service catalog is scoped
 to the selected organization. App owners and collaborators connect their app to
 other apps' APIs and manage its secrets.
-Runtime upgrades and installation reporting
+Runtime upgrades and installation reporting still
 require installation administration. Identity settings and directory search use the
 selected organization's configuration. Organization owners and administrators can
 manage that configuration. Directory secrets are encrypted per organization and omitted
@@ -311,7 +311,7 @@ See [source code](/guides/source-code) for cloning and deletion behavior.
 2. Submit an asset manifest to `/api/v1/apps/{appId}/assets-upload-session`.
 3. Upload each missing hash to the returned session's asset endpoint. The API verifies both bytes and declared size.
 4. Upload the Worker as multipart data to `/api/v1/apps/{appId}/worker` with a UUID `Idempotency-Key` header. Include one JSON `metadata` field and file parts named after their modules.
-5. Follow the app's deployment history and events from queueing through successful activation.
+5. Follow the app's deployment history and events from queueing through successful activation by the runtime.
 
 Use the returned `hostname` and `url`; do not derive addresses from the app slug or
 organization name. Organization hostname suffixes can place apps and named previews

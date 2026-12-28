@@ -36,10 +36,3 @@ built-ins such as `node:crypto` by default. For an earlier date, include
 
 Choose packages that run in a Worker. For packages that rely on native
 Node.js add-ons or child processes, look for a Web API or a Workers build.
-
-## Verify the app
-
-From the app directory, deploy a [preview](/reference/previews) of an existing
-app or follow the [app development guide](/guides/app-development) for a new
-one. Open the URL, exercise the routes that use your dependencies and check
-the [application logs](/self-hosting/runtime-logs) if a request fails.

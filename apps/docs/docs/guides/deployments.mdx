@@ -7,8 +7,8 @@ lastModified: 2026-12-28
 ---
 
 Test an update at a preview URL while your team keeps using the published app.
-If a change causes a problem, [find the deployment](#inspect-a-failure) and
-[roll back the code](#roll-back-code). Your app keeps its current data and access rules.
+If a change causes a problem, [roll back the code](#roll-back-code) and keep your
+current data.
 
 Start in the [deployed app's project](/getting-started/installation).
 Sign in with a [Widefleet CLI account](/reference/cli-configuration) that can manage the app.
@@ -29,10 +29,8 @@ preserves its data. Widefleet names the preview after your branch. For a project
 without source storage, you can also choose a name with
 `widefleet preview --name review`.
 
-The same people can open the app and its [previews](/reference/previews).
-Each preview has its own data, network permissions and app connections.
-For example, you can connect the preview to a test API while the published app
-continues to use the production API.
+Each [preview](/reference/previews) has its own data, network permissions and app
+connections, and follows the app's access rules.
 
 ## Publish the update
 
@@ -71,10 +69,9 @@ widefleet events APP_UUID DEPLOYMENT_UUID
 widefleet logs APP_UUID --level error --since 1h
 ```
 
-Use the app or preview ID for all three commands. In the history, find the
-deployment that introduced the issue and use its `id` for `DEPLOYMENT_UUID`.
-Check events for problems during deployment and [application logs](/self-hosting/runtime-logs)
-for errors after the app starts serving requests.
+Use the app or preview ID for all three commands and the history entry's `id` for
+`DEPLOYMENT_UUID`. Events cover the deployment itself, and
+[application logs](/self-hosting/runtime-logs) cover the running app.
 
 | Symptom                         | Next step                                                                       |
 | ------------------------------- | ------------------------------------------------------------------------------- |
@@ -94,10 +91,7 @@ widefleet rollback APP_UUID ARTIFACT_UUID
 
 Before rolling back, check that the earlier code works with the current
 [database schema](/guides/migrations). Rollback restores the code and keeps
-your data, files and access rules. Open the published URL and repeat the action
-that failed to confirm the fix.
+your data, files and access rules.
 
 See [configuration](/reference/configuration) for resource declarations and the
 explicit migration workflow, and [CLI reference](/reference/cli) for command syntax.
-
-See [preview reference](/reference/previews) for naming, parent selection, cleanup and DNS requirements.

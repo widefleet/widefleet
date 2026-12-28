@@ -79,4 +79,4 @@ Widefleet identifies applied files by their relative paths, so keep those paths 
 
 `POST /api/v1/apps/{appId}/migrations` accepts `action` (`list` or `apply`), `database` (binding name), `databaseId` (the configured ID, or database name when no ID is configured), `table` and `files`. Each file has a `name`; `sql` is required for `apply` and omitted for `list`. Supply a UUID `Idempotency-Key` header. Repeating the same request returns the original job; changing its content with the same key returns a conflict.
 
-Poll `GET /api/v1/apps/{appId}/migrations/{jobId}` for `state`, `message` and `entries`. Migrations run against the database you selected and leave app code, network permissions and connections unchanged.
+Poll `GET /api/v1/apps/{appId}/migrations/{jobId}` for `state`, `message` and `entries`.
