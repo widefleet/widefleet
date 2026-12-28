@@ -14,6 +14,7 @@ Parameters:
 Resources:
   Network:
     Type: AWS::EC2::VPC
+    DependsOn: Certificate
     Properties:
       CidrBlock: 10.44.0.0/16
       EnableDnsHostnames: true
@@ -137,6 +138,7 @@ Resources:
         SubnetIds: [!Ref NodesA, !Ref NodesB]
   Bucket:
     Type: AWS::S3::Bucket
+    DependsOn: Certificate
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -250,8 +252,6 @@ Resources:
       ValidationMethod: DNS
       DomainValidationOptions:
         - DomainName: !Ref PlatformHost
-          HostedZoneId: !Ref HostedZone
-        - DomainName: !Sub "*.${PlatformHost}"
           HostedZoneId: !Ref HostedZone
   InstallerRole:
     Type: AWS::IAM::Role
