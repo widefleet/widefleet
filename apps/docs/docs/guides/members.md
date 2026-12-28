@@ -1,6 +1,6 @@
 ---
 title: Members and app sign-in
-description: Join your organization, open shared apps, invite colleagues and remove access.
+description: Sign in with a passkey or company account, join a team and open shared apps. Owners and admins can invite members and manage access.
 lastModified: 2026-12-28
 ---
 
@@ -23,15 +23,15 @@ You can also use your passkey when the CLI opens your browser.
 3. Check that the new passkey appears in the list. Choose **Rename** to give it
    a name you recognize, such as “Work laptop”.
 
-When a passkey is your only sign-in option, Widefleet opens the browser's
-passkey picker automatically. If you cancel, just signed out or your
-browser needs a click first, choose **Use a passkey**.
+To check the new passkey, open Widefleet in a private window. If passkeys
+are your only sign-in option, your browser opens the passkey picker. You can
+also choose **Use a passkey** on the sign-in page.
 
 If you also sign in by email, select your passkey from the browser's
 suggestions in the email field. If your organization requires company
 sign-in, use its provider.
 
-Before removing a passkey, test another sign-in method in a private window.
+Once you have signed in with the new passkey, you can remove the old one under **Your account → Passkeys**.
 
 **Moving to a new Widefleet hostname?** Passkeys only work on the original
 hostname. Test another sign-in method before the move, then use it to sign in
