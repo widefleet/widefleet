@@ -55,13 +55,11 @@ apps receive.
 
 Run `pnpm check` before deployment. In TanStack Start, `pnpm types` regenerates route and Worker binding types after adding routes or changing configuration. Use `pnpm build` for production builds so browser and Worker errors share the deployment's build version; do not invoke Vite's build directly. JavaScript must be enabled to submit the TanStack example's note form.
 
-Declare resources in `wrangler.jsonc`; deploys preserve resource IDs and names inside the app's fleet. Use `widefleet migrations list DB` and `widefleet migrations apply DB` for explicit app-schema migrations. See [D1 migrations](/guides/migrations) for SQL files and Drizzle configuration. Code rollback does not restore older database or file contents.
+Declare D1, R2 and KV resources in `wrangler.jsonc`. Keep their IDs and names stable to reuse data across deployments, and change the database schema with [D1 migrations](/guides/migrations).
 
-Create a work branch and run `widefleet preview` from the app project to build and deploy an isolated preview. With source storage, the branch determines the preview's name and saved code. When source storage is disabled or unavailable, use `widefleet preview --name review` to choose a name. The CLI accepts the same `--config`, `--no-wait` and `--json` flags as `deploy`; `--app NAME_OR_UUID` selects another parent. See [previews](/reference/previews) for naming, TLS setup and isolated resources.
+Test changes in a [preview](/guides/deployments#publish-a-preview) before you deploy them. You can [roll back the code](/guides/deployments#roll-back-code) or [remove the app](/reference/runtime#app-removal) later.
 
-Use `widefleet rollback APP_UUID ARTIFACT_UUID` to restore retained code and `widefleet delete APP_UUID --yes` to remove an app and its published versions. See [app removal](/reference/runtime#app-removal) for the cleanup process.
-
-External requests need [network permissions](/guides/network). For IT-managed system access, use [app services](/guides/app-services). Apps can also declare [Workflows](/guides/workflows) for background jobs.
+External requests need [network permissions](/guides/network). For IT-managed system access, use [app services](/guides/app-services). Apps can also declare [Workflows](/guides/workflows) to run background tasks.
 
 Use [workload identity](/guides/workload-identity) to authenticate an app or service
 to an external API with a short-lived token, without storing an API key in the app.

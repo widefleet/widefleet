@@ -1,12 +1,16 @@
 ---
-title: Applications
+title: Share an app with your team
+sidebar:
+  label: Share an app
 description: Give colleagues access to a deployed app and publish it on Home.
 lastModified: 2026-12-28
 ---
 
-Use this guide to share a deployed app with your team. You need app-owner or
-organization-administrator permissions. Start with
-[your first deployment](/getting-started/installation) if the app is not running yet.
+Choose who can open your app, then publish it on **Home** or share its URL with
+colleagues.
+
+Start with a [deployed app](/getting-started/installation) you own or manage
+as an organization administrator.
 
 ## Check the app
 
@@ -25,30 +29,35 @@ access rules for the app named in `wrangler.jsonc`.
 ## Choose who can open it
 
 Open the app and choose **Access → App access**. Under **Allowed people and groups**,
-search for a person or group and select it. Check for **Active** on the app
-and each preview to confirm the change.
+search for a colleague or a group and choose them.
+Check for **Active** on the app and each preview to confirm the change.
 
-A person can open the app if listed individually or through any allowed group.
-When both lists are empty, everyone who can sign in to your organization can
-open it. You can paste a group's [ID](/reference/app-access#group-ids) into the search.
+Allowed people and members of any allowed group can open the app. Leave the list
+empty to open it to everyone who can sign in to your organization.
 
-Groups come from [company sign-in](/guides/company-sign-in). With Google Workspace,
+With [company sign-in](/guides/company-sign-in), the search lists the people and
+groups of its connected directory. With Google Workspace,
 an administrator first [enables Google group access](/guides/company-sign-in#allow-app-access-by-google-group).
 
-The CLI replaces **both** lists. Include every person and group you want to keep.
-Use `widefleet people search "Anna"` and `widefleet groups search "Finance"`
-to find IDs. Repeat `--person` or `--group` for additional entries.
+You can make the same change from the app project with the CLI. Replace
+`GROUP_ID` with the group's [ID](/reference/app-access#group-ids) and `PERSON_ID`
+with the person's [ID](/reference/app-access#people):
 
 ```sh
 widefleet access set --group GROUP_ID --person PERSON_ID
 widefleet access
 ```
 
-The command waits for activation by default. To allow all authenticated users
-again, run `widefleet access set --all-authenticated`.
+`set` replaces the whole list, so include everyone you want to keep. Repeat
+`--group` or `--person` to allow several. To open the app to everyone in the
+organization again, run `widefleet access set --all-authenticated`.
 
-Permission to edit an app does not bypass its access rules. Business permissions
-inside the app remain the app author's responsibility.
+`widefleet people search "Anna"` finds person IDs. With a connected directory,
+`widefleet groups search "Finance"` finds group IDs.
+
+People who manage the app also need access to open it. To show each person only
+their own records, [check the signed-in user](/guides/app-services#user-identity) in
+your app.
 
 ## Show what the app is for
 
@@ -120,15 +129,14 @@ icon. See [Install apps on phones and computers](/guides/install-apps).
 
 Open the launch URL in a separate browser profile with an intended user's
 account. The app should open after sign-in. Use another profile for an account
-outside the allowed people and groups and check that access is denied.
+the app does not allow and check that access is denied.
 
-Repeat these checks after changing groups. Existing app logins pick up directory
+Repeat these checks after changing who may open the app. Existing app logins pick up directory
 changes at the next automatic membership check; a fresh browser profile checks
 new sign-in behavior immediately. See [when membership changes take effect](/reference/app-access#when-membership-changes-take-effect).
 
-If access activation fails, inspect `widefleet access` and the reported error. The
-last installed rules can remain active until the change is successfully applied.
-After the operator resolves the cause, save the intended rules again and verify.
+If a change stays inactive, `widefleet access` shows the reason. The previous rules
+apply until you save the change again and it becomes **Active**.
 
 Next, [publish a preview or update the app](/guides/deployments).
 

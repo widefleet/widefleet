@@ -4,9 +4,9 @@ description: "Run D1 database migrations for Widefleet apps with explicit CLI co
 lastModified: 2026-10-12
 ---
 
-Widefleet runs SQL migrations through explicit CLI commands. Write SQL yourself or generate it with an ORM such as Drizzle. `widefleet deploy` does not apply migrations.
+Update your app's database schema with two CLI commands, separately from code deployments. Write the SQL yourself or generate it with an ORM such as Drizzle.
 
-The app must already have a deployed D1 binding. The runtime must be connected to run migrations. For a new database, first deploy a version declaring the binding that can start without the new schema. Then apply migrations and deploy the code that uses the schema. For an existing database, keep migrations compatible with the currently serving code until the next deploy completes.
+Start with an app that has a deployed D1 binding. For a new database, first deploy a version declaring the binding that can start without the new schema. Then apply migrations and deploy the code that uses the schema. For an existing database, keep migrations compatible with the currently serving code until the next deploy completes.
 
 ## Commands
 
@@ -23,7 +23,7 @@ Both commands wait for the runtime and print each local file's applied or pendin
 
 ## File configuration
 
-By default, Widefleet reads `migrations/*.sql` and records names in `d1_migrations`. The table contains `id`, `name` and `applied_at`.
+By default, Widefleet reads `migrations/*.sql` and records each applied file in `d1_migrations` with its `id`, `name` and `applied_at` timestamp.
 
 ```jsonc
 {
@@ -67,16 +67,16 @@ Widefleet discovers files such as `drizzle/20261008120000_add_notes/migration.sq
 
 ## Failure and retry behavior
 
-The runtime applies each file and its history row in one D1 transaction. If a
-file fails, Widefleet rolls back that file and stops. Earlier files stay applied.
-After an interruption, run `widefleet migrations list DB` to see which files
-were applied. Correct any errors in pending files and run
-`widefleet migrations apply DB` again.
+Each file runs in its own transaction. If a statement fails, Widefleet rolls back that file and stops. Earlier files stay applied.
 
-Applied migrations are identified by name, not by content checksum. Do not edit or rename an applied file, move it into another subdirectory, or switch history tables: these actions do not represent a new, safe migration. Add a new file for subsequent changes. The history table is reserved for the migration runner. If a database was already migrated by another runner, reconcile its history before switching; Drizzle's `__drizzle_migrations` is a different history format.
+1. Run `widefleet migrations list DB` to see which files committed, including after an interrupted connection.
+2. Correct the first pending file. For changes to an applied migration, add a new file.
+3. Run `widefleet migrations apply DB` again, then check that every file is marked as applied.
+
+Widefleet identifies applied files by their relative paths, so keep those paths and the history table name stable. When switching from another migration tool, first add the files it already applied to Widefleet's history table. Drizzle's own `__drizzle_migrations` table uses a different format.
 
 ## Management API
 
 `POST /api/v1/apps/{appId}/migrations` accepts `action` (`list` or `apply`), `database` (binding name), `databaseId` (the configured ID, or database name when no ID is configured), `table` and `files`. Each file has a `name`; `sql` is required for `apply` and omitted for `list`. Supply a UUID `Idempotency-Key` header. Repeating the same request returns the original job; changing its content with the same key returns a conflict.
 
-Poll `GET /api/v1/apps/{appId}/migrations/{jobId}` for `state`, `message` and `entries`. Jobs do not activate code or update network/app connection permissions. The runtime checks the deployed binding again before executing, so a queued migration cannot silently follow a binding that has changed identity.
+Poll `GET /api/v1/apps/{appId}/migrations/{jobId}` for `state`, `message` and `entries`.

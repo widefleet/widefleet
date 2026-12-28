@@ -1,18 +1,21 @@
 ---
-title: Deployments
-description: Preview changes, publish an app update and recover from a failed deployment.
+title: Deploy updates and roll back app code
+sidebar:
+  label: Deployments
+description: Test changes at a preview URL, deploy an update and use deployment history to restore a previous version while keeping current app data.
 lastModified: 2026-12-28
 ---
 
-Use this guide after [deploying your first app](/getting-started/installation).
-Run commands from that app's project with a current login. The CLI reuses the
-[configured or saved installation](/reference/cli-configuration).
-You need management access to the app.
+Test an update at a preview URL while your team keeps using the published app.
+If a change causes a problem, [roll back the code](#roll-back-code) and keep your
+current data.
+
+Start in the [deployed app's project](/getting-started/installation).
+Sign in with a [Widefleet CLI account](/reference/cli-configuration) that can manage the app.
 
 ## Publish a preview
 
-The app must already exist. Create a branch for your changes, check the project,
-then publish a preview:
+Create a branch for your changes and publish a preview.
 
 ```sh
 git switch -c review
@@ -22,15 +25,12 @@ widefleet preview
 
 The CLI builds locally and prints the preview URL after activation. Open it, sign
 in and exercise the change. Repeating the command updates the same preview and
-preserves its data. Widefleet names the preview after your branch. When source
-storage is disabled or unavailable, you can instead use
-`widefleet preview --name review` without creating a Git branch.
+preserves its data. Widefleet names the preview after your branch. For a project
+without source storage, you can also choose a name with
+`widefleet preview --name review`.
 
-Previews inherit the original app's access rules. Configure network permissions
-and app connections separately for each preview.
-
-New previews use the same wildcard DNS record and certificate as the original
-app. See [preview addresses](/reference/previews#organization-addresses).
+Each [preview](/reference/previews) has its own data, network permissions and app
+connections, and follows the app's access rules.
 
 ## Publish the update
 
@@ -52,13 +52,12 @@ preserving that app's existing data. Open the printed app URL and verify the cha
 behavior.
 
 Widefleet Cloud automatically saves your source code to the app's Git repository
-when you deploy. Support for self-hosted installations is coming soon. See
-[saving and recovering source code](/guides/source-code) to pick up your work in
-another session or keep using your existing Git repository.
+when you deploy. See [saving and recovering source code](/guides/source-code) to pick
+up your work in another session or keep using your existing Git repository.
 
 For scripts, `widefleet deploy --json` returns the completed deployment, including
 `appId`, deployment `id`, `status` and `url`. Build output and progress go to stderr.
-With `--no-wait`, the result reports the queued deployment; activation follows asynchronously.
+With `--no-wait`, the command returns as soon as the deployment is queued.
 
 ## Inspect a failure
 
@@ -70,19 +69,17 @@ widefleet events APP_UUID DEPLOYMENT_UUID
 widefleet logs APP_UUID --level error --since 1h
 ```
 
-Use the same app or preview ID for all three commands; omitting it from `logs`
-selects the app in the current project's configuration. Replace `DEPLOYMENT_UUID`
-with the history entry's `id`. Deployment events describe
-installation progress; runtime logs describe app execution and require the
-installation's telemetry services.
+Use the app or preview ID for all three commands and the history entry's `id` for
+`DEPLOYMENT_UUID`. Events cover the deployment itself, and
+[application logs](/self-hosting/runtime-logs) cover the running app.
 
-| Symptom                         | Next step                                                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| Local build fails               | Run `pnpm check` and `pnpm build`, fix the reported error, then retry.                |
-| Deployment remains queued       | Ask the operator to check `widefleet runtime status` for a connected runtime.                  |
-| Activation fails                | Read the deployment events. A rejected update retains the previously serving version. |
-| Preview has a certificate error | Ask the operator to check that DNS and TLS cover the returned preview hostname.       |
-| An external request is denied   | Check `widefleet network` for the selected app or preview; grants are separate.       |
+| Symptom                         | Next step                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------- |
+| Local build fails               | Run `pnpm check` and `pnpm build`, fix the reported error, then retry.          |
+| Deployment remains queued       | Ask the operator to check `widefleet runtime status` for a connected runtime.   |
+| Activation fails                | Read the deployment events. The previous version keeps serving your team.       |
+| Preview has a certificate error | Ask the operator to check that DNS and TLS cover the returned preview hostname. |
+| An external request is denied   | Allow the destination in `widefleet network` for this app or preview.           |
 
 ## Roll back code
 
@@ -92,12 +89,9 @@ From the history, select the `artifactId` of a previously successful deployment:
 widefleet rollback APP_UUID ARTIFACT_UUID
 ```
 
-Rollback waits for activation unless `--no-wait` is supplied. It restores code;
-database contents, uploaded files and current access rules are retained. Check that
-the old code is compatible with the current schema before rolling back, then open
-the app and verify it.
+Before rolling back, check that the earlier code works with the current
+[database schema](/guides/migrations). Rollback restores the code and keeps
+your data, files and access rules.
 
 See [configuration](/reference/configuration) for resource declarations and the
 explicit migration workflow, and [CLI reference](/reference/cli) for command syntax.
-
-See [preview reference](/reference/previews) for naming, parent selection, cleanup and DNS requirements.

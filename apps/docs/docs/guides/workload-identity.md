@@ -1,22 +1,21 @@
 ---
 title: Authenticate apps to external APIs
 description: Use short-lived app identities to call APIs without storing an API key in each app.
-lastModified: 2026-11-17
+lastModified: 2026-12-28
 ---
 
-Widefleet apps can request a signed token identifying their organization and app.
-An external API verifies that token and decides which data the app may access.
-This works without a signed-in user and without an API key in the app.
+An orders dashboard can identify itself to your data API even when nobody
+has the dashboard open. Widefleet issues a short-lived signed token. Your API
+checks which app sent the request and which orders that app may read.
 
-Check the [runtime version](/reference/runtime#versions-and-updates) with `widefleet runtime status`.
-
-The receiving API must support RS256 JWT verification and trust your installation's
-workload issuer.
+Use this approach when your API accepts RS256 JWTs and you can configure it
+to trust your Widefleet installation. To act for the person using the dashboard, pass
+on their [verified identity](/guides/app-services#user-identity) as well.
 
 ## Call an API from an app
 
-The runtime provides `WIDEFLEET_IDENTITY` automatically to deployed apps, including
-headless services and previews. Do not declare it in `wrangler.jsonc`.
+Every deployed app, service and preview gets `WIDEFLEET_IDENTITY` automatically,
+without an entry in `wrangler.jsonc`.
 
 The following Worker calls a data API using `https://data.example.com` as its
 audience. Replace the API address and audience with the receiving API's values.
@@ -42,7 +41,7 @@ export default {
 };
 ```
 
-Deploy the app and allow its outbound API origin:
+As the app owner or an administrator, deploy the app and [allow the API origin](/guides/network#cli). The CLI login needs `network:manage` in addition to the deployment scopes.
 
 ```sh
 widefleet deploy
@@ -50,16 +49,14 @@ widefleet network allow https://data.example.com
 ```
 
 After the receiving API grants this app access, opening the authenticated app URL
-returns its orders. Keep tokens in server-side code: do not return them to the
-browser or write them to logs. Cache a token only until shortly before `expiresAt`,
-which is a Unix timestamp in seconds. A fresh `getToken` call issues a fresh token;
-there is no refresh token.
+returns its orders. Keep tokens in server-side code and out of logs. You can cache a
+token until shortly before `expiresAt`, a Unix timestamp in seconds, and call `getToken`
+again for a new one.
 
 The audience is an exact, case-sensitive identifier chosen by the receiving API.
 It can be a URL or another nonempty printable ASCII string without spaces, up to
-2048 characters. Widefleet does not require audience registration and does not
-contact the audience. [Network permissions](/guides/network) still govern the
-app's outbound HTTP requests.
+2048 characters. You can use a new audience right away, without registering it in
+Widefleet.
 
 ## Verify and authorize on the receiving API
 
@@ -73,14 +70,10 @@ For an installation with app domain `apps.example.com`, configure these trusted 
 | Algorithm              | `RS256`                                                                   |
 | Maximum token lifetime | Five minutes                                                              |
 
-Load issuer and key URLs from your API's configuration, never from an unverified
-token. Verify the signature, exact issuer, your expected audience and expiry before
-using any claims. The trusted app runtime signs tokens and serves the public JWKS. Workload keys
-are separate from the keys used for user and CLI authentication.
-
-For an installation with a custom app HTTPS port, include that port in the issuer
-and key URLs. Configure your verifier to refresh JWKS when it encounters an unknown
-key ID, as `createRemoteJWKSet` does.
+Set the issuer and key URLs in your API's configuration. Verify the signature, exact
+issuer, expected audience and expiry before using any claims. If your apps use a custom
+HTTPS port, include it in both URLs. Use a verifier that loads new keys when it finds an
+unknown key ID, as `createRemoteJWKSet` does.
 
 For a JavaScript API, install `jose` and use a verification function like this:
 
@@ -127,51 +120,39 @@ export async function authorizeWorkload(token: string) {
 }
 ```
 
-Pass the Bearer token from the incoming request to this function. Reject the
-request if verification or authorization fails. Use the returned `dataScope` to
-restrict database queries; do not let a request parameter select another
-organization's data. A valid token proves identity, while the API's grant determines
-access. Requesting your API's audience alone gives an app no data permissions.
+Pass the Bearer token from the incoming request to this function and reject the
+request if it throws. Use the returned `dataScope`, rather than a request parameter, to
+select the data. The token proves which app is calling, and your grant decides what it
+may read.
 
 ## Identity and lifecycle
 
 - `sub` has the form `organization:ORGANIZATION_ID:app:APP_UUID`. Deployments and
   rollbacks preserve that identity. Deleting and recreating an app produces a new
   app ID.
-- `organization_id`, `app_id` and `workload_type: "app"` identify the executing app.
-  The runtime supplies them; app code supplies only the audience.
+- `organization_id`, `app_id` and `workload_type: "app"` identify the calling app.
+  Widefleet sets them, and your code chooses only the audience.
 - Service calls use the service app's identity. Grant the service app data access
   when it owns the external integration, then connect callers through
   [app services](/guides/app-services).
-- Previews have independent app IDs and need their own API grants. A parent's
-  permissions do not authorize its previews.
-- Tokens contain no user identity or user permissions. They work in HTTP handlers, service methods
-  and Workflows. User-specific access requires a separate check by
-  the app or service.
-- An app stops receiving tokens when its published route is removed or replaced.
-  The runtime also applies its existing organization-availability checks when
-  configured. Already issued tokens remain valid until their five-minute
-  expiry unless the receiving API revokes its grant sooner.
+- Each preview has its own app ID. Grant it access separately, for example to test data.
+- Use the app's identity in HTTP handlers, service methods and Workflows.
+  For actions on behalf of a person, also check the [signed-in user](/guides/app-services#user-identity).
 
-To revoke data access, remove the app's grant on the receiving API. To stop new
-token issuance, remove its published route or use the installation's runtime
-suspension controls. These changes take effect when they reach the runtime.
+## Revoke access
 
-Token issuance and key discovery remain available during a control-plane outage
-while the app runtime and its storage are healthy. Installation backups must
-preserve runtime storage and its encryption key together; see
-[backup and restore](/self-hosting/installation#whole-installation-backup-and-restore).
+Remove the app's grant on the receiving API to stop access there immediately.
+Deleting the app stops new tokens, and existing ones expire within five minutes.
 
 ## Troubleshooting
 
-| Symptom                         | Check                                                                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `WIDEFLEET_IDENTITY` is missing | Upgrade all platform components. Local standalone Wrangler development needs a test binding; it cannot mint deployed app identities. |
-| Token issuance fails            | Check the configured issuer, published app identity, runtime suspension state, and availability of storage and its encryption key.   |
-| Signature or issuer is rejected | Use the workload issuer and its advertised JWKS. The receiving library must support RS256.                                           |
-| Audience is rejected            | Match the API's configured audience exactly in `getToken`.                                                                           |
-| API returns forbidden           | Grant the executing app's ID access on the API; check whether the caller is a preview or a service app.                              |
-| Outbound request is blocked     | Allow the API origin in the app's backend network permissions.                                                                       |
+| Symptom                         | Check                                                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `WIDEFLEET_IDENTITY` is missing | Test on a deployed app or provide a test binding in standalone Wrangler development.                    |
+| Signature or issuer is rejected | Use the workload issuer and its advertised JWKS. The receiving library must support RS256.              |
+| Audience is rejected            | Match the API's configured audience exactly in `getToken`.                                              |
+| API returns forbidden           | Grant the executing app's ID access on the API; check whether the caller is a preview or a service app. |
+| Outbound request is blocked     | Allow the API origin in the app's backend network permissions.                                          |
 
 For a third-party federation service, check that it accepts your workload issuer,
 RS256 signatures and the app identity claims. Use direct verification for APIs you
