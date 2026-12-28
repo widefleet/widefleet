@@ -21,7 +21,7 @@ description: Approve or reject open requests one by one, with the reason for eac
 
 `widefleet deploy` publishes the skills with the API. Change or remove a skill together with the methods it describes. See https://widefleet.com/docs/guides/app-services.md#publish-skills-for-agents.
 
-Widefleet adds bindings such as `WIDEFLEET_DIRECTORY`, `WIDEFLEET_SECRETS` and `WIDEFLEET_IDENTITY` to every deployed app; `src/widefleet-env.d.ts` describes their methods, and Widefleet's `apps` and `connections` skills explain how to use them. Read them with `import { env } from "cloudflare:workers"` in server code. Do not declare them in `wrangler.jsonc` or edit that file; `widefleet types` updates it when a binding is missing.
+Widefleet adds bindings such as `WIDEFLEET_DIRECTORY`, `WIDEFLEET_SECRETS` and `WIDEFLEET_IDENTITY` to every deployed app; `src/widefleet-env.d.ts` describes their methods, and Widefleet's `apps` and `connections` skills explain how to use them. Read them with `import { env } from "cloudflare:workers"` in server code. Do not declare them in `wrangler.jsonc`, and do not edit `src/widefleet-env.d.ts`: `widefleet types` updates it when a binding is missing. Declare the resources the app creates itself, such as D1 databases or KV namespaces, in `wrangler.jsonc`.
 
 `src/worker.ts` is the Worker entry: it serves the SvelteKit app and exports the API. `tools/sveltekit.wrangler.jsonc` only tells the adapter where to write the Worker it builds; keep `main` in `wrangler.jsonc` pointed at `src/worker.ts`.
 
