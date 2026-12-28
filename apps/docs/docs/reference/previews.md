@@ -30,20 +30,20 @@ to update the preview and keep its data.
 | Plain-text variables and bindings  | The preview uses the configuration from your work branch.                                                           |
 | Network access and app connections | Configure these on the preview before testing integrations.                                                         |
 
-Check the preview ID before granting access to external systems. Separate
-preview storage does not isolate writes to an external API you connect.
+When you connect a preview to an external system, use a test account to keep trial
+changes separate from your live data.
 
 ## Names and repeated deployments
 
-Explicit names contain 1–48 lowercase letters, digits or internal hyphens. Git branch names are converted to lowercase DNS labels; changed names receive a hash suffix so branches such as `feature/login` and `feature-login` remain distinct. Without source storage, a detached checkout or a project without Git needs an explicit `--name`.
+Widefleet names the preview after your Git branch. Names such as `feature/login` are adapted for the URL and get a short suffix that keeps them unique. Your own names can have 1–48 lowercase letters, digits and hyphens between them.
 
 The project name in `wrangler.jsonc` selects the original app. To select a different
 app, pass `--app NAME_OR_UUID`. If source storage is off, you can choose a name
 with `widefleet preview --name review`.
 
 When Widefleet saves source code, each preview uses its own work branch in the
-app's repository. The branch also determines the preview name; `--name` cannot
-override it. Use a branch other than `main`, which belongs to the main app.
+app's repository, and the branch determines the preview name. Use a branch other
+than `main`, which belongs to the main app.
 
 Switching branches selects that branch's preview. To update an existing preview
 with `widefleet deploy PREVIEW_ID`, check out its branch first. For a CI checkout
@@ -63,7 +63,7 @@ Use the URL printed by the CLI. If the part before `.apps.example.com` exceeds 6
 
 ## Flags and cleanup
 
-`--config PATH`, `--no-wait` and `--json` have the same meaning as with `widefleet deploy`. JSON output includes the preview's `appId`, deployment status and URL. Build and progress logs go to stderr. With `--no-wait`, the result reports the queued deployment; activation follows asynchronously.
+`--config PATH`, `--no-wait` and `--json` have the same meaning as with `widefleet deploy`. JSON output includes the preview's `appId`, deployment status and URL. Build and progress logs go to stderr. With `--no-wait`, the command returns as soon as the deployment is queued.
 
 Use the preview's `appId` from `widefleet preview --json`. Check the history
 before removing it.
@@ -73,9 +73,9 @@ widefleet history PREVIEW_UUID
 ```
 
 When the review is complete, verify the ID belongs to the preview and run
-`widefleet delete PREVIEW_UUID --yes`. Its source branch stays in the app repository if you use source storage. Deleting a preview keeps the main app and its other
-previews intact. Deleting the main app removes its previews too.
+`widefleet delete PREVIEW_UUID --yes`. Its source branch stays in the app repository if you use source storage. Deleting a preview keeps the main app and all other
+previews. Deleting the main app removes its previews too.
 
 ## DNS and HTTPS
 
-The same wildcard, such as `*.apps.example.com`, covers the main app and its previews. Keep DNS and certificate coverage for any additional hostnames already in use.
+One wildcard DNS record and certificate, such as `*.apps.example.com`, covers your apps and all their previews. New previews are ready to share without further setup. The [Cloudflare overlay](/self-hosting/external-services#automatic-https-with-cloudflare) can request the certificate for you.

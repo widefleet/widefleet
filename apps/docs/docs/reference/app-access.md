@@ -18,10 +18,10 @@ people and groups** on the original app.
 | People and groups | The named people and members of any selected group |
 | Clear the list    | Everyone who can sign in to your organization      |
 
-Sign-in is required for pages, files and service calls. Permission to manage
-an app does not by itself let someone open it. Members can use
-[company sign-in or a passkey](/guides/members#opening-published-apps).
-Apps can identify a member by user ID and receive their email address once verified.
+Widefleet protects pages, files and service calls with sign-in. Members use
+[company sign-in or a passkey](/guides/members#opening-published-apps). People who
+manage an app also need access to open it. The app recognizes each member by user ID
+and receives their email address once it is verified.
 
 ## What can an AI assistant read?
 
@@ -38,18 +38,16 @@ before it approves a claim. Only you can answer that prompt.
 ## People
 
 Search by name or email in the UI, or use `widefleet people search` with a
-search term to find a person's ID. A personal grant identifies the account
-at its sign-in provider. If you change providers, review the named people and
-add their accounts at the new provider.
+search term to find a person's ID. The ID belongs to the person's account at your sign-in
+provider. After changing providers, select the named people again.
 
 ## Group IDs
 
 A rule stores each group under the ID sign-in reports for it:
 
 - **Microsoft Entra:** the group's object ID. Members of nested groups count.
-- **Google Workspace:** the group's primary email address. Only direct members
-  count, and they need permission to view the group's membership list. Update
-  the rule if the address changes.
+- **Google Workspace:** the group's primary email address. Direct members count when
+  they can view the group's membership list. Update the rule if the address changes.
 - **Other OpenID Connect providers:** the configured group claim value.
 
 ## Previews
@@ -79,7 +77,7 @@ widefleet access
 ```
 
 To open the app to everyone in the organization, use
-`widefleet access set --all-authenticated` on its own. This still requires sign-in.
+`widefleet access set --all-authenticated` on its own.
 
 The CLI waits for activation on the app and its published previews. Use
 `--no-wait` to return after saving and `widefleet access --json` to check each
@@ -97,15 +95,17 @@ to see the latest result.
 | **Activation pending**                        | Widefleet is applying the rules to this address.                |
 | **Active**                                    | The runtime has confirmed the rules for this address.           |
 
-If activation fails, check the reported error and save the rules again.
-Each preview updates independently. Code deployments and rollbacks keep the current
-access rules.
+If activation fails, check the reported error and save the rules again. The previous
+rules apply until then. Self-hosted operators can check the runtime logs for
+[Compose](/self-hosting/maintenance#check-service-logs) or
+[Kubernetes](/self-hosting/kubernetes#troubleshoot-setup). Code deployments and
+rollbacks keep the current access rules.
 
 ## When membership changes take effect
 
-An active app access rule applies to subsequent requests, including requests
-from people already signed in. Established connections continue under their
-earlier authorization.
+A new access rule applies to the next request as soon as it is active, including for
+people already signed in. Connections that are already open keep their access until
+they close.
 
 Directory membership is checked on the first request after the access token
 or ID token expires, whichever comes first. This happens during an active
@@ -118,15 +118,14 @@ app session.
 | Google Workspace              | Visible direct memberships, when group scope is enabled and granted | First request after provider-token expiry                |
 | Other OpenID Connect provider | Groups in the newly verified ID token                               | First request after provider-token expiry                |
 
-Company providers control their token lifetimes and how quickly directory
-changes become visible. Allow for both when checking access removal. To verify
-new sign-in behavior immediately, use a fresh browser profile.
+Your company provider sets the token lifetime and how quickly directory changes
+become visible. To check a change right away, sign in with a fresh browser profile.
 
-If a required provider check fails temporarily, requests needing that check
-receive `503`. The login is retained so the user can retry when the provider
-recovers. A user outside the allowed people and groups receives `403`.
-If the provider requires authentication again, browser requests return to
-sign-in.
+| Response          | What it means                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `403`             | The person is outside the allowed people and groups.                                       |
+| `503`             | The sign-in provider is briefly unavailable. The person stays signed in and can try again. |
+| Return to sign-in | The provider asks the person to sign in again.                                             |
 
 ## API
 
@@ -143,8 +142,8 @@ with the IDs from your directory.
 
 Omitting `people` preserves the existing personal grants. An empty `people`
 array clears them. Pass both lists empty to allow all authenticated users.
-A concurrent edit returns `409`. Read the rule again and review the change
-before retrying. Updates on a preview return `403`.
+If someone else changed the rule in the meantime, you get `409`. Read the rule again
+and retry with the new revision. To change a preview's access, update the original app.
 
 ## Verify an access change
 

@@ -7,8 +7,8 @@ lastModified: 2026-12-28
 ---
 
 Choose who can open your app, then publish it on **Home** so colleagues can
-find it. Sharing the URL works before you publish it on Home. In both cases,
-the same access rules apply.
+find it. You can also share the app's URL directly. The same access rules apply
+either way.
 
 Start with a [deployed app](/getting-started/installation) you own or manage
 as an organization administrator.
@@ -33,8 +33,8 @@ Open the app and choose **Access → App access**. Under **Allowed people and gr
 search for a colleague or a group and choose them. Each group shows who is in it.
 Check for **Active** on the app and each preview to confirm the change.
 
-Allowed people and members of any one allowed group can open the app. Without
-either, everyone who can sign in to your organization can open the app.
+Allowed people and members of any allowed group can open the app. Leave the list
+empty to open it to everyone who can sign in to your organization.
 
 With [company sign-in](/guides/company-sign-in), the search lists the people and
 groups of its connected directory. With Google Workspace,
@@ -49,16 +49,16 @@ widefleet access set --group GROUP_ID --person PERSON_ID
 widefleet access
 ```
 
-`set` replaces all allowed groups and people. Repeat `--group` or `--person` to
-allow several.
-The command waits for activation by default. To allow all authenticated users
-again, run `widefleet access set --all-authenticated`.
+`set` replaces the whole list, so include everyone you want to keep. Repeat
+`--group` or `--person` to allow several. To open the app to everyone in the
+organization again, run `widefleet access set --all-authenticated`.
 
 `widefleet people search "Anna"` finds person IDs. With a connected directory,
 `widefleet groups search "Finance"` finds group IDs.
 
-Permission to edit an app does not bypass its access rules. Business permissions
-inside the app remain the app author's responsibility.
+People who manage the app also need access to open it. To show each person only
+their own records, [check the signed-in user](/guides/app-services#user-identity) in
+your app.
 
 ## Show what the app is for
 
@@ -136,9 +136,8 @@ Repeat these checks after changing who may open the app. Existing app logins pic
 changes at the next automatic membership check; a fresh browser profile checks
 new sign-in behavior immediately. See [when membership changes take effect](/reference/app-access#when-membership-changes-take-effect).
 
-If access activation fails, inspect `widefleet access` and the reported error. The
-last installed rules can remain active until the change is successfully applied.
-After the operator resolves the cause, save the intended rules again and verify.
+If a change stays inactive, `widefleet access` shows the reason. The previous rules
+apply until you save the change again and it becomes **Active**.
 
 Next, [publish a preview or update the app](/guides/deployments).
 
