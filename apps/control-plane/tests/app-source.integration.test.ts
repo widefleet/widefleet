@@ -1,3 +1,4 @@
+import { registerRuntime } from "../src/lib/server/agents.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter, once } from "node:events";
 import { eq } from "drizzle-orm";
@@ -8,7 +9,6 @@ import { createAppService } from "../src/lib/server/apps.ts";
 import { createRuntime } from "../src/lib/server/runtime-services.ts";
 import { createApi } from "../src/lib/server/api.ts";
 import { createDatabase } from "../src/lib/server/database.ts";
-import { loadBundledRuntime } from "../src/lib/server/bundled-runtime.ts";
 import { createStorage } from "../src/lib/server/storage.ts";
 import { createUploadService } from "../src/lib/server/uploads.ts";
 import { apps, artifacts, deployments } from "../src/lib/server/schema.ts";
@@ -256,7 +256,7 @@ describe("App source repositories", () => {
       })
     ).unwrap();
 
-    expect(preview.hostname).toBe(`${name}.${app.hostname}`);
+    expect(preview.hostname).toBe(`${name}-${app.hostname}`);
     expect(
       await service.create(creator, {
         slug: "duplicate-review",
@@ -583,7 +583,6 @@ describe("App source repositories", () => {
       reporting: environment.reporting,
       encryption: environment.encryption,
       source: backend,
-      bundledRuntime: loadBundledRuntime,
     })();
 
     const app = await create();
@@ -594,9 +593,11 @@ describe("App source repositories", () => {
 
     (await source.prepare(creator, app.id)).unwrap();
 
-    const { agent } = (
-      await runtime.agents.create({ ...creator, admin: true }, { name: "Source removal" })
-    ).unwrap();
+    const agent = await registerRuntime(
+      environment.database.db,
+      creator.application.organizationId,
+      "runtime_" + crypto.randomUUID(),
+    );
 
     (await service.remove(creator, preview.id)).unwrap();
 

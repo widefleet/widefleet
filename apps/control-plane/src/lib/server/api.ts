@@ -28,7 +28,10 @@ import { mcpStatementOrganization } from "@platform/auth-proxy/mcp-cli-login";
 import { mcpDocumentation, mcpProcedures, type McpMeta } from "./mcp-service.ts";
 
 // The inputs that decide which MCP calls the person confirms first.
-const accessGroups = z.object({ groups: z.array(z.string()) });
+const accessRule = z.object({
+  groups: z.array(z.string()),
+  people: z.array(z.unknown()).optional(),
+});
 
 const workflowAction = z.object({ request: z.object({ action: z.string() }) });
 
@@ -211,8 +214,8 @@ export const createApi = (runtime: Runtime) => {
   const agent = base.use(async ({ context, next }) => {
     const authorization = context.request.headers.get("authorization") ?? "";
 
-    if (!authorization.startsWith("Bearer agent_"))
-      throw new ORPCError("UNAUTHORIZED", { message: "Agent credentials are required" });
+    if (!authorization.startsWith("Bearer runtime_"))
+      throw new ORPCError("UNAUTHORIZED", { message: "Runtime credentials are required" });
 
     return next({
       context: { agent: unwrap(await runtime.jobs.authenticate(authorization.slice(7))) },
@@ -1438,11 +1441,16 @@ export const createApi = (runtime: Runtime) => {
         mcp: {
           name: "setAccess",
           summary:
-            "Change who may use an app. An empty group list lets everyone who signs in to the organization use it.",
-          confirm: (input) =>
-            accessGroups.safeParse(input).data?.groups.length === 0
+            "Change who may use an app: members of its groups and the people it names by their ID from searchPeople. Leaving out people keeps the people it names. Without groups and people, everyone who signs in to the organization may use it.",
+          confirm: (input) => {
+            const rule = accessRule.safeParse(input).data;
+
+            return rule?.groups.length === 0 && rule.people?.length === 0
               ? "Let everyone who signs in to the organization use this app."
-              : "Change who may use this app.",
+              : rule?.groups.length === 0 && !rule.people
+                ? "Remove every group from who may use this app. Unless it names people, everyone who signs in to the organization may then use it."
+                : "Change who may use this app.";
+          },
         },
       })
       .input(contract.appPath.extend(contract.appAccessChange.shape))
@@ -1591,37 +1599,6 @@ export const createApi = (runtime: Runtime) => {
           ),
         ),
       ),
-    listAgents: read
-      .route({ method: "GET", path: "/agents" })
-      .meta({
-        mcp: {
-          name: "agents",
-          summary: "List the installation's deployment agents.",
-        },
-      })
-      .output(z.array(contract.agent))
-      .handler(async ({ context }) => unwrap(await runtime.agents.list(context.principal))),
-    createAgent: write
-      .route({ method: "POST", path: "/agents" })
-      .input(contract.createAgentInput)
-      .output(z.object({ agent: contract.agent, token: z.string() }))
-      .handler(async ({ context, input }) =>
-        unwrap(await runtime.agents.create(context.principal, input)),
-      ),
-    disableAgent: write
-      .route({ method: "DELETE", path: "/agents/{agentId}" })
-      .meta({
-        mcp: {
-          name: "disableAgent",
-          summary: "Disable a deployment agent.",
-          confirm: () => "Disable this deployment agent. It can no longer take deployment jobs.",
-        },
-      })
-      .input(z.object({ agentId: contract.identifier }))
-      .output(contract.agent)
-      .handler(async ({ context, input }) =>
-        unwrap(await runtime.agents.disable(context.principal, input.agentId)),
-      ),
     startUpload: deployWrite
       .route({ method: "POST", path: "/apps/{appId}/assets-upload-session" })
       .input(contract.appPath.extend(contract.createUploadInput.shape))
@@ -1670,10 +1647,12 @@ export const createApi = (runtime: Runtime) => {
       ),
     claimJob: agent
       .route({ method: "POST", path: "/agent/jobs/claim" })
-      .input(z.object({ accessRules: z.literal(1).optional() }).default({}))
+      .input(
+        z.object({ accessRules: z.union([z.literal(1), z.literal(2)]).optional() }).default({}),
+      )
       .output(contract.job.nullable())
       .handler(async ({ context, input }) =>
-        unwrap(await runtime.jobs.claim(context.agent.id, input.accessRules === 1)),
+        unwrap(await runtime.jobs.claim(context.agent.id, input.accessRules ?? 0)),
       ),
     heartbeat: agent
       .route({ method: "POST", path: "/agent/jobs/{jobId}/heartbeat" })
@@ -1977,7 +1956,7 @@ export const createApi = (runtime: Runtime) => {
               type: "http",
               scheme: "bearer",
               description:
-                "CLI OAuth access token with platform:read, platform:write or network:manage scope. Network changes also require app ownership or administrator access. Agent endpoints require a separate agent token.",
+                "CLI OAuth access token with platform:read, platform:write or network:manage scope. Network changes also require app ownership or administrator access. Internal job endpoints use the runtime credential.",
             },
           },
         },
@@ -2086,7 +2065,7 @@ export const createApi = (runtime: Runtime) => {
     if (download && request.method === "GET") {
       const credentials = request.headers.get("authorization") ?? "";
 
-      if (!credentials.startsWith("Bearer agent_")) throw new ORPCError("UNAUTHORIZED");
+      if (!credentials.startsWith("Bearer runtime_")) throw new ORPCError("UNAUTHORIZED");
       const agent = unwrap(await runtime.jobs.authenticate(credentials.slice(7)));
       const jobId = contract.identifier.parse(download[1]);
       const leaseToken = contract.identifier.parse(url.searchParams.get("leaseToken"));

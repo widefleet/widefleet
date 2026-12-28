@@ -22,7 +22,7 @@ import {
 } from "@platform/directory";
 import { z } from "zod";
 import { requireOrganizationAvailability } from "./availability.ts";
-import { servingApp } from "./hosts.ts";
+import { readApp } from "./catalog.ts";
 import type { ParentEnvironment } from "./types.ts";
 
 const failure = z.object({ message: z.string() });
@@ -117,7 +117,7 @@ export class AppDirectory extends WorkerEntrypoint<
     const { appId, organizationId, hostname } = this.ctx.props;
     await requireOrganizationAvailability(this.env, organizationId);
 
-    const app = await servingApp(this.env, hostname, { appId, organizationId });
+    const app = await readApp(this.env, `hosts/${hostname}.json`, { appId, organizationId });
 
     if (!app || app.appId !== appId || app.organizationId !== organizationId)
       throw new Error("The app is not available");

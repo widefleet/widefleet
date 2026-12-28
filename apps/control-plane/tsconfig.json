@@ -9,5 +9,11 @@
     "vite.cloudflare.config.ts",
     "drizzle.config.ts",
     "playwright.config.ts"
+  ],
+  "contentMappers": [
+    {
+      "package": "@sveltejs/ts-content-mapper",
+      "include": ["src/**/*", "../../packages/ui/src/**/*", "../../packages/app-runtime/src/**/*"]
+    }
   ]
 }

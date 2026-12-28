@@ -2,11 +2,14 @@ import { command, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import {
   appAccessGroup,
+  appAccessPerson,
   appPath,
   directoryGroup,
+  directoryPerson,
   groupMembers,
   groupSearch,
   organizationSelection,
+  peopleSearch,
 } from "@platform/contracts";
 import { Result } from "better-result";
 import { z } from "zod";
@@ -14,10 +17,15 @@ import { commandContext, queryValue, remoteContext } from "#server/remote-suppor
 
 const appTarget = appPath.extend(organizationSelection.shape);
 
+// With the rule, the issuer a person the page adds is named under.
 export const getAppAccess = query(appTarget, async ({ appId, organizationId }) => {
   const { runtime, principal } = await remoteContext({ organizationId });
+  const access = queryValue(await runtime.appAccess.read(principal, appId));
 
-  return queryValue(await runtime.appAccess.read(principal, appId));
+  return {
+    ...access,
+    signInIssuer: await runtime.appAccess.signInIssuer(principal.application.organizationId),
+  };
 });
 
 // The page shows why the directory cannot answer in place of its answer.
@@ -26,27 +34,46 @@ const answer = <T>(result: Result<T, { message: string }>) =>
     ? { value: result.value, error: null }
     : { value: null, error: result.error.message };
 
-// The search also reads the value as a pasted group ID, in the form sign-in reports it.
+const managedAccess = async (organizationId: string, appId: string) => {
+  const { runtime, principal } = await remoteContext({ organizationId });
+  const access = queryValue(await runtime.appAccess.read(principal, appId));
+
+  if (!access.canManage) error(403, "Only owners and admins can change who may use the app.");
+
+  return { runtime, organization: principal.application.organizationId };
+};
+
+// The search also finds a group by its pasted ID.
 export const searchAccessGroups = query(
   appTarget.extend({ query: appAccessGroup }),
   async ({ appId, query, organizationId }) => {
-    const { runtime, principal } = await remoteContext({ organizationId });
-    const access = queryValue(await runtime.appAccess.read(principal, appId));
-
-    if (!access.canManage) error(403, "Only owners and admins can select access groups.");
-
-    const organization = principal.application.organizationId;
+    const { runtime, organization } = await managedAccess(organizationId, appId);
     // Each result loads a preview of its members, so the picker asks for a short list.
     const search = groupSearch.safeParse({ query, limit: 8 });
 
-    const [found, named] = await Promise.all([
+    const [found, pasted] = await Promise.all([
       search.success
         ? runtime.directory.groups.search(organization, search.data)
         : Result.ok({ groups: [], cursor: null }),
-      runtime.directory.groups.named(organization, query),
+      runtime.directory.groups.lookup(organization, { ids: [query] }),
     ]);
 
-    return { ...answer(found), pasted: named.isOk() ? named.value : null };
+    return { ...answer(found), pasted: pasted.isOk() ? (pasted.value.groups[0] ?? null) : null };
+  },
+);
+
+// People found by name or email address, as apps receive them when they sign in.
+export const searchAccessPeople = query(
+  appTarget.extend({ query: z.string().trim().min(1).max(256) }),
+  async ({ appId, query, organizationId }) => {
+    const { runtime, organization } = await managedAccess(organizationId, appId);
+    const search = peopleSearch.safeParse({ query, limit: 5 });
+
+    return answer(
+      search.success
+        ? await runtime.directory.people.search(organization, search.data)
+        : Result.ok({ people: [], cursor: null }),
+    );
   },
 );
 
@@ -64,7 +91,7 @@ const pageDirectory = async (inputs: readonly { organizationId: string }[]) => {
   };
 };
 
-// Each allowed group's row names it; the rows of a page ask together, in one directory lookup.
+// Each allowed group's row names it; the rows of a page ask together.
 export const getAccessGroup = query.batch(
   organizationSelection.extend({ id: directoryGroup.shape.id }),
   async (inputs) => {
@@ -81,6 +108,28 @@ export const getAccessGroup = query.batch(
     // A group the directory does not know is named by its ID.
     return ({ id }) => ({
       group: found.value?.groups.find((group) => group.id === id) ?? null,
+      error: found.error,
+    });
+  },
+);
+
+// Each allowed person's row names them; the rows of a page ask together.
+export const getAccessPerson = query.batch(
+  organizationSelection.extend({ id: directoryPerson.shape.id }),
+  async (inputs) => {
+    const { directory, organization } = await pageDirectory(inputs);
+
+    const found = answer(
+      await Result.gen(async function* () {
+        return directory.people.lookup(yield* organization, {
+          ids: [...new Set(inputs.map(({ id }) => id))],
+        });
+      }),
+    );
+
+    // A person the directory does not know is named by their ID.
+    return ({ id }) => ({
+      person: found.value?.people.find((person) => person.id === id) ?? null,
       error: found.error,
     });
   },
@@ -106,29 +155,62 @@ export const getGroupMembers = query.batch(
   },
 );
 
-// One group joins or leaves the list as it stands, so a change made elsewhere is kept. Only a
-// removal the administrator sees as the last one may leave the app open to everyone.
-export const changeAccessGroup = command(
+const accessEntry = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("group"), id: appAccessGroup }),
+  // A person the page adds is named under the organization's app sign-in.
+  z.strictObject({ kind: z.literal("person"), person: appAccessPerson.partial({ issuer: true }) }),
+]);
+
+const samePerson = (
+  left: { issuer?: string | undefined; subject: string },
+  right: z.infer<typeof appAccessPerson>,
+) => left.subject === right.subject && (left.issuer ?? right.issuer) === right.issuer;
+
+// One group or person joins or leaves the rule as it stands, so a change made elsewhere is kept.
+// Only a removal the administrator sees as the last one may leave the app open to everyone.
+export const changeAccess = command(
   appTarget.extend({
     action: z.enum(["add", "remove"]),
-    group: appAccessGroup,
+    entry: accessEntry,
     last: z.boolean().default(false),
   }),
-  async ({ appId, organizationId, action, group, last }) => {
+  async ({ appId, organizationId, action, entry, last }) => {
     const { runtime, principal } = await commandContext({ organizationId });
     const access = queryValue(await runtime.appAccess.read(principal, appId));
-    const others = access.groups.filter((current) => current !== group);
 
-    if (action === "remove" && !last && !others.length && access.groups.length)
+    const groups =
+      entry.kind === "group"
+        ? [
+            ...access.groups.filter((group) => group !== entry.id),
+            ...(action === "add" ? [entry.id] : []),
+          ]
+        : access.groups;
+
+    const people =
+      entry.kind === "person"
+        ? [
+            ...access.people.filter((person) => !samePerson(entry.person, person)),
+            ...(action === "add" ? [entry.person] : []),
+          ]
+        : access.people;
+
+    if (
+      action === "remove" &&
+      !last &&
+      !groups.length &&
+      !people.length &&
+      access.groups.length + access.people.length
+    )
       error(
         409,
-        "Another change removed the other groups, so this would allow everyone. Check the list and try again.",
+        "Another change removed the other groups and people, so this would allow everyone. Check the list and try again.",
       );
 
     queryValue(
       await runtime.appAccess.change(principal, appId, {
         revision: access.revision,
-        groups: action === "add" ? [...others, group] : others,
+        groups,
+        people,
       }),
     );
     await getAppAccess({ appId, organizationId }).refresh();

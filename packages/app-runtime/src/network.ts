@@ -31,9 +31,7 @@ export const forward = async (request: Request, origins: string[]) => {
   return fetch(new Request(request, { headers, redirect: "manual" }));
 };
 
-// Drain a bounded replay copy concurrently. Request.clone() preserves celld's
-// native HTTP stream on the first branch; a TransformStream would force the
-// first upload through celld's complete JS-stream buffering fallback.
+// Keep a bounded replay copy while the first upload streams to the gateway.
 const replayableBody = (request: Request) => {
   const reader = request.clone().body?.getReader();
   const limit = 1024 * 1024;

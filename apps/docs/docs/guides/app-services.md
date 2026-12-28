@@ -240,9 +240,8 @@ request headers, method arguments and changes to the caller object cannot select
 another user. Company login cookies and tokens stay outside app code.
 
 Connections authorize the calling app to use the API. Services must additionally
-validate arguments and enforce their own per-user permissions. Calls without an
-authenticated HTTP invocation, such as cron, queues and workflows, have no verified
-user; a service receives `caller: null`. Delegation expires after five minutes and
+validate arguments and enforce their own per-user permissions. For a fixed Workflow schedule, the service receives `caller: null`.
+[Personal schedules](/guides/workflows#give-each-person-their-own-schedule) run on behalf of the person who set them up. Delegation expires after five minutes and
 further service hops do not extend it. Start a new authenticated request for later
 user actions; do not persist delegation proofs in jobs.
 
@@ -377,11 +376,10 @@ while retaining their pinned code version.
 
 RPC supports transferable data values, including arrays, dates, maps, sets and
 byte arrays. Callbacks, returned RPC objects and custom-RPC streams are outside
-the shared contract. Use a `fetch()` handler for HTTP bodies; native buffering
-and log coverage differ as described in [runtime compatibility](/reference/runtime-compatibility).
+the shared contract. Use a `fetch()` handler for HTTP bodies.
 Dynamic apps cannot declare Durable Objects.
 
-Use ordinary `widefleet logs --app APP` and app deployment history for service
+Use ordinary `widefleet logs APP` and app deployment history for service
 errors. An unavailable service can indicate a removed deployment, a missing
 entrypoint or organization suspension. Confirm the target is deployed, the grant
 is active and the selected organization is correct. Hosted service calls use the

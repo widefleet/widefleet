@@ -1,18 +1,14 @@
+import { prepareRuntime, startWorkerd } from "../runtime/workerd.fixture.ts";
 import { build } from "esbuild";
 import { chromium } from "@playwright/test";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createIdentityProvider, objectId, tenantId } from "./auth-proxy-idp.ts";
 import { createBrowserGateway } from "./auth-proxy-https.ts";
-
-const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const cookieHeader = (cookies: string[]) =>
   cookies.flatMap((value) => (value.includes("Max-Age=0") ? [] : [value.split(";")[0]])).join("; ");
@@ -23,7 +19,7 @@ const echo = z.object({
   headers: z.record(z.string(), z.string()),
 });
 
-describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld"])(
+describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "workerd"])(
   "Better Auth proxy on %s",
   (runtime) => {
     let directory: string;
@@ -62,6 +58,17 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
     };
 
     const start = async (entra = false, target = runtime) => {
+      const vars = {
+        WIDEFLEET_CONTROL_TOKEN: "test-only-auth-proxy-control-key-32-characters",
+        CONFIGURATION: JSON.stringify({
+          ...configuration,
+          provider: entra
+            ? { type: "entra", tenantId, authority: idp.origin }
+            : configuration.provider,
+        }),
+        GRAPH_ORIGIN: idp.origin,
+      };
+
       await writeFile(
         join(directory, "wrangler.json"),
         JSON.stringify({
@@ -70,16 +77,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
           compatibility_date: "2026-10-01",
           compatibility_flags: ["nodejs_compat"],
           kv_namespaces: [{ binding: "AUTH_CONFIG", id: "test-auth" }],
-          vars: {
-            WIDEFLEET_CONTROL_TOKEN: "test-only-auth-proxy-control-key-32-characters",
-            CONFIGURATION: JSON.stringify({
-              ...configuration,
-              provider: entra
-                ? { type: "entra", tenantId, authority: idp.origin }
-                : configuration.provider,
-            }),
-            GRAPH_ORIGIN: idp.origin,
-          },
+          vars,
         }),
       );
 
@@ -104,61 +102,13 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
         return install({ origin: `http://${dev.address}:${dev.port}`, stop: () => dev.stop() });
       }
 
-      const reservation = createServer();
-
-      reservation.listen(0, "127.0.0.1");
-      await once(reservation, "listening");
-      const port = z.object({ port: z.number() }).parse(reservation.address()).port;
-
-      await new Promise<void>((resolve, reject) =>
-        reservation.close((error) => (error ? reject(error) : resolve())),
+      await writeFile(
+        join(directory, "index.js"),
+        "export { default } from './worker.js'; export * from './runtime.js';",
       );
-      const origin = `http://127.0.0.1:${port}`;
+      await prepareRuntime(directory, vars);
 
-      const child = spawn(
-        join(root, ".tools/celld"),
-        ["dev", directory, "--port", String(port), "--no-watch", "--logs"],
-        {
-          env: { ...process.env, CELLD_SHUTDOWN_TOTAL_MS: "2000" },
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-
-      let output = "";
-
-      for (const source of [child.stdout, child.stderr])
-        source.setEncoding("utf8").on("data", (chunk: string) => {
-          output = (output + chunk).slice(-16_384);
-        });
-
-      const stop = async () => {
-        if (child.exitCode !== null || child.signalCode !== null) return;
-        const exited = once(child, "exit");
-
-        child.kill("SIGTERM");
-        const timeout = setTimeout(() => child.kill("SIGKILL"), 5000);
-
-        try {
-          await exited;
-        } finally {
-          clearTimeout(timeout);
-        }
-      };
-
-      try {
-        await vi.waitFor(
-          async () => {
-            if (child.exitCode !== null) throw new Error(output);
-            expect((await fetch(`${origin}/.well-known/celld/health`)).ok).toBe(true);
-          },
-          { timeout: 20_000 },
-        );
-      } catch (cause) {
-        await stop();
-        throw cause;
-      }
-
-      return install({ origin, stop });
+      return install(await startWorkerd(directory, "runtime.capnp"));
     };
 
     const request = (url: string, init: RequestInit = {}) => {
@@ -241,6 +191,42 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
       await idp?.stop();
 
       if (directory) await rm(directory, { recursive: true, force: true });
+    });
+
+    it("allows Embedded Home as the immediate parent under an authorized portal", async () => {
+      const platformUrl = "https://workspace.example.test";
+      const portal = "https://portal.example.test";
+      const base = "https://auth.apps.example.test/.well-known/widefleet/auth";
+
+      const put = async (path: string, value: z.infer<ReturnType<typeof z.json>>) => {
+        const response = await request(base + path, {
+          method: "PUT",
+          headers: {
+            authorization: "Bearer test-only-auth-proxy-control-key-32-characters",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(value),
+        });
+
+        expect(response.status, await response.text()).toBe(204);
+      };
+
+      const signIn = new URL("https://auth.apps.example.test/oauth2/widefleet/embedded");
+      signIn.searchParams.set("rd", "https://ledger.apps.example.test/");
+      const open = () => request(signIn.href, { headers: { "sec-fetch-dest": "iframe" } });
+      expect((await open()).status).toBe(404);
+      await put("/organizations/widefleet/configuration", {
+        ...configuration,
+        provider: { type: "entra", tenantId, authority: idp.origin },
+        embeddingOrigins: [portal],
+        embeddedHomeOrigin: platformUrl,
+      });
+      const response = await open();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-security-policy")).toContain(
+        `frame-ancestors ${portal} ${platformUrl}`,
+      );
+      expect(await response.text()).toContain(platformUrl);
     });
 
     it("isolates organization providers, callback destinations and simultaneous browser sessions", async () => {
@@ -700,7 +686,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
       const flow = await begin();
 
       await worker.stop();
-      worker = await start(false, runtime === "cloudflare" ? "celld" : "cloudflare");
+      worker = await start(false, runtime === "cloudflare" ? "workerd" : "cloudflare");
       expect(
         (await request("https://ledger.apps.example.test", { headers: { cookie: sessionCookies } }))
           .status,
@@ -740,7 +726,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
 
         await context.addCookies([
           {
-            name: "__Secure-platform.session_token",
+            name: "__Host-platform.session_token",
             value: "management",
             domain: "control.example.test",
             path: "/",
@@ -817,7 +803,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
         body: "{}",
         headers: {
           origin: "https://auth.apps.example.test",
-          cookie: `${sessionCookies}; __Secure-platform.session_token=management`,
+          cookie: `${sessionCookies}; __Host-platform.session_token=management`,
           "content-type": "application/json",
         },
       });
@@ -833,7 +819,7 @@ describe.runIf(process.env["RUN_EDGE_TESTS"] === "1").each(["cloudflare", "celld
           ),
       ).toBe(true);
       expect(
-        result.headers.getSetCookie().some((value) => value.startsWith("__Secure-platform.")),
+        result.headers.getSetCookie().some((value) => value.startsWith("__Host-platform.")),
       ).toBe(false);
     });
 

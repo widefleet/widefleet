@@ -1,7 +1,7 @@
 import type { KVNamespace } from "@cloudflare/workers-types";
 import { organizationIdentifier, type appCaller } from "@platform/contracts";
 import { z } from "zod";
-import { authConfiguration, type AuthConfiguration } from "./configuration.ts";
+import { authConfiguration, frameOrigins, type AuthConfiguration } from "./configuration.ts";
 import {
   authControlPath,
   authConfigurationKey,
@@ -333,7 +333,7 @@ export const createAuthHandler = (
             route.appId,
             route.organizationId,
             caller,
-            installed.configuration.embeddingOrigins ?? [],
+            frameOrigins(installed.configuration),
             installed.configuration.allowBrowserWorkers ?? false,
           );
         },

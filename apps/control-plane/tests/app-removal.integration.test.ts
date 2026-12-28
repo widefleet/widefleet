@@ -263,7 +263,7 @@ describe("App removal trees", () => {
       .update(apps)
       .set({ displayName: "Preview" })
       .where(eq(apps.id, preview.id));
-    const access = createAppAccessService(environment.database.db);
+    const access = createAppAccessService(environment.database.db, async () => null);
     let change: ReturnType<typeof access.change> | undefined;
 
     await environment.database.db.transaction(async (transaction) => {

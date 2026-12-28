@@ -1,6 +1,7 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import type { runtimeRelease } from "@platform/contracts";
+import { runtimeVersion, type runtimeRelease } from "@platform/contracts";
 import type { Database } from "../src/lib/server/database.ts";
 import type { ArtifactStorage } from "../src/lib/server/storage.ts";
 import type { createCloudflareProvisioner } from "../src/lib/server/cloudflare-provisioning.ts";
@@ -10,8 +11,41 @@ import {
   installationRuntime,
   lockOrganizationRuntime,
 } from "../src/lib/server/organization-runtime.ts";
-import { cloudflareRuntimeBindings, organizationRuntimes } from "../src/lib/server/schema.ts";
+import { apps, cloudflareRuntimeBindings, organizationRuntimes } from "../src/lib/server/schema.ts";
 import { saveRuntime } from "../src/lib/server/runtime-releases.ts";
+
+// Removing the management endpoint before both the transfer and writer upgrade
+// would strand existing apps. Only a new installation may create its own marker.
+export const requireHostTransfer = async (
+  database: Database,
+  wrangler: (args: string[]) => Promise<void>,
+  bucket: string,
+  jurisdiction: string | undefined,
+  file: string,
+  version: string,
+) => {
+  const existing =
+    (await installationRuntime(database)).appliedRuntime !== null ||
+    (await database.select({ id: apps.id }).from(apps).limit(1)).length > 0;
+
+  const marker = z.strictObject({ runtime: runtimeVersion });
+
+  if (!existing)
+    await writeFile(file, JSON.stringify(marker.parse({ runtime: version })), { mode: 0o600 });
+
+  await wrangler([
+    "r2",
+    "object",
+    existing ? "get" : "put",
+    `${bucket}/migrations/hosts-r2.json`,
+    "--file",
+    file,
+    ...(jurisdiction ? ["--jurisdiction", jurisdiction] : []),
+    "--remote",
+  ]);
+
+  marker.parse(JSON.parse(await readFile(file, "utf8")));
+};
 
 export const deployHostedRuntime = (
   database: Database,

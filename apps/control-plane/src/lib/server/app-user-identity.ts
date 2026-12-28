@@ -9,10 +9,26 @@ import type { Principal } from "./identity.ts";
 import type { createSettingsService } from "./settings.ts";
 
 // Apps of organizations without company sign-in sign people in through Widefleet itself.
+const widefleetIssuer = (configuration: Configuration) => `${configuration.PLATFORM_URL}/api/auth`;
+
 const widefleetAppIdentity = (configuration: Configuration, userId: string) => ({
-  issuer: `${configuration.PLATFORM_URL}/api/auth`,
+  issuer: widefleetIssuer(configuration),
   subject: userId,
 });
+
+/**
+ * The issuer that names people in the organization's apps: its company provider, or Widefleet
+ * when apps sign in through Widefleet. Null while the sign-in configuration cannot be read.
+ */
+export const createAppSignInIssuer =
+  (configuration: Configuration, settings: ReturnType<typeof createSettingsService>) =>
+  async (organizationId: string) => {
+    const current = await settings.resolve(organizationId);
+
+    if (current.errors.length) return null;
+
+    return current.identity ? issuer(current.identity.provider) : widefleetIssuer(configuration);
+  };
 
 /**
  * The member's app identity, as app sign-in issues it. Without required company
@@ -39,14 +55,12 @@ export const createAppUserIdentity =
       });
 
     if (!current.identity) {
-      // App sign-in through Widefleet admits only members with a verified email.
       const [membership] = await database
-        .select({ emailVerified: user.emailVerified })
+        .select({ id: member.id })
         .from(member)
-        .innerJoin(user, eq(user.id, member.userId))
         .where(and(eq(member.userId, principal.id), eq(member.organizationId, organizationId)));
 
-      if (!membership?.emailVerified)
+      if (!membership)
         throw new APIError("FORBIDDEN", {
           message: "This account cannot sign in to this organization's apps through Widefleet",
         });

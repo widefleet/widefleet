@@ -19,7 +19,7 @@ import { InvalidOperation } from "./errors.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { installationOrganizationId } from "../organization.ts";
 import { readOrganizationSettings, createInstallationOwner } from "./installation-store.ts";
-import { account, oauthClient, organization } from "./auth-schema.ts";
+import { account, oauthClient, organization, passkey } from "./auth-schema.ts";
 import {
   readSsoConfiguration,
   readSsoProvider,
@@ -164,22 +164,19 @@ const createOrganizationSettingsService = (
         if (publish) await lockSettings(transaction);
         const current = await readCurrent(transaction);
 
-        let fallback =
-          !current.identity && emailSignIn
-            ? await readAppLogin(transaction, configuration, encryption, organizationId)
-            : null;
+        let identity = current.identity;
 
-        if (publish && emailSignIn && !current.identity) {
-          await registerAppLogin(transaction, configuration, encryption, organizationId);
-          fallback = await readAppLogin(transaction, configuration, encryption, organizationId);
-        }
-
-        if (publish && current.identity)
+        // Preserve the existing fallback policy if a required provider loses trust.
+        if (!identity && !current.errors.length && (!current.sso?.required || emailSignIn)) {
+          if (publish)
+            await registerAppLogin(transaction, configuration, encryption, organizationId);
+          identity = await readAppLogin(transaction, configuration, encryption, organizationId);
+        } else if (publish) {
           await transaction
             .update(oauthClient)
             .set({ disabled: true })
             .where(eq(oauthClient.clientId, appLoginClientId(organizationId)));
-        const identity = current.identity ?? fallback;
+        }
 
         let expectedRevision = "";
 
@@ -360,14 +357,25 @@ const createOrganizationSettingsService = (
     return next;
   };
 
-  const prepare = async (input: z.infer<typeof settingsInput>) => {
+  const prepare = async (input: z.infer<typeof settingsInput>, userId?: string) => {
     const next = parseInput(input);
 
-    if (!emailSignIn && !next.sso)
-      throw new InvalidOperation({
-        code: "BAD_REQUEST",
-        message: "Configure a replacement company login before removing the active provider",
-      });
+    if (!emailSignIn && !next.sso && (await readSsoProvider(database, organizationId))) {
+      const [key] = userId
+        ? await database
+            .select({ id: passkey.id })
+            .from(passkey)
+            .where(eq(passkey.userId, userId))
+            .limit(1)
+        : [];
+
+      if (!key)
+        throw new InvalidOperation({
+          code: "BAD_REQUEST",
+          message:
+            "Register a passkey on your account or enable sign-in codes before removing company SSO.",
+        });
+    }
 
     if (next.directory && !next.directory.clientSecret) {
       const [saved] = await database
@@ -581,7 +589,7 @@ const createOrganizationSettingsService = (
     plan: async (principal: Principal, input: z.infer<typeof settingsInput>) => {
       requireAdmin(principal, organizationId);
 
-      return prepare(input);
+      return prepare(input, principal.id);
     },
     update: async (
       principal: Principal,
@@ -592,7 +600,7 @@ const createOrganizationSettingsService = (
       requireAdmin(principal, organizationId);
       await requireEditable(browser);
       const { acknowledgeRestart, ...next } = settingsUpdate.parse(input);
-      const plan = await prepare(next);
+      const plan = await prepare(next, principal.id);
 
       if (plan.restartRequired && !acknowledgeRestart)
         throw new InvalidOperation({ code: "CONFLICT", message: plan.message });

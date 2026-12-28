@@ -35,7 +35,7 @@ import {
   initializeCloudflareInstallation,
   type InitializationPlatform,
 } from "./cloudflare-initialization.ts";
-import { deployHostedRuntime, waitForRuntime } from "./hosted-runtime.ts";
+import { deployHostedRuntime, requireHostTransfer, waitForRuntime } from "./hosted-runtime.ts";
 
 const execute = promisify(execFile);
 
@@ -315,6 +315,15 @@ try {
       APP_COOKIE_SECRET: secrets.APP_COOKIE_SECRET,
       CLOUDFLARE_API_TOKEN: secrets.WIDEFLEET_PROVISIONING_TOKEN,
     }),
+  );
+
+  await requireHostTransfer(
+    database.db,
+    wrangler,
+    names.artifacts,
+    installation.jurisdiction,
+    resolve(directory, "hosts-r2.json"),
+    release.version,
   );
 
   await deployHostedRuntime(

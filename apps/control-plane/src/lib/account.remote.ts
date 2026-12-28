@@ -13,7 +13,12 @@ import {
 export const getCompanyAccount = query(organizationSelection, async (selection) => {
   const { runtime, principal } = await remoteContext(selection);
 
-  return readCompanyAccount(runtime, principal, getRequestEvent().locals.session);
+  const { session } = getRequestEvent().locals;
+
+  return {
+    ...(await readCompanyAccount(runtime, principal, session)),
+    personalSignIn: Boolean(session && !session.identityOrganizationId && !session.recovery),
+  };
 });
 
 export const getAssistantConnections = query(organizationSelection, async (selection) => {

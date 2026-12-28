@@ -10,7 +10,7 @@ const execute = promisify(execFile);
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
-const components = ["runtime", "agent", "control-plane"];
+const components = ["runtime", "control-plane", "widefleet"];
 
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "widefleet-dockerhub-overviews-"));
@@ -68,13 +68,12 @@ while [[ $# -gt 0 ]]; do
 done
 test "$method" = PATCH
 test "$(cat "$header")" = 'Authorization: Bearer synthetic-bearer-token'
-case "$url" in
-  https://hub.docker.com/v2/namespaces/widefleet/repositories/runtime|\
-https://hub.docker.com/v2/namespaces/widefleet/repositories/agent|\
-https://hub.docker.com/v2/namespaces/widefleet/repositories/control-plane) ;;
+component=\${url##*/}
+test "$url" = "https://hub.docker.com/v2/namespaces/widefleet/repositories/$component"
+case "$component" in
+  runtime|control-plane|widefleet) ;;
   *) exit 1 ;;
 esac
-component=\${url##*/}
 test "$component" != "\${FAIL_COMPONENT:-}"
 cp "$payload" "$FIXTURE/remote/$component.json"
 `,
@@ -99,7 +98,7 @@ cp "$payload" "$FIXTURE/remote/$component.json"
   return { directory, run };
 };
 
-it("syncs all image overviews verbatim without exposing credentials", async () => {
+it("syncs image and chart overviews verbatim without exposing credentials", async () => {
   const { directory, run } = await fixture();
 
   try {
@@ -184,7 +183,7 @@ it("reports a failed update and can safely retry a partial sync", async () => {
 
   try {
     await expect(run({ FAIL_COMPONENT: "control-plane" })).rejects.toThrow();
-    expect(await readdir(join(directory, "remote"))).toEqual(["agent.json", "runtime.json"]);
+    expect(await readdir(join(directory, "remote"))).toEqual(["runtime.json"]);
     expect(await readdir(join(directory, "temporary"))).toEqual([]);
     await run();
     expect(await readdir(join(directory, "remote"))).toEqual(
@@ -239,7 +238,7 @@ it("compares stable platform versions numerically across release pages", async (
     expect((await run()).stdout).toContain("latest published version is v0.3.10");
     await expect(readFile(join(directory, "requests.log"))).rejects.toThrow();
     await run({ RELEASE_TAG: "v0.3.10" });
-    expect(await readdir(join(directory, "remote"))).toHaveLength(3);
+    expect(await readdir(join(directory, "remote"))).toHaveLength(components.length);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

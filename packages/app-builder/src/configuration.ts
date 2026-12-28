@@ -15,15 +15,6 @@ const database = z.strictObject({
   migrations_table: z.string().optional(),
 });
 
-const queueConsumer = z.strictObject({
-  queue: z.string(),
-  max_batch_size: z.number().int().optional(),
-  max_batch_timeout: z.number().int().optional(),
-  max_retries: z.number().int().optional(),
-  retry_delay: z.number().int().optional(),
-  dead_letter_queue: z.string().optional(),
-});
-
 // As the CLI, unknown keys are errors: a misspelled key must not be ignored.
 export const wranglerConfiguration = z.strictObject({
   $schema: z.string().optional(),
@@ -45,12 +36,6 @@ export const wranglerConfiguration = z.strictObject({
   kv_namespaces: z.array(z.strictObject({ binding: z.string(), id: z.string() })).default([]),
   assets: z.strictObject({ directory: z.string(), binding: z.string() }).optional(),
   triggers: z.strictObject({ crons: z.array(z.string()).default([]) }).default({ crons: [] }),
-  queues: z
-    .strictObject({
-      producers: z.array(z.strictObject({ binding: z.string(), queue: z.string() })).default([]),
-      consumers: z.array(queueConsumer).default([]),
-    })
-    .default({ producers: [], consumers: [] }),
   workflows: z
     .array(
       z.strictObject({
@@ -90,7 +75,6 @@ export const readConfiguration = (files: Readonly<Record<string, string>>) => {
       ...configuration.d1_databases,
       ...configuration.r2_buckets,
       ...configuration.kv_namespaces,
-      ...configuration.queues.producers,
       ...configuration.workflows,
     ].map((entry) => entry.binding),
     // Every deployment has an assets binding, ASSETS by default.
@@ -167,11 +151,6 @@ export const workerMetadata = (
         name: namespace.binding,
         id: namespace.id,
       })),
-      ...configuration.queues.producers.map((producer) => ({
-        type: "queue",
-        name: producer.binding,
-        queue: producer.queue,
-      })),
       ...configuration.workflows.map((workflow) => ({
         type: "workflow",
         name: workflow.binding,
@@ -188,7 +167,6 @@ export const workerMetadata = (
       (name) => !configuration.workflows.some((workflow) => workflow.class_name === name),
     ),
     crons: configuration.triggers.crons,
-    queue_consumers: configuration.queues.consumers,
     network: declaration.network,
     required_secrets: configuration.secrets?.required,
   });

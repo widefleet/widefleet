@@ -1,82 +1,99 @@
 ---
-title: Runtime logs
-description: Enable app telemetry and query errors with private source maps.
-lastModified: 2026-11-16
+title: Troubleshoot an app with runtime logs
+description: Find the request behind an app error, trace it to a deployment and collect browser and server logs on Docker Compose.
+lastModified: 2026-12-16
 ---
 
-Runtime logs stay in your infrastructure.
+When a colleague reports that saving a note fails, start with the error
+from their request. You can follow it from the browser to the server and
+check which version of the app they used.
 
-Widefleet uses ClickHouse as its telemetry store. The starter captures browser and server errors automatically; app authors and coding agents query the same authorized API through `widefleet logs`. The local `./dev` installation starts ClickHouse and the Collector automatically. For an existing installation, use matching CLI, management and agent builds with telemetry support and enable the versioned configuration below.
-
-```mermaid
-flowchart LR
-    Browser[Browser error hook] --> App[Authenticated app endpoint]
-    App --> Console[Structured console errors]
-    Console --> Celld[Dynamic Worker HTTP tail]
-    Celld --> Ingress[Management ingress\nApp-specific credentials]
-    Ingress --> Collector[Private OpenTelemetry Collector]
-    Collector --> CH[(ClickHouse)]
-    CLI[widefleet logs] --> API[Management API\nCurrent app permissions]
-    API --> CH
-    API --> Maps[Private artifact source maps]
-```
-
-## Installation
-
-Add `infra/compose.telemetry.yaml` to an explicit Compose selection. For example, an Azure installation can use:
-
-```dotenv
-COMPOSE_FILE=infra/compose.base.yaml:infra/compose.azure.yaml:infra/compose.acme-cloudflare.yaml:infra/compose.telemetry.yaml
-CLICKHOUSE_READ_PASSWORD=REPLACE_WITH_RANDOM_HEX
-CLICKHOUSE_INGEST_PASSWORD=REPLACE_WITH_DIFFERENT_RANDOM_HEX
-```
-
-The original `infra/compose.yaml` include wrapper remains usable without telemetry. To enable it with local PostgreSQL/RustFS, select `compose.base.yaml`, `compose.postgres.yaml`, `compose.s3.yaml`, `compose.rustfs.yaml` and `compose.telemetry.yaml` explicitly. Do not layer overrides over the include wrapper.
-
-Prepare `${PLATFORM_DATA_DIRECTORY}/clickhouse` and `${PLATFORM_DATA_DIRECTORY}/otel-queue`. The Collector runs as container UID/GID 10001; that identity must own `otel-queue`. ClickHouse's entrypoint prepares ownership of its data directory. For rootless Docker, set ownership through a temporary container on the same daemon, as in the storage setup in [operations](/self-hosting/installation). Retain both directories across updates and include them in the installation's stopped, consistent backups.
-
-Using the intended private environment file and matching image manifest, pull and start `clickhouse` and `otel-collector`, then recreate management and the agent. No telemetry port is published. Only management connects to the internal telemetry network; app runtimes send OTLP to the management origin over HTTPS. `infra/telemetry/schema.sql` initializes a new ClickHouse data directory. Existing directories need explicitly applied, versioned schema updates; startup initialization does not migrate an existing schema.
-
-The next app deployment enables telemetry for that app by including its destination in the app snapshot. This does not recreate the shared container. Rotating `BETTER_AUTH_SECRET` rotates app ingestion credentials and requires redeploying existing apps. Disabling the deployment executor does not revoke telemetry for an already published app.
+Sign in as the app owner, a collaborator or an administrator. The local demo
+includes logging. On a Compose server, [enable logging](#installation) first.
 
 ## Querying
 
+From the app directory, look for errors in the last hour. From another
+directory, pass the app name or ID, for example `widefleet logs notes --level error`.
+
 ```sh
-widefleet logs --level error --since 1h --json
-widefleet logs --source browser --json
-widefleet logs --deployment DEPLOYMENT_UUID --json
-widefleet logs --request-id REQUEST_ID --json
-widefleet logs --trace-id TRACE_ID --json
-widefleet logs --query "connection refused" --since 30m --json
-widefleet logs --follow --json
+widefleet logs --level error --since 1h
 ```
 
-The default is the latest 100 ingested records whose event timestamps fall within the last hour. `--limit` accepts 1–500, `--since` accepts a duration (`s`, `m`, `h`, `d`) or an ISO timestamp, and `--until` closes a historical range. Ranges are limited to 30 days. Severity is a minimum threshold. Sources are `browser`, `server`, and `runtime`. The current app-tail channel does not export native spans. Without an app UUID, the CLI performs a read-only lookup using `name` from the selected Wrangler config. Redirected output is JSON lines by default; diagnostics go to stderr.
+Check the time, message and source. A `browser` entry can come from an older
+tab. A `server` entry comes from app code handling a request. A `runtime` entry
+can help explain a failure before your handler finishes.
 
-Deployment filtering includes browser errors from that deployment's build. Browser records retain a null deployment ID because the same build can be deployed more than once; the current ingestion server's deployment must not be attributed to an older tab.
+| What you know                    | What to run next                                                                                                                    |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| You can reproduce the error      | Run `widefleet logs --follow`, save the note again, then press Ctrl-C.                                                              |
+| You have a `requestId`           | Run `widefleet logs --request-id REQUEST_ID` to include messages at every level for that request.                                   |
+| The error started after a deploy | Copy the deployment ID from [history](/guides/deployments#inspect-a-failure) and run `widefleet logs --deployment DEPLOYMENT_UUID`. |
+| You saw an error message         | Use `widefleet logs --query "connection refused"` to search the original log text.                                                  |
 
-Relative lookbacks are measured from `--until` when supplied, otherwise from one current-time boundary. Absolute timestamps support timezone offsets and up to nine fractional digits (nanoseconds); filtering, range validation and pagination preserve that precision. Pagination preserves both event-time boundaries. Each new follow window advances its upper boundary and, when necessary, its lower boundary to keep the event-time range within 30 days.
+To verify a fix, repeat the same action with `--follow` running and confirm
+that the saved note survives a reload.
 
-`GET /api/v1/apps/{appId}/logs` requires `platform:read` and current app ownership, collaboration rights or administrator access. It returns `entries`, `nextCursor`, `receivedThrough` (microseconds since epoch) and the resolved `since` timestamp. Filters match the CLI, with `deploymentId`, `requestId`, and `traceId` in the API. Cursors are signed and bound to the filters and app; every page rechecks current access. CLI users never receive ClickHouse credentials or arbitrary SQL access. OpenAPI describes the query contract.
+### Query from a script
 
-Log queries return HTTP 503 with code `TELEMETRY_NOT_CONFIGURED` when runtime logging has not been enabled; ask an administrator to enable it. A configured logging service that fails returns `TELEMETRY_UNAVAILABLE` with a message to try again later. App authorization is checked before either response. The CLI displays these messages and exits unsuccessfully, including in follow mode. Backend error details stay in management server logs.
+```sh
+widefleet logs --source browser --level error --since 1h --json
+```
 
-`--follow` first prints bounded history, then polls every second. It follows **ingestion time**, so a delayed export with an older event timestamp still appears. Each polling window uses keyset pagination and a 60-second overlap; record IDs suppress repeat output within that overlap. Arrival order can differ from event-time order, and the first overlap can backfill extra historical entries. The deduplication buffer is capped at 100,000 IDs; exceeding it stops with an explicit error so filters can be narrowed. Failed API calls stop with a nonzero status. Writes taking longer than the overlap can be missed by a running follower; query history to retrieve them. OTLP retries can produce duplicate stored events.
+The CLI emits one JSON object per line. Use `--trace-id` to narrow the results
+to a trace. By default, queries return up to 100 records. Set `--limit` to
+1–500 and use `--since` and `--until` to select up to 30 days.
+
+For the API, use `GET /api/v1/apps/{appId}/logs` with `platform:read` and
+access to the app. Pass `nextCursor` as the cursor for the next page and
+keep the same filters.
 
 ## Capture, correlation and source maps
 
-A tail is a trusted handler receiving console records and exceptions after a Dynamic Worker HTTP request. The loader attaches an app-specific handler, which sends OTLP JSON to management using credentials unavailable to app code. Ingress verifies the credential and that the app still exists and is not deleting; the Collector overwrites the resource app ID from a trusted ingress header before queuing. An application's message cannot choose another app's partition.
+The SvelteKit starter reports unexpected errors in the browser and on the server. Use `captureError` for failures you catch in your own code. Filter by deployment to include reports from browser tabs running that build.
 
-Dynamic Worker tails cover HTTP requests. RPC, Cron and Queue console logs and exceptions are outside this capture channel in celld 0.6.1. Native fleet OTLP export is disabled to keep ingestion scoped to individual apps, so native distributed traces are also absent. Operators can inspect container logs for fleet diagnostics.
+Widefleet uses private source maps to show the original file, function and line in a stack trace. If you see only generated code, check that your app uses the starter's error hooks and that Vite produces source maps, then redeploy.
 
-The starter reports unexpected SvelteKit errors, server HTTP 5xx outcomes, browser `error` and `unhandledrejection` events, and explicit `captureError` calls. Browser reporting requires existing app authentication, same-origin requests, bounded payloads, rate limits and duplicate suppression. Browser reports preserve the build ID of the running tab. The loader injects the server deployment ID. The trusted tail adds the executing snapshot’s build and deployment IDs to ordinary console records and unhandled exceptions; structured reports keep their own context. HTTP tails do not provide native trace/span IDs, so ordinary console records cannot inherit request IDs from the starter’s structured request records.
+## Installation
 
-Source maps stay in private artifact storage and are never placed in the public asset manifest or runtime module directory. Matching build IDs select immutable source maps; stack frames include the generated location and, when available, the original file, function, line and column. Both displayed lines and columns are one-based. Missing or invalid maps leave the generated stack available. Resolution bounds map downloads per query to 32 MiB and inspects at most 64 stack lines per record.
+On Docker Compose, store logs on your server with ClickHouse and the
+OpenTelemetry Collector. In your [private environment file](/self-hosting/installation#infrastructure-and-first-start),
+set `CLICKHOUSE_READ_PASSWORD` and `CLICKHOUSE_INGEST_PASSWORD` to different
+values generated with `openssl rand -hex 32`.
 
-SvelteKit handles exceptions internally, so the starter hooks capture framework-level errors independently of native span status. Report deliberately caught failures with `captureError`. Existing apps must merge the starter hooks and enable Vite source maps before redeploying.
+For the bundled PostgreSQL and RustFS setup, replace `COMPOSE_FILE` with this line.
+
+```dotenv
+COMPOSE_FILE=infra/compose.base.yaml:infra/compose.postgres.yaml:infra/compose.s3.yaml:infra/compose.rustfs.yaml:infra/compose.telemetry.yaml
+```
+
+If you already [selected individual files](/self-hosting/external-services#select-the-installation),
+append `:infra/compose.telemetry.yaml` to that list instead.
+
+Create `clickhouse` and `otel-queue` under `PLATFORM_DATA_DIRECTORY`. Give
+the Collector ownership of `otel-queue` using the [RustFS ownership command](/self-hosting/installation#start-services)
+with `otel-queue` in place of `objects`. Both use UID and GID 10001.
+Include both directories in your backups.
+
+From the release checkout, use the same `WF_ENV` and image manifest as the installation.
+
+```sh
+docker compose --env-file release-images.env --env-file "$WF_ENV" up -d clickhouse otel-collector
+docker compose --env-file release-images.env --env-file "$WF_ENV" up -d control-plane
+docker compose --env-file release-images.env --env-file "$WF_ENV" ps clickhouse otel-collector
+```
+
+Check that ClickHouse is healthy and the Collector is running. Redeploy the apps
+you want to monitor. Open one and trigger a known log message, then look for
+that message with `widefleet logs --follow`. After rotating `BETTER_AUTH_SECRET`,
+redeploy those apps to refresh their credentials.
 
 ## Storage and failure behavior
 
-The pinned Collector sends logs and traces to the versioned `otel_logs` and `otel_traces` tables. `runtime_logs` combines console records with failed spans. ClickHouse retains records for 30 days from ingestion; TTL deletion is asynchronous. Changing retention is a versioned schema change. Deleting an app removes API access and ingestion authorization immediately, while already stored telemetry expires according to this retention policy.
+ClickHouse retains records for 30 days after ingestion. Restrict access to logs and backups because app messages and stack traces can contain business data.
 
-Management uses a read-only ClickHouse account; the Collector has insert/select access. Its persistent export queues hold up to 10,000 requests per signal and retry unavailable ClickHouse indefinitely while capacity remains. The app-tail sender has no durable queue or retry. Browser delivery is best-effort with no retry. Full queues, runtime crashes, management outages and client disconnection can therefore lose telemetry without blocking application requests. Monitor disk space, Collector export failures and tail delivery errors. Telemetry includes application-controlled messages and stacks; normal app data may occur in them.
+| Symptom                    | Next step                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `TELEMETRY_NOT_CONFIGURED` | Ask the administrator to enable logging, then deploy the app.                                                       |
+| `TELEMETRY_UNAVAILABLE`    | Check ClickHouse and the Collector logs, then retry the query.                                                      |
+| Missing records            | Check disk space, Collector export errors and runtime logs. App requests can complete even when log delivery fails. |

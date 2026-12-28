@@ -8,11 +8,7 @@ Widefleet apps can request a signed token identifying their organization and app
 An external API verifies that token and decides which data the app may access.
 This works without a signed-in user and without an API key in the app.
 
-Use matching Widefleet **0.7.2 or newer** releases for the platform, deployment
-tools, native agent and app runtime. For an existing installation,
-[update the installation components](/self-hosting/installation#versions-and-updates)
-and [activate the matching app runtime](/reference/runtime#versions-and-updates).
-Run `widefleet runtime status` to check the selected and active versions.
+Check the [runtime version](/reference/runtime#versions-and-updates) with `widefleet runtime status`.
 
 The receiving API must support RS256 JWT verification and trust your installation's
 workload issuer.
@@ -149,8 +145,8 @@ access. Requesting your API's audience alone gives an app no data permissions.
   [app services](/guides/app-services).
 - Previews have independent app IDs and need their own API grants. A parent's
   permissions do not authorize its previews.
-- Tokens contain no user identity or user permissions. They work in HTTP, service,
-  cron, queue and Workflow code. User-specific access requires a separate check by
+- Tokens contain no user identity or user permissions. They work in HTTP handlers, service methods
+  and Workflows. User-specific access requires a separate check by
   the app or service.
 - An app stops receiving tokens when its published route is removed or replaced.
   The runtime also applies its existing organization-availability checks when

@@ -1,6 +1,6 @@
 import { workflowOptions, type CreateOptions } from "./workflow-protocol.ts";
 import { workflowInstanceId } from "@platform/contracts";
-import type { WorkflowBinding, InstanceInput } from "./workflow-catalog.ts";
+import type { WorkflowBinding, InstanceInput, ScheduleOptions } from "./workflow-catalog.ts";
 import { installFetch } from "./fetch.ts";
 import { currentAppCaller } from "./app-context.ts";
 import { env } from "cloudflare:workers";
@@ -20,19 +20,16 @@ import type {
   DatabaseRequest,
   KeyValue,
   KeyValueOperation,
-  Producer,
   StatementInput,
 } from "./storage.ts";
 import { objectListing, objectMetadata, type ObjectOperation } from "./object-protocol.ts";
 
-const binding = <T extends Database | KeyValue | Producer | WorkflowBinding>(name: string) => {
+const binding = <T extends Database | KeyValue | WorkflowBinding>(name: string) => {
   // SAFETY: These service bindings are created by the trusted loader, from the same manifest.
   return (env as Record<string, T>)[name];
 };
 
-const requireBinding = <T extends Database | KeyValue | Producer | WorkflowBinding>(
-  name: string,
-) => {
+const requireBinding = <T extends Database | KeyValue | WorkflowBinding>(name: string) => {
   const service = binding<T>(name);
 
   if (!service) throw new Error("Binding is not initialized");
@@ -120,7 +117,7 @@ class DatabaseFacade {
     return this.bookmark;
   }
   dump() {
-    throw new Error("D1 dump() is not implemented in celld");
+    throw new Error("D1 dump() is not supported in apps");
   }
 }
 
@@ -308,7 +305,7 @@ const hex = (value: string | ArrayBuffer | ArrayBufferView | undefined) => {
 };
 
 const normalizePut = (options?: R2PutOptions) => {
-  if (options?.ssecKey) throw new Error("R2 customer-key encryption is unavailable in celld");
+  if (options?.ssecKey) throw new Error("R2 customer-key encryption is not supported in apps");
 
   return {
     ...options,
@@ -373,7 +370,7 @@ class ObjectsFacade {
     return result === null ? null : restoreObject(result);
   }
   async get(key: string, options?: R2GetOptions) {
-    if (options?.ssecKey) throw new Error("R2 customer-key encryption is unavailable in celld");
+    if (options?.ssecKey) throw new Error("R2 customer-key encryption is not supported in apps");
 
     const response = await this.request({
       method: "get",
@@ -502,6 +499,16 @@ class WorkflowFacade {
       await requireBinding<WorkflowBinding>(this.name).createBatch(serializable, currentAppCaller())
     ).map(({ id }) => this.handle(id));
   }
+  // A schedule belongs to the person whose call creates it; Widefleet asks them first.
+  schedule(cron: string, options?: ScheduleOptions) {
+    return requireBinding<WorkflowBinding>(this.name).schedule(cron, options, currentAppCaller());
+  }
+  listSchedules() {
+    return requireBinding<WorkflowBinding>(this.name).listSchedules();
+  }
+  cancelSchedule(id: string) {
+    return requireBinding<WorkflowBinding>(this.name).cancelSchedule(id);
+  }
   deleteBatch(ids: string[]) {
     return requireBinding<WorkflowBinding>(this.name).deleteBatch(
       z.array(workflowInstanceId).min(1).max(100).parse(ids),
@@ -513,8 +520,7 @@ class WorkflowFacade {
 }
 
 // Define facades before evaluating the app. Native service handles themselves
-// are resolved lazily from the current environment: celld initializes env
-// after module evaluation.
+// are resolved lazily from the current environment.
 for (const descriptor of config.metadata.bindings) {
   let facade;
 
@@ -530,20 +536,6 @@ for (const descriptor of config.metadata.bindings) {
       break;
     case "kv_namespace":
       facade = new KeyValueFacade(`WIDEFLEET_KV_${descriptor.name}`);
-      break;
-    case "queue":
-      facade = {
-        send: (body: Parameters<Producer["send"]>[0], options?: QueueSendOptions) =>
-          requireBinding<Producer>(`WIDEFLEET_QUEUE_${descriptor.name}`).send(body, options),
-        sendBatch: (
-          messages: Parameters<Producer["sendBatch"]>[0],
-          options?: QueueSendBatchOptions,
-        ) =>
-          requireBinding<Producer>(`WIDEFLEET_QUEUE_${descriptor.name}`).sendBatch(
-            [...messages],
-            options,
-          ),
-      };
       break;
     case "plain_text":
       continue;
