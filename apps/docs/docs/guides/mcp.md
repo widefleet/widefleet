@@ -119,14 +119,8 @@ The CLI is then signed in as you, without a browser.
 
 A client with its own browser, such as ChatGPT, can open your apps and previews as
 you and check their pages. Ask it, for example, "Open the inventory preview and check
-the orders page." The client calls `browser_login` with the page's address:
-
-```json
-{ "url": "https://inventory.apps.example.com/orders" }
-```
-
-It then opens the returned one-time link within two minutes. The link signs that
-browser in to this app for as long as your company sign-in lasts.
+the orders page." The client uses `browser_login` to sign its browser in to that app
+for as long as your company sign-in lasts.
 
 ## Manage your organization
 
