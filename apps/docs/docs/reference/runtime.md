@@ -38,18 +38,10 @@ version with `widefleet runtime status` after the change.
 
 ## Activation and recovery
 
-After a deployment, open the app URL and try the action you changed. If an app
-needs a previous version, find its artifact ID in the deployment history:
-
-```sh
-widefleet apps
-widefleet history APP_UUID
-widefleet rollback APP_UUID ARTIFACT_UUID
-```
-
-A rollback restores the app code. The app keeps its current data, so check that
-the older code works with any [database migrations](/guides/migrations) you
-applied. Open the same URL again to verify the result.
+Open the app URL and try the action you changed. If an update breaks a
+workflow, [inspect the deployment history](/guides/deployments#inspect-a-failure)
+to find the last working version. You can [restore its code](/guides/deployments#roll-back-code)
+while keeping the current database, files and access rules.
 
 ## Compatibility and current limits
 

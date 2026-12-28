@@ -1,18 +1,21 @@
 ---
-title: Deployments
-description: Preview changes, publish an app update and recover from a failed deployment.
-lastModified: 2026-11-16
+title: Deploy updates and roll back app code
+sidebar:
+  label: Deployments
+description: Test changes at a preview URL, deploy an update and use deployment history to restore a previous version while keeping current app data.
+lastModified: 2026-12-28
 ---
 
-Use this guide after [deploying your first app](/getting-started/installation).
-Run commands from that app's project with a current login. The CLI reuses the
-[configured or saved installation](/reference/cli-configuration).
-You need management access to the app.
+Test an update at a preview URL while your team keeps using the published app.
+If a change causes a problem, [find the deployment](#inspect-a-failure) and
+[roll back the code](#roll-back-code). Your app keeps its current data and access rules.
+
+Start in the [deployed app's project](/getting-started/installation).
+Sign in with a [Widefleet CLI account](/reference/cli-configuration) that can manage the app.
 
 ## Publish a preview
 
-The app must already exist. Create a branch for your changes, check the project,
-then publish a preview:
+Create a branch for your changes and publish a preview.
 
 ```sh
 git switch -c review
@@ -26,16 +29,10 @@ preserves its data. Widefleet names the preview after your branch. When source
 storage is disabled or unavailable, you can instead use
 `widefleet preview --name review` without creating a Git branch.
 
-Previews start with their own empty databases and file storage. On builds supporting
-app access groups, they inherit the parent's rule. Configure network permissions
-and app connection grants separately for each preview.
-
-The installation determines the preview's address. Standard installations use an
-extra hostname label; organizations with a hostname suffix use a flat address. See
-[preview addresses](/reference/previews#organization-addresses) for examples and
-required builds. The operator must provide DNS and TLS for the returned hostname.
-A successful deployment confirms app activation; initial certificate issuance may
-still be pending.
+The same people can open the app and its [previews](/reference/previews).
+Each preview has its own data, network permissions and app connections.
+For example, you can connect the preview to a test API while the published app
+continues to use the production API.
 
 ## Publish the update
 
@@ -56,10 +53,9 @@ This builds and publishes the current project to the app named in `wrangler.json
 preserving that app's existing data. Open the printed app URL and verify the changed
 behavior.
 
-Widefleet Cloud automatically saves your source code to the app's Git repository
-when you deploy. Support for self-hosted installations is coming soon. See
-[saving and recovering source code](/guides/source-code) to pick up your work in
-another session or keep using your existing Git repository.
+Widefleet Cloud [saves the source code](/guides/source-code) in the app's Git
+repository when you deploy. If you self-host, commit and push your changes
+to your own Git repository so your team can return to this version.
 
 For scripts, `widefleet deploy --json` returns the completed deployment, including
 `appId`, deployment `id`, `status` and `url`. Build output and progress go to stderr.
@@ -75,11 +71,10 @@ widefleet events APP_UUID DEPLOYMENT_UUID
 widefleet logs APP_UUID --level error --since 1h
 ```
 
-Use the same app or preview ID for all three commands; omitting it from `logs`
-selects the app in the current project's configuration. Replace `DEPLOYMENT_UUID`
-with the history entry's `id`. Deployment events describe
-installation progress; runtime logs describe app execution and require the
-installation's telemetry services.
+Use the app or preview ID for all three commands. In the history, find the
+deployment that introduced the issue and use its `id` for `DEPLOYMENT_UUID`.
+Check events for problems during deployment and [application logs](/self-hosting/runtime-logs)
+for errors after the app starts serving requests.
 
 | Symptom                         | Next step                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
@@ -97,10 +92,10 @@ From the history, select the `artifactId` of a previously successful deployment:
 widefleet rollback APP_UUID ARTIFACT_UUID
 ```
 
-Rollback waits for activation unless `--no-wait` is supplied. It restores code;
-database contents, uploaded files and current access rules are retained. Check that
-the old code is compatible with the current schema before rolling back, then open
-the app and verify it.
+Before rolling back, check that the earlier code works with the current
+[database schema](/guides/migrations). Rollback restores the code and keeps
+your data, files and access rules. Open the published URL and repeat the action
+that failed to confirm the fix.
 
 See [configuration](/reference/configuration) for resource declarations and the
 explicit migration workflow, and [CLI reference](/reference/cli) for command syntax.
