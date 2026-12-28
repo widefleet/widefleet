@@ -186,12 +186,14 @@ require users to sign in to apps again.
 Changes to the issuer or client identity are rejected while provider accounts
 are linked. Before replacing a provider, arrange another usable administrator
 login; self-hosted operators can use [administrator recovery](/self-hosting/installation#secrets-and-administrator-recovery).
-If sign-in codes are disabled, the administrator removing company SSO must
-first register a passkey on their own account.
-Removing company SSO explicitly removes its account links. Provider changes
-do not themselves revoke existing workspace sessions or CLI refresh grants;
-current organization authorization still applies, and API access tokens last
-five minutes. Follow [access removal](/guides/members#remove-someones-access)
+
+When you remove company SSO, apps switch back to Widefleet sign-in and the
+provider's account links are deleted. If sign-in codes are disabled, first
+[add a passkey](/guides/members#sign-in-with-a-passkey) to your own account and
+check that you can sign in with it.
+
+People stay signed in to the workspace and CLI when you change the provider, with
+their current organization permissions. Follow [access removal](/guides/members#remove-someones-access)
 when offboarding a person.
 
 ## OpenID Connect requirements
