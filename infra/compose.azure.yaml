@@ -22,8 +22,3 @@ services:
       <<: *azure
       FLEET_STORAGE_PROVIDER: azure
       FLEET_AZURE_CONTAINER: ${FLEET_AZURE_CONTAINER}
-  agent:
-    environment:
-      <<: *azure
-      FLEET_STORAGE_PROVIDER: azure
-      FLEET_AZURE_CONTAINER: ${FLEET_AZURE_CONTAINER}

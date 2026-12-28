@@ -186,6 +186,8 @@ require users to sign in to apps again.
 Changes to the issuer or client identity are rejected while provider accounts
 are linked. Before replacing a provider, arrange another usable administrator
 login; self-hosted operators can use [administrator recovery](/self-hosting/installation#secrets-and-administrator-recovery).
+If sign-in codes are disabled, the administrator removing company SSO must
+first register a passkey on their own account.
 Removing company SSO explicitly removes its account links. Provider changes
 do not themselves revoke existing workspace sessions or CLI refresh grants;
 current organization authorization still applies, and API access tokens last

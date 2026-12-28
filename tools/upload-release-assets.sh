@@ -7,7 +7,7 @@ trap 'rm -rf -- "$directory"' EXIT
 gh release view "${RELEASE_TAG:?}" --repo "${GITHUB_REPOSITORY:?}" \
   --json tagName,isDraft,isPrerelease,assets > "$directory/metadata.json"
 jq -e --arg tag "$RELEASE_TAG" '
-  .tagName == $tag and .isPrerelease == false
+  .tagName == $tag and .isPrerelease == ($tag | contains("-rc."))
 ' "$directory/metadata.json"
 
 # Check every attachment before adding anything; published releases are read-only.

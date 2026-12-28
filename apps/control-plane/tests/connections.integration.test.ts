@@ -127,7 +127,6 @@ describe("App connections", () => {
       { type: "d1", name: "DB", database_name: "inventory" },
       { type: "r2_bucket", name: "FILES", bucket_name: "uploads" },
       { type: "kv_namespace", name: "CACHE", id: "inventory-cache" },
-      { type: "queue", name: "EVENTS", queue: "events" },
       { type: "workflow", name: "SYNC", workflow_name: "sync", class_name: "Sync" },
       { type: "plain_text", name: "PRIVATE_VALUE", text: "synthetic-sensitive-value" },
     ]);
@@ -139,7 +138,6 @@ describe("App connections", () => {
       { binding: "DB", type: "d1", target: "inventory", databaseId: "inventory" },
       { binding: "FILES", type: "r2_bucket", target: "uploads" },
       { binding: "CACHE", type: "kv_namespace", target: "inventory-cache" },
-      { binding: "EVENTS", type: "queue", target: "events" },
       { binding: "SYNC", type: "workflow", target: "sync" },
       { binding: "ASSETS", type: "assets", target: "inventory" },
     ]);

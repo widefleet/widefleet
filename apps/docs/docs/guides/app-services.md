@@ -331,11 +331,10 @@ while retaining their pinned code version.
 
 RPC supports transferable data values, including arrays, dates, maps, sets and
 byte arrays. Callbacks, returned RPC objects and custom-RPC streams are outside
-the shared contract. Use a `fetch()` handler for HTTP bodies; native buffering
-and log coverage differ as described in [runtime compatibility](/reference/runtime-compatibility).
+the shared contract. Use a `fetch()` handler for HTTP bodies.
 Dynamic apps cannot declare Durable Objects.
 
-Use ordinary `widefleet logs --app APP` and app deployment history for service
+Use ordinary `widefleet logs APP` and app deployment history for service
 errors. An unavailable service can indicate a removed deployment, a missing
 entrypoint or organization suspension. Confirm the target is deployed, the grant
 is active and the selected organization is correct. Hosted service calls use the

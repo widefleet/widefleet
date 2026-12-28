@@ -80,10 +80,8 @@ export const updateCloudflareBindings = async (
               existing.jurisdiction === resource.jurisdiction
             : resource.type === "kv_namespace"
               ? existing.namespace_id === resource.namespace_id && !existing.jurisdiction
-              : resource.type === "queue"
-                ? existing.queue_name === resource.queue_name
-                : existing.service === resource.service &&
-                  existing.entrypoint === resource.entrypoint);
+              : existing.service === resource.service &&
+                existing.entrypoint === resource.entrypoint);
 
       if (!matches)
         throw new InvalidOperation({

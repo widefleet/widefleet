@@ -40,7 +40,7 @@ export const createMcpBrowserLogin = async (
   if (!route || route.organizationId !== claims.mcp.organizationId)
     throw new Error("No app of your organization serves this address.");
 
-  if (!hasAppAccess(route.access.groups, claims.mcp.identity.groups))
+  if (!hasAppAccess(route.access, claims.mcp.identity))
     throw new Error("You do not have access to this app.");
   const id = base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
 

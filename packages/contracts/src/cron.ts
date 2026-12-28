@@ -3,8 +3,8 @@
  *
  * An expression has five fields: minute, hour, day of month, month and day of week. The
  * resolution is one minute and the zone is UTC. Weekdays are numbered 1 to 7 from Sunday, so
- * `1-5` is Sunday to Thursday, unlike Vixie cron. This follows celld's reading of the dialect,
- * which refuses the forms Cloudflare accepts with surprising results: a descending range such as
+ * `1-5` is Sunday to Thursday, unlike Vixie cron. We reject
+ * ambiguous forms such as a descending range like
  * `SAT-SUN` and a `*` inside a list. See
  * https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions
  */

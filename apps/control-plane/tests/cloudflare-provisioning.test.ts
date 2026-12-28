@@ -8,7 +8,6 @@ const fixture = () => {
   const databases = new Map<string, string>();
   const buckets = new Set<string>();
   const namespaces = new Map<string, string>();
-  const queues = new Map<string, string>();
   const patches: unknown[] = [];
   let loseResponse = false;
   let failCreation = false;
@@ -74,22 +73,6 @@ const fixture = () => {
       return ok({ title, id });
     }
 
-    if (url.pathname.endsWith("/queues")) {
-      if (request.method === "GET")
-        return ok([...queues].map(([queue_name, queue_id]) => ({ queue_name, queue_id })));
-      const { queue_name } = z.object({ queue_name: z.string() }).parse(await request.json());
-      expect(queues.has(queue_name)).toBe(false);
-      const queue_id = crypto.randomUUID();
-      queues.set(queue_name, queue_id);
-
-      if (loseResponse) {
-        loseResponse = false;
-        throw new Error("Lost creation response");
-      }
-
-      return ok({ queue_name, queue_id });
-    }
-
     if (url.pathname.endsWith("/r2/buckets")) {
       const { name } = z.object({ name: z.string() }).parse(await request.json());
       expect(buckets.has(name)).toBe(false);
@@ -137,7 +120,6 @@ const fixture = () => {
     databases,
     buckets,
     namespaces,
-    queues,
     patches,
     loseNextResponse: () => {
       loseResponse = true;
@@ -194,7 +176,7 @@ describe("Cloudflare app provisioning", () => {
 
       if (kind === "d1") expect(await provisioner.ensureDatabase("owned")).toBe(id);
       else if (kind === "kv") expect(await provisioner.ensureNamespace("owned")).toBe(id);
-      else expect((await provisioner.ensureQueue("owned")).queue_id).toBe(id);
+      else expect((await provisioner.findQueue("owned"))?.queue_id).toBe(id);
       expect(pages).toEqual([1, 2]);
     },
   );
@@ -203,23 +185,18 @@ describe("Cloudflare app provisioning", () => {
     { type: "d1", name: "RESOURCE", database_name: "data" },
     { type: "r2_bucket", name: "RESOURCE", bucket_name: "files" },
     { type: "kv_namespace", name: "RESOURCE", id: "cache" },
-    { type: "queue", name: "RESOURCE", queue: "jobs" },
   ])("retries $type creation that failed without creating a resource", async (binding) => {
     const cloud = fixture();
     const deployment = app();
     deployment.metadata = workerMetadata.parse({ ...deployment.metadata, bindings: [binding] });
     cloud.failNextCreation();
     await expect(cloud.create().provision(deployment)).rejects.toThrow("HTTP 503");
-    expect(
-      cloud.databases.size + cloud.buckets.size + cloud.namespaces.size + cloud.queues.size,
-    ).toBe(0);
+    expect(cloud.databases.size + cloud.buckets.size + cloud.namespaces.size).toBe(0);
 
     const prepared = await cloud.create().provision(deployment);
     expect(prepared.resources).toHaveLength(1);
     expect(await cloud.create().provision(deployment)).toEqual(prepared);
-    expect(
-      cloud.databases.size + cloud.buckets.size + cloud.namespaces.size + cloud.queues.size,
-    ).toBe(1);
+    expect(cloud.databases.size + cloud.buckets.size + cloud.namespaces.size).toBe(1);
   });
 
   it("recovers a lost R2 bucket creation response", async () => {
@@ -279,48 +256,21 @@ describe("Cloudflare app provisioning", () => {
     expect(cloud.buckets.size).toBe(2);
   });
 
-  it.each(["kv", "queue"])(
-    "recovers a lost %s creation response and keeps preview resources separate",
-    async (kind) => {
-      const cloud = fixture();
-      const deployment = app();
-      deployment.metadata = workerMetadata.parse({
-        ...deployment.metadata,
-        bindings:
-          kind === "kv"
-            ? [{ type: "kv_namespace", name: "STORE", id: "cache" }]
-            : [{ type: "queue", name: "STORE", queue: "jobs" }],
-        queue_consumers: kind === "queue" ? [{ queue: "jobs", dead_letter_queue: "failed" }] : [],
-      });
-      cloud.loseNextResponse();
-      await expect(cloud.create().provision(deployment)).rejects.toThrow("connection error");
-      const result = await cloud.create().provision(deployment);
-      expect(await cloud.create().provision(deployment)).toEqual(result);
-      expect(result.resources).toHaveLength(1);
-      const preview = await cloud.create().provision({ ...deployment, appId: crypto.randomUUID() });
-      expect(preview.nativeBindings).not.toEqual(result.nativeBindings);
-      expect(cloud.namespaces.size).toBe(kind === "kv" ? 2 : 0);
-      expect(cloud.queues.size).toBe(kind === "queue" ? 4 : 0);
-    },
-  );
-
-  it("creates consumer-only queues and shares duplicate producer references", async () => {
+  it("recovers a lost KV creation response and keeps preview resources separate", async () => {
     const cloud = fixture();
     const deployment = app();
     deployment.metadata = workerMetadata.parse({
       ...deployment.metadata,
-      bindings: [
-        { type: "queue", name: "A", queue: "jobs" },
-        { type: "queue", name: "B", queue: "jobs" },
-        { type: "workflow", name: "FLOW", workflow_name: "flow", class_name: "Flow" },
-      ],
-      queue_consumers: [{ queue: "other", dead_letter_queue: "failed" }],
+      bindings: [{ type: "kv_namespace", name: "STORE", id: "cache" }],
     });
+    cloud.loseNextResponse();
+    await expect(cloud.create().provision(deployment)).rejects.toThrow("connection error");
     const result = await cloud.create().provision(deployment);
-    expect(result.nativeBindings["A"]).toBe(result.nativeBindings["B"]);
+    expect(await cloud.create().provision(deployment)).toEqual(result);
     expect(result.resources).toHaveLength(1);
-    expect(result.nativeBindings).not.toHaveProperty("FLOW");
-    expect(cloud.queues.size).toBe(3);
+    const preview = await cloud.create().provision({ ...deployment, appId: crypto.randomUUID() });
+    expect(preview.nativeBindings).not.toEqual(result.nativeBindings);
+    expect(cloud.namespaces.size).toBe(2);
   });
 
   it("redacts upstream credentials and does not treat failed lookups as missing resources", async () => {
@@ -378,7 +328,6 @@ describe("Cloudflare app provisioning", () => {
           .looseObject({
             name: z.string(),
             title: z.string(),
-            queue_name: z.string(),
             jurisdiction: z.string(),
           })
           .partial()
@@ -395,9 +344,7 @@ describe("Cloudflare app provisioning", () => {
             ? { uuid: crypto.randomUUID(), name: body.name ?? "" }
             : path.endsWith("/storage/kv/namespaces")
               ? { id: "1".repeat(32), title: body.title ?? "" }
-              : path.endsWith("/queues")
-                ? { queue_id: "2".repeat(32), queue_name: body.queue_name ?? "" }
-                : { name: body.name ?? "" },
+              : { name: body.name ?? "" },
         );
       },
     );
@@ -409,7 +356,6 @@ describe("Cloudflare app provisioning", () => {
         { type: "d1", name: "DB", database_name: "data" },
         { type: "r2_bucket", name: "FILES", bucket_name: "files" },
         { type: "kv_namespace", name: "CACHE", id: "cache" },
-        { type: "queue", name: "JOBS", queue: "jobs" },
       ],
     });
 
@@ -420,7 +366,6 @@ describe("Cloudflare app provisioning", () => {
       { path: "d1/database", body: "eu", header: null },
       { path: "r2/buckets", body: undefined, header: "eu" },
       { path: "storage/kv/namespaces", body: "eu", header: null },
-      { path: "queues", body: "eu", header: null },
     ]);
 
     const [bucket] = resources.flatMap((resource) =>

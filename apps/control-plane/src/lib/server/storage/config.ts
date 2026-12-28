@@ -3,14 +3,26 @@ import { z } from "zod";
 
 const credentialFile = z.string().min(1).refine(isAbsolute, "Use an absolute credential file path");
 
-export const s3StorageSchema = z.object({
-  ARTIFACT_STORAGE_PROVIDER: z.literal("s3"),
-  S3_ENDPOINT: z.url(),
-  S3_REGION: z.string().min(1).default("us-east-1"),
-  S3_BUCKET: z.string().min(3),
-  S3_ACCESS_KEY_ID: z.string().min(1),
-  S3_SECRET_ACCESS_KEY: z.string().min(1),
-});
+export const s3StorageSchema = z
+  .object({
+    ARTIFACT_STORAGE_PROVIDER: z.literal("s3"),
+    S3_ENDPOINT: z.url(),
+    S3_REGION: z.string().min(1).default("us-east-1"),
+    S3_BUCKET: z.string().min(3),
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    AWS_CONTAINER_CREDENTIALS_FULL_URI: z.url().optional(),
+    AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: credentialFile.optional(),
+  })
+  .refine((value) => {
+    if (value.S3_ACCESS_KEY_ID !== undefined || value.S3_SECRET_ACCESS_KEY !== undefined)
+      return value.S3_ACCESS_KEY_ID !== undefined && value.S3_SECRET_ACCESS_KEY !== undefined;
+
+    return (
+      value.AWS_CONTAINER_CREDENTIALS_FULL_URI !== undefined &&
+      value.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE !== undefined
+    );
+  }, "Set S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY or configure EKS Pod Identity");
 
 export const azureStorageSchema = z
   .object({

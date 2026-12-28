@@ -13,7 +13,7 @@ import {
 } from "@platform/contracts";
 import { inJurisdiction } from "@platform/contracts/jurisdiction";
 import { z } from "zod";
-import { servingApp } from "./hosts.ts";
+import { readApp } from "./catalog.ts";
 import { OrganizationSuspended, requireOrganizationAvailability } from "./availability.ts";
 import { reportRuntimeException } from "./runtime-errors.ts";
 import { readAppCaller } from "./app-caller.ts";
@@ -204,7 +204,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     }
   }
   protected async restartTarget(from: z.infer<typeof workflowRestartFrom>) {
-    // celld's adapter prepares each operation in a separate native checkpoint.
+    // The self-hosted adapter prepares each operation in a separate native checkpoint.
     return workflowRestartFrom.parse({ name: await nativeStepName(stepId(from)), type: "do" });
   }
   protected status(instance: WorkflowInstance) {
@@ -214,7 +214,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     scopeSchema.parse(scope);
 
     if (await this.ctx.storage.get<boolean>("deleted")) throw new Error("App is being deleted");
-    const app = await servingApp(this.env, scope.hostname, { appId: scope.appId });
+    const app = await readApp(this.env, `hosts/${scope.hostname}.json`, { appId: scope.appId });
 
     if (!app || app.appId !== scope.appId) throw new Error("App is not published");
 
@@ -756,7 +756,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const app = (await this.ctx.storage.get<boolean>("deleted"))
         ? null
-        : await servingApp(this.env, hostname, { appId });
+        : await readApp(this.env, `hosts/${hostname}.json`, { appId });
 
       const schedules = app?.appId === appId ? schedulesOf(app) : [];
 
@@ -820,7 +820,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       let app;
 
       try {
-        app = await servingApp(this.env, state.hostname, { appId: state.appId });
+        app = await readApp(this.env, `hosts/${state.hostname}.json`, { appId: state.appId });
       } catch {
         // The publication is unreadable for now; try again without losing occurrences.
         await this.ctx.storage.setAlarm(now + retryDelay);
@@ -964,7 +964,7 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
       let app;
 
       try {
-        app = await servingApp(this.env, schedule.hostname, { appId: schedule.appId });
+        app = await readApp(this.env, `hosts/${schedule.hostname}.json`, { appId: schedule.appId });
       } catch {
         // The publication is unreadable for now; try again without losing the occurrence.
         await this.due({ ...schedule, at: latest }, now + retryDelay);
@@ -1008,7 +1008,9 @@ export class WorkflowCatalog extends DurableObject<ParentEnvironment> {
     if (!schedule) return;
 
     try {
-      const app = await servingApp(this.env, schedule.hostname, { appId: schedule.appId });
+      const app = await readApp(this.env, `hosts/${schedule.hostname}.json`, {
+        appId: schedule.appId,
+      });
 
       if (app?.appId === schedule.appId) await this.expire(app, now);
     } catch (cause) {

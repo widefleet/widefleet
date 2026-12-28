@@ -1,12 +1,13 @@
+import { prepareRuntime, startWorkerd } from "./workerd.fixture.ts";
 import { runtimeIdentity } from "../runtime-identity.ts";
 import { encodeConfiguration } from "@platform/auth-proxy/publication";
 import { createHash } from "node:crypto";
 import { forward, followRedirects } from "@platform/app-runtime/network";
 import { transform } from "esbuild";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { createServer, request as tlsRequest } from "node:https";
+import { createServer } from "node:https";
 import {
   createServer as createHttpServer,
   request as httpRequest,
@@ -25,17 +26,14 @@ const execute = promisify(execFile);
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
-// Real isolates, native storage, TLS servers and event delivery. The test-only
-// parent transport below supplies trust for the local TLS certificate.
 describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
-  "Dynamic application capabilities on pinned celld",
+  "Dynamic application capabilities on pinned workerd",
   () => {
     let directory: string;
-    let processHandle: ReturnType<typeof spawn>;
+    let runtime: Awaited<ReturnType<typeof startWorkerd>> | undefined;
     let allowed: ReturnType<typeof createServer>;
     let denied: ReturnType<typeof createServer>;
     let collector: ReturnType<typeof createHttpServer>;
-    let tlsRelay: ReturnType<typeof createHttpServer>;
     let cancellationServer: ReturnType<typeof createHttpServer>;
     const cancellationRequests = new Map<string, { response: ServerResponse; closed: boolean }>();
     const telemetryRecords: { authorization: string | undefined; body: string }[] = [];
@@ -43,7 +41,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
     let allowedOrigin: string;
     let deniedOrigin: string;
     let origin: string;
-    let runtimeLogs = "";
     const hits: string[] = [];
     let uploadStarted = false;
     const certificates = getCACertificates("default");
@@ -57,47 +54,11 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       return z.object({ port: z.number() }).parse(server.address()).port;
     };
 
-    const stop = async () => {
-      if (processHandle && processHandle.exitCode === null && processHandle.signalCode === null) {
-        const exited = once(processHandle, "exit");
-        processHandle.kill("SIGTERM");
-        const timeout = setTimeout(() => processHandle.kill("SIGKILL"), 15000);
-        await exited;
-        clearTimeout(timeout);
-      }
-    };
+    const stop = async () => runtime?.stop();
 
     const start = async () => {
-      const reservation = createHttpServer();
-      const port = await listen(reservation);
-      await new Promise<void>((resolve, reject) =>
-        reservation.close((error) => (error ? reject(error) : resolve())),
-      );
-      origin = `http://127.0.0.1:${port}`;
-      processHandle = spawn(
-        join(root, ".tools/celld"),
-        ["dev", directory, "--port", String(port), "--no-watch", "--logs"],
-        {
-          env: {
-            ...process.env,
-            CELLD_SHUTDOWN_TOTAL_MS: "2000",
-          },
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-      processHandle.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
-        runtimeLogs += chunk;
-      });
-      processHandle.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-        runtimeLogs += chunk;
-      });
-      await vi.waitFor(
-        async () => {
-          if (processHandle.exitCode !== null) throw new Error(runtimeLogs);
-          expect((await fetch(`${origin}/.well-known/celld/health`)).ok).toBe(true);
-        },
-        { timeout: 20000 },
-      );
+      runtime = await startWorkerd(directory, "runtime.capnp");
+      origin = runtime.origin;
     };
 
     const call = async (operation: string, fields: Record<string, string> = {}) => {
@@ -185,31 +146,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           );
       });
       allowedOrigin = `https://127.0.0.1:${await listen(allowed)}`;
-      // celld's pinned HTTP client uses compiled WebPKI roots and exposes no
-      // custom-CA option. Relay only these synthetic TLS servers, without
-      // redirect following. Child fetch, native globalOutbound and Gateway
-      // remain real; only the parent's final socket transport is redirected.
-      tlsRelay = createHttpServer((incoming, outgoing) => {
-        const target = new URL(incoming.url ?? "/", "http://relay.fixture").searchParams.get("url");
-
-        if (!target || ![allowedOrigin, deniedOrigin].includes(new URL(target).origin)) {
-          outgoing.writeHead(403).end();
-
-          return;
-        }
-
-        const headers = { ...incoming.headers };
-        delete headers.host;
-
-        const upstream = tlsRequest(target, { method: incoming.method, headers }, (response) => {
-          outgoing.writeHead(response.statusCode ?? 502, response.headers);
-          response.pipe(outgoing);
-        });
-
-        upstream.on("error", () => outgoing.writeHead(502).end());
-        incoming.pipe(upstream);
-      });
-      const relayOrigin = `http://127.0.0.1:${await listen(tlsRelay)}`;
       collector = createHttpServer((request, response) => {
         let body = "";
         request.setEncoding("utf8").on("data", (chunk: string) => {
@@ -247,7 +183,6 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         { type: "d1", name: "DB", database_name: "fixture" },
         { type: "r2_bucket", name: "FILES", bucket_name: "fixture" },
         { type: "kv_namespace", name: "KV", id: "fixture" },
-        { type: "queue", name: "JOBS", queue: "fixture" },
       ];
 
       const metadata = {
@@ -321,14 +256,16 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           ...metadata,
           debug: { build_id: "fixture-current-build", source_maps: {} },
           assets: { ...metadata.assets, upload_session: crypto.randomUUID() },
-          crons: ["* * * * *"],
-          queue_consumers: [{ queue: "fixture" }, { queue: "dead" }],
         },
         modules: [{ name: "app.js", type: "esm", sha256: hash, size: Buffer.byteLength(source) }],
         manifest: Object.fromEntries(
           assetFiles.map((asset) => [asset.path, { hash: asset.hash, size: asset.text.length }]),
         ),
-        nativeBindings: { DB: "DB", FILES: "FILES", KV: "KV", JOBS: "JOBS" },
+        nativeBindings: {
+          DB: "B_r" + "1".repeat(40),
+          FILES: "B_r" + "2".repeat(40),
+          KV: "B_r" + "3".repeat(40),
+        },
         capabilities: {
           UPSTREAM: {
             organizationId: crypto.randomUUID(),
@@ -345,21 +282,10 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       };
 
       await writeFile(
-        join(directory, "runtime.js"),
-        await readFile(join(root, "packages/app-runtime/dist/loader.js")),
-      );
-      await writeFile(
-        join(directory, "loader.js"),
+        join(directory, "index.js"),
         `
         import { WorkerEntrypoint } from 'cloudflare:workers';
         import runtime, { Gateway as NativeGateway } from './runtime.js';
-        const nativeFetch = globalThis.fetch;
-        globalThis.fetch = (input, init) => {
-          const request = new Request(input, init);
-          if (![${JSON.stringify(allowedOrigin)}, ${JSON.stringify(deniedOrigin)}].includes(new URL(request.url).origin)) return nativeFetch(request);
-          if (request.redirect !== 'manual') throw new Error('Gateway must disable native redirect following');
-          return nativeFetch(new Request(${JSON.stringify(relayOrigin)} + '/?url=' + encodeURIComponent(request.url), request));
-        };
         // Exercise the real cross-isolate outbound stream without an external
         // TLS dependency. All other requests use the actual policy gateway.
         export class Gateway extends NativeGateway {
@@ -379,12 +305,12 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         export * from './runtime.js';
         export class AppService extends WorkerEntrypoint {
           fetch(request) {
-            return nativeFetch(${JSON.stringify(cancellationOrigin)} + new URL(request.url).search, { signal: request.signal });
+            return fetch(${JSON.stringify(cancellationOrigin)} + new URL(request.url).search, { signal: request.signal });
           }
         }
         const app = ${JSON.stringify(app)};
-        const rulesApp = { ...app, version: crypto.randomUUID(), hostname: 'rules.apps.example.test', manifest: { '/asset.txt': app.manifest['/asset.txt'], '/_headers': { hash: '${"c".repeat(32)}', size: 30 } } };
-        const loaderApp = { ...app, version: crypto.randomUUID(), hostname: 'loader.apps.example.test' };
+        const rulesApp = { ...app, network: {revision:1,policy:{backend:["${allowedOrigin}","${deniedOrigin}"],browser:[]}}, version: "${crypto.randomUUID()}", hostname: 'rules.apps.example.test', manifest: { '/asset.txt': app.manifest['/asset.txt'], '/_headers': { hash: '${"c".repeat(32)}', size: 30 } } };
+        const loaderApp = { ...app, version: "${crypto.randomUUID()}", hostname: 'loader.apps.example.test' };
         const packageReads = [];
         const observed = (env) => ({ ...env, WIDEFLEET_PACKAGES: new Proxy(env.WIDEFLEET_PACKAGES, { get: (target, name) => name === 'get' ? (key, options) => { packageReads.push(key); return target.get(key, options); } : typeof target[name] === 'function' ? target[name].bind(target) : target[name] }) });
         let initialized;
@@ -452,53 +378,18 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         } };
       `,
       );
+      await prepareRuntime(directory, {
+        PRIVATE_ROOT_SECRET: "must-not-be-visible",
+        WIDEFLEET_CONTROL_TOKEN: authToken,
+        WIDEFLEET_MANAGEMENT_HTTP: "true",
+      });
+      const config = join(directory, "runtime.capnp");
       await writeFile(
-        join(directory, "wrangler.json"),
-        JSON.stringify({
-          name: "dynamic-fixture",
-          main: "loader.js",
-          no_bundle: false,
-          compatibility_date: metadata.compatibility_date,
-          compatibility_flags: metadata.compatibility_flags,
-          vars: {
-            PRIVATE_ROOT_SECRET: "must-not-be-visible",
-            WIDEFLEET_CONTROL_TOKEN: authToken,
-            WIDEFLEET_MANAGEMENT_HTTP: "true",
-            WIDEFLEET_CONFIGURATION: JSON.stringify({
-              crons: { "* * * * *": ["fixture.apps.example.test"] },
-              queues: {
-                fixture: { hostname: "fixture.apps.example.test", queue: "fixture" },
-                dead: { hostname: "fixture.apps.example.test", queue: "dead" },
-              },
-            }),
-          },
-          worker_loaders: [{ binding: "WIDEFLEET_LOADER" }],
-          services: [],
-          d1_databases: [{ binding: "DB", database_name: "fixture" }],
-          r2_buckets: [
-            { binding: "FILES", bucket_name: "fixture" },
-            { binding: "WIDEFLEET_PACKAGES", bucket_name: "widefleet-packages" },
-          ],
-          kv_namespaces: [
-            { binding: "KV", id: "fixture" },
-            { binding: "AUTH_CONFIG", id: "auth-config" },
-          ],
-          triggers: { crons: ["* * * * *"] },
-          queues: {
-            producers: [{ binding: "JOBS", queue: "fixture" }],
-            consumers: [
-              {
-                queue: "fixture",
-                max_batch_size: 1,
-                max_batch_timeout: 1,
-                max_retries: 1,
-                retry_delay: 1,
-                dead_letter_queue: "dead",
-              },
-              { queue: "dead", max_batch_size: 1, max_batch_timeout: 1 },
-            ],
-          },
-        }),
+        config,
+        (await readFile(config, "utf8")).replace(
+          "trustBrowserCas = true",
+          `trustedCertificates = [embed "cert.pem"]`,
+        ),
       );
       await start();
     }, 30000);
@@ -509,7 +400,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       await stop();
       setDefaultCACertificates(certificates);
 
-      for (const server of [allowed, denied, collector, tlsRelay, cancellationServer])
+      for (const server of [allowed, denied, collector, cancellationServer])
         if (server)
           await new Promise<void>((resolve, reject) =>
             server.close((error) => (error ? reject(error) : resolve())),
@@ -535,14 +426,10 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       "propagates a %s client disconnect before headers without cancelling another request",
       async (method) => {
         const id = crypto.randomUUID();
-        const controller = new AbortController();
-
-        const pending = fetch(`${origin}/?operation=cancel-upstream&id=${id}`, {
-          method,
-          signal: controller.signal,
-        });
-
-        const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+        // A TCP half-close still permits a response. Reset the connection to disconnect.
+        const request = httpRequest(`${origin}/?operation=cancel-upstream&id=${id}`, { method });
+        const disconnected = once(request, "error");
+        request.end();
         const otherId = crypto.randomUUID();
         const otherController = new AbortController();
 
@@ -565,8 +452,8 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           if (!entry || !otherEntry) throw new Error("Cancellation request is missing");
 
           expect(entry.response.headersSent).toBe(false);
-          controller.abort();
-          await rejected;
+          request.socket?.resetAndDestroy();
+          await disconnected;
           await vi.waitFor(() => expect(entry.closed).toBe(true), { timeout: 2000 });
           expect(entry.response.writableEnded).toBe(false);
           expect(otherEntry.closed).toBe(false);
@@ -579,9 +466,8 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
           ).toBe("still active");
           expect(await call("self")).toBe(true);
         } finally {
-          controller.abort();
+          request.destroy();
           otherController.abort();
-          await rejected;
           await otherResult;
           cancellationRequests.get(id)?.response.destroy();
           cancellationRequests.get(otherId)?.response.destroy();
@@ -591,11 +477,9 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
 
     it("preserves response streaming and cancels the upstream when its reader closes", async () => {
       const id = crypto.randomUUID();
-      const controller = new AbortController();
-
-      const pending = fetch(`${origin}/?operation=cancel-upstream&id=${id}`, {
-        signal: controller.signal,
-      });
+      const request = httpRequest(`${origin}/?operation=cancel-upstream&id=${id}`);
+      const pending = once(request, "response");
+      request.end();
 
       try {
         await vi.waitFor(() => expect(cancellationRequests.has(id)).toBe(true));
@@ -605,20 +489,16 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
 
         entry.response.writeHead(200, { "content-type": "text/event-stream" });
         entry.response.write("data: first\n\n");
-        const response = await pending;
-        const reader = response.body?.getReader();
-
-        if (!reader) throw new Error("Streaming response body is missing");
-
-        expect(response.headers.has("content-security-policy")).toBe(true);
-        expect(new TextDecoder().decode((await reader.read()).value)).toBe("data: first\n\n");
+        const [response] = z.tuple([z.instanceof(IncomingMessage)]).parse(await pending);
+        expect(response.headers["content-security-policy"]).toBeDefined();
+        response.setEncoding("utf8");
+        expect(await once(response, "data")).toEqual(["data: first\n\n"]);
         expect(entry.response.writableEnded).toBe(false);
-        await reader.cancel();
+        response.socket.resetAndDestroy();
         await vi.waitFor(() => expect(entry.closed).toBe(true), { timeout: 2000 });
         expect(entry.response.writableEnded).toBe(false);
       } finally {
-        controller.abort();
-        await pending.catch(() => undefined);
+        request.destroy();
         cancellationRequests.get(id)?.response.destroy();
       }
     });
@@ -752,6 +632,18 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       expect(hits.filter((hit) => hit === "allowed:/upload")).toHaveLength(received);
     });
 
+    it("strips credentials across two approved origins", async () => {
+      const query = new URLSearchParams({
+        operation: "fetch",
+        target: `${allowedOrigin}/redirect-cross`,
+        credentials: "1",
+      });
+
+      const response = await fetch(`${origin}/fixture/rules/?${query}`);
+      const result = z.object({ body: z.string() }).parse(await response.json());
+      expect(JSON.parse(result.body)).toEqual({ authorization: null, cookie: null });
+    });
+
     it("follows allowed redirects and rejects denied hops through the child fetch and native gateway", async () => {
       const send = (path: string, redirect = "follow") =>
         call("fetch", { target: `${allowedOrigin}${path}`, redirect });
@@ -793,13 +685,13 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         .object({ error: z.string() })
         .parse(await call("tcp", { target: new URL(allowedOrigin).host }));
 
-      expect(tcp.error).toContain("globalOutbound");
+      expect(tcp.error).toContain("cannot connect to the specified address");
 
       const socket = z
         .object({ error: z.string() })
         .parse(await call("websocket", { target: deniedOrigin.replace("https:", "wss:") }));
 
-      expect(socket.error).toContain("globalOutbound");
+      expect(socket.error).toContain("WebSocket connection failed");
       expect(hits.filter((hit) => hit.startsWith("denied:") && hit !== "denied:/granted")).toEqual(
         [],
       );
@@ -882,7 +774,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
 
       await reads();
       // The app answers this itself, without its assets binding.
-      await (await fetch(`${origin}/fixture/rules/?operation=cron-result`)).body?.cancel();
+      await (await fetch(`${origin}/fixture/rules/?operation=self`)).body?.cancel();
       expect((await reads()).filter(rules)).toHaveLength(0);
 
       const asset = await fetch(`${origin}/fixture/rules/asset.txt`);
@@ -899,7 +791,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         z.array(z.string()).parse(await (await fetch(`${origin}/fixture/package-reads`)).json());
 
       const answer = async () => {
-        const response = await fetch(`${origin}/fixture/loader/?operation=cron-result`);
+        const response = await fetch(`${origin}/fixture/loader/?operation=self`);
 
         expect(response.status).toBe(200);
         await response.body?.cancel();
@@ -1058,7 +950,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
       expect(JSON.stringify(environment)).not.toContain("telemetry");
     });
 
-    it("releases old dynamic workers across more versions than celld's process limit", async () => {
+    it("serves successive versions of a dynamic worker", async () => {
       for (let index = 0; index < 270; index++) {
         expect((await fetch(`${origin}/fixture/version`)).status).toBe(204);
         expect((await fetch(`${origin}/.well-known/widefleet/ready`)).status).toBe(200);
@@ -1068,10 +960,13 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
     }, 120000);
 
     it("retains D1 prepared statements, transactions, raw rows and session bookmarks", async () => {
-      expect(await call("database")).toMatchObject({
+      const database = await call("database");
+      expect(z.object({ bookmark: z.string() }).parse(database).bookmark).toMatch(
+        /^[a-f0-9]+-[a-f0-9]+$/,
+      );
+      expect(database).toMatchObject({
         value: 42,
         rows: [["value"], [42]],
-        bookmark: "celld:primary",
         rolledBack: true,
       });
     });
@@ -1095,7 +990,7 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
         value: { value: { ok: true }, metadata: { kind: "fixture" } },
         bytes: [0, 128, 255],
         text: "stream",
-        unicode: { value: "Grüße", metadata: { label: "客户" }, cacheStatus: null },
+        unicode: { value: "Grüße", metadata: { label: "客户" }, cacheStatus: "MISS" },
         empty: "",
         deleted: null,
         bulk: [
@@ -1127,31 +1022,16 @@ describe.runIf(process.env["RUN_DYNAMIC_TESTS"] === "1")(
 
         for await (const chunk of parsed) body += z.string().parse(chunk);
         const result = z.object({ error: z.string(), stored: z.null() }).parse(JSON.parse(body));
-        expect(result.error).toContain("stream is larger");
+        expect(result.error).toContain("KV value exceeds 25 MiB");
       } finally {
         request.destroy();
       }
     });
 
-    it("delivers native cron and queue events, preserves waitUntil and retry decisions", async ({
-      onTestFailed,
-    }) => {
-      onTestFailed(() => console.error("Native queue runtime logs:\n", runtimeLogs));
-      await call("enqueue");
-      await expect
-        .poll(() => call("queue-result"), { timeout: 20000 })
-        .toMatchObject({
-          implicit: true,
-          retried: true,
-          dead: true,
-          settled: true,
-          background: true,
-        });
-      await expect.poll(() => call("cron-result"), { timeout: 70000 }).toBe(true);
+    it("keeps app data after restart", async () => {
       await stop();
       await start();
-      expect(await call("queue-result")).toMatchObject({ background: true, settled: true });
       expect(await call("database-read")).toEqual(42);
-    }, 95000);
+    }, 30000);
   },
 );

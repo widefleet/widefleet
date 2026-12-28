@@ -89,7 +89,7 @@ export const searchMcpMethods = async (
   ]);
 
   const permitted: SearchableMethod[] = Object.entries(services).flatMap(([hostname, service]) =>
-    hasAppAccess(service.access.groups, claims.mcp.identity.groups)
+    hasAppAccess(service.access, claims.mcp.identity)
       ? service.entrypoints.flatMap((entrypoint) =>
           entrypoint.methods.map((method) => ({
             appId: service.appId,
@@ -111,7 +111,7 @@ export const searchMcpMethods = async (
     request.offset === 0
       ? rankSkills(
           Object.entries(services).flatMap(([hostname, service]) =>
-            hasAppAccess(service.access.groups, claims.mcp.identity.groups)
+            hasAppAccess(service.access, claims.mcp.identity)
               ? service.skills.map((skill) => ({ hostname, ...skill }))
               : [],
           ),
@@ -141,7 +141,7 @@ export const searchMcpMethods = async (
           return route &&
             route.organizationId === claims.mcp.organizationId &&
             route.appId === services[hostname]?.appId &&
-            hasAppAccess(route.access.groups, claims.mcp.identity.groups)
+            hasAppAccess(route.access, claims.mcp.identity)
             ? [hostname]
             : [];
         }),

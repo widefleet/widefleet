@@ -135,10 +135,10 @@ describe("Widefleet management through MCP", () => {
       expect.arrayContaining(["removeApp", "removeMember", "settings", "build"]),
     );
 
-    // Deploying own code, agent tokens and full settings stay with the CLI.
+    // Deploying own code and full settings stay with the CLI.
     expect(names).toContain("changeNetwork");
 
-    for (const name of ["createApp", "createAgent", "updateSettings", "startUpload"])
+    for (const name of ["createApp", "agents", "disableAgent", "updateSettings", "startUpload"])
       expect(names).not.toContain(name);
 
     const remove = entrypoint?.methods.find((method) => method.name === "removeApp");
@@ -166,7 +166,6 @@ describe("Widefleet management through MCP", () => {
       "settings",
       "myConnections",
       "myAssistants",
-      "agents",
       "runtime",
       "reporting",
       "catalog",

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Install Widefleet · Google Cloud</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/install.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong><span>W</span> Widefleet</strong><span>Google Cloud</span>
+    </header>
+    <main>
+      <nav aria-label="Installation progress">
+        <ol>
+          <li aria-current="step">Configure</li>
+          <li>Review</li>
+          <li>Install</li>
+        </ol>
+        <small id="version"></small>
+      </nav>
+      <section id="configure">
+        <h1>Install Widefleet</h1>
+        <p>Choose where your team’s apps and data will live.</p>
+        <form id="settings">
+          <label for="project">Google Cloud project</label>
+          <select id="project" required disabled>
+            <option value="">Loading projects…</option>
+          </select>
+          <p class="hint">
+            Use a dedicated project with billing enabled.
+            <a
+              id="console"
+              target="_blank"
+              rel="noreferrer"
+              href="https://console.cloud.google.com/"
+              >Project settings ↗</a
+            >
+          </p>
+          <div id="requirements" hidden>
+            <p id="requirementText"></p>
+            <button type="button" id="enable" hidden></button>
+            <a id="dns" target="_blank" rel="noreferrer">Public Cloud DNS zone ↗</a>
+            <button type="button" id="recheck">Check again</button>
+          </div>
+          <fieldset disabled id="fields">
+            <label for="region">Region</label>
+            <select id="region" required></select>
+            <label for="zone">Widefleet address</label>
+            <select id="zone" required></select>
+            <p class="hint">
+              Uses a public Cloud DNS zone. Make sure your domain points to its Google nameservers.
+            </p>
+            <label for="email">Administrator email</label>
+            <input
+              id="email"
+              type="email"
+              placeholder="you@example.com"
+              autocomplete="email"
+              required
+              maxlength="254"
+            />
+            <details>
+              <summary>Advanced settings</summary>
+              <label for="account">Deployment service account</label>
+              <select id="account" required></select>
+              <p>
+                By default, the installer creates a dedicated account in your project. You can
+                choose an existing account if it already has the required permissions. The installer
+                won’t change its roles.
+              </p>
+              <a
+                href="https://docs.cloud.google.com/infrastructure-manager/docs/configure-service-account"
+                target="_blank"
+                rel="noreferrer"
+                >Google’s service account guide ↗</a
+              >
+            </details>
+          </fieldset>
+          <footer>
+            <span>Reviewing makes no changes.</span
+            ><button id="review" disabled>Review installation →</button>
+          </footer>
+        </form>
+      </section>
+      <section id="result" hidden>
+        <h1 id="title" tabindex="-1"></h1>
+        <p id="description" aria-live="polite"></p>
+        <dl id="summary"></dl>
+        <div id="confirm">
+          <div id="newAccount" hidden>
+            <p>
+              Google will create a deployment account in your project. It can manage networking,
+              clusters, databases, storage, DNS, certificates and specific access grants. Use a
+              dedicated project. The account and its roles remain after uninstall.
+            </p>
+            <details>
+              <summary>Review permissions</summary>
+              <p>Project roles</p>
+              <p id="projectRoles"></p>
+              <p>
+                Three custom roles allow the installer to grant specific access to the project and
+                app bucket, link the control account to Kubernetes, use the node account and delete
+                both runtime accounts on uninstall.
+              </p>
+              <div id="customRoles"></div>
+            </details>
+          </div>
+          <p>
+            Google will bill this project for GKE Autopilot, PostgreSQL, storage, networking and
+            related services. Terraform will create service accounts and IAM bindings. Deletion
+            protection is on for the cluster and database.
+          </p>
+          <details>
+            <summary>APIs to enable</summary>
+            <p id="apis"></p>
+          </details>
+          <p>Restrict access to deployment state. It contains the private owner setup link.</p>
+          <footer>
+            <button id="back">Back</button><button id="install">Install Widefleet</button>
+          </footer>
+        </div>
+        <div id="progress" hidden>
+          <p id="notice"></p>
+          <footer>
+            <a id="manager" target="_blank" rel="noreferrer">Infrastructure Manager ↗</a>
+            <a id="setup" class="button" rel="noreferrer" hidden>Set up Widefleet →</a>
+          </footer>
+        </div>
+      </section>
+      <div role="alert" hidden id="error">
+        <span id="message"></span> <button id="retry">Try again</button>
+      </div>
+    </main>
+  </body>
+</html>

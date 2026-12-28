@@ -1,3 +1,4 @@
+import { homeCatalog } from "#server/home";
 import MarkdownIt from "markdown-it";
 import { createAppPrompt, templateCatalog, readTemplate } from "#server/app-templates";
 import { command, form, getRequestEvent, query, requested } from "$app/server";
@@ -26,6 +27,12 @@ export const getCatalog = query(organizationSelection, async (selection) => {
   return queryValue(await runtime.apps.catalog(principal));
 });
 
+export const getHomeCatalog = query(organizationSelection, async (selection) => {
+  const { runtime, principal } = await remoteContext(selection);
+
+  return homeCatalog(runtime, principal);
+});
+
 // The running apps a person owns, so Home can offer the unlisted ones to them.
 export const getOwnedApps = query(organizationSelection, async (selection) => {
   const { runtime, principal } = await remoteContext(selection);
@@ -39,7 +46,7 @@ export const setHomeListing = command(
   async ({ appId, listed, organizationId }) => {
     const { runtime, principal } = await commandContext({ organizationId });
     queryValue(await runtime.apps.setCatalogListing(principal, appId, listed));
-    await requested(getCatalog, 1).refreshAll();
+    await requested(getHomeCatalog, 1).refreshAll();
     await requested(getOwnedApps, 1).refreshAll();
   },
 );
@@ -68,7 +75,7 @@ export const setCatalogListing = form(
     const { runtime, principal, organization } = await remoteContext({ organizationId });
     formValue(await runtime.apps.setCatalogListing(principal, appId, listed === "true"));
     await getAppDetails({ appId, search, organizationId }).refresh();
-    await getCatalog({ organizationId }).refresh();
+    await getHomeCatalog({ organizationId }).refresh();
     await getOwnedApps({ organizationId }).refresh();
 
     if (!getRequestEvent().isRemoteRequest)
@@ -102,7 +109,7 @@ export const setAppDescription = form(
     const { runtime, principal } = await remoteContext({ organizationId });
     formValue(await runtime.apps.setDescription(principal, appId, value));
     await getAppDetails({ appId, search, organizationId }).refresh();
-    await getCatalog({ organizationId }).refresh();
+    await getHomeCatalog({ organizationId }).refresh();
     await getOwnedApps({ organizationId }).refresh();
 
     return { saved: true };
@@ -134,7 +141,7 @@ export const renameApp = form(
     formValue(await runtime.apps.rename(principal, appId, value));
     await getAppDetails({ appId, search, organizationId }).refresh();
     await getApps({ organizationId }).refresh();
-    await getCatalog({ organizationId }).refresh();
+    await getHomeCatalog({ organizationId }).refresh();
     await getOwnedApps({ organizationId }).refresh();
 
     return { saved: true };

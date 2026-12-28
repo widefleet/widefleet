@@ -1,5 +1,5 @@
 // Synthetic application exercising the standard Cloudflare Workflow API.
-// Native celld owns step results, retries, deadlines and instance lifecycle.
+// The native engine owns step results, retries, deadlines and instance lifecycle.
 
 export const applicationSource = String.raw`import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';

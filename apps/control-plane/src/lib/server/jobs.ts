@@ -5,7 +5,7 @@ import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, gt, inArray, lt, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { createHash } from "node:crypto";
+import { activeRuntime } from "./agents.ts";
 import { z } from "zod";
 import type { Database } from "./database.ts";
 import { enqueueAppRemoval } from "./apps.ts";
@@ -16,23 +16,16 @@ import {
   artifacts,
   deploymentEvents,
   deployments,
-  organizationRuntimes,
   jobReceipts,
   jobs,
 } from "./schema.ts";
-import {
-  ensureOrganizationRuntime,
-  loadRuntime,
-  runtimeReference,
-  type BundledRuntime,
-} from "./runtime-releases.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
 import { lockOrganizationRuntime } from "./organization-runtime.ts";
 import { readDocumentation } from "./artifact-documentation.ts";
 import { readSkills } from "./artifact-skills.ts";
 import type { ArtifactStorage } from "./storage.ts";
 import type { SourceBackend } from "./source-backend.ts";
-import { transact, type Transaction } from "./transactions.ts";
+import { readOnly, transact, type Transaction } from "./transactions.ts";
 
 const leasedJob = async (
   transaction: Transaction,
@@ -69,38 +62,30 @@ export const createJobService = (
   report: (event: z.infer<typeof contract.reportingOperation>) => void = () => {},
   appHttpsPort = 443,
   source?: SourceBackend,
-  bundledRuntime?: BundledRuntime,
 ) => ({
   authenticate: (token: string) =>
-    transact(database, async (transaction) => {
-      const [agent] = await transaction
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.tokenHash, createHash("sha256").update(token).digest("hex")),
-            eq(agents.enabled, true),
-          ),
-        );
+    readOnly(database, async (connection) => {
+      const agent = await activeRuntime(connection, token);
 
       if (!agent)
         return Result.err(
           new InvalidOperation({
             code: "FORBIDDEN",
-            message: "Invalid or disabled agent credentials",
+            message: "Invalid or disabled runtime credentials",
           }),
         );
 
-      return Result.ok(agent);
+      return Result.ok({ id: agent.id });
     }),
-  claim: (agentId: string, accessRules = false) =>
+  // The app access rule version the agent publishes: 1 for groups, 2 for groups and people.
+  claim: (agentId: string, accessRules = 0) =>
     transact(database, async (transaction) => {
       const [agent] = await transaction
         .select()
         .from(agents)
         .where(and(eq(agents.id, agentId), eq(agents.enabled, true)));
 
-      if (!agent) throw new InvalidOperation({ code: "FORBIDDEN", message: "Agent is disabled" });
+      if (!agent) throw new InvalidOperation({ code: "FORBIDDEN", message: "Runtime is disabled" });
       const execution = await lockOrganizationRuntime(transaction, agent.organizationId);
 
       if (execution.executor === "cloudflare")
@@ -155,11 +140,26 @@ export const createJobService = (
             .for("update")
         : [];
 
-      if (app && app.accessRevision > 0 && !accessRules && candidate.job.kind !== "delete")
+      if (app && app.accessRevision > 0 && accessRules < 1 && candidate.job.kind !== "delete")
         return Result.err(
           new InvalidOperation({
             code: "CONFLICT",
-            message: "Upgrade the agent to support app access rules before claiming this job",
+            message: "Upgrade the runtime to support app access rules before claiming this job",
+          }),
+        );
+
+      // An agent that reads only groups would publish a rule naming people as open to everyone.
+      if (
+        app &&
+        contract.appAccessPeople.parse(app.accessPeople).length &&
+        accessRules < 2 &&
+        candidate.job.kind !== "delete"
+      )
+        return Result.err(
+          new InvalidOperation({
+            code: "CONFLICT",
+            message:
+              "Upgrade the runtime to support people in app access rules before claiming this job",
           }),
         );
 
@@ -180,9 +180,10 @@ export const createJobService = (
       }
 
       const access = app
-        ? contract.appAccessSnapshot.parse({
+        ? contract.publishedAppAccess({
             revision: app.accessRevision,
-            groups: app.accessGroups,
+            groups: contract.appAccessGroups.parse(app.accessGroups),
+            people: contract.appAccessPeople.parse(app.accessPeople),
           })
         : null;
 
@@ -200,24 +201,11 @@ export const createJobService = (
           })
         : null;
 
-      const selectedRuntime =
-        candidate.job.kind === "runtime"
-          ? runtimeReference.parse(candidate.job.runtime)
-          : execution.appliedRuntime
-            ? runtimeReference.parse(execution.appliedRuntime)
-            : await ensureOrganizationRuntime(
-                transaction,
-                storage,
-                execution.organizationId,
-                bundledRuntime,
-              );
-
       const [claimed] = await transaction
         .update(jobs)
         .set({
           state: "running",
           agentId,
-          runtime: selectedRuntime,
           deploymentId,
           access,
           network,
@@ -242,7 +230,7 @@ export const createJobService = (
         await transaction.insert(deploymentEvents).values({
           deploymentId: claimed.deploymentId,
           level: "info",
-          message: `Agent started attempt ${claimed.attempt}`,
+          message: `Runtime started attempt ${claimed.attempt}`,
         });
       }
 
@@ -306,8 +294,6 @@ export const createJobService = (
       const lease = await leasedJob(transaction, agentId, jobId, leaseToken);
 
       if (lease.isErr()) return lease;
-
-      const runtime = await loadRuntime(storage, runtimeReference.parse(lease.value.runtime));
 
       // Deliver the secrets the app has now, not those it had at claim, and
       // record their revision for completion to apply. The job row never
@@ -379,7 +365,6 @@ export const createJobService = (
         : null;
 
       return Result.ok({
-        ...runtime,
         appSecrets,
         serviceDocumentation:
           artifact && documentation ? { artifactId: artifact.id, documentation } : undefined,
@@ -534,17 +519,6 @@ export const createJobService = (
               message: "Migration completion requires a file status result",
             });
 
-          if (
-            result.outcome === "succeeded" &&
-            lease.kind !== "migrations" &&
-            lease.kind !== "workflows"
-          ) {
-            await transaction
-              .update(organizationRuntimes)
-              .set({ appliedRuntime: lease.runtime })
-              .where(eq(organizationRuntimes.organizationId, lease.organizationId));
-          }
-
           await transaction
             .update(jobs)
             .set({ state: result.outcome, finishedAt: new Date(), result })
@@ -619,10 +593,6 @@ export const createJobService = (
               .where(eq(deployments.id, lease.deploymentId));
 
             if (!published) throw new Error("Published app artifact is missing");
-            await transaction
-              .update(organizationRuntimes)
-              .set({ appliedRuntime: lease.runtime })
-              .where(eq(organizationRuntimes.organizationId, lease.organizationId));
             await transaction
               .update(apps)
               .set({

@@ -12,7 +12,7 @@ resolver = "3"
 
 [workspace.package]
 license = "MIT"
-version = "0.7.24"
+version = "0.10.1"
 edition = "2024"
 rust-version = "1.99"
 
@@ -51,7 +51,6 @@ tempfile = "=3.27.0"
 system-resolver = "=0.2.6"
 rustix = { version = "=1.1.5", features = ["fs"] }
 futures-util = "=0.3.34"
-bollard = "=0.21.1"
 object_store = { version = "=0.14.2", features = ["aws", "azure", "gcp"] }
 
 oxc_sourcemap = "=10.0.0"

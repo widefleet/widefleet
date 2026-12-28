@@ -77,12 +77,12 @@ describe("CLI sign-in with an MCP login code", () => {
     );
 
   // The company identity an MCP sign-in verified, named in each code.
-  const person = (email = `person-${crypto.randomUUID()}@example.test`) => ({
+  const person = (email: string | null = `person-${crypto.randomUUID()}@example.test`) => ({
     email,
     name: "Example Person",
   });
 
-  const signIn = async (login: { issuer: string; subject: string; email?: string }) => {
+  const signIn = async (login: { issuer: string; subject: string; email?: string | null }) => {
     const device = await startDevice();
 
     const code = await environment.authControl.signCliLogin({
@@ -137,6 +137,16 @@ describe("CLI sign-in with an MCP login code", () => {
     expect(replayed.status).toBe(400);
     expect(await replayed.text()).toContain("already used");
     expect((await exchange(replay.device_code)).status).toBe(400);
+  });
+
+  it("requires a company address before creating a new company account", async () => {
+    const { redeemed } = await signIn({
+      issuer: entraIssuer,
+      subject: crypto.randomUUID(),
+      email: null,
+    });
+
+    expect(redeemed.status).toBe(403);
   });
 
   it("creates the account and membership a first company sign-in would", async () => {
@@ -321,7 +331,12 @@ describe("CLI sign-in with an MCP login code", () => {
     await environment.database.db.update(organizationSettings).set({ ssoRequired: false });
 
     const user = await companyUser("email@example.test");
-    const { device, redeemed } = await signIn({ issuer: `${origin}/api/auth`, subject: user.id });
+
+    const { device, redeemed } = await signIn({
+      issuer: `${origin}/api/auth`,
+      subject: user.id,
+      email: null,
+    });
 
     expect(redeemed.status, await redeemed.clone().text()).toBe(200);
     await expectSignedIn(device.device_code, user.id);
