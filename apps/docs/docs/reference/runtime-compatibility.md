@@ -1,84 +1,39 @@
 ---
 title: Runtime compatibility
-description: Supported runtime integrations and verified differences from Cloudflare.
-lastModified: 2026-12-04
+description: Check a Workers project or Node.js dependency before deploying it to self-hosted Widefleet.
+lastModified: 2026-12-28
 ---
 
-Widefleet uses **celld 0.6.3-widefleet.2**, a Widefleet build of celld 0.6.3.
-See the [native release notes](https://github.com/widefleet/celld/releases/tag/v0.6.3-widefleet.2)
-and [platform version requirements](/self-hosting/installation#versions-and-updates).
+Widefleet runs apps that use the Workers API. If your project already exports a
+`fetch` handler, start with that entry point. For an app that starts an HTTP
+server, move the request handling into `fetch` and return a Web `Response`.
 
-This reference compares Widefleet with Cloudflare's hosted platform, its local
-`workerd` runtime and Cloudflare OS.
+## Check an existing Workers project
 
-## Native runtime differences
+Open `wrangler.jsonc` and compare your app with the
+[supported configuration](/reference/configuration).
 
-| Area                           | celld 0.6.1 observation                                                                                                                            | Comparison and effect on Widefleet                                                                                                                                                                                                                                               |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dynamic Worker capacity        | At most 256 loaded instances per process, including copies and old generations; at most 255 from one script generation.                            | Cloudflare limits simultaneously active distinct Dynamic Workers per I/O context: four per Worker request and ten per Durable Object. celld counts loaded instances across the process; collection and concurrent load determine how many registered apps fit within that limit. |
-| Streams over RPC               | Streams cannot cross isolates through custom RPC; a local Dynamic Worker to service-binding call fails cloning.                                    | Cloudflare RPC supports byte-oriented readable/writable streams with flow control. Widefleet uses native Fetcher service bindings for individual KV and R2 values while preserving the public app API.                                                                           |
-| Streams over service `fetch()` | Host-backed HTTP bodies can be forwarded. JavaScript-created streams are fully buffered when crossing isolates.                                    | Cloudflare supports streaming request/response bodies. In Widefleet, `KV.put(key, request.body)` avoids an extra full adapter buffer for host-backed bodies.                                                                                                                     |
-| Forwarded RPC stubs            | An RPC stub cannot cross an isolate boundary; a loaded Worker entrypoint cannot be passed to another Worker.                                       | Cloudflare supports forwarding received stubs. Widefleet supports direct calls through granted service bindings.                                                                                                                                                                 |
-| Dynamic Worker tails           | Tails cover `fetch`, not RPC, with at most 256 KiB of serialized console logs per call.                                                            | A local test with `workerd` 1.20261001.1 confirmed HTTP and RPC tails. Widefleet's Cron/Queue calls are delivered over RPC and therefore do not appear in app tails.                                                                                                             |
-| Controlled outbound traffic    | A `globalOutbound` Fetcher cannot proxy TCP `connect()` or outgoing WebSockets; these calls fail.                                                  | Cloudflare documents proxying `fetch()` and `connect()`. Widefleet brokers HTTP requests through its network gateway.                                                                                                                                                            |
-| KV storage                     | A namespace is a cell with one owner. No edge cache; `cacheTtl` has no effect and `cacheStatus` is `null`. Native processing still buffers values. | Cloudflare KV uses geographically distributed caches with different consistency and latency.                                                                                                                                                                                     |
-| R2                             | No `ssecKey` or `jurisdiction`; conditional writes from streams larger than 8 MiB are unsupported.                                                 | Widefleet forwards supported R2 operations through app-scoped bindings; see the [runtime reference](/reference/runtime#compatibility-and-current-limits).                                                                                                                        |
-| D1 export                      | `dump()` throws.                                                                                                                                   | Cloudflare also restricts `dump()` to databases from its D1 alpha period.                                                                                                                                                                                                        |
-
-Sources: [celld Dynamic Workers](https://github.com/denoland/celld/blob/v0.6.1/docs/services/dynamic-workers.md), [celld RPC und Streams](https://github.com/denoland/celld/blob/v0.6.1/docs/cloudflare-compat.md#rpc), [native Stream-Übertragung](https://github.com/denoland/celld/blob/v0.6.1/crates/celld/js/harness.js#L3580), [KV](https://github.com/denoland/celld/blob/v0.6.1/docs/services/kv.md), [R2](https://github.com/denoland/celld/blob/v0.6.1/docs/services/r2.md), [D1](https://github.com/denoland/celld/blob/v0.6.1/docs/services/d1.md), [Cloudflare Dynamic-Worker-Limits](https://developers.cloudflare.com/dynamic-workers/platform/limits/), [Cloudflare RPC](https://developers.cloudflare.com/workers/runtime-apis/rpc/), [Cloudflare Egress](https://developers.cloudflare.com/dynamic-workers/usage/egress-control/), [Dynamic-Worker-Observability](https://developers.cloudflare.com/dynamic-workers/usage/observability/), [Cloudflare KV](https://developers.cloudflare.com/kv/concepts/how-kv-works/), [Cloudflare D1](https://developers.cloudflare.com/d1/worker-api/d1-database/#dump).
-
-App packages support ES modules and Wasm on **celld 0.6.3-widefleet.2**.
-Local workerd also loads separate text and binary data modules; celld rejects them
-with “must be a string or wasm bytes”. Uploads allow up to 32 runtime modules and
-500 source maps, with at most 20 MiB per file.
-
-## Widefleet implementation limits
-
-Widefleet integrates the native runtime as follows:
-
-- App tails export HTTP logs and errors through ingestion scoped to each app.
-  Native fleet OTLP export is disabled. See [runtime logs](/self-hosting/runtime-logs)
-  for capture coverage and delivery behavior.
-- Provisioning manages one node per installation. celld itself supports multiple nodes.
-- [Workflows](/guides/workflows) use the usual `WorkflowEntrypoint` and step APIs
-  through a platform adapter. Automatic facets are excluded.
-- With Widefleet 0.5.0, [app services](/guides/app-services) expose explicitly
-  declared Worker entrypoints on celld and Cloudflare. Service calls transfer values;
-  use `fetch()` for HTTP bodies. Callbacks, returned RPC objects and custom-RPC
-  streams are outside the common contract. Dynamic apps cannot declare Durable
-  Object classes. Native celld tails do not capture service RPC logs.
-- App removal clears deletable files and active references. Native D1/KV/Queue cells and shared deployment
-  history may remain. See [app removal](/reference/runtime#app-removal).
-- Cloudflare installations support [CPU and subrequest budgets](/reference/configuration#dynamic-worker-execution-limits)
-  for Dynamic Workers. Native runtime and transport limits also apply.
+| If your app uses          | What to check                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A Worker and static files | Set `main` to the Worker entry point and `assets.directory` to the built files.                                                         |
+| D1, R2 or KV              | Declare the bindings in `d1_databases`, `r2_buckets` or `kv_namespaces`. Use the same binding names in your code.                       |
+| Secrets                   | List the names in `secrets.required` and set their values in the app's **Secrets** tab.                                                 |
+| Scheduled jobs            | Move scheduled work into a [Workflow](/guides/workflows#run-a-workflow-on-a-schedule) and set `workflows[].schedules` for self-hosting. |
+| External APIs             | Allow the destinations in [network permissions](/guides/network).                                                                       |
+| Calls to other apps       | Connect to the target through [app services](/guides/app-services).                                                                     |
 
 ## Node.js compatibility
 
-As in Cloudflare Workers, Node.js compatibility is on for compatibility dates of
-`2026-08-04` or later. For earlier dates, add `"compatibility_flags": ["nodejs_compat"]`.
+Apps with a compatibility date of `2026-08-04` or later can use Node.js
+built-ins such as `node:crypto` by default. For an earlier date, include
+`"compatibility_flags": ["nodejs_compat"]` in `wrangler.jsonc`.
 
-Supported APIs are listed in the [pinned celld Node API reference](https://github.com/widefleet/celld/blob/v0.6.3-widefleet.2/docs/cloudflare-compat.md#nodejs-compatibility).
-Crypto ciphers and child processes are unavailable, and `fs` uses celld's virtual
-filesystem.
+Choose packages that run in a Worker. For packages that rely on native
+Node.js add-ons or child processes, look for a Web API or a Workers build.
 
-## Browser isolation comparison
+## Verify the app
 
-The following observations refer to the Cloudflare OS gadget interface at commit
-`9c2b76a067e9b34013de78f82a2dc9c4c627d763`.
-
-| Area                | Cloudflare OS gadget                                                                      | Widefleet                                           |
-| ------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Embedding           | `srcDoc` in an iframe without `allow-same-origin`                                         | Separate app URL without an iframe                  |
-| Browser connections | `connect-src 'none'`; backend calls use Cap'n Web RPC through `postMessage` to the parent | Own origin and explicit `browser` origins           |
-| Images              | `data:` only                                                                              | Own origin, `data:`, `blob:` and `browser` origins  |
-| Fonts               | No dedicated grant; `default-src 'none'` applies                                          | Own origin, `data:` and `browser` origins           |
-| JavaScript/CSS      | Embedded or `data:`; inline code allowed                                                  | Own origin, inline code and granted browser origins |
-
-The Cloudflare OS iframe allows popups to leave its sandbox.
-Widefleet uses one browser-origin list for connections and resources, separate from
-backend grants. The trusted loader enforces this policy on app responses.
-See [network permissions and limits](/guides/network).
-
-Sources: [gadget CSP](https://github.com/cloudflare/cloudflare-os/blob/9c2b76a067e9b34013de78f82a2dc9c4c627d763/packages/workshop-frontend/src/GadgetUI.tsx#L105),
-[iframe](https://github.com/cloudflare/cloudflare-os/blob/9c2b76a067e9b34013de78f82a2dc9c4c627d763/packages/workshop-frontend/src/GadgetUI.tsx#L507),
-[sandbox model](https://github.com/cloudflare/cloudflare-os/blob/9c2b76a067e9b34013de78f82a2dc9c4c627d763/README.md#security).
+From the app directory, deploy a [preview](/reference/previews) of an existing
+app or follow the [app development guide](/guides/app-development) for a new
+one. Open the URL, exercise the routes that use your dependencies and check
+the [application logs](/self-hosting/runtime-logs) if a request fails.

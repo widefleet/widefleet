@@ -38,7 +38,7 @@ kubectl create namespace widefleet
 kubectl -n widefleet create secret tls widefleet-tls --cert=fullchain.pem --key=privkey.pem
 ```
 
-For PostgreSQL and S3 with static credentials, set `DATABASE_URL`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in your shell. Skip this Secret if you use the [AKS workload identity example](#use-azure-workload-identity-on-aks).
+For PostgreSQL and S3 with static credentials, set `DATABASE_URL`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in your shell. Skip this Secret if you use [workload identity for both PostgreSQL and storage](#alternative-configurations).
 
 ```sh
 kubectl -n widefleet create secret generic widefleet-credentials \
@@ -70,7 +70,7 @@ ownerEmail: owner@example.com
 runtimeReplicas: 2
 ```
 
-For AKS with Azure Blob Storage, [replace the S3 settings](#use-azure-workload-identity-on-aks) before installing.
+To use workload identity, replace the storage settings before installing. Follow the example for [AKS](#use-azure-workload-identity-on-aks), [EKS](#use-eks-pod-identity-for-rds-and-s3) or [GKE](#use-workload-identity-federation-on-gke).
 
 ### Start Widefleet
 
@@ -138,6 +138,68 @@ storage:
   serviceAccountName: widefleet-storage
   serviceAccountAnnotations:
     azure.workload.identity/client-id: "00000000-0000-0000-0000-000000000002"
+```
+
+Continue with [Start Widefleet](#start-widefleet).
+
+### Use EKS Pod Identity for RDS and S3
+
+Create the `widefleet-control` and `widefleet-storage` Kubernetes service accounts in the `widefleet` namespace. [Associate each account with its own IAM role](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html).
+
+- Create an S3 bucket. Allow both roles `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its objects.
+- Enable [IAM database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.DBAccounts.html) on RDS. Grant the PostgreSQL user `rds_iam` and permission to create tables and indexes in the Widefleet schema. Grant only the control role `rds-db:connect` for that user.
+- Download the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) for the database region. Mount it for certificate verification using a ConfigMap:
+
+```sh
+kubectl -n widefleet create configmap widefleet-rds-ca --from-file=postgres-ca.pem=us-east-1-bundle.pem
+```
+
+Replace the example's `storage` block with the following settings. Use your RDS region in `AWS_REGION`, your instance endpoint in the database URL and your bucket's region in both S3 fields.
+
+```yaml
+controlPlane:
+  serviceAccountName: widefleet-control
+  env:
+    AWS_REGION: us-east-1
+database:
+  auth: aws
+  caConfigMap: widefleet-rds-ca
+  url: postgres://widefleet@db.example.us-east-1.rds.amazonaws.com/widefleet?sslrootcert=/etc/widefleet/database/postgres-ca.pem
+storage:
+  provider: s3
+  initialize: false
+  serviceAccountName: widefleet-storage
+  region: us-east-1
+  endpoint: https://s3.us-east-1.amazonaws.com
+  artifacts: example-widefleet
+  fleets: example-widefleet
+```
+
+Continue with [Start Widefleet](#start-widefleet).
+
+### Use Workload Identity Federation on GKE
+
+Create the `widefleet-control` and `widefleet-storage` Kubernetes service accounts in the `widefleet` namespace. [Link each to a separate Google service account](https://cloud.google.com/kubernetes-engine/docs/how-to/workload-identity).
+
+- Create a Cloud Storage bucket and grant both identities **Storage Object User** and `storage.buckets.get` on that bucket.
+- Enable [IAM database authentication](https://cloud.google.com/sql/docs/postgres/iam-logins) on Cloud SQL for PostgreSQL. Give the control identity **Cloud SQL Client** and **Cloud SQL Instance User**. Add it as a database user with permission to create tables and indexes in the Widefleet schema.
+- Check that the cluster can reach the instance's private IP. Widefleet uses the Cloud SQL connector for TLS.
+
+Replace the example's `storage` block with the following settings. Use your bucket and instance connection name. For a service account such as `widefleet-control@example.iam.gserviceaccount.com`, omit `.gserviceaccount.com` and encode `@` as `%40` in the URL. Keep `cloudsql` as the host.
+
+```yaml
+controlPlane:
+  serviceAccountName: widefleet-control
+database:
+  auth: gcp
+  instance: example:us-central1:mydb
+  url: postgres://widefleet-control%40example.iam@cloudsql/widefleet
+storage:
+  provider: gcs
+  initialize: false
+  serviceAccountName: widefleet-storage
+  artifacts: example-widefleet
+  fleets: example-widefleet
 ```
 
 Continue with [Start Widefleet](#start-widefleet).
