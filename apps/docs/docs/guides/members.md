@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
 description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-12-28
+lastModified: 2026-12-04
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -12,30 +12,6 @@ ask an Owner or Admin for an invitation.
 
 Administrators connecting a provider for the first time should follow
 [Set up company sign-in](/guides/company-sign-in).
-
-## Sign in with a passkey
-
-Use your fingerprint, face, device PIN or security key to sign in to Widefleet.
-You can also use your passkey when the CLI opens your browser.
-
-1. Sign in with your personal Widefleet account and open **Your account**.
-2. Under **Passkeys**, choose **Add passkey** and follow your device's prompts.
-3. Check that the new passkey appears in the list. Choose **Rename** to give it
-   a name you recognize, such as “Work laptop”.
-
-When a passkey is your only sign-in option, Widefleet opens the browser's
-passkey picker automatically. If you cancel, just signed out or your
-browser needs a click first, choose **Use a passkey**.
-
-If you also sign in by email, select your passkey from the browser's
-suggestions in the email field. If your organization requires company
-sign-in, use its provider.
-
-Before removing a passkey, test another sign-in method in a private window.
-
-**Moving to a new Widefleet hostname?** Passkeys only work on the original
-hostname. Test another sign-in method before the move, then use it to sign in
-on the new site and add a new passkey.
 
 ## Join with your company email
 
@@ -70,10 +46,7 @@ You can now [deploy an app](/guides/deployments) or open a shared app from Home.
 
 Open an app from **Home** or follow the link a colleague shared with you.
 Sign in with your company account when prompted. If your organization does not
-use company SSO, you can use your Widefleet passkey as soon as you're a
-member. You don't need an email code to open an app. Until you verify your
-email address, apps can identify you by your user ID but don't receive
-your address.
+use company SSO, use your Widefleet login.
 
 You stay signed in as you use apps, while Widefleet automatically checks that
 you still have access. You may need to sign in again after seven days without
@@ -81,13 +54,13 @@ using an app, after your company revokes the login, or when your company's
 sign-in policy requires it.
 
 With Google Workspace, your organization may ask you to allow Widefleet to read
-your groups during sign-in. Widefleet uses it to check access granted through a group.
+your groups during sign-in. That permission is needed for group-restricted apps.
 If you declined it, sign in again in a fresh browser profile and allow it, or
 contact your administrator if Google blocks the request.
 
 Permission to manage an app does not automatically let you use it. If access is
 denied, check that you chose the correct work account, then ask the app owner
-to check your individual and group access. If the app is temporarily unavailable
+whether you belong to an allowed group. If the app is temporarily unavailable
 because sign-in cannot be checked, try again later. Contact your administrator
 if the problem continues.
 
@@ -159,10 +132,9 @@ future access depends on how the organization signs in:
 - **Company sign-in:** revoke their access to Widefleet at the company provider,
   then remove their Widefleet membership. Removing the membership alone allows
   a person still admitted by the provider to join again and open apps.
-- **One app only:** open [App access](/guides/applications#choose-who-can-open-it)
-  and keep only the people and groups who should have access. Check that the
-  person is also outside every allowed group. Clearing the list opens the app
-  to everyone who can sign in to the organization.
+- **One app only:** remove the person from every group that grants access to that
+  app. If the app currently allows all signed-in users, first
+  [restrict it to the intended groups](/guides/applications#choose-who-can-open-it).
 
 Cancel any pending invitation as well; removing its sender does not cancel it.
 Directory changes apply when Widefleet next checks membership and can be delayed
