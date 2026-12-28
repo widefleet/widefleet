@@ -5,14 +5,8 @@ lastModified: 2026-12-28
 ---
 
 App owners and administrators choose which external services an app can reach.
-For example, an orders app can look up a shipment on the server and display a
-product image in the browser. Grant each destination only where the app uses it.
-
-| What the app needs                                | Permission                            |
-| ------------------------------------------------- | ------------------------------------- |
-| Fetch an order from an external API on the server | Backend access to the API origin      |
-| Load images directly in the browser               | Browser access to the image host      |
-| Read D1, R2, KV or bundled assets                 | No external network permission needed |
+Requests from the app's backend and from the browser have separate permissions.
+D1, R2, KV and bundled assets work without one.
 
 ## Request origins from your app
 
@@ -42,8 +36,7 @@ widefleet login --scope platform:read platform:write network:manage
 widefleet network
 ```
 
-For the order lookup above, allow the API on the backend. Grant the image
-host separately in the browser.
+Allow an API on the backend and an image host in the browser:
 
 ```sh
 widefleet network allow https://api.example.com
@@ -51,8 +44,7 @@ widefleet network allow https://assets.example.com --browser
 widefleet network
 ```
 
-Check for `active`, reload the page and open an order. Verify the order
-details and the product image separately. If the app has not been deployed,
+The change applies once it is `active`. If the app has not been deployed,
 `saved` means the rules will apply at first deployment.
 
 To remove a destination, use `widefleet network deny https://api.example.com`.

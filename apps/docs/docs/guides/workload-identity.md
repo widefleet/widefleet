@@ -12,9 +12,6 @@ Use this approach when your API accepts RS256 JWTs and you can configure it
 to trust your Widefleet installation. To act for the person using the dashboard, pass
 on their [verified identity](/guides/app-services#user-identity) as well.
 
-You need two permissions for the example. Allow the dashboard to reach
-`https://data.example.com` and grant its app ID access on the receiving API.
-
 ## Call an API from an app
 
 Every deployed app, service and preview gets `WIDEFLEET_IDENTITY` automatically,
@@ -146,11 +143,6 @@ may read.
 
 Remove the app's grant on the receiving API to stop access there immediately.
 Deleting the app stops new tokens, and existing ones expire within five minutes.
-
-To check the grant, make the same request from the dashboard and from a
-preview with network access but no API grant. The API should return orders
-only for the dashboard. The example handler answers with `502` when the API denies
-access.
 
 ## Troubleshooting
 

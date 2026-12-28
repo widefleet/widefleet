@@ -206,11 +206,8 @@ export class Claims extends WorkerEntrypoint<{ DB: D1Database }, WidefleetProps>
 }
 ```
 
-Use the same query when someone opens a claim by URL. To test it, assign a
-sample claim to one reviewer. As that person, open the claim and ask your AI
-assistant to call `Claims.getClaim` with its ID. Both should show the same amount.
-Repeat with a second reviewer who can open the app. The page should hide the
-claim and the method should return `null`, just as it would for an unknown ID.
+Use the same query when someone opens a claim by URL. For a claim assigned to
+another reviewer, the method returns `null`, just as it would for an unknown ID.
 
 ## Ask the user before continuing
 
@@ -318,16 +315,13 @@ private, and `widefleet secret list` shows each name and whether it is active. T
 value applies as soon as the command finishes, without a code change. Your app keeps
 running with the previous value until then.
 
-An app can have 128 variables and secrets, with up to 5,000 bytes per secret. Choose
-names that start with something other than `WIDEFLEET_`.
+An app can have 128 variables and secrets, with up to 5,000 bytes per secret. Names
+starting with `WIDEFLEET_` are reserved.
 
 ## Troubleshooting
 
 RPC methods accept and return values such as objects, arrays, dates, maps, sets and
 byte arrays. Use a `fetch()` handler for HTTP bodies.
-
-Check the connection from the caller's project. Check the deployment and
-logs on the service that handles the request.
 
 | Symptom                                   | Check                                                                                                                                                                                                            |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
