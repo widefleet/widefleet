@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
 description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-12-20
+lastModified: 2026-12-28
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -32,7 +32,6 @@ suggestions in the email field. If your organization requires company
 sign-in, use its provider.
 
 Before removing a passkey, test another sign-in method in a private window.
-You can remove your last passkey even if that leaves you unable to sign in.
 
 **Moving to a new Widefleet hostname?** Passkeys only work on the original
 hostname. Test another sign-in method before the move, then use it to sign in
@@ -82,13 +81,13 @@ using an app, after your company revokes the login, or when your company's
 sign-in policy requires it.
 
 With Google Workspace, your organization may ask you to allow Widefleet to read
-your groups during sign-in. That permission is needed for group-restricted apps.
+your groups during sign-in. Widefleet uses it to check access granted through a group.
 If you declined it, sign in again in a fresh browser profile and allow it, or
 contact your administrator if Google blocks the request.
 
 Permission to manage an app does not automatically let you use it. If access is
 denied, check that you chose the correct work account, then ask the app owner
-whether you belong to an allowed group. If the app is temporarily unavailable
+to check your individual and group access. If the app is temporarily unavailable
 because sign-in cannot be checked, try again later. Contact your administrator
 if the problem continues.
 
@@ -160,9 +159,10 @@ future access depends on how the organization signs in:
 - **Company sign-in:** revoke their access to Widefleet at the company provider,
   then remove their Widefleet membership. Removing the membership alone allows
   a person still admitted by the provider to join again and open apps.
-- **One app only:** remove the person from every group that grants access to that
-  app. If the app currently allows all signed-in users, first
-  [restrict it to the intended groups](/guides/applications#choose-who-can-open-it).
+- **One app only:** open [App access](/guides/applications#choose-who-can-open-it)
+  and keep only the people and groups who should have access. Check that the
+  person is also outside every allowed group. Clearing the list opens the app
+  to everyone who can sign in to the organization.
 
 Cancel any pending invitation as well; removing its sender does not cancel it.
 Directory changes apply when Widefleet next checks membership and can be delayed

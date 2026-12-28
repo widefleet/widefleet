@@ -5,6 +5,10 @@ export default defineMeta({
   order: 3,
   pages: [
     "index",
+    "cloud",
+    "aws",
+    "azure",
+    "google-cloud",
     "installation",
     "kubernetes",
     "company-setup",

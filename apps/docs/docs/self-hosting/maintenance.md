@@ -1,7 +1,7 @@
 ---
 title: Maintain a Compose installation
 description: Back up and restore your Widefleet server, install updates, rotate encryption keys and recover administrator access.
-lastModified: 2026-12-20
+lastModified: 2026-12-17
 ---
 
 Run these commands from the Widefleet checkout you used to

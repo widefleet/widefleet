@@ -535,7 +535,9 @@ export const runtimeRelease = z
     version: z
       .string()
       .max(64)
-      .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/),
+      .regex(
+        /^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
+      ),
     // Previously published loaders retain their original release metadata.
     celld: z.enum(["0.6.2", "0.6.3-widefleet.1", "0.6.3-widefleet.2"]).optional(),
     workerd: z.literal("2026-12-10").optional(),

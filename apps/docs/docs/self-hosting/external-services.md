@@ -1,7 +1,7 @@
 ---
 title: Docker Compose options
 description: Use managed PostgreSQL and object storage, set up automatic HTTPS with Cloudflare DNS or create the owner account automatically with Docker Compose.
-lastModified: 2026-12-20
+lastModified: 2026-12-28
 ---
 
 Keep the services you already operate and let Compose run the rest. For example,
