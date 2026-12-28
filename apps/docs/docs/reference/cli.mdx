@@ -77,7 +77,7 @@ IDs with `widefleet apps` and deployment IDs and artifact IDs with `widefleet hi
 | `widefleet rollback APP_UUID ARTIFACT_UUID`          | Activate a retained code artifact.                                      |
 | `widefleet logs --level error --since 1h`            | Query app runtime errors; `--follow` keeps polling.                     |
 | `widefleet migrations list DB` / `apply DB`          | Inspect or explicitly apply SQL migrations to a deployed D1 binding.    |
-| `widefleet access`                                   | Inspect app usage rules; `set` changes the group list.                  |
+| `widefleet access`                                   | Inspect app access. `set` replaces all people and groups.                  |
 | `widefleet network`                                  | Inspect external destinations; `allow` and `deny` change grants.        |
 | `widefleet services`                                 | Browse apps and their service entrypoints.                              |
 | `widefleet services describe APP`                    | List an app’s API methods as JSON; `--method` describes selected ones.  |
