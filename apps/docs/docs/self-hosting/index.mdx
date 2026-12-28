@@ -1,59 +1,34 @@
 ---
-title: Self-hosting
-description: Requirements and installation guidance for operating Widefleet on your own infrastructure.
+title: Self-host Widefleet
+description: Compare cloud installers, Docker Compose and Kubernetes. Plan infrastructure, storage, backups and company sign-in.
 sidebar:
   label: Overview
-lastModified: 2026-11-16
+lastModified: 2026-12-28
 ---
 
-Run the Widefleet platform in your own environment. Your team builds and deploys
-apps; you operate management, app runtimes, identity integration, updates and
-backups.
+Host your team's apps on a single server or in your own cloud account. One [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE) Widefleet installation serves multiple apps. You choose where they run, how people sign in and when to apply updates.
 
-For a first look without company SSO or DNS configuration, use the
-[local quickstart](/getting-started/quickstart).
+## Deployment options
 
-## Requirements
+| Goal                                                      | Start here                                                                                           | What you need                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Try a working app with test users                         | [Local quickstart](/getting-started/quickstart)                                                      | Docker on Linux x86-64. The demo includes a notes app and a test identity provider.               |
+| Run on one Linux server                                   | [Docker Compose](/self-hosting/installation)                                                         | A host, DNS and TLS. Compose includes PostgreSQL and object storage by default.                   |
+| Create a new cluster in your cloud account                | [AWS](/self-hosting/aws), [Azure](/self-hosting/azure) or [Google Cloud](/self-hosting/google-cloud) | Permission to provision cloud resources. [Compare cloud requirements](/self-hosting/cloud).       |
+| Use an existing cluster or keep apps on a private network | [Kubernetes with Helm](/self-hosting/kubernetes)                                                     | Your own ingress, TLS, PostgreSQL and object storage. Use an internal ingress for private access. |
 
-- A Linux x86-64 host with Docker Engine 29.8.1 and Docker Compose 2.20.0 or newer.
-- A management hostname and a separate app domain with DNS and HTTPS configured.
-- PostgreSQL and object storage, either on the host or supplied by external services.
-- Microsoft Entra or another supported OpenID Connect provider for company sign-in.
-- An operator responsible for upgrades, monitoring, backups and recovery.
+The cloud installers provision PostgreSQL and object storage. To use services you already manage, choose [Compose with external services](/self-hosting/external-services) or [Helm](/self-hosting/kubernetes#prepare-the-cluster).
 
-Published platform images include the required runtime and setup tools. The
-operator host does not need a local Node.js, pnpm or Rust installation.
+For rolling updates, [run multiple replicas on Kubernetes](/self-hosting/kubernetes#scale-and-operate). On a single Compose server, schedule a brief pause in app traffic for updates.
 
-## Install the platform
+## Architecture
 
-Follow the [single-host installation guide](/self-hosting/installation)
-for the maintained Compose configuration and commands. Run its commands from a
-checkout of the matching release. It covers:
+Your team can deploy apps through Widefleet without access to the server or cluster. Administrators manage all apps at one address. Each app has its own URL and storage.
 
-1. Configuring domains, database and storage credentials, persistent data and TLS.
-2. Starting the platform and creating the first administrator.
-3. Connecting management and app sign-in to your identity provider.
-4. Verifying company sign-in before completing setup.
-5. Operating, upgrading and recovering the installation.
+PostgreSQL stores users, settings and deployment records. Object storage holds app code, databases and files. See [what to back up](/self-hosting/storage).
 
-Keep first setup accessible only to the installing administrator, or configure
-the documented bootstrap file before exposing it. The first person who completes
-setup becomes the installation owner.
+## After installation
 
-Use [company setup](/self-hosting/company-setup) to configure employee agents and
-computers so they can connect without knowing the management URL.
-
-## External services
-
-The default Compose configuration uses PostgreSQL and RustFS. See
-[external services and automatic HTTPS](/self-hosting/external-services)
-for external PostgreSQL, cloud storage and certificate options, and
-[storage backends](/self-hosting/storage)
-for authentication options and provider-specific configuration.
-
-## Operate the installation
-
-- [Versions and updates](/self-hosting/installation#versions-and-updates): select matching platform components and manage runtime versions.
-- [Backup and restore](/self-hosting/installation#whole-installation-backup-and-restore): preserve and recover the coordinated installation state.
-- [Runtime logs](/self-hosting/runtime-logs): enable telemetry and investigate app failures.
-- [Runtime updates](/reference/runtime#versions-and-updates): select, verify and roll back runtime packages.
+- Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in) for company sign-in.
+- [Set up discovery](/self-hosting/company-setup) so colleagues and their AI assistants can find Widefleet with a work email address.
+- Test recovery using the [Compose guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).

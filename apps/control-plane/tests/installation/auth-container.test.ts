@@ -48,11 +48,11 @@ describe.runIf(process.env["RUN_PACKAGED_EDGE_TESTS"] === "1")("Installed auth p
         'await fetch("http://127.0.0.1:4181/rotate",{method:"POST",body:"rotated-secret"});',
       );
       await fixture.publish({ ...fixture.configuration, clientSecret: "rotated-secret" });
-      expect((await fixture.inspect()).process).toBe(original.process);
+      expect((await fixture.inspect()).worker).toBe(original.worker);
       expect((await fixture.login()).location).toBe("https://notes.apps.example.test/");
       expect((await fixture.app(login.cookie)).status).toBe(200);
-      expect((await docker("exec", fixture.name, "cat", "/proc/1/comm")).stdout.trim()).toBe(
-        "workerd",
+      expect((await docker("exec", fixture.name, "readlink", "/proc/1/exe")).stdout.trim()).toBe(
+        "/usr/local/bin/platform-runtime",
       );
       await expect(docker("exec", fixture.name, "sh", "-c", "command -v node")).rejects.toThrow();
       await expect(

@@ -90,7 +90,7 @@
       if (result.error) message = "Could not sign out. Please try again.";
       else {
         resetClientContext();
-        window.location.assign("/sign-in");
+        window.location.assign("/sign-in#signed-out");
       }
     } catch {
       message = "Could not sign out. Check your connection.";

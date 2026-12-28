@@ -1,5 +1,5 @@
-use crate::{artifact, config::Configuration, docker, execution};
-use bollard::Docker;
+use crate::{artifact, config::Configuration, execution, node::Node};
+
 use platform_core::{
     Error, Result,
     http::Api,
@@ -35,8 +35,7 @@ fn migration_sql(request: &Request, file: &platform_core::migrations::File) -> R
 }
 
 async fn execute(
-    docker: &Docker,
-    configuration: &Configuration,
+    node: &Node,
     database: &str,
     sql: &str,
     cancelled: &AtomicBool,
@@ -46,12 +45,12 @@ async fn execute(
             "Migration interrupted before the next SQL command".into(),
         ));
     }
-    docker::query(docker, &configuration.runtime_container, database, sql).await
+    node.query(database, sql).await
 }
 
 pub async fn run(
     api: &Api,
-    docker: &Docker,
+    node: &Node,
     configuration: &Configuration,
     job: &Job,
     cancelled: &AtomicBool,
@@ -78,10 +77,9 @@ pub async fn run(
     let mut request: Request = serde_json::from_slice(&bytes)?;
     request.validate()?;
     let database = execution::migration_database(configuration, job, &request).await?;
-    docker::ensure(docker, configuration).await?;
+    node.ready().await?;
     let exists = execute(
-        docker,
-        configuration,
+        node,
         &database,
         &format!(
             "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = {} COLLATE NOCASE;",
@@ -99,8 +97,7 @@ pub async fn run(
             .collect::<Vec<_>>()
             .join(",");
         let rows = execute(
-            docker,
-            configuration,
+            node,
             &database,
             &format!(
                 "SELECT name FROM \"{}\" WHERE name IN ({names});",
@@ -121,15 +118,11 @@ pub async fn run(
             if applied.contains(&file.name) {
                 continue;
             }
-            execute(
-                docker,
-                configuration,
-                &database,
-                &migration_sql(&request, file)?,
-                cancelled,
-            )
-            .await
-            .map_err(|cause| Error::invalid(format!("Migration {} failed: {cause}", file.name)))?;
+            execute(node, &database, &migration_sql(&request, file)?, cancelled)
+                .await
+                .map_err(|cause| {
+                    Error::invalid(format!("Migration {} failed: {cause}", file.name))
+                })?;
             applied.insert(file.name.clone());
         }
     }

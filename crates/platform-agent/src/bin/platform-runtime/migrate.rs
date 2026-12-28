@@ -343,13 +343,12 @@ pub(super) async fn run(
     storage: &FleetStorage,
     store: &dyn ObjectStore,
     config: Value,
-    loader: &str,
 ) -> platform_core::Result<()> {
     let source = Source {
         store,
         root: format!("organizations/{}", installation.organization_id),
     };
-    import(&source, options, installation, storage, config, loader)
+    import(&source, options, installation, storage, config)
         .await
         .map_err(|e| platform_core::Error::invalid(format!("celld migration failed: {e}")))
 }
@@ -360,7 +359,6 @@ async fn import(
     installation: &Installation,
     storage: &FleetStorage,
     config: Value,
-    loader: &str,
 ) -> Result<()> {
     source.stopped().await?;
     let pointer = source.json("deploy/current.json").await?;
@@ -443,7 +441,7 @@ async fn import(
         )
         .await?;
     let mut process = None;
-    let staged: Result<_> = async {
+    let staged: Result<()> = async {
         let child = process.insert(
             Command::from(command)
                 .arg("--cluster-addr=127.0.0.1:0")
@@ -496,45 +494,36 @@ async fn import(
         if source.json("deploy/current.json").await? != pointer {
             return Err("celld deployment changed during migration".into());
         }
-        Ok(workerd::Deployment::stage(
-            source.store,
-            &source.root,
-            config,
-            loader.as_bytes().to_vec(),
-        )
-        .await?)
+        Ok(())
     }
     .await;
 
     // We exclusively reserved an empty destination. Stop its only writer and
     // release the reservation last. Never clean up after attempting publication:
     // a failed response could mean current.json was committed.
-    let staged = match staged {
-        Ok(deployment) => deployment,
-        Err(error) => {
-            if let Some(mut child) = process
-                && child.try_wait()?.is_none()
-            {
-                child.kill().await?;
-            }
-            let keys = source.list("workerd").await?;
-            if !keys.iter().any(|key| key == workerd::CURRENT) {
-                for key in keys {
-                    let path = ObjectPath::parse(format!("{}/{key}", source.root))?;
-                    if path != reservation {
-                        source.store.delete(&path).await?;
-                    }
-                }
-                source.store.delete(&reservation).await?;
-            }
-            return Err(error);
+    if let Err(error) = staged {
+        if let Some(mut child) = process
+            && child.try_wait()?.is_none()
+        {
+            child.kill().await?;
         }
-    };
+        let keys = source.list("workerd").await?;
+        if !keys.iter().any(|key| key == workerd::CURRENT) {
+            for key in keys {
+                let path = ObjectPath::parse(format!("{}/{key}", source.root))?;
+                if path != reservation {
+                    source.store.delete(&path).await?;
+                }
+            }
+            source.store.delete(&reservation).await?;
+        }
+        return Err(error);
+    }
     source
         .store
         .put_opts(
             &ObjectPath::from(format!("{}/{}", source.root, workerd::CURRENT)),
-            serde_json::to_vec(&staged)?.into(),
+            serde_json::to_vec(&json!({"migratedFrom":version}))?.into(),
             PutOptions {
                 mode: PutMode::Create,
                 ..Default::default()

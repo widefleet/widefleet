@@ -765,7 +765,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
               },
               get: id => env.DEPLOYMENTS.get(id),
             };
-            const service = createRuntimeReleaseService(db, storage, createCloudflareExecution({...env, DEPLOYMENTS:deployments}, db, storage));
+            const service = createRuntimeReleaseService(createCloudflareExecution({...env, DEPLOYMENTS:deployments}, db, storage));
             const principal = {id:'fixture-owner',admin:!url.searchParams.has('nonadmin'), application: {...${JSON.stringify(environment.application)}, admin:!url.searchParams.has('nonadmin')}};
             return input === null ? service.read(principal) : 'modules' in input ? service.install(principal,input) : service.rollback(principal,input);
           });

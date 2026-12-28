@@ -19,6 +19,15 @@ describe("Installation-owned CLI resource policy", () => {
   const initialize = () =>
     registerCli(environment.database.db, environment.configuration, environment.encryption);
 
+  const isCli = eq(oauthClient.clientId, cliClientId);
+  const cliClient = () => environment.database.db.select().from(oauthClient).where(isCli);
+
+  const setLegacyScopes = () =>
+    environment.database.db
+      .update(oauthClient)
+      .set({ scopes: ["platform:read"] })
+      .where(isCli);
+
   const resource = () =>
     environment.database.db
       .select()
@@ -43,7 +52,7 @@ describe("Installation-owned CLI resource policy", () => {
 
   it("updates earlier release policies while preserving the existing resource and client identities", async () => {
     const [previous] = await resource();
-    const [client] = await environment.database.db.select().from(oauthClient);
+    const [client] = await cliClient();
     await environment.database.db.update(oauthResource).set({
       allowedScopes: ["platform:read", "obsolete:scope"],
       accessTokenTtl: 3600,
@@ -51,7 +60,7 @@ describe("Installation-owned CLI resource policy", () => {
       customClaims: { obsolete: true },
       disabled: true,
     });
-    await environment.database.db.update(oauthClient).set({ scopes: ["platform:read"] });
+    await setLegacyScopes();
     await initialize();
 
     expect(await resource()).toEqual([
@@ -65,7 +74,7 @@ describe("Installation-owned CLI resource policy", () => {
         disabled: false,
       }),
     ]);
-    expect(await environment.database.db.select().from(oauthClient)).toEqual([
+    expect(await cliClient()).toEqual([
       expect.objectContaining({ id: client?.id, scopes: cliScopes }),
     ]);
     expect(await environment.database.db.select().from(oauthClientResource)).toHaveLength(1);
@@ -90,7 +99,7 @@ describe("Installation-owned CLI resource policy", () => {
 
   it("rejects a silently skipped policy update before changing the CLI client", async () => {
     await environment.database.db.update(oauthResource).set({ accessTokenTtl: 3600 });
-    await environment.database.db.update(oauthClient).set({ scopes: ["platform:read"] });
+    await setLegacyScopes();
     await environment.database.db.execute(sql`
       CREATE FUNCTION fixture_skip_policy_update() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RETURN OLD; END;
@@ -101,9 +110,7 @@ describe("Installation-owned CLI resource policy", () => {
 
     await expect(initialize()).rejects.toThrow("CLI resource policy was not initialized");
     expect(await resource()).toMatchObject([{ accessTokenTtl: 3600 }]);
-    expect(await environment.database.db.select().from(oauthClient)).toMatchObject([
-      { scopes: ["platform:read"] },
-    ]);
+    expect(await cliClient()).toMatchObject([{ scopes: ["platform:read"] }]);
   });
 
   it("rolls back the policy when the client registration fails, and allows a later retry", async () => {

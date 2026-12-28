@@ -1,62 +1,14 @@
 use crate::storage::{AzureIdentity, FleetStorage};
-use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjectPath};
 use platform_core::{Error, Result, sha256};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
 pub const VERSION: &str = "2026-12-10";
 pub const CURRENT: &str = "workerd/current.json";
 pub const PACKAGES: &str = "workerd/v1/services/r2/widefleet-packages";
-pub const OPERATOR: &str = "/state/operator.sock";
 
 fn invalid(message: &str) -> Error {
     Error::invalid(message.into())
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct Deployment {
-    pub config: Value,
-    pub loader: String,
-}
-
-impl Deployment {
-    pub async fn stage(
-        store: &dyn ObjectStore,
-        prefix: &str,
-        config: Value,
-        loader: Vec<u8>,
-    ) -> Result<Self> {
-        let digest = sha256(&loader);
-        store
-            .put(
-                &ObjectPath::from(format!("{prefix}/workerd/modules/{digest}")),
-                loader.into(),
-            )
-            .await
-            .map_err(|e| Error::invalid(format!("Storing runtime loader: {e}")))?;
-        Ok(Self {
-            config,
-            loader: digest,
-        })
-    }
-
-    pub async fn install(&self, store: &dyn ObjectStore, prefix: &str, dir: &Path) -> Result<()> {
-        let path = ObjectPath::from(format!("{prefix}/workerd/modules/{}", self.loader));
-        let error = |e| Error::invalid(format!("Loading workerd module: {e}"));
-        let loader = store
-            .get(&path)
-            .await
-            .map_err(error)?
-            .bytes()
-            .await
-            .map_err(error)?;
-        if sha256(&loader) != self.loader {
-            return Err(invalid("Invalid loader checksum"));
-        }
-        tokio::fs::write(dir.join("loader.js"), loader).await?;
-        write_config(dir, &self.config).await
-    }
 }
 
 fn string<'a>(item: &'a Value, field: &str) -> Result<&'a str> {
@@ -133,6 +85,7 @@ pub async fn write_storage_services(dir: &Path) -> Result<()> {
 
 pub async fn write_config(dir: &Path, config: &Value) -> Result<()> {
     write_storage_services(dir).await?;
+    tokio::fs::write(dir.join("public.js"), include_str!("workerd/public.js")).await?;
     tokio::fs::write(dir.join("operator.js"), include_str!("workerd/operator.js")).await?;
     tokio::fs::write(dir.join("storage.js"), include_str!("workerd/storage.js")).await?;
     tokio::fs::write(dir.join("runtime.capnp"), render(config)?).await?;
@@ -147,7 +100,8 @@ pub fn server(
     token: &str,
 ) -> Result<Command> {
     let mut cmd = Command::new(binary);
-    cmd.arg("serve")
+    cmd.env_remove("PLATFORM_AGENT_TOKEN")
+        .arg("serve")
         .arg("--experimental")
         .arg(dir.join("runtime.capnp"))
         .arg(format!(
@@ -166,7 +120,7 @@ pub fn server(
             "WORKERD_CLUSTER_KEY",
             sha256(format!("widefleet:cluster:{token}").as_bytes()),
         )
-        .envs(storage.environment(false));
+        .envs(storage.environment());
     match storage {
         FleetStorage::S3 {
             endpoint, region, ..

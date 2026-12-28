@@ -55,14 +55,12 @@ export const createAppUserIdentity =
       });
 
     if (!current.identity) {
-      // App sign-in through Widefleet admits only members with a verified email.
       const [membership] = await database
-        .select({ emailVerified: user.emailVerified })
+        .select({ id: member.id })
         .from(member)
-        .innerJoin(user, eq(user.id, member.userId))
         .where(and(eq(member.userId, principal.id), eq(member.organizationId, organizationId)));
 
-      if (!membership?.emailVerified)
+      if (!membership)
         throw new APIError("FORBIDDEN", {
           message: "This account cannot sign in to this organization's apps through Widefleet",
         });

@@ -1,3 +1,4 @@
+import { registerRuntime } from "../src/lib/server/agents.ts";
 import { createConnectionService } from "../src/lib/server/connections.ts";
 import { createAppSource } from "../src/lib/server/app-source.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
@@ -16,15 +17,15 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
-  S3Client,
+  type S3Client,
 } from "@aws-sdk/client-s3";
+import { createS3Client } from "../src/lib/server/storage/s3.ts";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createAgentService } from "../src/lib/server/agents.ts";
 import { createApi } from "../src/lib/server/api.ts";
 import { apiResource } from "../src/lib/server/auth-options.ts";
 import { createAppAccessService } from "../src/lib/server/app-access.ts";
@@ -74,15 +75,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     environment = await createTestEnvironment();
     environment.configuration.S3_BUCKET = `test-${crypto.randomUUID()}`;
     const configuration = environment.configuration;
-    s3 = new S3Client({
-      endpoint: configuration.S3_ENDPOINT,
-      region: configuration.S3_REGION,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: configuration.S3_ACCESS_KEY_ID,
-        secretAccessKey: configuration.S3_SECRET_ACCESS_KEY,
-      },
-    });
+    s3 = createS3Client(configuration);
     await s3.send(new CreateBucketCommand({ Bucket: configuration.S3_BUCKET }));
     storage = createStorage(configuration);
     api = createApi({
@@ -175,11 +168,10 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       migrations: createMigrationService(environment.database.db, storage),
       connections: createConnectionService(environment.database.db, storage),
       appSecrets: createAppSecrets(environment.database.db, environment.encryption),
-      agents: createAgentService(environment.database.db),
       jobs: createJobService(environment.database.db, storage, environment.encryption, (event) => {
         reportedOperations.push(event);
       }),
-      releases: createRuntimeReleaseService(environment.database.db, storage),
+      releases: createRuntimeReleaseService(undefined, async () => ["0.8.0"]),
       uploads: createUploadService(environment.database.db, storage, configuration),
       builds: createBuildService(environment.database.db),
       templates: createTemplateInstalls(
@@ -201,19 +193,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     await environment.linkMicrosoftUser(outsider.id, crypto.randomUUID());
     adminHeaders = new Headers((await environment.users.login({ userId: admin.id })).headers);
     outsiderHeaders = new Headers((await environment.users.login({ userId: outsider.id })).headers);
-    const response = await json("/agents", "POST", { name: "Local test agent" });
-    expect(response.status).toBe(200);
-
-    const created = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await response.json());
-
-    agentId = created.agent.id;
+    const token = "runtime_" + crypto.randomUUID();
+    agentId = (await registerRuntime(environment.database.db, "widefleet", token)).id;
     const [execution] = await environment.database.db.select().from(organizationRuntimes);
 
     if (!execution) throw new Error("Missing default execution");
     organizationId = execution.organizationId;
-    agentHeaders = new Headers({ authorization: `Bearer ${created.token}` });
+    agentHeaders = new Headers({ authorization: `Bearer ${token}` });
   });
 
   afterAll(async () => {
@@ -320,7 +306,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     ).toBe(400);
   });
 
-  it("installs and rolls back runtime releases on an empty execution through replaceable executors", async () => {
+  it("reports the running image and rejects self-hosted loader changes without queueing work", async () => {
     const release = contract.runtimeRelease.parse(
       JSON.parse(
         await readFile(new URL(import.meta.resolve("@platform/app-runtime/release")), "utf8"),
@@ -328,143 +314,20 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     );
 
     expect(await (await json("/runtime", "GET")).json()).toMatchObject({
-      activeVersion: null,
+      activeVersion: "0.8.0",
       desiredVersion: null,
+      versions: ["0.8.0"],
     });
     expect((await json("/runtime", "PUT", release, outsiderHeaders)).status).toBe(403);
-    const submitted = await json("/runtime", "PUT", release);
-    expect(submitted.status).toBe(200);
-    expect(contract.runtimeStatus.parse(await submitted.json())).toMatchObject({
-      state: "queued",
-      desiredVersion: release.version,
-      activeVersion: null,
-    });
-
-    const claim = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
-    );
-
-    expect(claim).toMatchObject({
-      organizationId,
-      appId: null,
-      kind: "runtime",
-      hostname: null,
-      artifactId: null,
-    });
-
-    const packages = contract.runtimePackages.parse(
-      await (
-        await json(
-          `/agent/jobs/${claim.id}/packages?leaseToken=${claim.leaseToken}`,
-          "GET",
-          undefined,
-          agentHeaders,
-        )
-      ).json(),
-    );
-
-    expect(packages.runtime).toEqual(release);
-    expect(await environment.database.db.select().from(apps)).toHaveLength(0);
-    const storedReleases = await environment.database.db.select().from(runtimeReleases);
-    expect(storedReleases).toHaveLength(1);
-    expect(storedReleases[0]?.version).toBe(release.version);
-    expect(storedReleases[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    await environment.database.db
-      .update(jobs)
-      .set({ leaseUntil: new Date(0) })
-      .where(eq(jobs.id, claim.id));
-
-    const replacement = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await json("/agents", "POST", { name: "Runtime replacement" })).json());
-
-    const credentials = new Headers({ authorization: `Bearer ${replacement.token}` });
-
-    const retry = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, credentials)).json(),
-    );
-
-    expect(retry.id).toBe(claim.id);
-    expect(retry.organizationId).toBe(claim.organizationId);
-    expect(
-      (
-        await json(
-          `/agent/jobs/${claim.id}/complete`,
-          "POST",
-          { leaseToken: claim.leaseToken, outcome: "succeeded", message: "Stale" },
-          agentHeaders,
-        )
-      ).status,
-    ).toBe(409);
-    expect(
-      (
-        await json(
-          `/agent/jobs/${retry.id}/complete`,
-          "POST",
-          { leaseToken: retry.leaseToken, outcome: "succeeded", message: "Activated" },
-          credentials,
-        )
-      ).status,
-    ).toBe(200);
-    await json(`/agents/${replacement.agent.id}`, "DELETE");
-    const next = { ...release, version: "0.1.1" };
-    expect((await json("/runtime", "PUT", next)).status).toBe(200);
-
-    const failed = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
-    );
-
-    expect(
-      (
-        await json(
-          `/agent/jobs/${failed.id}/complete`,
-          "POST",
-          { leaseToken: failed.leaseToken, outcome: "failed", message: "Readiness failed" },
-          agentHeaders,
-        )
-      ).status,
-    ).toBe(200);
-    expect(await (await json("/runtime", "GET")).json()).toMatchObject({
-      desiredVersion: next.version,
-      activeVersion: release.version,
-      state: "failed",
-      message: "Readiness failed",
-    });
+    expect((await json("/runtime", "GET", undefined, outsiderHeaders)).status).toBe(403);
+    expect((await json("/runtime", "PUT", release)).status).toBe(409);
     expect((await json("/runtime/rollback", "POST", { version: release.version })).status).toBe(
-      200,
+      409,
     );
-
-    const rollback = contract.job.parse(
-      await (await json("/agent/jobs/claim", "POST", {}, agentHeaders)).json(),
-    );
-
+    expect(await environment.database.db.select().from(runtimeReleases)).toHaveLength(0);
     expect(
-      (
-        await json(
-          `/agent/jobs/${rollback.id}/complete`,
-          "POST",
-          { leaseToken: rollback.leaseToken, outcome: "succeeded", message: "Rolled back" },
-          agentHeaders,
-        )
-      ).status,
-    ).toBe(200);
-    expect(await (await json("/runtime", "GET")).json()).toMatchObject({
-      activeVersion: release.version,
-      desiredVersion: release.version,
-      state: "succeeded",
-    });
-    expect(
-      (
-        await json("/runtime", "PUT", {
-          ...release,
-          modules: release.modules.map((module) => ({
-            ...module,
-            source: module.source + "changed",
-          })),
-        })
-      ).status,
-    ).toBe(400);
-    expect((await json("/runtime/rollback", "POST", { version: "99.0.0" })).status).toBe(404);
+      await environment.database.db.select().from(jobs).where(eq(jobs.kind, "runtime")),
+    ).toHaveLength(0);
   });
 
   it("authenticates group search and validates query parameters through the API", async () => {
@@ -820,17 +683,13 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     },
   );
 
-  it("keeps app identity independent of agent registration and replacement", async () => {
+  it("keeps app identity independent of the runtime and rejects old job credentials", async () => {
     const app = await createApp("stable-execution");
     expect(app.organizationId).toBe(organizationId);
     expect(app.organizationId).not.toBe(agentId);
-
-    const registration = z
-      .object({ agent: contract.agent, token: z.string() })
-      .parse(await (await json("/agents", "POST", { name: "Replacement executor" })).json());
-
-    expect((await createApp("same-execution")).organizationId).toBe(organizationId);
-    await json(`/agents/${registration.agent.id}`, "DELETE");
+    expect((await json("/agents", "POST", { name: "Legacy" })).status).toBe(404);
+    const old = new Headers({ authorization: "Bearer agent_" + crypto.randomUUID() });
+    expect((await json("/agent/jobs/claim", "POST", {}, old)).status).toBe(401);
     expect(contract.app.parse(await (await json(`/apps/${app.id}`, "GET")).json())).toEqual({
       ...app,
       source: { supported: false, branch: "main", deployed: null },
@@ -1371,6 +1230,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       ).json(),
     );
 
+    expect(packages).not.toHaveProperty("runtime");
     expect(packages.serviceDocumentation).toEqual({
       artifactId: first.artifactId,
       documentation: stored,
@@ -2378,7 +2238,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(retry.error).toBeNull();
     expect(retry.state).toBe("saved");
   });
-  it("creates named previews below their parent hostname while preserving legacy preview URLs", async () => {
+  it("shares one wildcard for apps and named previews while preserving legacy preview URLs", async () => {
     const parent = await createApp("preview-parent");
 
     const input = {
@@ -2392,12 +2252,22 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(response.status).toBe(200);
     const preview = contract.app.parse(await response.json());
     expect(preview).toMatchObject({
-      hostname: `review.${parent.hostname}`,
+      hostname: `review-${parent.hostname}`,
       parentId: parent.id,
       organizationId: parent.organizationId,
     });
-    expect(preview.url).toBe(`https://review.${parent.hostname}/`);
+    expect(preview.url).toBe(`https://review-${parent.hostname}/`);
     expect(preview.id).not.toBe(parent.id);
+
+    expect(
+      (
+        await json("/apps", "POST", {
+          slug: "review-preview-parent",
+          displayName: "Conflict",
+          parentId: null,
+        })
+      ).status,
+    ).toBe(409);
 
     const legacy = await json("/apps", "POST", {
       slug: "legacy-preview",
@@ -2423,6 +2293,14 @@ describe("Platform API with PostgreSQL and RustFS", () => {
     expect(
       (await json("/apps", "POST", { ...input, slug: "outsider-preview" }, outsiderHeaders)).status,
     ).toBe(404);
+
+    // Reopening a preview created before the switch keeps its published address.
+    await environment.database.db
+      .update(apps)
+      .set({ hostname: `review.${parent.hostname}` })
+      .where(eq(apps.id, preview.id));
+    const existing = await json(`/apps/by-name/${input.slug}`, "PUT", {});
+    expect(contract.app.parse(await existing.json()).hostname).toBe(`review.${parent.hostname}`);
   });
 
   it("keeps the existing SSO policy active when migrating published apps", async () => {

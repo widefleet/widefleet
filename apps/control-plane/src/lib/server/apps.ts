@@ -491,12 +491,11 @@ const provisionApp = async (
             }),
           );
 
-        // A suffixed execution shares one wildcard domain for apps and named previews.
-        hostname = `${previewName}${execution.appHostnameSuffix === null ? "." : "-"}${parent.value.hostname}`;
+        hostname = `${previewName}-${parent.value.hostname}`;
       }
     }
 
-    await requireAvailableHostname(transaction, hostname, configuration.APP_DOMAIN);
+    await requireAvailableHostname(transaction, hostname, configuration);
 
     const [record] = await transaction
       .insert(apps)

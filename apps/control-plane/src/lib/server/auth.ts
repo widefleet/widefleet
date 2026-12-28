@@ -21,6 +21,7 @@ import {
   cliScopes,
   companySsoRequired,
 } from "./auth-options.ts";
+import { canRecoverPasskey } from "./recovery.ts";
 import * as authSchema from "./auth-schema.ts";
 import type { Configuration } from "./config.ts";
 import type { Database, DatabaseExecutor } from "./database.ts";
@@ -71,11 +72,15 @@ export const createAuthentication = (
     configuration,
   );
 
+  const allowEmail = options.allowEmail ?? admission.allowEmail;
+
   const settings = authenticationOptions(configuration, {
     ...admission,
     savePicture: (userId, picture) => saveUserPicture(database, userId, picture),
     ...options,
+    allowEmail,
     allowUser: options.authentication?.allowUser,
+    canRecoverPasskey: (emailSignIn) => canRecoverPasskey(database, configuration, emailSignIn),
     tokenClaims: async (input) => {
       if (
         options.authentication?.allowUser &&
@@ -290,11 +295,16 @@ export const createAuthentication = (
 
               // Every personal sign-in method ends here, including ones without a check
               // of their own. Recovery and other organizations' SSO stay available.
-              const company = subject
-                ? await admission.domainSsoProvider(subject.email.toLowerCase())
-                : null;
+              const email = subject?.email.toLowerCase();
+              const company = email ? await admission.domainSsoProvider(email) : null;
 
               if (company) throw companySsoRequired(company.providerId);
+
+              if (
+                context?.path === "/passkey/verify-authentication" &&
+                (!email || !(await allowEmail(email)))
+              )
+                throw new APIError("FORBIDDEN", { message: "This account is unavailable" });
             }
 
             return {

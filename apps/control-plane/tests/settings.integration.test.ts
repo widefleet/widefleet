@@ -1,16 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { initializeRuntime } from "../src/lib/server/runtime-initialization.ts";
+import {
+  initializeRuntime,
+  prepareInstallation,
+} from "../src/lib/server/runtime-initialization.ts";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { sessionVersion } from "@platform/auth-proxy/configuration";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { editableSettings } from "./settings-input.ts";
 import { installationSettings, settingsInput } from "@platform/contracts";
 import { createAuthentication } from "../src/lib/server/auth.ts";
 import { account, member, session, user, ssoProvider } from "../src/lib/server/auth-schema.ts";
-import { installation, organizationSettings } from "../src/lib/server/schema.ts";
+import { agents, installation, organizationSettings } from "../src/lib/server/schema.ts";
 import {
   createInstallationOwner,
   installationId,
@@ -933,6 +937,58 @@ it("resumes file initialization with the existing owner after provider discovery
     }
   } finally {
     await provider.stop();
+    await environment.close();
+  }
+});
+
+it("shares one credential across restarts and retires old credentials on rotation", async () => {
+  const environment = await createTestEnvironment();
+  const database = environment.database.db;
+  const migrations = fileURLToPath(new URL("../migrations", import.meta.url));
+  const path = join(environment.configuration.PLATFORM_RUNTIME_DIRECTORY, "runtime-token");
+
+  const start = async () => {
+    const prepared = await prepareInstallation(environment.configuration, migrations);
+    await prepared.database.close();
+
+    return readFile(path, "utf8");
+  };
+
+  try {
+    await database.insert(agents).values({
+      id: crypto.randomUUID(),
+      name: "Legacy",
+      organizationId: "widefleet",
+      tokenHash: crypto.randomUUID(),
+    });
+    const key = await start();
+    expect(key).toMatch(/^runtime_widefleet\.[A-Za-z0-9_-]{43}$/);
+    expect(await start()).toBe(key);
+    const active = () => database.select().from(agents).where(eq(agents.enabled, true));
+
+    const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+    expect(await active()).toMatchObject([{ tokenHash: hash(key) }]);
+    await writeFile(path, key.replace("widefleet", "other"));
+    await expect(start()).rejects.toThrow("Invalid runtime credential");
+    expect(await active()).toMatchObject([{ tokenHash: hash(key) }]);
+    const replacement = "runtime_widefleet." + "cd".repeat(32);
+    await writeFile(path, replacement);
+    await start();
+    expect(await active()).toMatchObject([{ tokenHash: hash(replacement) }]);
+    await writeFile(path, key);
+    await start();
+    expect(await active()).toMatchObject([{ tokenHash: hash(replacement) }]);
+
+    await database
+      .update(agents)
+      .set({ enabled: false })
+      .where(eq(agents.tokenHash, hash(replacement)));
+    await writeFile(path, replacement);
+    await start();
+    expect(await active()).toEqual([]);
+    expect(await database.select().from(agents)).toHaveLength(3);
+  } finally {
     await environment.close();
   }
 });

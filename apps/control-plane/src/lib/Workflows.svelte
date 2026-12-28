@@ -354,9 +354,9 @@
           ? "success"
           : "info"}
       >{operation.state === "queued"
-        ? "Requested — waiting for the agent."
+        ? "Requested — waiting for the runtime."
         : operation.state === "running"
-          ? "The agent is processing this request."
+          ? "The runtime is processing this request."
           : operation.state === "failed"
             ? "The request failed."
             : "Request completed."}</Feedback

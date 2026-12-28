@@ -24,7 +24,6 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createApi } from "../src/lib/server/api.ts";
-import { createAgentService } from "../src/lib/server/agents.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
@@ -174,7 +173,6 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
           createMemberDirectory(environment.database.db),
         ),
         apps: createAppService(database, configuration),
-        agents: createAgentService(database),
         jobs: createJobService(database, storage, environment.encryption),
         network: createNetworkService(database),
         appAccess: createAppAccessService(database, async () => null),
@@ -182,7 +180,7 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
         migrations: createMigrationService(database, storage),
         connections: createConnectionService(environment.database.db, storage),
         appSecrets: createAppSecrets(environment.database.db, environment.encryption),
-        releases: createRuntimeReleaseService(database, storage),
+        releases: createRuntimeReleaseService(),
         uploads: createUploadService(database, storage, configuration),
         builds: createBuildService(database),
         templates: createTemplateInstalls(

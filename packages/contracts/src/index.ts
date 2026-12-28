@@ -535,7 +535,9 @@ export const runtimeRelease = z
     version: z
       .string()
       .max(64)
-      .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/),
+      .regex(
+        /^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
+      ),
     // Previously published loaders retain their original release metadata.
     celld: z.enum(["0.6.2", "0.6.3-widefleet.1", "0.6.3-widefleet.2"]).optional(),
     workerd: z.literal("2026-12-10").optional(),
@@ -713,7 +715,6 @@ export const capabilityPath = appPath.extend({
 });
 
 export const runtimePackages = z.strictObject({
-  runtime: runtimeRelease,
   appSecrets: appSecretPreparation.optional(),
   serviceDocumentation: z
     .strictObject({
@@ -782,15 +783,6 @@ export const organizationHttpAvailability = z.strictObject({ blocked: z.boolean(
 
 export const organizationHttpAvailabilityKey = (organizationId: string) =>
   `organizations/${organizationIdentifier.parse(organizationId)}/http-availability`;
-
-export const agent = z.strictObject({
-  id: identifier,
-  name: z.string(),
-  enabled: z.boolean(),
-  lastSeenAt: z.iso.datetime().nullable(),
-});
-
-export const createAgentInput = z.strictObject({ name: z.string().trim().min(1).max(120) });
 
 export const migrationArtifact = z.strictObject({
   sha256: checksum,

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { installationOrganizationId } from "../organization.ts";
 import type { Configuration } from "./config.ts";
 import { parseKeyring } from "@platform/contracts/keyring";
 import {
@@ -55,6 +56,22 @@ const createPrivateFile = async (path: string, content: string) => {
   } finally {
     await rm(temporary, { force: true });
   }
+};
+
+export const runtimeCredential = async (configuration: Configuration) => {
+  const path = join(configuration.PLATFORM_RUNTIME_DIRECTORY, "runtime-token");
+  const prefix = `runtime_${installationOrganizationId}.`;
+  const existing = await readOptionalFile(path);
+
+  const token = (
+    existing ??
+    (await createPrivateFile(path, prefix + randomBytes(32).toString("base64url"))).content
+  ).trim();
+
+  if (!token.startsWith(prefix) || !/^[A-Za-z0-9_-]{32,}$/.test(token.slice(prefix.length)))
+    throw new Error("Invalid runtime credential for this installation");
+
+  return token;
 };
 
 const keyringFile = (configuration: Pick<Configuration, "PLATFORM_STATE_DIRECTORY">) =>

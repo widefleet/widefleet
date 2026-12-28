@@ -168,8 +168,9 @@ export const createAuthentication = async (
                     return {
                       ...result.claims,
                       name: result.identity.name,
-                      email: result.identity.email,
-                      emailVerified: true,
+                      // Better Auth needs the account email. Apps only receive the verified one.
+                      email: result.email,
+                      emailVerified: result.identity.email !== null,
                     };
                   },
                   accountSubject: () => proxyIdentity.parse(verified?.identity).id,

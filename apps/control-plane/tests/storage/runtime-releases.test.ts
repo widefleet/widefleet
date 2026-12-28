@@ -1,15 +1,11 @@
+import type { z } from "zod";
 import * as contract from "@platform/contracts";
 import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  createRuntimeReleaseService,
-  ensureOrganizationRuntime,
-  loadRuntime,
-} from "../../src/lib/server/runtime-releases.ts";
-import { loadBundledRuntime } from "../../src/lib/server/bundled-runtime.ts";
+import { saveRuntime, loadRuntime } from "../../src/lib/server/runtime-releases.ts";
 import { organizationRuntimes, jobs, runtimeReleases } from "../../src/lib/server/schema.ts";
 import { transact } from "../../src/lib/server/transactions.ts";
 import { createTestEnvironment } from "../environment.ts";
@@ -18,7 +14,11 @@ import { createStorageTestEnvironment } from "./environment.ts";
 describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
   let fixture: Awaited<ReturnType<typeof createStorageTestEnvironment>>;
-  let releases: ReturnType<typeof createRuntimeReleaseService>;
+
+  const save = (input: z.infer<typeof contract.runtimeRelease>) =>
+    transact(environment.database.db, async (transaction) =>
+      Result.ok(await saveRuntime(transaction, fixture.storage, input)),
+    );
 
   const source = "export default {};";
 
@@ -36,17 +36,6 @@ describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
   const bytes = Buffer.from(JSON.stringify(release));
   const checksum = createHash("sha256").update(bytes).digest("hex");
   const key = `packages/sha256/${checksum}.json`;
-
-  const principal = () => ({
-    ...environment.owner,
-    role: "owner" as const,
-    admin: true,
-    creator: true,
-    application: {
-      organizationId: "widefleet",
-      admin: false,
-    },
-  });
 
   const bundledRelease = async () =>
     contract.runtimeRelease.parse(
@@ -66,7 +55,6 @@ describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
       .set({ runtime: null, appliedRuntime: null, runtimeJobId: null });
     await environment.database.db.delete(runtimeReleases);
     fixture = await createStorageTestEnvironment("azure");
-    releases = createRuntimeReleaseService(environment.database.db, fixture.storage);
   });
 
   afterEach(async () => {
@@ -78,25 +66,7 @@ describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
     await environment?.close();
   });
 
-  it("installs only the requested release on an empty execution", async () => {
-    expect((await releases.install(principal(), release)).unwrap()).toMatchObject({
-      desiredVersion: release.version,
-      activeVersion: null,
-      state: "queued",
-      versions: [release.version],
-    });
-    expect([...fixture.objects.keys()]).toEqual([key]);
-    expect(fixture.objects.get(key)).toEqual(bytes);
-    expect(fixture.requests.map(({ method }) => method)).toEqual(["PUT"]);
-    expect(await environment.database.db.select().from(runtimeReleases)).toMatchObject([
-      { version: release.version, checksum },
-    ]);
-    expect(await environment.database.db.select().from(jobs)).toMatchObject([
-      { kind: "runtime", runtime: { version: release.version, checksum }, state: "queued" },
-    ]);
-  });
-
-  it("loads and selects saved 0.6.2 runtime packages without rewriting their metadata", async () => {
+  it("loads saved 0.6.2 runtime packages without rewriting their metadata", async () => {
     const legacy = { ...release, version: "98.0.0", celld: "0.6.2" };
     const savedBytes = Buffer.from(JSON.stringify(legacy));
 
@@ -116,66 +86,36 @@ describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
     });
 
     expect(await loadRuntime(fixture.storage, reference)).toEqual({ runtime: legacy });
-    expect(
-      (await releases.rollback(principal(), { version: legacy.version })).unwrap(),
-    ).toMatchObject({
-      desiredVersion: legacy.version,
-      activeVersion: legacy.version,
-      state: "queued",
-    });
-    expect(await environment.database.db.select().from(jobs)).toMatchObject([
-      { kind: "runtime", runtime: reference, rollback: true, state: "queued" },
-    ]);
     expect(fixture.objects.get(savedKey)).toEqual(savedBytes);
-    expect(fixture.requests.every(({ method }) => method === "HEAD" || method === "GET")).toBe(
-      true,
-    );
   });
 
   it("accepts repeated and concurrent installs without replacing immutable package bytes", async () => {
-    (await releases.install(principal(), release)).unwrap();
+    (await save(release)).unwrap();
 
-    const results = await Promise.all([
-      releases.install(principal(), release),
-      releases.install(principal(), release),
-    ]);
+    const results = await Promise.all([save(release), save(release)]);
 
-    for (const result of results) expect(result.unwrap().desiredVersion).toBe(release.version);
+    for (const result of results) expect(result.unwrap().version).toBe(release.version);
     expect([...fixture.objects.keys()]).toEqual([key]);
     expect(fixture.objects.get(key)).toEqual(bytes);
     expect(await environment.database.db.select().from(runtimeReleases)).toHaveLength(1);
-
-    const queued = await environment.database.db.select().from(jobs);
-    const [execution] = await environment.database.db.select().from(organizationRuntimes);
-
-    expect(queued).toHaveLength(3);
-
-    for (const job of queued) expect(job.runtime).toEqual({ version: release.version, checksum });
-    expect(queued.some((job) => job.id === execution?.runtimeJobId)).toBe(true);
-    expect(execution?.runtime).toEqual({ version: release.version, checksum });
   });
 
   it("installs the bundled version explicitly with a single upload on an empty execution", async () => {
     const bundled = await bundledRelease();
-    const submitted = (await releases.install(principal(), bundled)).unwrap();
+    const submitted = (await save(bundled)).unwrap();
 
-    expect(submitted).toMatchObject({
-      desiredVersion: bundled.version,
-      versions: [bundled.version],
-      state: "queued",
-    });
+    expect(submitted.version).toBe(bundled.version);
     expect(fixture.objects.size).toBe(1);
     expect(fixture.requests.map(({ method }) => method)).toEqual(["PUT"]);
-    expect(await environment.database.db.select().from(jobs)).toHaveLength(1);
   });
 
   it("reuses an uploaded package after the database transaction rolls back", async () => {
     await environment.database.db.execute(
-      sql`ALTER TABLE job ADD CONSTRAINT reject_runtime_fixture CHECK (kind <> 'runtime')`,
+      sql`ALTER TABLE runtime_release ADD CONSTRAINT reject_runtime_fixture CHECK (version <> '99.0.0')`,
     );
 
     try {
-      const failed = await releases.install(principal(), release);
+      const failed = await save(release);
 
       expect(failed.isErr()).toBe(true);
       expect(failed.isErr() && failed.error).toMatchObject({ _tag: "DatabaseUnavailable" });
@@ -188,20 +128,19 @@ describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
       ]);
     } finally {
       await environment.database.db.execute(
-        sql`ALTER TABLE job DROP CONSTRAINT reject_runtime_fixture`,
+        sql`ALTER TABLE runtime_release DROP CONSTRAINT reject_runtime_fixture`,
       );
     }
 
-    expect((await releases.install(principal(), release)).unwrap().state).toBe("queued");
+    expect((await save(release)).unwrap().version).toBe(release.version);
     expect([...fixture.objects.keys()]).toEqual([key]);
     expect(fixture.objects.get(key)).toEqual(bytes);
     expect(await environment.database.db.select().from(runtimeReleases)).toHaveLength(1);
-    expect(await environment.database.db.select().from(jobs)).toHaveLength(1);
   });
 
   it("does not commit a release or job when artifact storage rejects the upload", async () => {
     fixture.failUpload(409, "ContainerBeingDeleted");
-    const failed = await releases.install(principal(), release);
+    const failed = await save(release);
 
     expect(failed.isErr()).toBe(true);
     expect(failed.isErr() && failed.error).toMatchObject({ _tag: "StorageUnavailable" });
@@ -214,10 +153,10 @@ describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
   });
 
   it("rejects different valid bytes for an installed version", async () => {
-    (await releases.install(principal(), release)).unwrap();
+    (await save(release)).unwrap();
     const changed = "export default { changed: true };";
 
-    const failed = await releases.install(principal(), {
+    const failed = await save({
       ...release,
       modules: [
         {
@@ -235,65 +174,5 @@ describe("Runtime installation with PostgreSQL and Azure Blob Storage", () => {
     expect(await environment.database.db.select().from(runtimeReleases)).toMatchObject([
       { version: release.version, checksum },
     ]);
-    expect(await environment.database.db.select().from(jobs)).toHaveLength(1);
-  });
-
-  it("does not install the bundled release as a side effect of rolling back an empty execution", async () => {
-    const bundled = await bundledRelease();
-    const failed = await releases.rollback(principal(), { version: bundled.version });
-
-    expect(failed.isErr()).toBe(true);
-    expect(failed.isErr() && failed.error).toMatchObject({ code: "NOT_FOUND" });
-    expect(fixture.requests).toHaveLength(0);
-    expect(await environment.database.db.select().from(runtimeReleases)).toHaveLength(0);
-    expect(await environment.database.db.select().from(jobs)).toHaveLength(0);
-  });
-
-  it("requires an explicit runtime installation when the distribution bundles none", async () => {
-    const [execution] = await environment.database.db.select().from(organizationRuntimes);
-
-    if (!execution) throw new Error("Missing default execution");
-
-    const failed = await transact(environment.database.db, async (transaction) =>
-      Result.ok(
-        await ensureOrganizationRuntime(
-          transaction,
-          fixture.storage,
-          execution.organizationId,
-          undefined,
-        ),
-      ),
-    );
-
-    expect(failed.isErr() && failed.error).toMatchObject({ code: "CONFLICT" });
-    expect(await environment.database.db.select().from(runtimeReleases)).toHaveLength(0);
-    expect(fixture.objects.size).toBe(0);
-  });
-
-  it("still bootstraps the bundled runtime for app jobs and reuses it during explicit installation", async () => {
-    const [execution] = await environment.database.db.select().from(organizationRuntimes);
-
-    if (!execution) throw new Error("Missing default execution");
-
-    const initialized = await transact(environment.database.db, async (transaction) =>
-      Result.ok(
-        await ensureOrganizationRuntime(
-          transaction,
-          fixture.storage,
-          execution.organizationId,
-          loadBundledRuntime,
-        ),
-      ),
-    );
-
-    const bundled = await bundledRelease();
-
-    expect(initialized.unwrap().version).toBe(bundled.version);
-    expect((await releases.install(principal(), bundled)).unwrap()).toMatchObject({
-      desiredVersion: bundled.version,
-      versions: [bundled.version],
-      state: "queued",
-    });
-    expect(fixture.objects.size).toBe(1);
   });
 });

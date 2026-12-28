@@ -3,17 +3,17 @@ set -euo pipefail
 
 # Keep compiled dependencies outside BuildKit layers: changing workspace source or
 # the release version should not rebuild every dependency. The same pinned Debian
-# toolchain is used by the ordinary agent Dockerfile and this cached CI build.
+# toolchain is used by the ordinary runtime Dockerfile and this cached CI build.
 cache=${RELEASE_CARGO_CACHE:?Set RELEASE_CARGO_CACHE to an absolute directory}
 binaries=${RELEASE_BINARIES:?Set RELEASE_BINARIES to an absolute directory}
-# Release images need the agent and the CLI; an image that only runs the CLI
-# sets RELEASE_PACKAGES=platform-cli and skips compiling the agent.
+# Release images need the runtime and the CLI; an image that only runs the CLI
+# sets RELEASE_PACKAGES=platform-cli and skips compiling the runtime.
 read -r -a packages <<< "${RELEASE_PACKAGES:-platform-agent platform-cli}"
 cargo_packages=()
 executables=()
 for package in "${packages[@]}"; do
   case "$package" in
-    platform-agent) executables+=(platform-agent) ;;
+    platform-agent) executables+=(platform-runtime) ;;
     platform-cli) executables+=(widefleet) ;;
     *) echo "RELEASE_PACKAGES names $package; use platform-agent and platform-cli" >&2; exit 1 ;;
   esac
@@ -21,7 +21,7 @@ for package in "${packages[@]}"; do
 done
 mkdir -p "$cache/cargo" "$cache/target" "$binaries/source/target/release"
 docker build --platform linux/amd64 --target toolchain \
-  --file infra/agent/Dockerfile --tag widefleet-release-toolchain .
+  --file infra/runtime/Dockerfile --tag widefleet-release-toolchain .
 user="$(id -u):$(id -g)"
 if docker info --format '{{json .SecurityOptions}}' | grep -q 'name=rootless'; then
   user=0:0 # Container root maps to the caller on a rootless local daemon.

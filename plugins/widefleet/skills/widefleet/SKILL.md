@@ -5,6 +5,15 @@ description: Build, change, preview and deploy apps on Widefleet, or continue wo
 
 # Widefleet
 
+Match the user's vocabulary and level of technical detail. When unsure, use
+plain language. In progress updates, questions and final answers, focus on
+the user's goal, what changed and what happens next. If something fails,
+explain how it affects the user and what you or they can do next.
+
+Skip details about Git, commits, pushes, shell commands, frameworks and
+deployments unless the user uses those terms or asks for details. For example,
+once an update is live, say "You can now filter orders by date."
+
 Apps are built and deployed with the Widefleet CLI in your shell. The Widefleet MCP
 tools only use apps that are already running; they cannot create or deploy apps.
 If you have a shell, use it. Do not tell the user that deployment is unavailable.
