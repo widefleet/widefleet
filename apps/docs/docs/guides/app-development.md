@@ -57,8 +57,6 @@ Run `pnpm check` before deployment. In TanStack Start, `pnpm types` regenerates 
 
 Declare D1, R2 and KV resources in `wrangler.jsonc`. Keep their IDs and names stable to reuse data across deployments, and change the database schema with [D1 migrations](/guides/migrations).
 
-The starters can use Node.js built-ins such as `node:crypto`. See [Node.js compatibility](/reference/runtime-compatibility#nodejs-compatibility) for existing projects and package requirements.
-
 Test changes in a [preview](/guides/deployments#publish-a-preview) before you deploy them. You can [roll back the code](/guides/deployments#roll-back-code) or [remove the app](/reference/runtime#app-removal) later.
 
 External requests need [network permissions](/guides/network). For IT-managed system access, use [app services](/guides/app-services). Apps can also declare [Workflows](/guides/workflows) to run background tasks.
