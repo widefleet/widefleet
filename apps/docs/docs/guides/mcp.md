@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services and manage Widefleet from Claude and other MCP clients.
-lastModified: 2026-12-28
+lastModified: 2026-12-04
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
