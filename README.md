@@ -20,8 +20,6 @@ The AI writes the tool and deploys it to Widefleet. Every tool gets company sign
   <img src=".github/assets/apps-light.png" alt="Widefleet management showing apps, deployment status and an isolated preview">
 </picture>
 
-_The management workspace with synthetic example apps._
-
 ## What you can do
 
 - **Build with your own tools.** Connect ChatGPT, Claude or Microsoft 365 Copilot through [MCP](https://widefleet.com/docs/guides/mcp), or start with SvelteKit by default or TanStack Start for React, edit the independent project with your coding agent and deploy through the [CLI](https://widefleet.com/docs/getting-started/installation).
