@@ -23,15 +23,9 @@ You can also use your passkey when the CLI opens your browser.
 3. Check that the new passkey appears in the list. Choose **Rename** to give it
    a name you recognize, such as “Work laptop”.
 
-To check the new passkey, open Widefleet in a private window. If passkeys
-are your only sign-in option, your browser opens the passkey picker. You can
-also choose **Use a passkey** on the sign-in page.
-
-If you also sign in by email, select your passkey from the browser's
-suggestions in the email field. If your organization requires company
+Next time, choose **Use a passkey** on the sign-in page or select your passkey from
+the browser's suggestions in the email field. If your organization requires company
 sign-in, use its provider.
-
-Once you have signed in with the new passkey, you can remove the old one under **Your account → Passkeys**.
 
 **Moving to a new Widefleet hostname?** Passkeys belong to one hostname. Set up another
 sign-in method before the move, then use it to sign in on the new hostname and add a new
@@ -71,8 +65,7 @@ You can now [deploy an app](/guides/deployments) or open a shared app from Home.
 Open an app from **Home** or follow the link a colleague shared with you.
 Sign in with your company account when prompted. If your organization does not
 use company SSO, you can open apps with your Widefleet passkey as soon as you're a
-member. Apps recognize you by your user ID and also receive your email address
-once you verify it.
+member.
 
 You stay signed in as you use apps, while Widefleet automatically checks that
 you still have access. You may need to sign in again after seven days without

@@ -197,8 +197,6 @@ The owner opens it, chooses **Create passkey** and follows the device's prompts.
 link can be reopened until the passkey is registered. Once the workspace opens, you can
 remove the override and file.
 
-Next, [sign in with the passkey](/guides/members#sign-in-with-a-passkey) or add another one.
-
 ## Company sign-in
 
 Check which accounts your provider admits before enabling
