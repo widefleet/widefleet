@@ -173,10 +173,9 @@ succeeds you can remove the override and file. For later changes, use
 
 ### Give the owner a one-time passkey link
 
-The owner can sign in and open permitted apps with a passkey. If you don't
-need sign-in codes in the logs, remove `LOGIN_CODE_DELIVERY=console` from
-your environment file. Before the first start, generate a token in a private
-terminal.
+Let the owner start with a passkey instead of an email code. You can then remove
+`LOGIN_CODE_DELIVERY=console` from your environment file. Before the first start,
+generate a token in a private terminal.
 
 ```sh
 token=$(openssl rand -hex 32)
@@ -193,12 +192,12 @@ printf 'https://platform.example.test/setup/passkey#token=%s\n' "$token"
 unset token
 ```
 
-Keep the link private. Anyone with it can claim the owner account.
-Choose **Create passkey** and follow your device's prompts. If you cancel,
-open the same link to try again. The link stays valid until you successfully
-register a passkey with it. Once your workspace opens, you can remove the
-override and file. See [Sign in with a passkey](/guides/members#sign-in-with-a-passkey)
-for return visits and changing your hostname.
+Send the link to the owner privately, because it grants access to the owner account.
+The owner opens it, chooses **Create passkey** and follows the device's prompts. The
+link can be reopened until the passkey is registered. Once the workspace opens, you can
+remove the override and file.
+
+Next, [sign in with the passkey](/guides/members#sign-in-with-a-passkey) or add another one.
 
 ## Company sign-in
 

@@ -1,7 +1,7 @@
 ---
 title: Maintain a Compose installation
 description: Back up and restore your Widefleet server, install updates, rotate encryption keys and recover administrator access.
-lastModified: 2026-12-17
+lastModified: 2026-12-28
 ---
 
 Run these commands from the Widefleet checkout you used to
@@ -12,12 +12,12 @@ Compose project name and point `WF_ENV` at your private settings file.
 export WF_ENV="$HOME/widefleet.env"
 ```
 
-| I want to…                                     | Start here                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------- |
-| Move to another server or prepare for recovery | [Back up and restore](#back-up-and-restore)                   |
-| Install a new version                          | [Update Widefleet](#update-widefleet)                         |
-| Sign in after a provider change                | [Recover administrator access](#recover-administrator-access) |
-| Replace an encryption key                      | [Rotate encryption keys](#rotate-encryption-keys)             |
+| I want to…                                              | Start here                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------- |
+| Move to another server or prepare for recovery          | [Back up and restore](#back-up-and-restore)                   |
+| Install a new version                                   | [Update Widefleet](#update-widefleet)                         |
+| Sign in after losing a passkey or changing the provider | [Recover administrator access](#recover-administrator-access) |
+| Replace an encryption key                               | [Rotate encryption keys](#rotate-encryption-keys)             |
 
 ## Back up and restore
 
@@ -65,15 +65,12 @@ If you cannot sign in, replace `admin@example.com` with an existing owner or adm
 docker compose --env-file release-images.env --env-file "$WF_ENV" exec control-plane node tools/recover.ts admin@example.com
 ```
 
-Open the one-use link privately within ten minutes. The recovery session
-cannot authorize a CLI login.
+Open the one-use link privately within ten minutes.
 
-If passkeys are the only sign-in method on this installation, choose
-**Create new passkey**. Confirm on your device to sign in. Under **Your
-account → Passkeys**, remove the lost key.
-
-For company sign-in, correct the settings and test them in a separate
-browser profile before recovery access expires.
+- **Passkeys only:** choose **Create new passkey** and confirm on your device. You're
+  signed in again and can remove the lost key under **Your account → Passkeys**.
+- **Company sign-in:** correct the settings and test them in a separate browser
+  profile. Then sign in normally to use the workspace and CLI again.
 
 ## Rotate encryption keys
 

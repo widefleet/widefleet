@@ -1,7 +1,7 @@
 ---
 title: Company sign-in settings
 description: Configure company sign-in through the CLI or API, manage credentials and check OpenID Connect requirements.
-lastModified: 2026-12-04
+lastModified: 2026-12-28
 ---
 
 For setup through the browser, follow [Set up company sign-in](/guides/company-sign-in).
@@ -187,14 +187,13 @@ Changes to the issuer or client identity are rejected while provider accounts
 are linked. Before replacing a provider, arrange another usable administrator
 login; self-hosted operators can use [administrator recovery](/self-hosting/installation#secrets-and-administrator-recovery).
 
-Removing company SSO deletes the provider's account links and switches apps
-back to Widefleet sign-in. If sign-in codes are disabled, the administrator
-removing SSO must have a passkey on their own account. Check that you still
-have access to that passkey before removing the connection.
+When you remove company SSO, apps switch back to Widefleet sign-in and the
+provider's account links are deleted. If sign-in codes are disabled, first
+[add a passkey](/guides/members#sign-in-with-a-passkey) to your own account and
+check that you can sign in with it.
 
-Provider changes leave existing workspace sessions and CLI refresh grants
-in place. Current organization permissions still apply, and API access tokens
-last five minutes. Follow [access removal](/guides/members#remove-someones-access)
+People stay signed in to the workspace and CLI when you change the provider, with
+their current organization permissions. Follow [access removal](/guides/members#remove-someones-access)
 when offboarding a person.
 
 ## OpenID Connect requirements
