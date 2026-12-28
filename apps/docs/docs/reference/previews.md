@@ -1,5 +1,7 @@
 ---
-title: Previews
+title: App previews and test data
+sidebar:
+  label: Previews
 description: Publish a test version of your app, check what it shares with the main app and remove it after review.
 lastModified: 2026-12-28
 ---
@@ -8,7 +10,7 @@ A preview lets colleagues try changes at a separate URL. For example, a
 `review` preview of `notes.apps.example.com` opens at `review-notes.apps.example.com`.
 You can save test notes there without changing the main app's notes.
 
-From an existing app project, switch to a work branch and publish it.
+From an existing app project, create a branch and publish the preview.
 
 ```sh
 git switch -c review

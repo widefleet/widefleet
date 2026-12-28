@@ -1,5 +1,7 @@
 ---
-title: App access
+title: Who can open an app and its previews?
+sidebar:
+  label: App access
 description: Choose who can open an app and its previews, check what AI assistants can read and verify when membership changes take effect.
 lastModified: 2026-12-28
 ---
@@ -49,8 +51,6 @@ A rule stores each group under the ID sign-in reports for it:
   count, and they need permission to view the group's membership list. Update
   the rule if the address changes.
 - **Other OpenID Connect providers:** the configured group claim value.
-
-IDs containing commas or control characters are not supported.
 
 ## Previews
 
