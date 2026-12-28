@@ -12,7 +12,7 @@ If you need a new cluster, [compare the cloud installers](/self-hosting/cloud). 
 
 ## Prepare the cluster
 
-Use Helm 3.8 or later and `kubectl`. The examples use the [Widefleet v0.10.0 chart](https://hub.docker.com/r/widefleet/widefleet).
+Use Helm 3.8 or later and `kubectl`. The examples use the [Widefleet v0.10.1 chart](https://hub.docker.com/r/widefleet/widefleet).
 
 | Prepare                       | What the example uses                                                                                                                                             |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -75,7 +75,7 @@ For AKS with Azure Blob Storage, [replace the S3 settings](#use-azure-workload-i
 ### Start Widefleet
 
 ```sh
-VERSION=0.10.0
+VERSION=0.10.1
 helm upgrade --install wf oci://registry-1.docker.io/widefleet/widefleet \
   --version "${VERSION:?}" -n widefleet -f values.yaml --wait
 kubectl -n widefleet get pods -o wide
@@ -151,7 +151,7 @@ When Helm can read the cluster, it reuses the connection and bootstrap Secrets o
 
 ```sh
 helm template wf oci://registry-1.docker.io/widefleet/widefleet \
-  --version 0.10.0 -n widefleet -f values.yaml --show-only templates/bootstrap.tpl
+  --version 0.10.1 -n widefleet -f values.yaml --show-only templates/bootstrap.tpl
 ```
 
 Store the rendered Secret securely outside Git. Have your secret manager provision it in the `widefleet` namespace. Replace `ownerEmail` with `bootstrapSecret: wf-bootstrap` before syncing. Use the [owner link](#sign-in-as-the-owner) from that Secret.
@@ -189,7 +189,7 @@ Once the control plane is ready, you can manage apps and start deployments again
 
 [Back up the installation](#back-up-your-installation) and check the [release notes](https://github.com/widefleet/widefleet/releases). Keep the existing storage names and Secrets. Set `VERSION` to the target release number without the leading `v`. Remove the `images` overrides from `values.yaml` so the chart selects matching images, or pin both images to digests from the target release.
 
-When upgrading from v0.9.0 to v0.10.0, remove `runtimeSecret` and `agentSecret` from your values.
+When upgrading from v0.9.0 to v0.10.x, remove `runtimeSecret` and `agentSecret` from your values.
 
 Allow room for one extra runtime pod so
 Kubernetes can bring its replacement online before retiring an existing pod.
