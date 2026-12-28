@@ -1,12 +1,10 @@
 ---
 title: Install Widefleet with Docker Compose
 description: Run Widefleet on one Linux server, publish your first app and give colleagues access through company sign-in.
-lastModified: 2026-12-17
+lastModified: 2026-12-28
 ---
 
-Your colleagues can publish apps from their own computers without server
-access. Set up Widefleet on one Linux server, then invite a colleague to open
-a notes app and check that it saves photos.
+Run Widefleet on one Linux server with PostgreSQL, object storage and HTTPS. Deploy a starter app to verify that notes and photos persist.
 
 For a trial on your laptop, use the [local quickstart](/getting-started/quickstart).
 Already running Widefleet? [Update your installation](/self-hosting/maintenance#update-widefleet).
@@ -65,8 +63,6 @@ sha256sum --check "$manifest.sha256" && cp "$manifest" release-images.env
 
 Check for `OK` before continuing. The manifest pins the control plane and runtime images by digest. Keep it with your deployment configuration.
 
-For a Kubernetes installation, return to [Configure the Helm release](/self-hosting/kubernetes#configure-the-helm-release) with these image references.
-
 ## Start services
 
 Create the data directories under `PLATFORM_DATA_DIRECTORY`. Include
@@ -86,8 +82,7 @@ docker run --rm --user 0 \
   chown 10001:10001 /data
 ```
 
-Compose reads `COMPOSE_FILE` from your private environment file. Check the
-list of services before starting them. For example, an external database
+Check the list of services before starting them. For example, an external database
 means the list should omit `postgres`.
 
 ```sh
@@ -120,17 +115,6 @@ docker compose --env-file release-images.env --env-file "$WF_ENV" logs --since=5
 
 Enter the code within five minutes to sign in as the owner.
 
-## Enable deployments
-
-In **Settings → Agents**, register an agent. Copy its one-time token into
-`PLATFORM_AGENT_TOKEN` in `$WF_ENV`. Apply the token to the runtime.
-
-```sh
-docker compose --env-file release-images.env --env-file "$WF_ENV" up -d --no-deps runtime
-```
-
-Refresh **Settings → Agents** and check that **Last seen** shows a recent time.
-
 ## Deploy your first app
 
 On your computer, [install the CLI and create a starter project](/getting-started/installation#install-the-cli).
@@ -149,13 +133,8 @@ read its database and private file storage.
 
 ## Set up team access
 
-[Invite a colleague](/guides/members#invite-and-manage-members) and
-[share the app](/guides/applications#choose-who-can-open-it). Ask them to
-sign in from their own computer and open the note.
-
-For a wider rollout, [connect your identity provider](/guides/company-sign-in).
-Everyone your provider admits, including guests, can join as a Member and
-create apps. [Review who can sign in](/self-hosting/external-services#company-sign-in)
+[Connect your identity provider](/guides/company-sign-in) so colleagues can
+sign in with their work accounts. [Review who can sign in](/self-hosting/external-services#company-sign-in)
 and [set up discovery](/self-hosting/company-setup) so colleagues and AI
 assistants can find your installation.
 
