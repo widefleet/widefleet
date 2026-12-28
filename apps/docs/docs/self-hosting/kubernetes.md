@@ -19,7 +19,7 @@ Use Helm 3.8 or later and `kubectl`. The examples use the [Widefleet v0.10.1 cha
 | Prepare                       | What the example uses                                                                                                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cluster                       | Kubernetes 1.33 or later, Linux x86-64 nodes, IPv4, a default storage class and a network plugin that enforces NetworkPolicy                                                                          |
-| Management data               | An empty PostgreSQL database with permission to create tables and indexes. The chart requests a persistent volume for the control plane.                                                              |
+| Management data               | An empty PostgreSQL database and a role with [migration permissions](#prepare-postgresql). The chart requests a persistent volume for the control plane.                                              |
 | App data and deployment files | A dedicated S3-compatible bucket, Azure Blob container or Google Cloud Storage bucket with permission to list, read, write and delete objects. S3-compatible storage must support conditional writes. |
 | DNS and TLS                   | `platform.example.test` and `*.apps.example.test` pointing at your ingress controller, with a certificate covering both names                                                                         |
 
@@ -28,6 +28,18 @@ the `Host` header and set `X-Forwarded-Proto` to `https`.
 
 Check `kubectl config current-context` before creating resources. Restrict
 access to setup until you create the owner account.
+
+### Prepare PostgreSQL
+
+On first startup, the control plane creates a schema for migrations and tables in `public`.
+If the role needs these permissions, connect to the database as its owner and run
+the following SQL. Replace `widefleet` with your database name and `widefleet_control`
+with the control plane’s PostgreSQL username.
+
+```sql
+GRANT CONNECT, CREATE ON DATABASE widefleet TO "widefleet_control";
+GRANT USAGE, CREATE ON SCHEMA public TO "widefleet_control";
+```
 
 ## Install
 
@@ -118,7 +130,7 @@ To use Azure Blob Storage and Microsoft Entra authentication for PostgreSQL, kee
 
 - Enable the [AKS OIDC issuer and Workload Identity](https://learn.microsoft.com/en-us/azure/aks/workload-identity-deploy-cluster). Federate two managed identities with the `widefleet-control` and `widefleet-storage` service accounts in the `widefleet` namespace.
 - Create a Blob container and grant both identities **Storage Blob Data Contributor** on it.
-- Enable Microsoft Entra authentication on PostgreSQL Flexible Server. Map the control identity to a database role with permission to connect and create objects in the database and its public schema.
+- Enable Microsoft Entra authentication on PostgreSQL Flexible Server. Map the control identity to a database role and grant it the [migration permissions](#prepare-postgresql).
 
 Replace the sample storage account, container, managed identity client IDs and PostgreSQL URL. The URL uses the mapped role and contains no password.
 
@@ -149,7 +161,7 @@ Continue with [Start Widefleet](#start-widefleet).
 Create the `widefleet-control` and `widefleet-storage` Kubernetes service accounts in the `widefleet` namespace. [Associate each account with its own IAM role](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html).
 
 - Create an S3 bucket. Allow both roles `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its objects.
-- Enable [IAM database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.DBAccounts.html) on RDS. Grant the PostgreSQL user `rds_iam` and permission to create tables and indexes in the Widefleet schema. Grant only the control role `rds-db:connect` for that user.
+- Enable [IAM database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.DBAccounts.html) on RDS. Grant the PostgreSQL user `rds_iam` and the [migration permissions](#prepare-postgresql). Grant only the control role `rds-db:connect` for that user.
 - Download the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) for the database region. Mount it for certificate verification using a ConfigMap:
 
 ```sh
@@ -184,7 +196,7 @@ Continue with [Start Widefleet](#start-widefleet).
 Create the `widefleet-control` and `widefleet-storage` Kubernetes service accounts in the `widefleet` namespace. [Link each to a separate Google service account](https://cloud.google.com/kubernetes-engine/docs/how-to/workload-identity).
 
 - Create a Cloud Storage bucket and grant both identities **Storage Object User** and `storage.buckets.get` on that bucket.
-- Enable [IAM database authentication](https://cloud.google.com/sql/docs/postgres/iam-logins) on Cloud SQL for PostgreSQL. Give the control identity **Cloud SQL Client** and **Cloud SQL Instance User**. Add it as a database user with permission to create tables and indexes in the Widefleet schema.
+- Enable [IAM database authentication](https://cloud.google.com/sql/docs/postgres/iam-logins) on Cloud SQL for PostgreSQL. Give the control identity **Cloud SQL Client** and **Cloud SQL Instance User**. Add it as an IAM database user and grant it the [migration permissions](#prepare-postgresql). Use the database username in SQL, for example `"widefleet-control@example.iam"`.
 - Check that the cluster can reach the instance's private IP. Widefleet uses the Cloud SQL connector for TLS.
 
 Replace the example's `storage` block with the following settings. Use your bucket and instance connection name. For a service account such as `widefleet-control@example.iam.gserviceaccount.com`, omit `.gserviceaccount.com` and encode `@` as `%40` in the URL. Keep `cloudsql` as the host.
