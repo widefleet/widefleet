@@ -14,13 +14,15 @@ Usage insights help us focus on the features you use and make Widefleet more rel
 
 Installations report at startup and hourly. Operations, CLI commands and errors are reported as they occur.
 
+The AWS, Azure and Google Cloud installers report when an installation attempt starts and how it ends. Each attempt uses a new random ID. Reports include the provider, Widefleet version, elapsed time, last step and an error category if the attempt fails. On AWS and Azure, reporting starts when the installation script runs.
+
 Reports are limited to counts, technical metadata and sanitized code locations. App contents, log messages, credentials, command arguments and personal account details are excluded. [Application logs](/self-hosting/runtime-logs) stay in your infrastructure.
 
 ## Where do reports go?
 
-Reports go to PostHog in the EU. A random, persistent ID groups reports from the same installation. The CLI uses a separate random ID and can report before login. Both IDs are independent of account details and hostnames; person profiles and GeoIP enrichment are disabled.
+Reports go to PostHog in the EU. A random, persistent ID groups reports from the same installation. The CLI uses a separate random ID and can report before login. All IDs are independent of account details and hostnames. Person profiles and GeoIP enrichment are disabled.
 
-Apps and commands continue working if report delivery is unavailable. Settings apply to future reports; previously sent reports remain stored.
+Installers, apps and commands continue working if report delivery is unavailable. Settings apply to future reports; previously sent reports remain stored.
 
 ## Installation settings
 
@@ -34,6 +36,8 @@ PLATFORM_CRASH_REPORTING=false
 This example turns off both categories. Apply changes by recreating the control plane and runtime through your normal deployment process.
 
 Explicit environment values take precedence over saved preferences. Otherwise, Widefleet uses the saved preferences, which default to enabled and survive updates. Reporting is off in the local demo and CI.
+
+To disable reporting during installation, set `PLATFORM_USAGE_REPORTING=false` in the installer process environment. The installer runs before saved preferences are available.
 
 Administrators can read or update saved preferences through `GET` or `PUT /api/v1/reporting`. `GET /api/v1/reporting/preview` shows a sample usage payload. These [API endpoints](/reference/api) require installation administrator access.
 
