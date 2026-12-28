@@ -1,12 +1,12 @@
 ---
 title: Install Widefleet in your cloud account
-description: Compare the AWS, Azure and Google Cloud installers, including domain requirements, costs, data storage and who can open your apps.
+description: Compare the AWS, Azure and Google Cloud installers, including domain requirements, data storage and who can open your apps.
 sidebar:
   label: Compare cloud installers
 lastModified: 2026-12-28
 ---
 
-Each installer creates a new Kubernetes cluster, a private PostgreSQL database, object storage and HTTPS endpoints in your cloud account. One cluster serves all your team's apps. See [how Widefleet uses these services](/self-hosting#architecture).
+Each [Widefleet v0.10.0](https://github.com/widefleet/widefleet/releases/tag/v0.10.0) installer creates a new Kubernetes cluster, a private PostgreSQL database, object storage and HTTPS endpoints in your cloud account. One cluster serves all your team's apps. See [how Widefleet uses these services](/self-hosting#architecture).
 
 If you already operate a cluster or need private app addresses, [install with Helm](/self-hosting/kubernetes) and configure your own ingress.
 
@@ -29,12 +29,6 @@ The cloud installers expose management and app addresses over the public interne
 Give Widefleet a dedicated set of hostnames. For example, on AWS or Google Cloud your team could manage apps at `apps.example.com` and open a notes app at `notes.apps.example.com`. Keep unrelated services off the wildcard domain.
 
 Cloud permissions control who can create and administer infrastructure. [Company sign-in](/guides/company-sign-in) and [app access rules](/guides/applications#choose-who-can-open-it) control who can use an app.
-
-## Estimate costs
-
-Your provider starts billing as it creates resources. Budget for the cluster and compute, PostgreSQL, disks, object storage, load balancing, outbound networking and backups. Some resources incur charges even when no one uses an app or a deployment fails.
-
-Each provider guide lists the starting configuration for [Widefleet v0.10.0](https://github.com/widefleet/widefleet/releases/tag/v0.10.0) and links to the provider's calculator. Choose the target region before estimating costs.
 
 ## Availability and upgrades
 

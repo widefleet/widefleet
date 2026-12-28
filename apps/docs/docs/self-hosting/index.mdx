@@ -10,12 +10,12 @@ Run Widefleet on your own infrastructure under the [MIT license](https://github.
 
 ## Deployment options
 
-| Goal                                                      | Start here                                                                                           | What you need                                                                                          |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Try a working app with test users                         | [Local quickstart](/getting-started/quickstart)                                                      | Docker on Linux x86-64. The demo includes a notes app and a test identity provider.                    |
-| Run on one Linux server                                   | [Docker Compose](/self-hosting/installation)                                                         | A host, DNS and TLS. Compose includes PostgreSQL and object storage by default.                        |
-| Create a new cluster in your cloud account                | [AWS](/self-hosting/aws), [Azure](/self-hosting/azure) or [Google Cloud](/self-hosting/google-cloud) | Permission to provision cloud resources. [Compare domain requirements and costs](/self-hosting/cloud). |
-| Use an existing cluster or keep apps on a private network | [Kubernetes with Helm](/self-hosting/kubernetes)                                                     | Your own ingress, TLS, PostgreSQL and object storage. Use an internal ingress for private access.      |
+| Goal                                                      | Start here                                                                                           | What you need                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Try a working app with test users                         | [Local quickstart](/getting-started/quickstart)                                                      | Docker on Linux x86-64. The demo includes a notes app and a test identity provider.               |
+| Run on one Linux server                                   | [Docker Compose](/self-hosting/installation)                                                         | A host, DNS and TLS. Compose includes PostgreSQL and object storage by default.                   |
+| Create a new cluster in your cloud account                | [AWS](/self-hosting/aws), [Azure](/self-hosting/azure) or [Google Cloud](/self-hosting/google-cloud) | Permission to provision cloud resources. [Compare cloud requirements](/self-hosting/cloud).       |
+| Use an existing cluster or keep apps on a private network | [Kubernetes with Helm](/self-hosting/kubernetes)                                                     | Your own ingress, TLS, PostgreSQL and object storage. Use an internal ingress for private access. |
 
 Use [Compose](/self-hosting/external-services) or [Helm](/self-hosting/kubernetes#prepare-the-cluster) to reuse PostgreSQL and object storage you already manage. The cloud installers provision both for you.
 
