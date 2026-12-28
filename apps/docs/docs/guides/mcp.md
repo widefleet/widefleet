@@ -1,7 +1,7 @@
 ---
 title: Connect AI clients with MCP
 description: Use your organization's app services and manage Widefleet from Claude and other MCP clients.
-lastModified: 2026-12-04
+lastModified: 2026-12-28
 ---
 
 Connect an AI client such as Claude to Widefleet. The client can then find the
@@ -38,14 +38,15 @@ available to you to check the connection.
 
 The client gets these tools:
 
-| Tool        | Purpose                                                  |
-| ----------- | -------------------------------------------------------- |
-| `search`    | Find methods of the services available to you.           |
-| `describe`  | Read the signatures, documentation and types of methods. |
-| `call`      | Call a service method.                                   |
-| `execute`   | Combine several calls in a short JavaScript script.      |
-| `skills`    | Read the skills about writing an app's code.             |
-| `cli_login` | Sign in the Widefleet CLI in the client's shell as you.  |
+| Tool            | Purpose                                                  |
+| --------------- | -------------------------------------------------------- |
+| `search`        | Find methods of the services available to you.           |
+| `describe`      | Read the signatures, documentation and types of methods. |
+| `call`          | Call a service method.                                   |
+| `execute`       | Combine several calls in a short JavaScript script.      |
+| `skills`        | Read the skills about writing an app's code.             |
+| `cli_login`     | Sign in the Widefleet CLI in the client's shell as you.  |
+| `browser_login` | Sign in the client's browser to one of your apps as you. |
 
 A client typically searches for a method, describes it and then calls it. For a service
 with a `Reader.status()` method, the `call` arguments are:
@@ -113,6 +114,19 @@ widefleet login --url https://app.widefleet.com --code CODE
 ```
 
 The CLI is then signed in as you, without a browser.
+
+### Check apps in a browser
+
+A client with its own browser, such as ChatGPT, can open your apps and previews as
+you and check their pages. Ask it, for example, "Open the inventory preview and check
+the orders page." The client calls `browser_login` with the page's address:
+
+```json
+{ "url": "https://inventory.apps.example.com/orders" }
+```
+
+It then opens the returned one-time link within two minutes. The link signs that
+browser in to this app for as long as your company sign-in lasts.
 
 ## Manage your organization
 
