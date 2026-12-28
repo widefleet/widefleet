@@ -15,20 +15,36 @@ chart=oci://registry-1.docker.io/widefleet/widefleet
 
 # The database is private. Stream the admin credential to a temporary client
 # inside the cluster so neither the pod spec nor Helm ever stores it.
-grant_database() {
-  kubectl run "grant-$$" -n widefleet --image=postgres:17-bookworm --restart=Never \
-    --pod-running-timeout=5m --rm -i --quiet --command -- sh -ec '
-      IFS= read -r ca
-      IFS= read -r PGPASSWORD
-      test -n "$PGPASSWORD"
-      export PGPASSWORD PGSSLMODE=verify-full PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt
-      if [ -n "$ca" ]; then
-        export PGSSLROOTCERT=/tmp/postgres-ca.pem
-        printf %s "$ca" | base64 -d > "$PGSSLROOTCERT"
-      fi
-      exec psql -X -v ON_ERROR_STOP=1 -h "$1" -U "$2" -d "$3"
-    ' -- "$PGHOST" "$1" "$2"
-}
+grant_database() (
+  pod="grant-$$-$RANDOM"
+  kubectl run "$pod" -n widefleet --image=postgres:17-bookworm --restart=Never \
+    --command -- sleep 900 </dev/null
+  trap 'kubectl delete -n widefleet pod "$pod" --ignore-not-found --wait=false' EXIT
+  kubectl wait -n widefleet --for=condition=Ready "pod/$pod" --timeout=5m </dev/null
+
+  # A new node can report Ready before the API server can open a TLS stream
+  # to its kubelet. Probe that path without consuming or replaying the grants.
+  deadline=$((SECONDS + 120))
+  until kubectl exec -n widefleet "$pod" --request-timeout=10s -- true </dev/null; do
+    if (( SECONDS >= deadline )); then
+      echo "Timed out opening a Kubernetes exec stream to $pod" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+
+  kubectl exec -n widefleet -i "$pod" -- sh -ec '
+    IFS= read -r ca
+    IFS= read -r PGPASSWORD
+    test -n "$PGPASSWORD"
+    export PGPASSWORD PGSSLMODE=verify-full PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt
+    if [ -n "$ca" ]; then
+      export PGSSLROOTCERT=/tmp/postgres-ca.pem
+      printf %s "$ca" | base64 -d > "$PGSSLROOTCERT"
+    fi
+    exec psql -X -v ON_ERROR_STOP=1 -h "$1" -U "$2" -d "$3"
+  ' -- "$PGHOST" "$1" "$2"
+)
 
 values=(--version "$VERSION" --namespace widefleet --wait --timeout 15m
   --set-literal "ownerEmail=$OWNER_EMAIL"
