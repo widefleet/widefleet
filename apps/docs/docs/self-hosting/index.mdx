@@ -1,33 +1,50 @@
 ---
 title: Self-host Widefleet
-description: Compare cloud installers, Docker Compose and Kubernetes. See how to host apps in your own account, connect company sign-in and control access.
+description: Choose a deployment for your team, see which services run on your infrastructure and control who can open each app with company sign-in.
 sidebar:
   label: Overview
 lastModified: 2026-12-28
 ---
 
-Run Widefleet in your own cloud account, on a Linux server or in an existing Kubernetes cluster. One installation hosts your team's apps, provides [databases and file storage](/reference/configuration#resources) for each app and handles company sign-in. Colleagues can open the apps you share with them without a cloud account.
+One Widefleet installation can host all your team's internal apps. App creators deploy from an [AI assistant](/guides/mcp#connect-your-client) or the [CLI](/getting-started/installation) without needing access to your cloud account. Colleagues open a link and sign in with their work account.
 
-## Which installation fits my team?
+Widefleet is [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE), including company sign-in and group access. Your team manages the infrastructure, upgrades and backups.
 
-| What you have                   | Start here                                        | What you manage                                                                                                               |
-| ------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| A laptop for a quick evaluation | [Local quickstart](/getting-started/quickstart)   | A disposable demo with test accounts                                                                                          |
-| A cloud account and no cluster  | [AWS, Azure or Google Cloud](/self-hosting/cloud) | The cluster, database, storage and networking the installer creates in your account                                           |
-| One Linux server                | [Docker Compose](/self-hosting/installation)      | One host with bundled or [external data services](/self-hosting/external-services). A runtime update briefly interrupts apps. |
-| An existing Kubernetes cluster  | [Helm](/self-hosting/kubernetes)                  | Your own ingress, TLS, PostgreSQL and object storage. You can spread runtime replicas across nodes.                           |
+## Deployment options
 
-Widefleet is [MIT-licensed](https://github.com/widefleet/widefleet/blob/main/LICENSE), including company sign-in. Your team manages the infrastructure, [storage](/self-hosting/storage), upgrades and backups.
+| Goal                                                      | Start here                                                                                           | What you need                                                                                          |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Try a working app with test users                         | [Local quickstart](/getting-started/quickstart)                                                      | Docker on Linux x86-64. The demo includes a notes app and a test identity provider.                    |
+| Run on one Linux server                                   | [Docker Compose](/self-hosting/installation)                                                         | A host, DNS and TLS. Compose includes PostgreSQL and object storage by default.                        |
+| Create a new cluster in your cloud account                | [AWS](/self-hosting/aws), [Azure](/self-hosting/azure) or [Google Cloud](/self-hosting/google-cloud) | Permission to provision cloud resources. [Compare domain requirements and costs](/self-hosting/cloud). |
+| Use an existing cluster or keep apps on a private network | [Kubernetes with Helm](/self-hosting/kubernetes)                                                     | Your own ingress, TLS, PostgreSQL and object storage. Use an internal ingress for private access.      |
 
-## Can we use our existing sign-in?
+Already operate PostgreSQL and S3-compatible storage? Both [Compose](/self-hosting/external-services) and [Helm](/self-hosting/kubernetes#prepare-the-cluster) can use them. The cloud installers create new services.
 
-Yes. Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in) once per organization. You need access to the identity provider and DNS for your email domain. You can host Widefleet on AWS and still sign in with Microsoft Entra, for example.
+Compose runs a single runtime container, so updates briefly interrupt apps. On Kubernetes, you can [spread runtime replicas across nodes](/self-hosting/kubernetes#scale-and-operate) and update them one at a time.
 
-Use [app access groups](/guides/applications#choose-who-can-open-it) to decide who can open each app. Publishing an app to Home makes it easier for people with access to find it.
+## Architecture
 
-## Before you invite the team
+The **control plane** manages deployments, users and access rules. The **builder** packages apps installed from templates. The **runtime** picks up deployments from the control plane and serves each app and preview in its own Worker.
 
-1. Sign in as the first owner. [Build an app with your assistant](/guides/mcp#connect-your-client) or [deploy the starter with the CLI](/self-hosting/installation#deploy-your-first-app).
-2. Grant access to a test group. Check that a member can open the app and that someone outside the group cannot.
-3. [Connect your team's computers and assistants](/self-hosting/company-setup) to the installation.
-4. Test recovery from a backup before storing business data. Follow the [Compose backup guide](/self-hosting/installation#whole-installation-backup-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).
+| Storage                                     | What it holds                                                                             |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| PostgreSQL                                  | Users, settings and deployment records                                                    |
+| Object storage                              | App code, [databases and files](/reference/configuration#resources) for apps and previews |
+| Control plane volume and configured secrets | Signing and encryption keys                                                               |
+
+Each [preview](/guides/deployments#publish-a-preview) starts with empty databases and file storage. Rolling back an app changes its code and preserves the records people created.
+
+For recovery, include [all storage locations and keys](/self-hosting/storage) in your backups. Follow the [Compose recovery guide](/self-hosting/maintenance#back-up-and-restore) or the [Kubernetes backup checklist](/self-hosting/kubernetes#back-up-your-installation).
+
+## Sharing apps with your team
+
+Connect [Microsoft Entra, Google Workspace or another OpenID Connect provider](/guides/company-sign-in) once per organization. For example, you can run Widefleet on AWS and sign in with Microsoft Entra.
+
+With no groups selected, everyone who can sign in to your organization can open an app. To limit an expense app to Finance, [select the Finance group](/guides/applications#choose-who-can-open-it) under **Access → App access**. Publishing the app on **Home** makes it easier to find and leaves the access rules unchanged.
+
+If the app needs to call an accounting API, [allow that destination](/guides/network) for the app's backend. New apps start with no external destinations allowed.
+
+Before sharing the link, [test access](/guides/applications#verify-access) with two accounts in separate browser profiles. A Finance member should be able to open the app. Someone outside Finance should be denied access.
+
+Next, [configure your team's computers and assistants](/self-hosting/company-setup) so app creators can find your installation using their work email.
