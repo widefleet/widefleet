@@ -1,107 +1,96 @@
 ---
-title: App access
-description: Access for people and groups, activation and the app access API.
+title: Who can open an app and its previews?
+sidebar:
+  label: App access
+description: Choose who can open an app and its previews, check what AI assistants can read and verify when membership changes take effect.
 lastModified: 2026-12-28
 ---
 
-Open an app in management and choose **Access → App access** to select which people
-and groups may open it. App owners and organization administrators can change these
-rules. Management collaborators can inspect them but cannot change them.
-Management permissions do not bypass the running app's access rules.
+**By default, everyone who can sign in to your organization can open a new app.**
+To limit access, the app owner or an organization administrator
+[selects people and groups](/guides/applications#choose-who-can-open-it) under
+**Access → App access** on the original app. Selected people and members of any
+selected group can then open the app and its previews.
 
-The same rules apply to [MCP clients](/guides/mcp): everyone who may open an app
-can use its published service methods.
+The rules cover pages, files and service calls. People who manage an app also need
+access to open it.
 
-With Widefleet sign-in, organization members can open permitted apps before
-verifying their email address. With company SSO, the app IdP registration
-determines who can authenticate. See [published app sign-in](/guides/members#opening-published-apps)
-and [membership checks](#when-membership-changes-take-effect).
+## What can an AI assistant read?
 
-An app and its previews share the same [access rules](/guides/applications#choose-who-can-open-it).
-People can open the app if listed individually or through any selected group.
-When both lists are empty, everyone who can sign in to the organization can open it.
+When you call a service through [MCP](/guides/mcp#use-app-services), Widefleet
+checks your app access and tells the service who you are. **The app decides
+which records you can read**, so [check the signed-in user](/guides/app-services#user-identity)
+in the service method as well as on the page.
+
+## People
+
+Search by name or email in the UI, or use `widefleet people search` with a
+search term to find a person's ID. The ID belongs to the person's account at your sign-in
+provider. After changing providers, select the named people again.
 
 ## Group IDs
 
 A rule stores each group under the ID sign-in reports for it:
 
 - **Microsoft Entra:** the group's object ID. Members of nested groups count.
-- **Google Workspace:** the group's primary email address. Only direct members
-  count, and they need permission to view the group's membership list. Update
-  the rule if the address changes.
+- **Google Workspace:** the group's primary email address. Direct members count when
+  they can view the group's membership list. Update the rule if the address changes.
 - **Other OpenID Connect providers:** the configured group claim value.
-
-IDs containing commas or control characters are not supported.
 
 ## Previews
 
-Previews inherit the original app's people and groups and cannot override it, even
-when the preview has a different owner. Changes update existing previews as well
-as newly created ones. Deleting the original app also deletes its previews.
+Change access on the original app. Existing and future previews inherit its
+rules, even if a different person manages the preview.
 
 ## CLI
 
-Use the ordinary platform login to manage access from an app project:
+Run `widefleet access` in the original app project to inspect the current
+rule. From another directory, use `widefleet access show --app inventory`
+with the app name or ID. Use `--config PATH` for a different project file.
+
+**`set` replaces the full list of people and groups.** Include every entry
+you want to keep and repeat either flag for additional entries.
 
 ```sh
+widefleet groups search "Finance"
+widefleet people search "reviewer@example.com"
+widefleet access set --group GROUP_ID --person PERSON_ID
 widefleet access
-widefleet access show --app inventory
 ```
 
-With a connected directory, `widefleet groups search "Finance"` returns group IDs.
-For Google groups, use the primary address, such as `finance@example.com`.
-
-Use `widefleet people search "Anna"` to find a person's ID.
-`widefleet access set --person PERSON_ID --group GROUP_ID` replaces **both**
-lists. Repeat each option for every entry you want to keep. To clear both
-lists and allow everyone signed in to the organization, run
+To open the app to everyone in the organization, use
 `widefleet access set --all-authenticated` on its own.
 
-The app is resolved from `name` in `wrangler.jsonc`, or from `--app NAME_OR_UUID`.
-`--config PATH` selects another project file. The CLI reads the current revision
-before writing and reports a concurrent edit instead of retrying an overwrite.
-Writing on a preview is rejected with a reference to its original app.
-
-Changes wait for the app and its published previews to activate. Apps without a
-deployment report `saved` without waiting for publication. `--no-wait` returns
-after saving, while activation continues asynchronously. Failed activation on the app or a
-preview exits nonzero, as does a newer policy superseding the waiting command.
-`show` displays the app's people, groups, inheritance and each preview's activation status.
-`--json` returns the complete API state; redirected output is JSON by default.
-The default login scopes `platform:read platform:write` are sufficient, subject
-to the same owner or administrator permissions as the management UI.
+The CLI waits for activation on the app and its published previews. Use
+`--no-wait` to return after saving and `widefleet access --json` to check each
+address later. If someone else changed the rule, read it again before submitting
+a replacement.
 
 ## Activation and failures
 
-**Saved · applies from the first deployment**
-means that the rules will be used on the first deployment. **Activation pending**
-means that a published app is waiting for its new rules. **Active** means that the
-runtime has confirmed the change. The parent page also displays each
-preview's activation status. Use **Refresh status** to refresh it.
+Check the status on the original app and each preview. Use **Refresh status**
+to see the latest result.
 
-Rules are applied independently to each hostname, not atomically across all
-previews. If a job fails or management is unreachable, the last installed rules
-remain in effect. An unconfirmed change may already have reached the runtime;
-check the reported error and save the same rules again to reconcile it. Code
-deployments and rollbacks always use the current access rules rather than rules
-from the old code artifact.
+| Status                                        | What it means                                                   |
+| --------------------------------------------- | --------------------------------------------------------------- |
+| **Saved · applies from the first deployment** | Widefleet will apply these rules when you first deploy the app. |
+| **Activation pending**                        | Widefleet is applying the rules to this address.                |
+| **Active**                                    | The runtime has confirmed the rules for this address.           |
 
-The shared runtime checks app access before forwarding requests to app code or
-static assets. User-supplied identity headers are removed, and SSO cookies
-and tokens do not reach the app. Workflow and app service invocations
-continue to use their existing capability boundaries; they are not browser SSO
-requests. Resource-level permissions inside an app remain the app's responsibility.
+If activation fails, check the reported error and save the rules again. The previous
+rules apply until then. Self-hosted operators can check the runtime logs for
+[Compose](/self-hosting/maintenance#check-service-logs) or
+[Kubernetes](/self-hosting/kubernetes#troubleshoot-setup). Code deployments and
+rollbacks keep the current access rules.
 
 ## When membership changes take effect
 
-An activated app access rule applies to subsequent requests, including requests
-from people already signed in. Established connections continue under their
-earlier authorization.
+A new access rule applies to the next request as soon as it is active, including for
+people already signed in. Connections that are already open keep their access until
+they close.
 
-Changes to a person's directory membership take effect at the next automatic
-membership check. The first app request after the provider's access token or
-ID token expires triggers that check; the earlier expiry applies. The seven-day
-app session does not mean that permissions are kept for seven days.
+Directory membership is checked on the first request after the access token
+or ID token expires, whichever comes first.
 
 | Sign-in method                | Membership checked                                                  | Check interval                                           |
 | ----------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------- |
@@ -110,45 +99,29 @@ app session does not mean that permissions are kept for seven days.
 | Google Workspace              | Visible direct memberships, when group scope is enabled and granted | First request after provider-token expiry                |
 | Other OpenID Connect provider | Groups in the newly verified ID token                               | First request after provider-token expiry                |
 
-Company providers control their token lifetimes and how quickly directory
-changes become visible. Allow for both when checking access removal. To verify
-new sign-in behavior immediately, use a fresh browser profile; an existing app
-login may still have earlier permissions until its next check.
+Your company provider sets the token lifetime and how quickly directory changes
+become visible. To check a change right away, sign in with a fresh browser profile.
 
-If a required provider check fails temporarily, requests needing that check
-receive `503`. The login is retained so the user can retry when the provider
-recovers. A user who no longer matches the app's access rules receives `403`.
-If the provider requires authentication again, browser requests return to
-sign-in.
-
-With company SSO, app sign-in and membership checks contact the provider directly.
-A control-plane outage does not prevent those checks. With Widefleet sign-in,
-new logins and membership checks need the control plane; previously checked
-access remains usable only until the provider token expires.
+| Response          | What it means                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `403`             | The person is outside the allowed people and groups.                                       |
+| `503`             | The sign-in provider is briefly unavailable. The person stays signed in and can try again. |
+| Return to sign-in | The provider asks the person to sign in again.                                             |
 
 ## API
 
-`GET /api/v1/apps/{appId}/access` returns selected people and groups, revision,
-applied revision, activation state, inheritance and preview status. Management
-read authorization is required.
-
-`PATCH /api/v1/apps/{appId}/access` accepts:
+Read `GET /api/v1/apps/{appId}/access` for the current rule, revision,
+inheritance and activation status of each address. Reading requires
+management access. An owner or administrator can send
+`PATCH /api/v1/apps/{appId}/access` on the original app with the revision from
+the read. For example, to replace both lists at revision 3, send this body
+with the IDs from your directory.
 
 ```json
-{ "groups": ["company-group-id"], "revision": 0 }
+{ "groups": ["finance-group-id"], "people": [{ "subject": "reviewer-id" }], "revision": 3 }
 ```
 
-Change rules on the original app. Supply the revision returned by GET;
-concurrent edits return `409` rather than overwriting newer rules. Omitting `people`
-preserves individual grants. Send `people: []` and `groups: []` together to
-allow everyone signed in to the organization. Writes require management write
-authorization and the original app's owner or an administrator. Preview writes
-return `403`.
-
-## Installation and verification
-
-The self-hosted runtime applies access changes without contacting the public
-app URL. After a change, wait for **Active** and test with an allowed account
-and a disallowed account. If activation fails, check `widefleet access` and
-the runtime logs for [Compose](/self-hosting/maintenance#check-service-logs)
-or [Kubernetes](/self-hosting/kubernetes#troubleshoot-setup).
+Omitting `people` preserves the existing personal grants. An empty `people`
+array clears them. Pass both lists empty to allow all authenticated users.
+If someone else changed the rule in the meantime, you get `409`. Read the rule again
+and retry with the new revision. To change a preview's access, update the original app.

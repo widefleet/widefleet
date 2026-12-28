@@ -1,7 +1,7 @@
 ---
 title: Members and app sign-in
-description: Join your organization, open shared apps, invite colleagues and remove access.
-lastModified: 2026-12-04
+description: Sign in with a passkey or company account, join a team and open shared apps. Owners and admins can invite members and manage access.
+lastModified: 2026-12-28
 ---
 
 Use your work account to join your organization and open apps shared with you.
@@ -12,6 +12,24 @@ ask an Owner or Admin for an invitation.
 
 Administrators connecting a provider for the first time should follow
 [Set up company sign-in](/guides/company-sign-in).
+
+## Sign in with a passkey
+
+Use your fingerprint, face, device PIN or security key to sign in to Widefleet.
+You can also use your passkey when the CLI opens your browser.
+
+1. Sign in with your personal Widefleet account and open **Your account**.
+2. Under **Passkeys**, choose **Add passkey** and follow your device's prompts.
+3. Check that the new passkey appears in the list. Choose **Rename** to give it
+   a name you recognize, such as “Work laptop”.
+
+Next time, choose **Use a passkey** on the sign-in page or select your passkey from
+the browser's suggestions in the email field. If your organization requires company
+sign-in, use its provider.
+
+**Moving to a new Widefleet hostname?** Passkeys belong to one hostname. Set up another
+sign-in method before the move, then use it to sign in on the new hostname and add a new
+passkey.
 
 ## Join with your company email
 
@@ -46,8 +64,8 @@ You can now [deploy an app](/guides/deployments) or open a shared app from Home.
 
 Open an app from **Home** or follow the link a colleague shared with you.
 Sign in with your company account when prompted. If your organization does not
-use company SSO, you can open permitted apps with your Widefleet passkey
-even before you verify your email address.
+use company SSO, you can open apps with your Widefleet passkey as soon as you're a
+member.
 
 You stay signed in as you use apps, while Widefleet automatically checks that
 you still have access. You may need to sign in again after seven days without
@@ -59,11 +77,10 @@ your groups during sign-in. Widefleet uses it to check access granted through a 
 If you declined it, sign in again in a fresh browser profile and allow it, or
 contact your administrator if Google blocks the request.
 
-Permission to manage an app does not automatically let you use it. If access is
-denied, check that you chose the correct work account, then ask the app owner
-to check both your individual access and your groups. If the app is temporarily unavailable
-because sign-in cannot be checked, try again later. Contact your administrator
-if the problem continues.
+If you can't open an app, check that you chose the correct work account, then ask the
+app owner to add you or one of your groups. People who manage an app also need access
+to open it. If sign-in is temporarily unavailable, try again shortly or contact your
+administrator.
 
 ## Invite and manage members
 
@@ -134,9 +151,10 @@ future access depends on how the organization signs in:
 - **Company sign-in:** revoke their access to Widefleet at the company provider,
   then remove their Widefleet membership. Removing the membership alone allows
   a person still admitted by the provider to join again and open apps.
-- **One app only:** [check the allowed people and groups](/guides/applications#choose-who-can-open-it).
-  Remove the person's individual grant and check that none of the allowed groups
-  include them. Clearing both lists opens the app to everyone in the organization.
+- **One app only:** open [App access](/guides/applications#choose-who-can-open-it)
+  and remove the person and any allowed group they belong to. Keep at least one
+  person or group on the list, because an empty list opens the app to everyone
+  in the organization.
 
 Cancel any pending invitation as well; removing its sender does not cancel it.
 Directory changes apply when Widefleet next checks membership and can be delayed

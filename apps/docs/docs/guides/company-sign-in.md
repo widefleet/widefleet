@@ -145,8 +145,8 @@ the relevant groups' settings. No service account or private key is needed.
 At sign-in, users may be asked to allow Widefleet to read their Google groups.
 If your organization blocks that request, a Workspace administrator needs to
 approve the OAuth app and scope under its API access policy. A user who declines
-the group permission can still open apps that allow them individually or
-allow everyone in the organization.
+can still open apps shared with them individually or with the whole organization.
+For access through a Google group, they sign in again and allow the request.
 
 Widefleet checks the user's direct memberships using that permission. A nested
 group does not grant access, and a group hidden from the user is not returned.
@@ -216,7 +216,7 @@ expected result. Next, [share the app with colleagues](/guides/applications).
 | Domain is already verified by another organization   | Each domain belongs to one organization. Ask that organization's administrator to remove it, then verify it again.                                                                              |
 | Google group access is unavailable                   | Check that Cloud Identity API is enabled in the OAuth client's project, the group scope is configured, and your organization permits it.                                                        |
 | Google sign-in works, but group access is denied     | Check the group's primary email address, direct membership and **Who can view members** setting. If the user declined group permission, repeat sign-in in a fresh browser profile and allow it. |
-| Sign-in works, but a colleague cannot open the app   | Check the app's allowed groups and the colleague's membership. Repeat the test in a fresh browser profile.                                                                                      |
+| Sign-in works, but a colleague cannot open the app   | Check the app's allowed people and groups and the colleague's membership. Repeat the test in a fresh browser profile.                                                                           |
 | Settings are saved, but app sign-in activation fails | Check the activation error in Settings. Ask the installation operator to resolve it, then save again and repeat the app test.                                                                   |
 
 If company sign-in locks you out of a self-hosted installation, use
