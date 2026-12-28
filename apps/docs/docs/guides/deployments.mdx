@@ -1,13 +1,13 @@
 ---
 title: Deployments
 description: Preview changes, publish an app update and recover from a failed deployment.
-lastModified: 2026-11-16
+lastModified: 2026-12-28
 ---
 
 Use this guide after [deploying your first app](/getting-started/installation).
 Run commands from that app's project with a current login. The CLI reuses the
 [configured or saved installation](/reference/cli-configuration).
-You need management access to the app and compatible CLI, management and agent builds.
+You need management access to the app.
 
 ## Publish a preview
 
@@ -26,16 +26,11 @@ preserves its data. Widefleet names the preview after your branch. When source
 storage is disabled or unavailable, you can instead use
 `widefleet preview --name review` without creating a Git branch.
 
-Previews start with their own empty databases and file storage. On builds supporting
-app access groups, they inherit the parent's rule. Configure network permissions
-and app connection grants separately for each preview.
+Previews inherit the original app's access rules. Configure network permissions
+and app connections separately for each preview.
 
-The installation determines the preview's address. Standard installations use an
-extra hostname label; organizations with a hostname suffix use a flat address. See
-[preview addresses](/reference/previews#organization-addresses) for examples and
-required builds. The operator must provide DNS and TLS for the returned hostname.
-A successful deployment confirms app activation; initial certificate issuance may
-still be pending.
+New previews use the same wildcard DNS record and certificate as the original
+app. See [preview addresses](/reference/previews#organization-addresses).
 
 ## Publish the update
 
@@ -84,7 +79,7 @@ installation's telemetry services.
 | Symptom                         | Next step                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
 | Local build fails               | Run `pnpm check` and `pnpm build`, fix the reported error, then retry.                |
-| Deployment remains queued       | Ask the operator to check the registered agent and its availability.                  |
+| Deployment remains queued       | Ask the operator to check `widefleet runtime status` for a connected runtime.                  |
 | Activation fails                | Read the deployment events. A rejected update retains the previously serving version. |
 | Preview has a certificate error | Ask the operator to check that DNS and TLS cover the returned preview hostname.       |
 | An external request is denied   | Check `widefleet network` for the selected app or preview; grants are separate.       |
