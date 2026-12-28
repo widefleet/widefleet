@@ -53,9 +53,10 @@ This builds and publishes the current project to the app named in `wrangler.json
 preserving that app's existing data. Open the printed app URL and verify the changed
 behavior.
 
-Widefleet Cloud [saves the source code](/guides/source-code) in the app's Git
-repository when you deploy. If you self-host, commit and push your changes
-to your own Git repository so your team can return to this version.
+Widefleet Cloud automatically saves your source code to the app's Git repository
+when you deploy. Support for self-hosted installations is coming soon. See
+[saving and recovering source code](/guides/source-code) to pick up your work in
+another session or keep using your existing Git repository.
 
 For scripts, `widefleet deploy --json` returns the completed deployment, including
 `appId`, deployment `id`, `status` and `url`. Build output and progress go to stderr.

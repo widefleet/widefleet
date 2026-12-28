@@ -4,9 +4,9 @@ description: Keep your app's code in Git and continue working from another sessi
 lastModified: 2026-11-16
 ---
 
-On Widefleet Cloud, each deployment saves your app's source in Git so you or
-your AI assistant can continue from another workspace. If you self-host,
-use your own Git repository to save and recover the source.
+Widefleet keeps your app's source code so you or your agent can pick up where you
+left off, even in a new workspace. Source storage is available on Widefleet Cloud.
+Support for self-hosted installations is coming soon.
 
 Install Git and the [Widefleet CLI](/getting-started/installation), sign in and
 select your organization. You need management access to the app.
