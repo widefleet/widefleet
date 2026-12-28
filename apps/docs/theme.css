@@ -40,14 +40,14 @@
   letter-spacing: -0.035em;
 }
 
-.aws-launch p {
+.cloud-launch p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 20px;
 }
 
-.aws-launch a:first-child {
+.cloud-launch a:first-child {
   display: inline-flex;
   align-items: center;
   gap: 12px;
@@ -62,24 +62,38 @@
   box-shadow: 0 1px 2px #12161b12;
 }
 
-.aws-launch a:first-child::before {
+.cloud-launch a:first-child::before {
   content: "";
   width: 34px;
   height: 34px;
-  background: url("/brand/aws.svg") center / contain no-repeat;
+  background: center / contain no-repeat;
 }
 
-.aws-launch a:first-child::after {
+.cloud-launch[data-provider="aws"] a:first-child::before {
+  background-image: url("/brand/aws.svg");
+}
+
+.cloud-launch[data-provider="azure"] a:first-child::before {
+  width: 24px;
+  background-image: url("/brand/azure.svg");
+}
+
+.cloud-launch[data-provider="google-cloud"] a:first-child::before {
+  width: 30px;
+  background-image: url("/brand/google-cloud.svg");
+}
+
+.cloud-launch a:first-child::after {
   content: "↗" / "";
   color: #56606b;
 }
 
-.aws-launch a:first-child:hover {
+.cloud-launch a:first-child:hover {
   background: #f3f5f7;
   border-color: #8995a4;
 }
 
-.aws-launch a:first-child:focus-visible {
+.cloud-launch a:first-child:focus-visible {
   outline: 2px solid var(--blume-accent);
   outline-offset: 3px;
 }

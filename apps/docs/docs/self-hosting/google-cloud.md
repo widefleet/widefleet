@@ -8,7 +8,13 @@ lastModified: 2026-12-28
 
 Install Widefleet from a browser form in Google Cloud Shell. Choose your project and region, review permissions and let the installer create the service accounts for you.
 
-[Install on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.0) · [Review the installer](https://github.com/widefleet/widefleet/tree/v0.10.0/infra/cloud/gcp-installer) · [Review the Terraform configuration](https://github.com/widefleet/widefleet/tree/v0.10.0/infra/cloud/gcp)
+<div class="cloud-launch" data-provider="google-cloud">
+
+[Install on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.0)
+[Review the installer](https://github.com/widefleet/widefleet/tree/v0.10.0/infra/cloud/gcp-installer)
+[Review Terraform configuration](https://github.com/widefleet/widefleet/tree/v0.10.0/infra/cloud/gcp)
+
+</div>
 
 ## Prepare a project and domain
 

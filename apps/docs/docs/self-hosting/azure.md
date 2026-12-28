@@ -8,7 +8,12 @@ lastModified: 2026-12-28
 
 Evaluate Widefleet with an `aksapp.io` address and automatic certificate renewal through [AKS Default Domain](https://learn.microsoft.com/en-us/azure/aks/app-routing-default-domain). For production, [install with Helm on AKS](/self-hosting/kubernetes#prepare-the-cluster) using your own domain and certificate.
 
-[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.0%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json) · [Review the Azure template](https://github.com/widefleet/widefleet/blob/v0.10.0/infra/cloud/azure/azuredeploy.json)
+<div class="cloud-launch" data-provider="azure">
+
+[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.0%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json)
+[Review the Azure template](https://github.com/widefleet/widefleet/blob/v0.10.0/infra/cloud/azure/azuredeploy.json)
+
+</div>
 
 ## Prepare the subscription
 
