@@ -1,7 +1,7 @@
 ---
 title: Company sign-in settings
 description: Configure company sign-in through the CLI or API, manage credentials and check OpenID Connect requirements.
-lastModified: 2026-12-28
+lastModified: 2026-12-04
 ---
 
 For setup through the browser, follow [Set up company sign-in](/guides/company-sign-in).

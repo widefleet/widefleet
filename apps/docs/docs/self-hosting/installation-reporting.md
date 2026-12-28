@@ -1,7 +1,7 @@
 ---
 title: Installation reporting
 description: Usage insights that help improve Widefleet.
-lastModified: 2026-12-28
+lastModified: 2026-11-16
 ---
 
 Usage insights help us focus on the features you use and make Widefleet more reliable. Installations share usage statistics and sanitized error reports by default. You can configure these two categories independently.
