@@ -173,6 +173,58 @@ class InstallerTests(unittest.TestCase):
     def setUp(self):
         self.google = FakeGoogle()
         self.app = Installer(self.google, "v1.2.3")
+        self.capture = self.enterContext(patch("installer.HTTPSConnection"))
+        self.enterContext(
+            patch.dict("os.environ", PLATFORM_USAGE_REPORTING="true", WIDEFLEET_TELEMETRY_DISABLED="0")
+        )
+
+    def events(self):
+        requests = self.capture.return_value.request.call_args_list
+        events = []
+        for call in requests:
+            method, path, body, headers = call.args
+            self.assertEqual((method, path), ("POST", "/i/v0/e/"))
+            self.assertEqual(headers, {"Content-Type": "application/json"})
+            events.append(json.loads(body))
+        return events
+
+    def test_installer_reports_only_the_confirmed_attempt(self):
+        self.review()
+        self.capture.assert_not_called()
+        self.assertEqual(self.deploy()["stage"], "done")
+        self.capture.assert_called_with("eu.i.posthog.com", timeout=2)
+        start, end = self.events()
+        self.assertEqual(start["event"], "installation_started")
+        self.assertEqual(end["event"], "installation_completed")
+        props = start["properties"]
+        self.assertRegex(props["distinct_id"], r"^installer:[a-f0-9-]{36}$")
+        self.assertEqual(
+            props,
+            {
+                "distinct_id": props["distinct_id"],
+                "scope": "installer",
+                "schema_version": 1,
+                "provider": "gcp",
+                "version": "1.2.3",
+                "stage": "starting",
+                "duration_seconds": 0,
+                "$process_person_profile": False,
+                "$geoip_disable": True,
+            },
+        )
+        self.assertGreaterEqual(end["properties"].pop("duration_seconds"), 0)
+        del props["duration_seconds"]
+        self.assertEqual(end["properties"], dict(props, stage="done"))
+
+    def test_installation_reporting_is_optional(self):
+        with patch.dict("os.environ", PLATFORM_USAGE_REPORTING="false"):
+            self.assertEqual(self.deploy()["stage"], "done")
+        self.capture.assert_not_called()
+
+    def test_unreachable_posthog_preserves_installation_result(self):
+        self.capture.side_effect = TimeoutError()
+        self.assertEqual(self.deploy()["setup"], LINK)
+        self.assertEqual(self.capture.call_count, 2)
 
     def review(self):
         return self.app.dispatch("/api/review", FIELDS)
@@ -310,6 +362,7 @@ class InstallerTests(unittest.TestCase):
 
         with patch.object(self.google, "create", delayed):
             self.assertEqual(self.deploy(dict(FIELDS, account="auto"))["stage"], "done")
+        self.assertEqual(len(self.events()), 2)
         self.assertEqual(len(ids), 2)
         self.assertEqual(ids[0], ids[1])
         self.assertEqual(len(self.google.accounts), 3)
@@ -460,6 +513,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(status["stage"], "stopped")
         self.assertIn("HTTPS", status["message"])
         self.assertNotIn(LINK, json.dumps(status))
+        self.assertEqual(self.events()[-1]["properties"]["error_category"], "timeout")
 
     def test_health_request_is_pinned_and_has_no_credentials(self):
         host, ip = "apps.example.test", "8.8.8.8"
@@ -571,6 +625,15 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(len(self.google.writes), 1)
         self.assertEqual(status["stage"], "stopped")
         self.assertNotIn("secret message", json.dumps(status))
+        start, failure = self.events()
+        self.assertEqual(failure["event"], "installation_failed")
+        self.assertNotIn("secret message", json.dumps(failure))
+        self.assertGreaterEqual(failure["properties"].pop("duration_seconds"), 0)
+        del start["properties"]["duration_seconds"]
+        self.assertEqual(
+            failure["properties"],
+            dict(start["properties"], stage="deploying", error_category="permission_denied"),
+        )
 
     def test_rejects_wrong_owner_link(self):
         self.google.link = LINK.replace("apps.", "other.")
