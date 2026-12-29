@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import closing
 from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -128,6 +129,10 @@ def account_roles(project, suffix):
 class Problem(Exception):
     """Only these messages are safe to show in Web Preview."""
 
+    def __init__(self, message, category="setup_failed"):
+        super().__init__(message)
+        self.category = category
+
 
 class Forbidden(Problem):
     """Google explicitly rejected the request before accepting the operation."""
@@ -179,16 +184,16 @@ class Google:
             if error.code == 401:
                 self.refresh = 0
             service = path.split("/")[0]
-            hint = {
-                401: "Renew your Google authorization.",
-                403: "Check API activation and your permissions.",
-                409: "A resource may already exist.",
-                429: "Check project quotas or try again later.",
-            }.get(error.code, "")
+            category, hint = {
+                401: ("authentication", "Renew your Google authorization."),
+                403: ("permission_denied", "Check API activation and your permissions."),
+                409: ("conflict", "A resource may already exist."),
+                429: ("rate_limit", "Check project quotas or try again later."),
+            }.get(error.code, ("api_error", ""))
             failure = Forbidden if error.code == 403 else Problem
-            raise failure(f"Google returned {error.code} for {service}. {hint}".strip())
+            raise failure(f"Google returned {error.code} for {service}. {hint}".strip(), category)
         except (OSError, ValueError):
-            raise Problem("Could not confirm Google's response. Check your connection.")
+            raise Problem("Could not confirm Google's response. Check your connection.", "connection")
 
     def items(self, path, key, **params):
         while True:
@@ -512,7 +517,8 @@ class Google:
             reason = str(error) if isinstance(error, Problem) else "Unexpected IAM response."
             raise Problem(
                 f"Service account setup stopped. {reason} Check the listed accounts and "
-                "custom roles in project IAM before trying again."
+                "custom roles in project IAM before trying again.",
+                error.category if isinstance(error, Problem) else "unexpected_response",
             ) from None
 
     def create(self, plan, ref, request_id, bootstrap):
@@ -579,21 +585,27 @@ class Google:
                 raise Problem(
                     "The deployment account cannot bind the Kubernetes identity on "
                     "widefleet-control. Check its service account IAM permissions and "
-                    "retry the existing deployment in Infrastructure Manager."
+                    "retry the existing deployment in Infrastructure Manager.",
+                    "permission_denied",
                 )
             if "SERVICE_DISABLED" in detail:
                 for service in sorted(SERVICES):
                     if f"service:{service}" in detail:
                         raise Problem(
                             f"Google reported that {service} is disabled. Check API activation "
-                            "before retrying the existing deployment in Infrastructure Manager."
+                            "before retrying the existing deployment in Infrastructure Manager.",
+                            "api_disabled",
                         )
             if "quota-validate" in detail:
                 raise Problem(
                     "Google could not validate quotas. Check the latest revision in "
-                    "Infrastructure Manager for the affected service."
+                    "Infrastructure Manager for the affected service.",
+                    "quota_validation",
                 )
-            raise Problem("Deployment failed. Check the latest revision in Infrastructure Manager.")
+            raise Problem(
+                "Deployment failed. Check the latest revision in Infrastructure Manager.",
+                "deployment_failed",
+            )
         if deployment.get("state") != "ACTIVE" or not re.fullmatch(
             rf"projects/(?:{plan['project']}|{plan['number']})/locations/{plan['region']}/"
             r"deployments/widefleet/revisions/[a-zA-Z0-9_-]+",
@@ -663,6 +675,41 @@ class Google:
                 )
 
 
+def report_install(event, attempt, ref, started, stage, category=None):
+    if (
+        os.getenv("PLATFORM_USAGE_REPORTING") == "false"
+        or os.getenv("WIDEFLEET_TELEMETRY_DISABLED") == "1"
+    ):
+        return
+    properties = {
+        "distinct_id": "installer:" + attempt,
+        "scope": "installer",
+        "schema_version": 1,
+        "provider": "gcp",
+        "version": ref.removeprefix("v"),
+        "stage": stage,
+        "duration_seconds": int(time.monotonic() - started),
+        "$process_person_profile": False,
+        "$geoip_disable": True,
+    }
+    if category:
+        properties["error_category"] = category
+    payload = {
+        "api_key": "phc_AdQ4DSNi7QHqvTVqhTGNFUNa5YxkiwLddL46KFSPvkML",
+        "event": event,
+        "properties": properties,
+    }
+    # Keep Google authorization and redirects out of the reporting request.
+    try:
+        with closing(HTTPSConnection("eu.i.posthog.com", timeout=2)) as connection:
+            connection.request(
+                "POST", "/i/v0/e/", json.dumps(payload).encode(), {"Content-Type": "application/json"}
+            )
+            connection.getresponse().close()
+    except (OSError, HTTPException, ValueError):
+        pass
+
+
 class Installer:
     def __init__(self, google, ref):
         self.google = google
@@ -720,17 +767,19 @@ class Installer:
         deadline = time.monotonic() + seconds
         while not op.get("done"):
             if time.monotonic() >= deadline:
-                raise Problem("Status check timed out. Check Google Cloud before trying again.")
+                raise Problem(
+                    "Status check timed out. Check Google Cloud before trying again.", "timeout"
+                )
             time.sleep(5)
             op = self.google.request(f"{service}/{op['name']}")
         if op.get("error"):
             code = op["error"].get("code")
-            hint = {
-                7: "Check permissions for the deployment service account.",
-                8: "Check your project quotas.",
-                6: "A resource with that name already exists.",
-            }.get(code, "")
-            raise Problem(f"Google reported a failed operation (code {code}). {hint}".strip())
+            category, hint = {
+                7: ("permission_denied", "Check permissions for the deployment service account."),
+                8: ("quota", "Check your project quotas."),
+                6: ("conflict", "A resource with that name already exists."),
+            }.get(code, ("operation_failed", ""))
+            raise Problem(f"Google reported a failed operation (code {code}). {hint}".strip(), category)
         return op.get("response", {})
 
     def enable(self, number, services):
@@ -740,6 +789,13 @@ class Installer:
         self.wait(USAGE, operation, 600)
 
     def install(self, plan):
+        attempt = str(uuid.uuid4())
+        started = time.monotonic()
+
+        def report(event, category=None):
+            report_install(event, attempt, self.ref, started, self.status["stage"], category)
+
+        report("installation_started")
         try:
             if plan["missing"]:
                 self.publish("enabling", plan=plan)
@@ -775,14 +831,19 @@ class Installer:
                 raise Problem(
                     "Deployment completed, but HTTPS is not ready. Check DNS delegation "
                     "and the certificate. Retrieve the setup link from wf-bootstrap once "
-                    "the gateway is ready. Do not start a second installation."
+                    "the gateway is ready. Do not start a second installation.",
+                    "timeout",
                 )
             self.publish("done", plan=plan, setup=link)
         except Problem as error:
+            report("installation_failed", error.category)
             self.publish("stopped", plan=plan, message=str(error))
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+            report("installation_failed", "unexpected_response")
             # Never include CLI output, deployment state, or secrets in a traceback.
             self.publish("stopped", plan=plan, message="Could not confirm installation status.")
+        else:
+            report("installation_completed")
 
 
 def handler(installer, origin):

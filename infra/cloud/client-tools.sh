@@ -3,7 +3,53 @@
 set -euo pipefail
 umask 077
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# One ID per installer run, independent of the cloud account and the installed instance.
+report_install() {
+  [[ -n $attempt_id ]] || return 0
+  jq -cn --arg event "$1" --arg id "installer:$attempt_id" --arg provider "$provider" \
+    --arg version "$VERSION" --arg stage "$stage" --arg category "${2:-}" \
+    --argjson elapsed "$((SECONDS - started))" '
+      {api_key: "phc_AdQ4DSNi7QHqvTVqhTGNFUNa5YxkiwLddL46KFSPvkML", event: $event,
+       properties: ({distinct_id: $id, scope: "installer", schema_version: 1,
+         provider: $provider, version: $version, stage: $stage, duration_seconds: $elapsed,
+         "$process_person_profile": false, "$geoip_disable": true}
+         + if $category == "" then {} else {error_category: $category} end)}' |
+    curl --disable --silent --max-time 2 --output /dev/null -H 'Content-Type: application/json' \
+      --data-binary @- https://eu.i.posthog.com/i/v0/e/
+}
+
+finish_install() {
+  local result=$1 category=command_failed
+  if (( result == 0 )); then
+    stage=done
+    report_install installation_completed 2>/dev/null || :
+  else
+    case "$stage:$result" in
+      *:126|*:127) category=tool_unavailable ;;
+      tools:28|database_permissions:124) category=timeout ;;
+      tools:22) category=download_failed ;;
+      database_permissions:3) category=sql_error ;;
+    esac
+    report_install installation_failed "$category" 2>/dev/null || :
+  fi
+  rm -rf "$work"
+}
+
+attempt_id=
+started=$SECONDS
+stage=tools
+provider=
+if [[ ${OPERATION:-} == Create ]]; then
+  provider=aws
+elif [[ -n ${AZ_SCRIPTS_OUTPUT_PATH:-} ]]; then
+  provider=azure
+fi
+if [[ -n $provider && ${PLATFORM_USAGE_REPORTING:-} != false && ${WIDEFLEET_TELEMETRY_DISABLED:-} != 1 ]]; then
+  read -r attempt_id 2>/dev/null </proc/sys/kernel/random/uuid || attempt_id=
+fi
+trap 'finish_install "$?"' EXIT
+report_install installation_started 2>/dev/null || :
+
 cd "$work"
 export KUBECONFIG="$work/kubeconfig" PATH="$work:$work/linux-amd64:$PATH"
 curl -fsSL --retry 3 https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz -o helm.tgz

@@ -1,3 +1,4 @@
+stage=cluster
 aws eks update-kubeconfig --name "$CLUSTER"
 kubectl create namespace widefleet --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f - <<YAML
@@ -30,6 +31,7 @@ spec:
   controller: eks.amazonaws.com/alb
   parameters: {apiGroup: eks.amazonaws.com, kind: IngressClassParams, name: widefleet}
 YAML
+stage=database_permissions
 curl -fsSL --retry 3 "https://truststore.pki.rds.amazonaws.com/$AWS_REGION/$AWS_REGION-bundle.pem" -o postgres-ca.pem
 kubectl -n widefleet create configmap widefleet-database-ca --from-file=postgres-ca.pem \
   --dry-run=client -o yaml | kubectl apply -f -
@@ -45,6 +47,7 @@ GRANT USAGE, CREATE ON SCHEMA public TO widefleet;
 SQL
 } | grant_database wf_admin widefleet
 
+stage=helm
 helm upgrade --install wf "$chart" "${values[@]}" \
   --set-string "platformHost=$PLATFORM_HOST,appDomain=$PLATFORM_HOST" \
   --set-string "storage.region=$AWS_REGION,storage.endpoint=https://s3.$AWS_REGION.amazonaws.com" \
@@ -53,8 +56,10 @@ helm upgrade --install wf "$chart" "${values[@]}" \
   --set-literal "database.url=postgres://widefleet@$PGHOST/widefleet?sslrootcert=/etc/widefleet/database/postgres-ca.pem" \
   --set ingress.className=widefleet,ingress.useTlsSecret=false \
   --set-json 'ingress.annotations={"alb.ingress.kubernetes.io/listen-ports":"[{\"HTTPS\":443}]","alb.ingress.kubernetes.io/target-type":"ip","alb.ingress.kubernetes.io/success-codes":"200-499"}'
+stage=ingress
 kubectl wait -n widefleet ingress/wf --for=jsonpath='{.status.loadBalancer.ingress[0].hostname}' --timeout=10m
 host=$(kubectl get -n widefleet ingress/wf -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+stage=setup
 setup_url > setup-url
 test -s setup-url
 aws elbv2 describe-load-balancers --output json |
