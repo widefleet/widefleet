@@ -35,6 +35,8 @@ This example turns off both categories. Apply changes by recreating the control 
 
 Explicit environment values take precedence over saved preferences. Otherwise, Widefleet uses the saved preferences, which default to enabled and survive updates. Reporting is off in the local demo and CI.
 
+Cloud installers report when setup starts and whether it succeeds. To disable these reports, set `PLATFORM_USAGE_REPORTING=false` in the installer's environment.
+
 Administrators can read or update saved preferences through `GET` or `PUT /api/v1/reporting`. `GET /api/v1/reporting/preview` shows a sample usage payload. These [API endpoints](/reference/api) require installation administrator access.
 
 ## CLI settings
