@@ -338,6 +338,14 @@ describe("App service connections", () => {
       grants: {},
     });
 
+    // IDs match in any letter case, as they do in the database.
+    expect(await services().bind(outsider, source.id.toUpperCase(), "HR", grant)).toMatchObject(
+      refused,
+    );
+    expect(
+      await services().bind(outsider, source.id, "HR", { ...grant, app: grant.app.toUpperCase() }),
+    ).toMatchObject(refused);
+
     expect((await services().bind(admitted, source.id, "HR", grant)).unwrap().grants).toEqual({
       HR: grant,
     });
@@ -346,6 +354,14 @@ describe("App service connections", () => {
     expect((await services().bind(outsider, source.id, "HR", grant)).unwrap().grants).toEqual({
       HR: grant,
     });
+
+    // Someone who manages neither app cannot tell a saved connection from a wrong guess.
+    const stranger = await person();
+
+    for (const guess of ["HR", "WRONG"])
+      expect(await services().bind(stranger, source.id, guess, grant)).toMatchObject({
+        error: { code: "NOT_FOUND", message: "App not found" },
+      });
 
     const writer = { ...grant, entrypoint: "Writer" };
     expect(await services().bind(outsider, source.id, "HR", writer)).toMatchObject(refused);

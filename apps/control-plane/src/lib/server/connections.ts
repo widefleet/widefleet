@@ -2,7 +2,7 @@ import { readOnly, transact } from "./transactions.ts";
 import * as contract from "@platform/contracts";
 import { APIError } from "better-auth/api";
 import { Result } from "better-result";
-import { and, desc, eq, inArray, isNull, sql, ne, or } from "drizzle-orm";
+import { and, desc, eq, isNull, sql, ne, or } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 import { readableApp } from "./apps.ts";
@@ -119,38 +119,38 @@ const checkProviderAccess = (
   grant: z.infer<typeof contract.capabilityGrant>,
 ) =>
   Result.gen(async function* () {
-    const records = yield* Result.await(
-      readOnly(database, async (transaction) =>
-        Result.ok(
-          await transaction
-            .select({
-              id: apps.id,
-              displayName: apps.displayName,
-              capabilities: apps.capabilities,
-              groups: apps.accessGroups,
-              people: apps.accessPeople,
-            })
-            .from(apps)
-            .where(
-              and(
-                inArray(apps.id, [appId, grant.app]),
-                eq(apps.organizationId, principal.application.organizationId),
-                isNull(apps.removedAt),
-              ),
+    const provider = yield* Result.await(
+      readOnly(database, async (transaction) => {
+        // Someone who cannot manage the calling app learns nothing about its connections.
+        const consumer = await readableApp(transaction, principal, appId);
+
+        if (consumer.isErr()) return consumer;
+        const saved = contract.capabilityGrants.parse(consumer.value.capabilities)[name];
+
+        // Retrying the activation of a saved connection gives no new access.
+        if (isDeepStrictEqual(saved, grant)) return Result.ok(null);
+
+        const [record] = await transaction
+          .select({
+            displayName: apps.displayName,
+            groups: apps.accessGroups,
+            people: apps.accessPeople,
+          })
+          .from(apps)
+          .where(
+            and(
+              eq(apps.id, grant.app),
+              eq(apps.organizationId, principal.application.organizationId),
+              isNull(apps.removedAt),
             ),
-        ),
-      ),
+          );
+
+        return Result.ok(record ?? null);
+      }),
     );
 
-    const provider = records.find((app) => app.id === grant.app);
-    const consumer = records.find((app) => app.id === appId);
-
-    // The change itself reports missing apps.
-    if (!provider || !consumer) return Result.ok();
-
-    // Retrying the activation of a saved connection gives no new access.
-    if (isDeepStrictEqual(contract.capabilityGrants.parse(consumer.capabilities)[name], grant))
-      return Result.ok();
+    // The change itself reports a missing API.
+    if (!provider) return Result.ok();
 
     const access = {
       groups: contract.appAccessGroups.parse(provider.groups),
