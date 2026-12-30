@@ -110,6 +110,28 @@ describe("REST requests", () => {
     expect(() =>
       restRequest(base, "delta", delta, { nextLink: `${base}drives/d/items/root/children` }),
     ).toThrow(InvalidRequest);
+
+    // OData writes a key as a segment or in parentheses, as Graph does in the
+    // links of a mail folder's messages.
+    const keyed = { ...list, path: "/me/mailFolders/{mailFolder-id}/messages" };
+
+    for (const link of [
+      `${base}me/mailFolders/sentitems/messages?$skip=1`,
+      `${base}me/mailFolders('sentitems')/messages?%24select=id&%24top=1&%24skip=1`,
+      `${base}me/mailFolders(%27sentitems%27)/messages?$skip=1`,
+    ])
+      expect(restRequest(base, "list", keyed, { nextLink: link }).url).toBe(link);
+
+    for (const path of [
+      "me/mailFolders('sentitems')",
+      "me/mailFolders('sentitems')/childFolders",
+      "me/mailFolders('a')/b('c')/messages",
+      "me/mailFolders()/messages",
+      "me/events('sentitems')/messages",
+    ])
+      expect(() => restRequest(base, "list", keyed, { nextLink: `${base}${path}` })).toThrow(
+        InvalidRequest,
+      );
   });
 
   it("leaves out optional segments without a value and sends exploded maps as parameters", () => {

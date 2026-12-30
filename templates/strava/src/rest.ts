@@ -108,14 +108,17 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // An operation's path as a pattern of its pages' addresses: a parameter matches
 // one segment, and a function such as `delta()` may carry arguments, as Graph's
 // `delta(token='...')` links do. A function's argument may have another name in
-// its links, as Graph writes `search(query='...')` for `search(q='...')`. The
-// address may be percent-encoded. An optional segment, such as an OData type
-// cast, may be missing.
+// its links, as Graph writes `search(query='...')` for `search(q='...')`. A
+// parameter after a name may be written as an OData key, as Graph writes
+// `mailFolders('...')` for `mailFolders/...`. The address may be
+// percent-encoded. An optional segment, such as an OData type cast, may be
+// missing.
 const pathPattern = (path: string, optional: readonly string[]) => {
   const pattern = path
     .replace(/\/\{([^}]+)\}(?=\/|$)/g, (segment, name: string) =>
       optional.includes(name) ? "\0" : segment,
     )
+    .replace(/(?<=\w)\/\{[^}]+\}(?=\/|$)/g, "\u0001")
     .replace(/^\//, "")
     .split(/(\{[^}]+\})/)
     .map((part) =>
@@ -123,6 +126,7 @@ const pathPattern = (path: string, optional: readonly string[]) => {
     )
     .join("")
     .replaceAll("\0", "(?:/[^/]+)?")
+    .replaceAll("\u0001", "(?:/[^/]+|\\('[^'/]+'\\))")
     .replace(/\\\(\\\)$/, "(?:\\([^/]*\\))?");
 
   const matcher = new RegExp(`^${pattern}$`);
