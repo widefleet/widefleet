@@ -7,6 +7,7 @@ import {
 import { createAppSource } from "./app-source.ts";
 import type { SourceBackend } from "./source-backend.ts";
 import type { AuthenticationExtension } from "./runtime-extension.ts";
+import { createAppAdmission } from "./app-admission.ts";
 import { createConnectionService } from "./connections.ts";
 import { createAppSecrets } from "./app-secrets.ts";
 import type { SecretEncryption } from "./secret-encryption.ts";
@@ -164,12 +165,25 @@ export const createRuntime = ({
 
   const appSource = createAppSource(database.db, source);
 
+  const identifyAppUser = createAppUserIdentity(database.db, configuration, settings);
+
+  const directory = createDirectory(async (organizationId) => {
+    const current = await settings.resolve(organizationId);
+
+    // Without a usable configuration, apps neither sign in nor know whose IDs they receive.
+    if (current.errors.length) throw new Error("Company sign-in configuration is unavailable");
+
+    return current.identity;
+  }, createMemberDirectory(database.db));
+
+  const admission = createAppAdmission(identifyAppUser, directory);
+
   const runtime = {
     auth,
     userConnections: createUserConnections(
       database.db,
       configuration,
-      createAppUserIdentity(database.db, configuration, settings),
+      identifyAppUser,
       userConnectionRequest,
       reportException,
     ),
@@ -201,14 +215,8 @@ export const createRuntime = ({
         await settings.publish(organizationId);
       },
     ),
-    directory: createDirectory(async (organizationId) => {
-      const current = await settings.resolve(organizationId);
-
-      // Without a usable configuration, apps neither sign in nor know whose IDs they receive.
-      if (current.errors.length) throw new Error("Company sign-in configuration is unavailable");
-
-      return current.identity;
-    }, createMemberDirectory(database.db)),
+    directory,
+    admission,
     configuration,
     database,
     settings,
@@ -245,7 +253,7 @@ export const createRuntime = ({
     ),
     workflows: createWorkflowService(database.db, execution),
     migrations: createMigrationService(database.db, storage, execution),
-    connections: createConnectionService(database.db, storage, execution),
+    connections: createConnectionService(database.db, storage, admission, execution),
     appSecrets,
     releases: createRuntimeReleaseService(execution, runtimeVersions),
     uploads,

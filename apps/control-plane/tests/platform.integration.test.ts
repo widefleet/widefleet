@@ -166,7 +166,7 @@ describe("Platform API with PostgreSQL and RustFS", () => {
       ),
       workflows: createWorkflowService(environment.database.db),
       migrations: createMigrationService(environment.database.db, storage),
-      connections: createConnectionService(environment.database.db, storage),
+      connections: createConnectionService(environment.database.db, storage, environment.admission),
       appSecrets: createAppSecrets(environment.database.db, environment.encryption),
       jobs: createJobService(environment.database.db, storage, environment.encryption, (event) => {
         reportedOperations.push(event);

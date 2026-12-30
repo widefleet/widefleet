@@ -3,6 +3,7 @@ import { getRequestEvent } from "$app/server";
 import { error, invalid, redirect } from "@sveltejs/kit";
 import type { Result } from "better-result";
 import { DatabaseUnavailable, InvalidOperation, StorageUnavailable } from "./errors.ts";
+import { DirectoryUnavailable } from "./directory.ts";
 import { sessionSignIn } from "./identity.ts";
 import { pageFailure } from "./page-auth.ts";
 import { getRuntime, reportRequestException } from "./runtime.ts";
@@ -66,10 +67,14 @@ export const queryValue = <T>(
 };
 
 export const formValue = <T>(
-  result: Result<T, InvalidOperation | DatabaseUnavailable | StorageUnavailable | APIError>,
+  result: Result<
+    T,
+    InvalidOperation | DatabaseUnavailable | StorageUnavailable | DirectoryUnavailable | APIError
+  >,
 ) => {
   if (result.isErr()) {
-    if (result.error instanceof InvalidOperation) invalid(result.error.message);
+    if (result.error instanceof InvalidOperation || result.error instanceof DirectoryUnavailable)
+      invalid(result.error.message);
 
     return pageFailure(result.error);
   }

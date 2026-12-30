@@ -20,7 +20,7 @@ export const embeddedHome = async (
     | "identity"
     | "auth"
     | "apps"
-    | "directory"
+    | "admission"
     | "storage"
   >,
   organizationId: string,

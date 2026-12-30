@@ -95,15 +95,20 @@ export const appAccessState = appAccessStatus.extend({
   previews: z.array(appAccessStatus.extend({ appId: z.uuid(), hostname: z.string() })),
 });
 
+type AppAccessRule = {
+  groups: readonly string[];
+  people?: readonly z.infer<typeof appAccessPerson>[] | undefined;
+};
+
 /** A rule naming no group and no person admits everyone the organization's sign-in admits. */
+export const admitsEveryone = (access: AppAccessRule) =>
+  access.groups.length === 0 && !access.people?.length;
+
 export const hasAppAccess = (
-  access: {
-    groups: readonly string[];
-    people?: readonly z.infer<typeof appAccessPerson>[] | undefined;
-  },
+  access: AppAccessRule,
   caller: { issuer: string; subject: string; groups: readonly string[] },
 ) =>
-  (access.groups.length === 0 && !access.people?.length) ||
+  admitsEveryone(access) ||
   access.groups.some((group) => caller.groups.includes(group)) ||
   !!access.people?.some(
     (person) => person.issuer === caller.issuer && person.subject === caller.subject,

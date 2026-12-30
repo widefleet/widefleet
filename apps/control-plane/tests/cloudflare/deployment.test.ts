@@ -922,7 +922,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
           return Response.json(result.unwrap());
         }
         if (url.hostname === 'fixture' && url.pathname === '/connections') {
-          const result = await withCloudflareDatabase(env, async ({db}) => createConnectionService(db, createArtifactStorage(createR2Storage(env.ARTIFACTS))).connections({id:'fixture-owner', admin:true, application: {...${JSON.stringify(environment.application)}, admin:true}}, url.searchParams.get('appId')));
+          const result = await withCloudflareDatabase(env, async ({db}) => createConnectionService(db, createArtifactStorage(createR2Storage(env.ARTIFACTS)), () => { throw new Error('Reading connections checks no access rule'); }).connections({id:'fixture-owner', admin:true, application: {...${JSON.stringify(environment.application)}, admin:true}}, url.searchParams.get('appId')));
           return Response.json(result.unwrap());
         }
         if (url.hostname === 'fixture' && url.pathname === '/host') {
@@ -2410,6 +2410,7 @@ describe.runIf(process.env["RUN_CLOUDFLARE_TESTS"] === "1")(
       const services = createConnectionService(
         environment.database.db,
         createArtifactStorage(memoryStorage()),
+        environment.admission,
       );
 
       expect((await services.bindings(principal, source.appId)).unwrap().grants).toEqual({});

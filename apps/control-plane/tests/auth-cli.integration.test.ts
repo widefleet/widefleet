@@ -178,7 +178,11 @@ describe.runIf(process.env["RUN_CLI_TESTS"] === "1" && process.platform !== "win
         appAccess: createAppAccessService(database, async () => null),
         workflows: createWorkflowService(database),
         migrations: createMigrationService(database, storage),
-        connections: createConnectionService(environment.database.db, storage),
+        connections: createConnectionService(
+          environment.database.db,
+          storage,
+          environment.admission,
+        ),
         appSecrets: createAppSecrets(environment.database.db, environment.encryption),
         releases: createRuntimeReleaseService(),
         uploads: createUploadService(database, storage, configuration),
