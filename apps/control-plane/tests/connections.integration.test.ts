@@ -36,6 +36,7 @@ describe("App connections", () => {
     service = createConnectionService(
       environment.database.db,
       createArtifactStorage(memoryStorage()),
+      environment.admission,
     );
     appService = createAppService(environment.database.db, environment.configuration);
     creator = await person("connection-creator");

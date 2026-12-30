@@ -374,6 +374,21 @@ test(`lets members connect any API in their organization`, async ({ browser }, t
     await page.getByLabel("Your app", { exact: true }).selectOption(source.id);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.getByLabel("Binding name in your code").fill("ERP");
+    // Someone who cannot open the API's app learns why and whom to ask.
+    await environment.database.db
+      .update(apps)
+      .set({ accessPeople: [{ issuer: "https://login.example.test", subject: "someone-else" }] })
+      .where(eq(apps.id, target.id));
+    await page.getByRole("button", { name: "Connect API", exact: true }).click();
+    await expect(
+      page.getByText(`You need access to ${target.displayName} to connect an app to it.`),
+    ).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("refused.png"), fullPage: true });
+    await environment.database.db
+      .update(apps)
+      .set({ accessPeople: [] })
+      .where(eq(apps.id, target.id));
+    await expect(page.getByLabel("Binding name in your code")).toHaveValue("ERP");
     await page.getByRole("button", { name: "Connect API", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Connection saved", exact: true }),

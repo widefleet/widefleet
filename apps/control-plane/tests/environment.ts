@@ -1,5 +1,8 @@
 import { createUserConnections } from "../src/lib/server/user-connections.ts";
+import { createAppAdmission } from "../src/lib/server/app-admission.ts";
 import { createAppUserIdentity } from "../src/lib/server/app-user-identity.ts";
+import { createDirectory } from "../src/lib/server/directory.ts";
+import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
 import { createAppSource } from "../src/lib/server/app-source.ts";
 import { organizationSettings } from "../src/lib/server/schema.ts";
 import { createAuthenticationAdmission } from "../src/lib/server/auth-admission.ts";
@@ -258,6 +261,13 @@ export const createTestEnvironment = async (
       async (organizationId) => {
         await settings.publish(organizationId);
       },
+    ),
+    admission: createAppAdmission(
+      createAppUserIdentity(database.db, configuration, settings),
+      createDirectory(
+        async (organizationId) => (await settings.resolve(organizationId)).identity,
+        createMemberDirectory(database.db),
+      ),
     ),
     reporting: createReporting(configuration, database.db),
     replacementClient,

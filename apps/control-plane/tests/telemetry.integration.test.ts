@@ -213,7 +213,11 @@ describe.runIf(process.env["RUN_TELEMETRY_TESTS"] === "1")(
         appAccess: createAppAccessService(environment.database.db, async () => null),
         workflows: createWorkflowService(environment.database.db),
         migrations: createMigrationService(environment.database.db, storage),
-        connections: createConnectionService(environment.database.db, storage),
+        connections: createConnectionService(
+          environment.database.db,
+          storage,
+          environment.admission,
+        ),
         appSecrets: createAppSecrets(environment.database.db, environment.encryption),
         identity: createIdentityService(environment.auth, environment.database.db, configuration),
         mcpManagement: createMcpManagement(

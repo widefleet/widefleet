@@ -1,8 +1,9 @@
 import { jobs } from "../src/lib/server/schema.ts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import * as contract from "@platform/contracts";
 import type { z } from "zod";
+import { Result } from "better-result";
 import { createTestEnvironment } from "./environment.ts";
 import { createAppService } from "../src/lib/server/apps.ts";
 import {
@@ -11,9 +12,14 @@ import {
 } from "../src/lib/server/artifact-documentation.ts";
 import { createArtifactStorage } from "../src/lib/server/artifact-storage.ts";
 import { storeSkills } from "../src/lib/server/artifact-skills.ts";
+import { createAppAdmission } from "../src/lib/server/app-admission.ts";
+import { createAppUserIdentity } from "../src/lib/server/app-user-identity.ts";
 import { createConnectionService } from "../src/lib/server/connections.ts";
+import { createDirectory, DirectoryUnavailable } from "../src/lib/server/directory.ts";
+import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
 import { createAppSecrets } from "../src/lib/server/app-secrets.ts";
 import { apps, artifacts, deployments } from "../src/lib/server/schema.ts";
+import type { HostedExecution } from "../src/lib/server/deployment-execution.ts";
 import type { Principal } from "../src/lib/server/identity.ts";
 import { memoryStorage } from "./memory-storage.fixture.ts";
 
@@ -38,7 +44,8 @@ describe("App service connections", () => {
 
   const storage = createArtifactStorage(memoryStorage());
 
-  const services = () => createConnectionService(environment.database.db, storage);
+  const services = (admission = environment.admission) =>
+    createConnectionService(environment.database.db, storage, admission);
 
   // Publishing keeps documentation in artifact storage and a summary in the database.
   const documented = async (
@@ -270,7 +277,7 @@ describe("App service connections", () => {
     };
   };
 
-  it("lets anyone who manages the caller connect any API in the organization", async () => {
+  it("lets anyone who manages the caller connect an unrestricted API in the organization", async () => {
     const creator = await person();
     const other = await person();
     const source = await app([], creator);
@@ -297,6 +304,124 @@ describe("App service connections", () => {
     expect((await services().bind(other, source.id, "ERP", grant)).unwrap().grants).toEqual({
       ERP: grant,
     });
+  });
+
+  const identify = () =>
+    createAppUserIdentity(environment.database.db, environment.configuration, environment.settings);
+
+  const restrict = (appId: string, rule: Partial<typeof apps.$inferInsert>) =>
+    environment.database.db.update(apps).set(rule).where(eq(apps.id, appId));
+
+  it("connects a restricted API only for people who can open its app", async () => {
+    const admitted = await person();
+    const outsider = await person();
+    const { issuer, subject } = await identify()(admitted);
+    const target = await app(["Reader", "Writer"]);
+    const grant = { app: target.id, entrypoint: "Reader" };
+    await restrict(target.id, { accessPeople: [{ issuer, subject }] });
+
+    const source = await app([], outsider);
+    (await applications().grant(outsider, source.id, admitted.id)).unwrap();
+
+    const refused = {
+      error: {
+        code: "FORBIDDEN",
+        message: `You need access to ${target.displayName} to connect an app to it. Ask its owner or an administrator to add you under App access.`,
+      },
+    };
+
+    // Neither owning the calling app nor administering the organization opens the API.
+    expect(await services().bind(outsider, source.id, "HR", grant)).toMatchObject(refused);
+    expect(await services().bind(principal, source.id, "HR", grant)).toMatchObject(refused);
+    expect((await services().bindings(outsider, source.id)).unwrap()).toMatchObject({
+      revision: 0,
+      grants: {},
+    });
+
+    // IDs match in any letter case, as they do in the database.
+    expect(await services().bind(outsider, source.id.toUpperCase(), "HR", grant)).toMatchObject(
+      refused,
+    );
+    expect(
+      await services().bind(outsider, source.id, "HR", { ...grant, app: grant.app.toUpperCase() }),
+    ).toMatchObject(refused);
+
+    expect((await services().bind(admitted, source.id, "HR", grant)).unwrap().grants).toEqual({
+      HR: grant,
+    });
+
+    // The other manager keeps the saved connection working, but cannot extend or move it.
+    expect((await services().bind(outsider, source.id, "HR", grant)).unwrap().grants).toEqual({
+      HR: grant,
+    });
+
+    // Someone who manages neither app cannot tell a saved connection from a wrong guess.
+    const stranger = await person();
+
+    for (const guess of ["HR", "WRONG"])
+      expect(await services().bind(stranger, source.id, guess, grant)).toMatchObject({
+        error: { code: "NOT_FOUND", message: "App not found" },
+      });
+
+    const writer = { ...grant, entrypoint: "Writer" };
+    expect(await services().bind(outsider, source.id, "HR", writer)).toMatchObject(refused);
+    expect(await services().bind(outsider, source.id, "COPY", grant)).toMatchObject(refused);
+    expect((await services().bind(outsider, source.id, "HR", null)).unwrap().grants).toEqual({});
+    expect(await services().bind(outsider, source.id, "HR", grant)).toMatchObject(refused);
+  });
+
+  it("reads the person's groups to connect an API restricted to a group", async () => {
+    const creator = await person();
+    const source = await app([], creator);
+    const target = await app(["Reader"]);
+    const grant = { app: target.id, entrypoint: "Reader" };
+    await restrict(target.id, { accessGroups: ["hr"] });
+
+    const directory = createDirectory(
+      async (id) => (await environment.settings.resolve(id)).identity,
+      createMemberDirectory(environment.database.db),
+    );
+
+    const memberships = vi.spyOn(directory.groups, "memberships");
+    const connections = services(createAppAdmission(identify(), directory));
+
+    memberships.mockResolvedValueOnce(Result.ok([]));
+    expect(await connections.bind(creator, source.id, "HR", grant)).toMatchObject({
+      error: { code: "FORBIDDEN" },
+    });
+    // An unreadable directory never opens the API, and says why.
+    memberships.mockResolvedValueOnce(Result.err(new DirectoryUnavailable({ message: "offline" })));
+    expect(await connections.bind(creator, source.id, "HR", grant)).toMatchObject({
+      error: { _tag: "DirectoryUnavailable", message: "offline" },
+    });
+    memberships.mockResolvedValueOnce(Result.ok(["hr"]));
+    expect((await connections.bind(creator, source.id, "HR", grant)).unwrap().grants).toEqual({
+      HR: grant,
+    });
+    expect(memberships).toHaveBeenLastCalledWith("widefleet", (await identify()(creator)).subject, [
+      "hr",
+    ]);
+  });
+
+  it("checks access before a hosted runtime accepts the connection", async () => {
+    const creator = await person();
+    const source = await app([], creator);
+    const target = await app(["Reader"]);
+    const grant = { app: target.id, entrypoint: "Reader" };
+    await restrict(target.id, { accessGroups: ["hr"] });
+    const bind = vi.fn<HostedExecution["connections"]["bind"]>();
+
+    const hosted = createConnectionService(
+      environment.database.db,
+      storage,
+      environment.admission,
+      { connections: { bind } },
+    );
+
+    expect(await hosted.bind(creator, source.id, "HR", grant)).toMatchObject({
+      error: { code: "FORBIDDEN" },
+    });
+    expect(bind).not.toHaveBeenCalled();
   });
 
   it("lets an app manager retry a failed connection without a new revision", async () => {

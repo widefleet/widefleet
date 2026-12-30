@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { createAppUserIdentity } from "../src/lib/server/app-user-identity.ts";
 import { createDirectory, DirectoryUnavailable } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
+import { createAppAdmission } from "../src/lib/server/app-admission.ts";
 import { homeCatalog } from "../src/lib/server/home.ts";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,14 +69,25 @@ describe("App catalog", () => {
     return activeDeploymentId;
   };
 
-  const home = () => ({
-    ...environment,
-    apps: service,
-    directory: createDirectory(
+  const home = () => {
+    const directory = createDirectory(
       async (id) => (await environment.settings.resolve(id)).identity,
       createMemberDirectory(environment.database.db),
-    ),
-  });
+    );
+
+    const identify = createAppUserIdentity(
+      environment.database.db,
+      environment.configuration,
+      environment.settings,
+    );
+
+    return {
+      ...environment,
+      apps: service,
+      directory,
+      admission: createAppAdmission(identify, directory),
+    };
+  };
 
   const publish = async (slug: string, rules: Partial<typeof apps.$inferInsert> = {}) => {
     const app = await createApp(slug);

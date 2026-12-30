@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { workerMetadata } from "@platform/contracts";
 import * as embedded from "@platform/auth-proxy/embedded";
+import { createAppAdmission } from "../src/lib/server/app-admission.ts";
+import { createAppUserIdentity } from "../src/lib/server/app-user-identity.ts";
 import { createDirectory } from "../src/lib/server/directory.ts";
 import { createMemberDirectory } from "../src/lib/server/member-directory.ts";
 import { Result } from "better-result";
@@ -118,13 +120,18 @@ describe("Embedded Home", () => {
     const db = env.database.db;
     const service = createAppService(db, env.configuration);
 
+    const directory = createDirectory(
+      async (id) => (await env.settings.resolve(id)).identity,
+      createMemberDirectory(db),
+    );
+
     const runtime = {
       ...env,
       apps: service,
       storage: createStorage(env.configuration, memoryStorage()),
-      directory: createDirectory(
-        async (id) => (await env.settings.resolve(id)).identity,
-        createMemberDirectory(db),
+      admission: createAppAdmission(
+        createAppUserIdentity(db, env.configuration, env.settings),
+        directory,
       ),
       identity: createIdentityService(
         env.auth,
@@ -204,7 +211,7 @@ describe("Embedded Home", () => {
     ]);
 
     const memberships = vi
-      .spyOn(runtime.directory.groups, "memberships")
+      .spyOn(directory.groups, "memberships")
       .mockImplementation(async (_org, _subject, ids) =>
         Result.ok(ids.filter((id) => id === "sales")),
       );

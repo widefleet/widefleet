@@ -1,7 +1,9 @@
 import { readOnly, transact } from "./transactions.ts";
 import * as contract from "@platform/contracts";
+import { APIError } from "better-auth/api";
 import { Result } from "better-result";
 import { and, desc, eq, isNull, sql, ne, or } from "drizzle-orm";
+import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 import { readableApp } from "./apps.ts";
 import { bindingState, applyCapabilityChange } from "./capability-changes.ts";
@@ -9,6 +11,7 @@ import { catalogEntrypoints } from "./app-services.ts";
 import { apps, artifacts, deployments, jobs } from "./schema.ts";
 import type { Database } from "./database.ts";
 import type { HostedExecution } from "./deployment-execution.ts";
+import type { AppAdmission } from "./app-admission.ts";
 import type { Principal } from "./identity.ts";
 import { readDocumentation } from "./artifact-documentation.ts";
 import { readSkills } from "./artifact-skills.ts";
@@ -103,10 +106,84 @@ const serviceSkills = (published: z.infer<typeof contract.appSkills> | null) =>
     ),
   }));
 
+/**
+ * Only someone who may open an app may build on it. The app they connect then decides what its
+ * own users see, so the provider's rule is not checked again for each of them.
+ */
+const checkProviderAccess = (
+  database: Database,
+  admission: AppAdmission,
+  principal: Principal,
+  appId: string,
+  name: string,
+  grant: z.infer<typeof contract.capabilityGrant>,
+) =>
+  Result.gen(async function* () {
+    const provider = yield* Result.await(
+      readOnly(database, async (transaction) => {
+        // Someone who cannot manage the calling app learns nothing about its connections.
+        const consumer = await readableApp(transaction, principal, appId);
+
+        if (consumer.isErr()) return consumer;
+        const saved = contract.capabilityGrants.parse(consumer.value.capabilities)[name];
+
+        // Retrying the activation of a saved connection gives no new access.
+        if (isDeepStrictEqual(saved, grant)) return Result.ok(null);
+
+        const [record] = await transaction
+          .select({
+            displayName: apps.displayName,
+            groups: apps.accessGroups,
+            people: apps.accessPeople,
+          })
+          .from(apps)
+          .where(
+            and(
+              eq(apps.id, grant.app),
+              eq(apps.organizationId, principal.application.organizationId),
+              isNull(apps.removedAt),
+            ),
+          );
+
+        return Result.ok(record ?? null);
+      }),
+    );
+
+    // The change itself reports a missing API.
+    if (!provider) return Result.ok();
+
+    const access = {
+      groups: contract.appAccessGroups.parse(provider.groups),
+      people: contract.appAccessPeople.parse(provider.people),
+    };
+
+    if (contract.admitsEveryone(access)) return Result.ok();
+
+    const admitted = yield* Result.await(
+      Result.tryPromise({
+        try: () => admission(principal, [access]),
+        catch: (cause) => {
+          if (cause instanceof APIError) return cause;
+          throw cause;
+        },
+      }),
+    );
+
+    if (admitted?.admits(access)) return Result.ok();
+
+    if (admitted?.unavailable) return yield* admitted.unavailable;
+
+    return yield* new InvalidOperation({
+      code: "FORBIDDEN",
+      message: `You need access to ${provider.displayName} to connect an app to it. Ask its owner or an administrator to add you under App access.`,
+    });
+  });
+
 export const createConnectionService = (
   database: Database,
   storage: ArtifactStorage,
-  execution?: HostedExecution,
+  admission: AppAdmission,
+  execution?: Pick<HostedExecution, "connections">,
 ) => ({
   /** An app API's complete documentation, for its reference page. */
   reference: (principal: Principal, service: string) =>
@@ -315,9 +392,20 @@ export const createConnectionService = (
     name: string,
     grant: z.infer<typeof contract.capabilityGrant> | null,
   ) =>
-    execution
-      ? execution.connections.bind(principal, appId, name, grant)
-      : transact(database, (transaction) =>
-          applyCapabilityChange(transaction, principal, appId, name, grant, true),
-        ),
+    Result.gen(async function* () {
+      if (grant)
+        yield* Result.await(
+          checkProviderAccess(database, admission, principal, appId, name, grant),
+        );
+
+      const state = yield* Result.await(
+        execution
+          ? execution.connections.bind(principal, appId, name, grant)
+          : transact(database, (transaction) =>
+              applyCapabilityChange(transaction, principal, appId, name, grant, true),
+            ),
+      );
+
+      return Result.ok(state);
+    }),
 });
