@@ -3,7 +3,7 @@ title: Connect apps without sharing API keys
 sidebar:
   label: Connect apps
 description: Let one app call another, check the signed-in user's access and expose selected methods to AI assistants through MCP.
-lastModified: 2026-12-28
+lastModified: 2026-12-30
 ---
 
 Let an orders app check an inventory service without copying the inventory
@@ -154,7 +154,8 @@ Everyone who can open the app can use its skills through
 
 ## Connect a caller
 
-An owner or collaborator of the caller connects it to any API in the organization.
+An owner or collaborator of the caller connects it to an API whose app
+[they can open](/reference/app-access). Administrators need that access too.
 In the orders project, run the following commands. For a new project,
 [create the app first](#activation-and-updates).
 

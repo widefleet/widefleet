@@ -3,7 +3,7 @@ title: Who can open an app and its previews?
 sidebar:
   label: App access
 description: Choose who can open an app and its previews, check what AI assistants can read and verify when membership changes take effect.
-lastModified: 2026-12-28
+lastModified: 2026-12-30
 ---
 
 **By default, everyone who can sign in to your organization can open a new app.**
@@ -12,8 +12,21 @@ To limit access, the app owner or an organization administrator
 **Access → App access** on the original app. Selected people and members of any
 selected group can then open the app and its previews.
 
-The rules cover pages, files and service calls. People who manage an app also need
-access to open it.
+The rules cover pages, files and [MCP](/guides/mcp#use-app-services) calls. People who
+manage an app also need access to open it.
+
+## Who can build on an app's API?
+
+Someone who can open an app can [connect their own app](/guides/app-services#connect-a-caller)
+to its API. **The connected app then decides what its users see.** A small team can
+open an app with raw data, for example, and share a summary through a second app.
+To limit what each person receives, [check the caller](/guides/app-services#check-access-to-a-record)
+in the service method.
+
+With company sign-in, Widefleet checks group rules against the
+[connected directory](/guides/company-sign-in). Without a connected directory, add the
+person to the rule by name. Connections stay active when access rules change. To end one,
+[disconnect the caller](/guides/app-services#disconnect-a-caller).
 
 ## What can an AI assistant read?
 
