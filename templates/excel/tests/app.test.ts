@@ -225,18 +225,7 @@ describe("Excel personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Excel change "updateRange"? It changes existing data.\n\nInput:\n${JSON.stringify(
-            {
-              driveId: "drive-1",
-              driveItemId: "book-1",
-              workbookWorksheetId: "Sheet1",
-              address: "A1:B2",
-              sessionId: "session-1",
-              body: { values },
-            },
-            null,
-            2,
-          )}`,
+          message: `Run this Excel action? Update range.\nIt changes existing data.\n\nInput:\nDrive ID: drive-1\nDrive item ID: book-1\nWorkbook worksheet ID: Sheet1\nAddress: A1:B2\nSession ID: session-1\nValues:\n  - Item, Amount\n  - Rent, 1250`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

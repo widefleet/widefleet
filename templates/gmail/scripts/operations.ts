@@ -16,6 +16,9 @@ export const generator = {
     result: "GmailResult",
     properties: "GmailProperties",
   },
+  // Method names lead with the resource, such as `draftsSend`; approval questions name
+  // changes by their descriptions instead.
+  actionLabels: "description",
 } as const;
 
 /** Why a method is not offered. */

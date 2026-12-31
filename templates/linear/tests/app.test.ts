@@ -179,7 +179,7 @@ describe("Linear personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the Linear change "issueDelete"? It deletes or replaces data.\n\nInput:\n${JSON.stringify({ id: "ENG-1" }, null, 2)}`,
+          message: `Run this Linear action? Moves an issue to the trash and trashes its unarchived sub-issues that you can access.\nIt deletes or replaces data.\n\nInput:\nID: ENG-1`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

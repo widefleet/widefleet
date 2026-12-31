@@ -404,6 +404,9 @@ export const generateDiscovery = (
 
   const runtime: Record<string, DiscoveryOperation> = {};
 
+  // What each change does, in the provider's words, for approval questions.
+  const descriptions: Record<string, string> = {};
+
   const methods = specs.map(({ entry, name, variant }) => {
     const rule = rules.get(entry.id);
     const change = rule === undefined || rule === "read" ? null : changes.parse(rule);
@@ -460,6 +463,8 @@ export const generateDiscovery = (
       fields.push(`    /** The file's content, as text or base64. */\n    content: UploadContent;`);
 
     const input = fields.length ? `{\n${fields.join("\n")}\n  }` : "Record<string, never>";
+
+    if (change !== null && entry.description) descriptions[name] = entry.description;
 
     const approval =
       change === null
@@ -569,6 +574,7 @@ export const operations = ${JSON.stringify(runtime)} satisfies Record<string, Op
 export const scopes = ${JSON.stringify(scopes ?? coveringScopes(offered))};
 `,
     },
+    descriptions,
     summary: `${methods.length} methods, ${all.length - offered.length} not offered, ${Object.keys(api.schemas).length} types`,
   };
 };

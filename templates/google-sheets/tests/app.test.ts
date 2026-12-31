@@ -178,7 +178,7 @@ describe("Google Sheets personal account app", () => {
       .parse(await (await alice.request("/rpc/write")).json());
 
     expect(asked.inputRequests.approve.message).toContain(
-      'Run the Google Sheets change "valuesUpdate"? It changes existing data.',
+      "Run this Google Sheets action? Sets values in a range of a spreadsheet.\nIt changes existing data.",
     );
     expect(upstream.calls).toEqual([]);
 

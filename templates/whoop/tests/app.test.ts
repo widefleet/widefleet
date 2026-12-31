@@ -174,7 +174,7 @@ describe("WHOOP personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the WHOOP change "revokeAccess"? It deletes or replaces data.\n\nInput:\n${JSON.stringify({}, null, 2)}`,
+          message: `Run this WHOOP action? Revoke access.\nIt deletes or replaces data.`,
           requestedSchema: { type: "object", properties: {} },
         },
       },

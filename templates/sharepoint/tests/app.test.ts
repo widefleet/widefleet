@@ -217,7 +217,7 @@ describe("SharePoint personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the SharePoint change "deleteDriveItem"? It deletes or replaces data.\n\nInput:\n${JSON.stringify({ driveId: "drive-1", driveItemId: "file-1" }, null, 2)}`,
+          message: `Run this SharePoint action? Delete drive item.\nIt deletes or replaces data.\n\nInput:\nDrive ID: drive-1\nDrive item ID: file-1`,
           requestedSchema: { type: "object", properties: {} },
         },
       },
@@ -282,7 +282,7 @@ describe("SharePoint personal account app", () => {
       resultType: "input_required",
       inputRequests: {
         approve: {
-          message: `Run the SharePoint change "updateItemFields"? It changes existing data.\n\nInput:\n${JSON.stringify({ siteId: "site-1", listId: "Leads", listItemId: "7", body: { Status: "Gewonnen" } }, null, 2)}`,
+          message: `Run this SharePoint action? Update item fields.\nIt changes existing data.\n\nInput:\nSite ID: site-1\nList ID: Leads\nList item ID: 7\nStatus: Gewonnen`,
           requestedSchema: {
             type: "object",
             properties: {

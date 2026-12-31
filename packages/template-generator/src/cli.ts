@@ -20,6 +20,7 @@ import { z } from "zod";
 import { generateDiscovery } from "./discovery.ts";
 import { generateGraphql } from "./graphql.ts";
 import { generateOpenapi, mergeDescriptions, parseDescription } from "./openapi.ts";
+import { actionLabel } from "./emit.ts";
 import { bundleReferences, localCopy } from "./references.ts";
 
 const [target, sourceArgument] = process.argv.slice(2);
@@ -48,18 +49,22 @@ const change = z.enum(["create", "update", "delete", "send"]);
 
 const hidden = z.object({ hidden: z.string() });
 
+// How approval questions name a change: by its method's words, or, where those read
+// poorly, such as `eventsInsert`, by the provider's description.
+const actionLabels = z.literal("description").optional();
+
 const headers = z.record(z.string(), z.object({ name: z.string(), description: z.string() }));
 
 const configuration = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("graphql"),
-    generator: z.object({ kind: z.literal("graphql"), source: z.url(), service }),
+    generator: z.object({ kind: z.literal("graphql"), source: z.url(), service, actionLabels }),
     mutations: z.record(z.string(), z.union([change, hidden])),
     queries: z.record(z.string(), z.union([hidden, z.object({ name: z.string() })])),
   }),
   z.object({
     kind: z.literal("discovery"),
-    generator: z.object({ kind: z.literal("discovery"), source: z.url(), service }),
+    generator: z.object({ kind: z.literal("discovery"), source: z.url(), service, actionLabels }),
     operations: z.record(z.string(), z.union([change, z.literal("read"), hidden])),
     scopes: z.array(z.string()).optional(),
     required: z.record(z.string(), z.array(z.string())).optional(),
@@ -77,6 +82,7 @@ const configuration = z.discriminatedUnion("kind", [
       }),
       variables: z.record(z.string(), z.string()).optional(),
       service: service.extend({ typePrefix: z.string().optional() }),
+      actionLabels,
     }),
     operations: z.record(
       z.string(),
@@ -216,6 +222,29 @@ const runtime = [
 ];
 
 for (const file of runtime) copyFileSync(join(here, "runtime", file), join(directory, "src", file));
+
+if (changes) {
+  const labels =
+    generator.actionLabels === "description"
+      ? Object.entries(generated.descriptions)
+          .toSorted(([left], [right]) => left.localeCompare(right, "en"))
+          .map(([name, description]) => [name, actionLabel(description)])
+      : [];
+
+  const path = join(directory, "src/action-labels.ts");
+
+  writeFileSync(
+    path,
+    `${header}
+/**
+ * How approval questions name a change, from ${generator.service.name}'s descriptions.
+ * Changes not listed are named by their method's words.
+ */
+export const actionLabels = new Map<string, string>(${JSON.stringify(labels)});
+`,
+  );
+  written.push(path);
+}
 
 // Formatted as the repository formats its sources, so regenerating changes only what changed.
 execFileSync(join(here, "../../../node_modules/.bin/oxfmt"), written, { stdio: "inherit" });

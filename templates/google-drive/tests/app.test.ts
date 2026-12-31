@@ -208,7 +208,7 @@ describe("Google Drive personal account app", () => {
       .parse(await (await alice.request("/rpc/share")).json());
 
     expect(asked.inputRequests.approve.message).toContain(
-      'Run the Google Drive change "permissionsCreate"? It sends something to other people.',
+      "Run this Google Drive action? Creates a permission for a file or shared drive.\nIt can send something to other people.",
     );
     expect(await (await alice.request("/rpc/replace")).json()).toMatchObject({
       resultType: "input_required",

@@ -216,6 +216,9 @@ export const generateGraphql = (
 
   const methods: string[] = [];
 
+  // What each change does, in the provider's words, for approval questions.
+  const descriptions: Record<string, string> = {};
+
   const names = new Set<string>();
 
   const offer = (
@@ -237,6 +240,9 @@ export const generateGraphql = (
     const result = nullable(field.type);
     const target = getNamedType(field.type);
     const operation = `{ root: ${JSON.stringify(root)}, field: ${JSON.stringify(field.name)}, change: ${JSON.stringify(change)} }`;
+
+    // The runtime names a GraphQL change by its field.
+    if (change !== null && field.description) descriptions[field.name] = field.description;
 
     const approval =
       change === null
@@ -317,6 +323,7 @@ export const generateGraphql = (
   const uses = (name: string) => new RegExp(`\\b${name}\\b`).test(models + methods.join(""));
 
   return {
+    descriptions,
     files: {
       "src/api.ts": `${header}import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Environment as TemplateEnvironment } from "./context.ts";
