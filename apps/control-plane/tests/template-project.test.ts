@@ -111,7 +111,15 @@ describe("template projects", () => {
       wrangler.replace('"name"  :  "github"', '"name": "code-reader"'),
     );
 
-    // A file whose first name is not the Worker's cannot name the app.
+    const workflows = `{ // "name": "comment"
+  "workflows": [{ "name": "code-reader", "binding": "SYNC", "class_name": "Sync" }],
+  "name": "WORKER" }`;
+
+    expect(named(workflows.replace("WORKER", "github")).unwrap()).toBe(
+      workflows.replace("WORKER", "code-reader"),
+    );
+
+    // A file without a name for its Worker cannot name the app.
     expect(named('{ "assets": { "name": "nested" }, "main": "src/app.ts" }').isErr()).toBe(true);
     expect(
       namedProject({ "src/app.ts": encoder.encode("export default {};\n") }, "code-reader").isErr(),

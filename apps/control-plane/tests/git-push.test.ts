@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -28,15 +28,22 @@ const encoder = new TextEncoder();
 // Every byte value, as binary static assets contain them.
 const binary = Uint8Array.from({ length: 256 }, (_, index) => index);
 
+const regular = "100644" as const;
+
 const files = [
-  { path: "package.json", bytes: encoder.encode('{ "name": "app" }\n'), executable: false },
-  { path: "src/app.ts", bytes: encoder.encode("export default {};\n"), executable: false },
+  { path: "package.json", bytes: encoder.encode('{ "name": "app" }\n'), mode: regular },
+  { path: "src/app.ts", bytes: encoder.encode("export default {};\n"), mode: regular },
   // A file sorts before a directory whose name it prefixes, as Git orders them.
-  { path: "src.ts", bytes: encoder.encode("export {};\n"), executable: false },
-  { path: "src/nested/deep.ts", bytes: encoder.encode("export {};\n"), executable: false },
-  { path: "scripts/run.sh", bytes: encoder.encode("#!/bin/sh\necho run\n"), executable: true },
-  { path: "public/icon.png", bytes: binary, executable: false },
-  { path: "empty.txt", bytes: new Uint8Array(), executable: false },
+  { path: "src.ts", bytes: encoder.encode("export {};\n"), mode: regular },
+  { path: "src/nested/deep.ts", bytes: encoder.encode("export {};\n"), mode: regular },
+  {
+    path: "scripts/run.sh",
+    bytes: encoder.encode("#!/bin/sh\necho run\n"),
+    mode: "100755" as const,
+  },
+  { path: "public/icon.png", bytes: binary, mode: regular },
+  { path: "empty.txt", bytes: new Uint8Array(), mode: regular },
+  { path: "docs/app.ts", bytes: encoder.encode("../src/app.ts"), mode: "120000" as const },
 ];
 
 const author = { name: "Widefleet", email: "noreply@widefleet.app", time: 1_800_000_000 };
@@ -62,6 +69,7 @@ it("writes a commit that Git reads exactly as a local commit of the files", asyn
   expect(new Uint8Array(await readFile(join(checkout, "public/icon.png")))).toEqual(binary);
   expect((await stat(join(checkout, "scripts/run.sh"))).mode & 0o111).not.toBe(0);
   expect((await stat(join(checkout, "src/app.ts"))).mode & 0o111).toBe(0);
+  expect(await readlink(join(checkout, "docs/app.ts"))).toBe("../src/app.ts");
 
   // Git computes the same commit from the same files, author and message.
   const local = join(checkouts, `${id}-local`);
@@ -69,7 +77,13 @@ it("writes a commit that Git reads exactly as a local commit of the files", asyn
 
   for (const file of files) {
     await mkdir(dirname(join(local, file.path)), { recursive: true });
-    await writeFile(join(local, file.path), file.bytes, { mode: file.executable ? 0o755 : 0o644 });
+
+    if (file.mode === "120000")
+      await symlink(new TextDecoder().decode(file.bytes), join(local, file.path));
+    else
+      await writeFile(join(local, file.path), file.bytes, {
+        mode: file.mode === "100755" ? 0o755 : 0o644,
+      });
   }
 
   await git("-C", local, "add", "--all");

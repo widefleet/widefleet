@@ -41,7 +41,11 @@ it("reads every file of a template at the current commit, with paths as GitHub n
     "public/a#b?c.svg": `/widefleet/widefleet/${commit}/templates/notes/public/a#b?c.svg`,
     "scripts/run.sh": `/widefleet/widefleet/${commit}/templates/notes/scripts/run.sh`,
   });
-  expect([...result.executable]).toEqual(["scripts/run.sh"]);
+  expect(Object.fromEntries(result.modes)).toEqual({
+    "template.md": "100644",
+    "public/a#b?c.svg": "100644",
+    "scripts/run.sh": "100755",
+  });
   expect(fetches.mock.calls.map(([input]) => new Request(input).url)).toContain(
     `https://raw.githubusercontent.com/widefleet/widefleet/${commit}/templates/notes/public/a%23b%3Fc.svg`,
   );

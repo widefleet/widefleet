@@ -831,7 +831,7 @@ export const createAppService = (
     }),
   /**
    * The organization's app of this name, visible to the caller or not, and
-   * whether it was ever deployed.
+   * whether it was ever deployed or given secrets or network access.
    */
   named: (principal: Principal, slug: string) =>
     transact(database, async (transaction) => {
@@ -839,6 +839,8 @@ export const createAppService = (
         .select({
           id: apps.id,
           parentId: apps.parentId,
+          secretRevision: apps.secretRevision,
+          networkRevision: apps.networkRevision,
           visible: sql<boolean>`${appVisibility(transaction, principal)}`,
         })
         .from(apps)
@@ -862,6 +864,7 @@ export const createAppService = (
       return Result.ok({
         id: existing.id,
         deployed: deployment !== undefined,
+        configured: existing.secretRevision > 0 || existing.networkRevision > 0,
         preview: existing.parentId !== null,
         /** Whether the caller sees the app; details of other apps stay private. */
         visible: existing.visible,

@@ -142,6 +142,12 @@ enum Command {
     /// Build locally and upload a Wrangler-style deployment.
     Deploy {
         app: Option<Uuid>,
+        /// Build the app without deploying it. Needs no login.
+        #[arg(long, conflicts_with = "app", requires = "outdir")]
+        dry_run: bool,
+        /// The new directory a dry run writes the build to.
+        #[arg(long, requires = "dry_run")]
+        outdir: Option<PathBuf>,
         #[command(flatten)]
         options: deploy::Options,
     },
@@ -211,6 +217,14 @@ async fn run(args: Arguments) -> Result<()> {
     }
     if let Command::Types = args.command {
         return types::run();
+    }
+    if let Command::Deploy {
+        outdir: Some(output),
+        options,
+        ..
+    } = &args.command
+    {
+        return deploy::dry_run(options, output).await;
     }
     let domain = match &args.command {
         Command::Login(options) => options.discovery.domain(),
@@ -335,7 +349,7 @@ async fn run(args: Arguments) -> Result<()> {
             )
             .await?,
         ),
-        Command::Deploy { app, options } => {
+        Command::Deploy { app, options, .. } => {
             deploy::run(&api, &credentials, deploy::Target::App(app), options).await
         }
         Command::Preview(options) => preview::run(&api, &credentials, options).await,
