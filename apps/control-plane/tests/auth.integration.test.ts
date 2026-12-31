@@ -1,6 +1,7 @@
 import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { apiResource, cliClientId } from "../src/lib/server/auth-options.ts";
 import { registerCli } from "../src/lib/server/auth.ts";
@@ -19,6 +20,8 @@ const tokensResponse = z.object({
   refresh_token: z.string(),
   expires_in: z.number(),
 });
+
+const boundToken = z.object({ cnf: z.object({ jkt: z.string().min(1) }) });
 
 describe("OAuth device authorization against PostgreSQL", () => {
   let environment: Awaited<ReturnType<typeof createTestEnvironment>>;
@@ -84,6 +87,49 @@ describe("OAuth device authorization against PostgreSQL", () => {
       }),
     );
   };
+
+  // Runs first: the verifier keeps the signing keys once it has read them.
+  it("reports unreadable signing keys as an outage, not an invalid token", async () => {
+    const device = await start("platform:read");
+    const session = await login();
+    const headers = new Headers(session.headers);
+    headers.set("origin", environment.configuration.PLATFORM_URL);
+    expect((await claim(device.user_code, headers)).status).toBe(200);
+    expect((await decide("approve", device.user_code, headers)).status).toBe(200);
+
+    const exchanged = await request(
+      "/oauth2/token",
+      new URLSearchParams({
+        client_id: cliClientId,
+        grant_type: DEVICE_CODE_GRANT_TYPE,
+        device_code: device.device_code,
+      }),
+    );
+
+    expect(exchanged.status).toBe(200);
+    const tokens = tokensResponse.partial({ refresh_token: true }).parse(await exchanged.json());
+
+    const identity = createIdentityService(
+      environment.auth,
+      environment.database.db,
+      environment.configuration,
+    );
+
+    const authenticate = () =>
+      identity.authenticate(
+        new Request(`${apiResource(environment.configuration)}/me`, {
+          headers: { authorization: `Bearer ${tokens.access_token}` },
+        }),
+        "platform:read",
+      );
+
+    const { adapter } = await environment.auth.$context;
+    const read = vi.spyOn(adapter, "findMany").mockRejectedValueOnce(new Error("connection lost"));
+
+    expect(await authenticate()).toMatchObject({ error: { _tag: "DatabaseUnavailable" } });
+    read.mockRestore();
+    expect((await authenticate()).isOk()).toBe(true);
+  });
 
   it("updates the existing installation client to advertise new scopes without creating another login", async () => {
     await environment.database.db
@@ -168,6 +214,59 @@ describe("OAuth device authorization against PostgreSQL", () => {
         });
     },
   );
+
+  it("rejects a DPoP-bound access token presented as a bearer token", async () => {
+    const device = await start("platform:read");
+    const session = await login();
+    const headers = new Headers(session.headers);
+    headers.set("origin", environment.configuration.PLATFORM_URL);
+    expect((await claim(device.user_code, headers)).status).toBe(200);
+    expect((await decide("approve", device.user_code, headers)).status).toBe(200);
+
+    // A client that offers a proof receives a token bound to its key.
+    const key = await generateKeyPair("ES256");
+
+    const proof = await new SignJWT({
+      htm: "POST",
+      htu: `${environment.configuration.PLATFORM_URL}/api/auth/oauth2/token`,
+      jti: crypto.randomUUID(),
+    })
+      .setProtectedHeader({ alg: "ES256", typ: "dpop+jwt", jwk: await exportJWK(key.publicKey) })
+      .setIssuedAt()
+      .sign(key.privateKey);
+
+    const exchanged = await request(
+      "/oauth2/token",
+      new URLSearchParams({
+        client_id: cliClientId,
+        grant_type: DEVICE_CODE_GRANT_TYPE,
+        device_code: device.device_code,
+      }),
+      new Headers({ dpop: proof }),
+    );
+
+    expect(exchanged.status).toBe(200);
+    const tokens = tokensResponse.partial({ refresh_token: true }).parse(await exchanged.json());
+    expect(boundToken.safeParse(decodeJwt(tokens.access_token)).success).toBe(true);
+
+    const identity = createIdentityService(
+      environment.auth,
+      environment.database.db,
+      environment.configuration,
+    );
+
+    // Whoever holds only the token has no proof of the key, so the API must refuse it.
+    const result = await identity.authenticate(
+      new Request(`${apiResource(environment.configuration)}/me`, {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      }),
+      "platform:read",
+    );
+
+    expect(result).toMatchObject({
+      error: { code: "UNAUTHORIZED", message: "Invalid or expired access token" },
+    });
+  });
 
   it.each([
     "platform:read platform:write",
