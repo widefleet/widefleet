@@ -65,10 +65,17 @@ pub struct Target {
     config: PathBuf,
 }
 
+/// Asks the control plane for the installation's own Git address, which older
+/// control planes ignore. Its name matches `gitAddressHeader` in the contracts.
+const GIT_ADDRESS_HEADER: &str = "widefleet-git-address";
+/// The address a Git credential is for, as `gitUrlHeader` in the contracts.
+const GIT_URL_HEADER: &str = "widefleet-git-url";
+
 pub async fn read(api: &Api, credentials: &auth::Credentials, app: Uuid) -> Result<AppSource> {
     let token = auth::access_token(api, credentials).await?;
     json(
         api.authenticated(Method::GET, &format!("/apps/{app}/source"), &token)
+            .header(GIT_ADDRESS_HEADER, "installation")
             .send()
             .await?,
     )
@@ -87,11 +94,41 @@ async fn prepare(api: &Api, credentials: &auth::Credentials, app: Uuid) -> Resul
     let token = auth::access_token(api, credentials).await?;
     json(
         api.authenticated(Method::POST, &format!("/apps/{app}/source/prepare"), &token)
+            .header(GIT_ADDRESS_HEADER, "installation")
             .json(&value!({}))
             .send()
             .await?,
     )
     .await
+}
+
+#[derive(Deserialize)]
+struct Credential {
+    url: String,
+    username: String,
+    password: String,
+}
+
+/// A repository credential for the address Git uses. The control plane checks
+/// that the address is the app's; older control planes ignore it.
+async fn credential(
+    api: &Api,
+    credentials: &auth::Credentials,
+    app: Uuid,
+    scope: &str,
+    url: &str,
+) -> Result<reqwest::Response> {
+    let token = auth::access_token(api, credentials).await?;
+    Ok(api
+        .authenticated(
+            Method::POST,
+            &format!("/apps/{app}/source/{scope}-credential"),
+            &token,
+        )
+        .header(GIT_URL_HEADER, url)
+        .json(&value!({}))
+        .send()
+        .await?)
 }
 
 fn quote(value: &str) -> String {
@@ -636,6 +673,40 @@ async fn save_repository(
     })
 }
 
+/// Whether two HTTPS addresses have the same repository path. Repository
+/// credentials work only for their own repository, at every origin serving it.
+fn same_path(url: &str, other: &str) -> bool {
+    matches!(
+        (reqwest::Url::parse(url), reqwest::Url::parse(other)),
+        (Ok(url), Ok(other))
+            if url.scheme() == "https" && other.scheme() == "https" && url.path() == other.path()
+    )
+}
+
+/// Whether an existing remote's address is the app's repository: the address
+/// the control plane gives, or an earlier address of it that the control plane
+/// confirms, such as the Git backend's own address that earlier versions set up.
+async fn is_repository(
+    api: &Api,
+    credentials: &auth::Credentials,
+    app: Uuid,
+    url: &str,
+    repository: &str,
+) -> Result<bool> {
+    if url == repository {
+        return Ok(true);
+    }
+    // Only an address without credentials of its own reaches the control plane.
+    if !same_path(url, repository) || validate_url(url).is_err() {
+        return Ok(false);
+    }
+    let response = credential(api, credentials, app, "write", url).await?;
+    if response.status() == reqwest::StatusCode::BAD_REQUEST {
+        return Ok(false);
+    }
+    Ok(json::<Credential>(response).await?.url == url)
+}
+
 pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -> Result<()> {
     match options.command {
         Action::Status { target } => {
@@ -708,30 +779,27 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
                 .await?;
             let existing =
                 execute(git(&project).args(["remote", "get-url", "--", &remote])).await?;
-            if existing.status.success() {
-                if String::from_utf8_lossy(&existing.stdout).trim() != repository.url {
+            // A remote set up with an earlier address of the repository keeps it.
+            let url = if existing.status.success() {
+                let url = String::from_utf8_lossy(&existing.stdout).trim().to_owned();
+                if !is_repository(api, credentials, id, &url, &repository.url).await? {
                     return Err(Error::invalid(format!(
                         "Remote {remote} already points elsewhere. Choose --remote NAME"
                     )));
                 }
+                url
             } else {
-                output(git(&project).args(["remote", "add", "--", &remote, &repository.url]))
-                    .await?;
-            }
+                let url = repository.url.clone();
+                output(git(&project).args(["remote", "add", "--", &remote, &url])).await?;
+                url
+            };
             configure(
                 &project,
-                &repository.url,
-                &helper(
-                    api,
-                    credentials,
-                    id,
-                    &prepared.organization_id,
-                    &repository.url,
-                    false,
-                )?,
+                &url,
+                &helper(api, credentials, id, &prepared.organization_id, &url, false)?,
             )
             .await?;
-            crate::print_json(&repository)
+            crate::print_json(&SourceRepository { url, ..repository })
         }
         Action::Credential {
             app,
@@ -764,26 +832,12 @@ pub async fn run(api: &Api, credentials: &auth::Credentials, options: Options) -
             {
                 return Ok(());
             }
-            #[derive(Deserialize)]
-            struct Credential {
-                url: String,
-                username: String,
-                password: String,
-            }
-            let token = auth::access_token(api, credentials).await?;
             let scope = if read_only { "read" } else { "write" };
-            let credential: Credential = json(
-                api.authenticated(
-                    Method::POST,
-                    &format!("/apps/{app}/source/{scope}-credential"),
-                    &token,
-                )
-                .json(&value!({}))
-                .send()
-                .await?,
-            )
-            .await?;
-            if credential.url != repository_url
+            let credential: Credential =
+                json(credential(api, credentials, app, scope, &repository_url).await?).await?;
+            // An older or rolled back control plane may name another address of
+            // the same repository; the credential works at this one too.
+            if !(credential.url == repository_url || same_path(&credential.url, &repository_url))
                 || credential.username.contains(['\r', '\n'])
                 || credential.password.contains(['\r', '\n'])
             {
@@ -898,6 +952,23 @@ mod tests {
             .await?;
             Ok(path)
         }
+    }
+
+    #[test]
+    fn matches_https_addresses_by_repository_path() {
+        let repository = "https://git.example.test/git/apps/source.git";
+        assert!(same_path(
+            "https://backend.example.test/git/apps/source.git",
+            repository
+        ));
+        assert!(!same_path(
+            "https://backend.example.test/git/apps/other.git",
+            repository
+        ));
+        assert!(!same_path(
+            "http://backend.example.test/git/apps/source.git",
+            repository
+        ));
     }
 
     #[tokio::test]

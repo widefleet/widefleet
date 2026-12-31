@@ -60,6 +60,19 @@ export const appSource = z.strictObject({
   deployed: sourceRevision.nullable(),
 });
 
+/**
+ * Clients that can use an installation's own Git address send this header with
+ * `installation` when they look up or prepare a repository. Others keep getting
+ * the address of the Git backend.
+ */
+export const gitAddressHeader = "widefleet-git-address";
+
+/**
+ * The repository address a Git credential is for. A credential response carries
+ * this address after it is checked; without the header it carries the backend's.
+ */
+export const gitUrlHeader = "widefleet-git-url";
+
 export const sourceCredential = z.strictObject({
   url: z.url(),
   username: z.string().min(1),

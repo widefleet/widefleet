@@ -15,10 +15,13 @@ export const artifactsSourceBinding = z.custom<Artifacts>(
       .success,
 );
 
-export const createArtifactsSource = (binding: Artifacts): SourceBackend => {
+export const createArtifactsSource = (
+  binding: Artifacts,
+  { gitOrigin }: { gitOrigin?: string } = {},
+): SourceBackend => {
   const name = (id: string) => `app-${id}`;
 
-  return {
+  const source: SourceBackend = {
     repository: async (id) => {
       try {
         using repo = await binding.get(name(id));
@@ -69,4 +72,15 @@ export const createArtifactsSource = (binding: Artifacts): SourceBackend => {
       await binding.delete(name(id));
     },
   };
+
+  if (gitOrigin) {
+    const origin = new URL(gitOrigin);
+
+    // Git clients and builds send repository credentials there.
+    if (origin.protocol !== "https:" || origin.port || origin.href !== `${origin.origin}/`)
+      throw new Error("The Git origin must be an HTTPS origin on the default port");
+    source.gitOrigin = origin.origin;
+  }
+
+  return source;
 };
