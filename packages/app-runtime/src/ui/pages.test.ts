@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { usableLogo } from "./pages.ts";
+import { clientLogo, usableLogo } from "./pages.ts";
 
 test("keeps only public https logos", () => {
   expect(usableLogo("https://claude.ai/logo.png")).toBe("https://claude.ai/logo.png");
@@ -14,6 +14,17 @@ test("keeps only public https logos", () => {
     "https://169.254.169.254/logo.png",
     "https://[::1]/logo.png",
     "https://printer.local/logo.png",
+    "https://printer.local./logo.png",
+    "https://intranet./logo.png",
+    "https://home.arpa/logo.png",
   ])
     expect(usableLogo(uri)).toBeUndefined();
+});
+
+test("falls back to the touch icon of a verified client domain", () => {
+  expect(clientLogo("https://example.com/logo.png", "claude.ai")).toBe(
+    "https://example.com/logo.png",
+  );
+  expect(clientLogo(undefined, "claude.ai")).toBe("https://claude.ai/apple-touch-icon.png");
+  expect(clientLogo(undefined, undefined)).toBeUndefined();
 });

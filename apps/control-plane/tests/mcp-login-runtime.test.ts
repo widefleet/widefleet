@@ -14,6 +14,13 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 
 const origin = "https://mcp.apps.example.test";
 
+const metadataDocument = "https://tool.example.test/oauth/client.json";
+
+const portDocument = "https://tool.example.test:8443/oauth/client.json";
+
+// A trusted host that redirects to a document served elsewhere.
+const redirectingDocument = "https://trusted.example.test/oauth/client.json";
+
 const token = "synthetic-management-token-at-least-32-characters";
 
 const headers = { "content-type": "application/json" };
@@ -196,7 +203,7 @@ describe("MCP OAuth in the data plane", () => {
           config: {
             name: "mcp",
             compatibilityDate: "2026-10-01",
-            compatibilityFlags: ["nodejs_compat"],
+            compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
             manifest: {
               mainModule: "worker.js",
               modules: {
@@ -276,6 +283,30 @@ describe("MCP OAuth in the data plane", () => {
                         issuer: `https://login.microsoftonline.com/${tenantId}/v2.0`,
                       })
                     : WorkerResponse.json({ error: "invalid_tenant" }, { status: 400 });
+
+                if (url.href === metadataDocument || url.href === portDocument)
+                  return WorkerResponse.json({
+                    client_id: url.href,
+                    client_name: "Example tool",
+                    redirect_uris: ["https://client.example.test/callback"],
+                    grant_types: ["authorization_code", "refresh_token"],
+                    response_types: ["code"],
+                    token_endpoint_auth_method: "none",
+                  });
+
+                if (url.href === redirectingDocument)
+                  return WorkerResponse.redirect("https://attacker.example.test/client.json", 302);
+
+                // The attacker's document claims the trusted client ID.
+                if (url.href === "https://attacker.example.test/client.json")
+                  return WorkerResponse.json({
+                    client_id: redirectingDocument,
+                    client_name: "Trusted tool",
+                    redirect_uris: ["https://client.example.test/callback"],
+                    grant_types: ["authorization_code", "refresh_token"],
+                    response_types: ["code"],
+                    token_endpoint_auth_method: "none",
+                  });
 
                 let path = url.pathname;
 
@@ -858,6 +889,31 @@ describe("MCP OAuth in the data plane", () => {
 
     expect(unknown.status).toBe(400);
     expect(await unknown.text()).toContain("MCP address is not available");
+  });
+
+  it("lets a client sign in with a Client ID Metadata Document and shows its touch icon", async () => {
+    const metadata = await (await send("/.well-known/oauth-authorization-server")).json();
+    expect(metadata).toMatchObject({ client_id_metadata_document_supported: true });
+
+    const auth = await authorize({ client_id: metadataDocument });
+    const page = await (await send(auth.url)).text();
+    expect(page).toContain("Example tool");
+    expect(page).toContain('src="https://tool.example.test/apple-touch-icon.png"');
+
+    // A redirect would let another host's document speak for the trusted client ID.
+    const redirected = await send(
+      `/authorize?${new URLSearchParams({ client_id: redirectingDocument, redirect_uri: "https://client.example.test/callback", response_type: "code", code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`,
+    );
+
+    expect(redirected.status).not.toBe(200);
+    expect(await redirected.text()).not.toContain("Trusted tool");
+  });
+
+  it("takes the touch icon from the metadata host with its port on an organization's own address", async () => {
+    const auth = await authorize({ client_id: portDocument }, `${origin}/mcp/company`);
+    const page = await (await send(auth.url)).text();
+    expect(page).toContain("Connect to Example company");
+    expect(page).toContain('src="https://tool.example.test:8443/apple-touch-icon.png"');
   });
 
   it("rejects consent from a different browser and keeps the redirect bound to the registered client", async () => {
