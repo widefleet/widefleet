@@ -1,7 +1,8 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import app from "widefleet:app";
 import type { ScheduledInput } from "./types.ts";
-import { withBindings } from "widefleet:bindings";
+import type { AppInvocation } from "./app-context.ts";
+import { appContext, withBindings } from "widefleet:bindings";
 
 const background = (context: ExecutionContext) => {
   const pending: Promise<void>[] = [];
@@ -20,7 +21,6 @@ const background = (context: ExecutionContext) => {
       throw new Error("passThroughOnException is unavailable for background events");
     },
     // Background events have no person or calling app; apps read the same props as for requests.
-    // The runtime starts these events without props of its own.
     props: { caller: null, callerApp: null },
     exports: context.exports,
     tracing: context.tracing,
@@ -40,7 +40,7 @@ const background = (context: ExecutionContext) => {
   };
 };
 
-export class Events extends WorkerEntrypoint {
+export class Events extends WorkerEntrypoint<Cloudflare.Env, AppInvocation> {
   ready() {
     // Resolving this entrypoint evaluates the app module without invoking a handler.
     return true;
@@ -51,17 +51,22 @@ export class Events extends WorkerEntrypoint {
     const work = background(this.ctx);
 
     try {
-      if (!app.scheduled) throw new Error("The app has no scheduled handler");
-      await app.scheduled(
-        {
-          ...input,
-          noRetry() {
-            noRetry = true;
+      const run = appContext(this.ctx.props);
+
+      await run(() => {
+        if (!app.scheduled) throw new Error("The app has no scheduled handler");
+
+        return app.scheduled(
+          {
+            ...input,
+            noRetry() {
+              noRetry = true;
+            },
           },
-        },
-        withBindings(this.env),
-        work.ctx,
-      );
+          withBindings(this.env),
+          work.ctx,
+        );
+      });
     } catch (cause) {
       work.record(cause);
     }

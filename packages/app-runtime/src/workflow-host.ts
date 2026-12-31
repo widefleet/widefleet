@@ -90,7 +90,7 @@ export class WorkflowSessions extends WorkerEntrypoint<ParentEnvironment> {
     return new Session(
       this.env.WIDEFLEET_LOADER.load(await workerCode(app, this.env, this.ctx, start.workflow)),
       options,
-      await workflowProps(start, app, this.env),
+      await workflowProps(start, app, this.env, this.ctx),
     );
   }
 }

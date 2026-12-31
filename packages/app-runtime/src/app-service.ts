@@ -1,10 +1,9 @@
 import { requireOrganizationAvailability } from "./availability.ts";
-import { executionOptions } from "./execution-limits.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { userConnectionEntrypoint, type publishedCapability } from "@platform/contracts";
 import { z } from "zod";
 import { readApp } from "./catalog.ts";
-import { appWorker } from "./worker.ts";
+import { appEntrypoint } from "./worker.ts";
 import { invokeApp, type AppValue } from "./app-rpc.ts";
 import type { ParentEnvironment } from "./types.ts";
 import { callerAppProps, callerProps, readAppCaller, signAppCaller } from "./app-caller.ts";
@@ -30,6 +29,9 @@ const connectInApp = (value: AppValue, connector: string | undefined, app: strin
     : value;
 };
 
+// Stops calls that loop through connected apps.
+const maxDepth = 8;
+
 // Props are supplied only by the trusted loader, never by calling app code.
 export class AppService extends WorkerEntrypoint<
   ParentEnvironment,
@@ -37,6 +39,8 @@ export class AppService extends WorkerEntrypoint<
     sourceAppId: string;
     sourceOrigin: string;
     connectUrl?: string;
+    // Connected-app calls before this one in the chain.
+    depth: number;
   }
 > {
   async #assertion(proof?: string) {
@@ -69,7 +73,11 @@ export class AppService extends WorkerEntrypoint<
       entrypoint,
       sourceAppId,
       sourceOrigin,
+      depth,
     } = this.ctx.props;
+
+    if (depth >= maxDepth)
+      throw new Error(`App calls through connected apps are nested more than ${maxDepth} deep`);
 
     await requireOrganizationAvailability(this.env, organizationId);
     const app = await readApp(this.env, `hosts/${hostname}.json`, { appId, organizationId });
@@ -80,8 +88,6 @@ export class AppService extends WorkerEntrypoint<
     // Only Widefleet manages a person's connection, which decides where they return to.
     if (entrypoint === userConnectionEntrypoint || !app.metadata.entrypoints?.includes(entrypoint))
       throw new Error("App service entrypoint is not available");
-
-    const worker = appWorker(app, this.env, this.ctx);
 
     const props = {
       caller: assertion ? callerProps(assertion.caller) : null,
@@ -100,8 +106,10 @@ export class AppService extends WorkerEntrypoint<
         : undefined,
     };
 
-    const target = worker.getEntrypoint(entrypoint === "default" ? undefined : entrypoint, {
-      ...executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "service"),
+    const target = appEntrypoint(app, this.env, this.ctx, {
+      name: entrypoint,
+      profile: "service",
+      depth: depth + 1,
       props: input ? { ...props, input } : props,
     });
 

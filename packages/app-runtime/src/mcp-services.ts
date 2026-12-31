@@ -10,11 +10,10 @@ import {
 import type { z } from "zod";
 import { readAppSkills, readServiceDocumentation } from "./catalog.ts";
 import { serviceRoute, type McpCredential } from "./mcp-authorization.ts";
-import { appWorker } from "./worker.ts";
+import { appEntrypoint } from "./worker.ts";
 import { invokeApp } from "./app-rpc.ts";
 import { answeredInput, requestedInput } from "./service-input.ts";
 import { callerProps, signAppCaller } from "./app-caller.ts";
-import { executionOptions } from "./execution-limits.ts";
 import {
   methodTerms,
   rankMethods,
@@ -301,11 +300,10 @@ export const runMcpService = async (
         input_?.inputResponses,
       );
 
-    const worker = appWorker(app, environment, context);
-
     return invokeApp(
-      worker.getEntrypoint(input.entrypoint === "default" ? undefined : input.entrypoint, {
-        ...executionOptions(environment.WIDEFLEET_EXECUTION_LIMITS, "service"),
+      appEntrypoint(app, environment, context, {
+        name: input.entrypoint,
+        profile: "service",
         props: input_
           ? { caller: callerProps(caller), callerApp: null, callerProof: proof, input: input_ }
           : { caller: callerProps(caller), callerApp: null, callerProof: proof },

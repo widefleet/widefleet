@@ -155,6 +155,7 @@ export default {
   },
   async scheduled(controller, env, ctx) {
     const runs = await env.KV.get('cron-runs', 'json') ?? [];
+    if (await env.SERVICE.add(20, 22) !== 42) throw new Error('Scheduled service call failed');
     ctx.waitUntil(Promise.all([
       env.KV.put('cron', controller.cron),
       env.KV.put('cron-runs', JSON.stringify([...runs, controller.scheduledTime])),

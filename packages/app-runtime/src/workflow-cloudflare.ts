@@ -115,7 +115,7 @@ export class CloudflareAppWorkflow extends WorkflowEntrypoint<ParentEnvironment,
     const result = await worker
       .getEntrypoint<WorkflowRunner>("WorkflowRunner", {
         ...executionOptions(this.env.WIDEFLEET_EXECUTION_LIMITS, "workflow"),
-        props: await workflowProps(start, app, this.env),
+        props: await workflowProps(start, app, this.env, this.ctx),
       })
       .run(
         appEvent(start, event.timestamp),

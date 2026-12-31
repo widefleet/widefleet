@@ -162,32 +162,3 @@ export const resolveAppService = async (
 
   return { ...grant, hostname: target.hostname, organizationId };
 };
-
-export const checkServiceCycle = async (
-  transaction: Transaction,
-  organizationId: string,
-  source: string,
-  target: string,
-) => {
-  const consumers = await serviceConsumers(transaction, organizationId);
-
-  const graph = new Map(
-    consumers.map(({ app, grants }) => [
-      app.id,
-      grants.flatMap((grant) => (grant.app ? [grant.app] : [])),
-    ]),
-  );
-
-  const pending = [target];
-  const visited = new Set<string>();
-
-  while (pending.length) {
-    const next = pending.pop();
-
-    if (!next || visited.has(next)) continue;
-
-    if (next === source) throw conflict("App connections cannot form a cycle");
-    visited.add(next);
-    pending.push(...(graph.get(next) ?? []));
-  }
-};

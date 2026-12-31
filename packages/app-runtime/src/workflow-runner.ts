@@ -11,7 +11,8 @@ import {
 import { activity, insideStep } from "./workflow-activity.ts";
 import { stepCallback, stepConfig } from "./workflow-step-config.ts";
 import ApplicationWorkflow from "widefleet:workflow";
-import { withAppCaller, withBindings } from "widefleet:bindings";
+import type { AppInvocation } from "./app-context.ts";
+import { appContext, withBindings } from "widefleet:bindings";
 import {
   fault,
   restore,
@@ -142,10 +143,7 @@ export const workflowSteps = {
   },
 };
 
-// The delegation of the person who started the instance, while it lasts; see workflowProps.
-type Properties = { callerProof?: string };
-
-export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>, Properties> {
+export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValue>, AppInvocation> {
   ready() {
     if (!(ApplicationWorkflow.prototype instanceof WorkflowEntrypoint))
       throw new Error("Workflow classes must extend WorkflowEntrypoint");
@@ -175,10 +173,10 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
     if (started) throw new Error("Workflow session already started");
     started = true;
     activity.install((operation) => this.ctx.waitUntil(operation));
-    const proof = this.ctx.props.callerProof;
+    const run = appContext(this.ctx.props);
     void Promise.resolve()
       .then(() =>
-        withAppCaller(proof, () =>
+        run(() =>
           new ApplicationWorkflow(this.ctx, withBindings(this.env)).run(event, workflowSteps),
         ),
       )
@@ -279,11 +277,9 @@ export class WorkflowRunner extends WorkerEntrypoint<Record<string, WorkflowValu
     if (!callback) throw new Error("Missing step callback");
 
     try {
-      return {
-        value: await withAppCaller(this.ctx.props.callerProof, () =>
-          insideStep.run(true, () => callback(context)),
-        ),
-      };
+      const run = appContext(this.ctx.props);
+
+      return { value: await run(() => insideStep.run(true, () => callback(context))) };
     } catch (cause) {
       return { error: fault(cause) };
     }

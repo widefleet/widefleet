@@ -11,7 +11,7 @@ export { callerEntrypoint, namedEntrypoint } from "./app-entrypoint.ts";
 
 export { withBindings } from "./platform-bindings.ts";
 
-export { withAppCaller } from "./app-context.ts";
+export { appContext } from "./app-context.ts";
 
 import { config } from "./config.ts";
 import * as z from "zod";
