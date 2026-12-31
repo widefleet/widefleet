@@ -9,9 +9,9 @@ import { workloadDiscovery } from "./workload-identity.ts";
 import { mcpRequest } from "./mcp.ts";
 import { mcpLoginRequest } from "./mcp-login.ts";
 
-import { prepareAppSecrets } from "./app-secrets.ts";
+import { changeAppSecrets, prepareAppSecrets } from "./app-secrets.ts";
 import { rekeyRuntimeStorage } from "./rekey.ts";
-import { runtimeKeyring } from "./secrets.ts";
+import { recipientKey, runtimeKeyring } from "./secrets.ts";
 import { oauthAppAvailable } from "./app-oauth.ts";
 import { managedOAuth } from "./oauth.ts";
 
@@ -361,11 +361,16 @@ const manageRuntime = async (
     return Response.json({
       runtimeVersion: WIDEFLEET_RUNTIME_VERSION,
       keyVersion: runtimeKeyring(environment).keyring[0].id,
+      // What senders seal app secret values to for the app-secret-changes endpoint.
+      appSecretKey: await recipientKey(environment, "app-secret-delivery"),
     });
   }
 
   if (url.pathname === "/.well-known/widefleet/app-secrets")
     return prepareAppSecrets(request, environment);
+
+  if (url.pathname === "/.well-known/widefleet/app-secret-changes")
+    return changeAppSecrets(request, environment);
 
   if (url.pathname === "/.well-known/widefleet/rekey")
     return rekeyRuntimeStorage(request, environment);

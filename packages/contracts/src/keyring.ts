@@ -1,4 +1,4 @@
-import { CompactEncrypt, base64url, compactDecrypt, decodeProtectedHeader } from "jose";
+import { CompactEncrypt, base64url, compactDecrypt, decodeProtectedHeader, importJWK } from "jose";
 import { z } from "zod";
 
 // The control plane and the runtime keep their keys in the same format: a
@@ -95,6 +95,33 @@ export const sealedKeyId = (value: string) => {
   }
 };
 
+// A sender that holds no key of a keyring can still seal a value for it. Each
+// version derives one X25519 key pair per purpose, and the sender encrypts to
+// the public key with ECDH-ES and A256GCM. Whoever stores or forwards the
+// sealed value cannot open it. `kid` and `ctx` have the same meaning as above.
+const delivery = { alg: "ECDH-ES", enc: "A256GCM" } as const;
+
+/** The PKCS #8 framing of a 32-byte X25519 private key (RFC 8410). */
+const x25519Framing = Uint8Array.from([
+  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
+]);
+
+/** The public key that senders seal to. Its `kid` names the version and purpose that open. */
+export const recipientKey = z.strictObject({
+  kty: z.literal("OKP"),
+  crv: z.literal("X25519"),
+  kid: z.string().min(1),
+  x: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+
+export type RecipientKey = z.infer<typeof recipientKey>;
+
+/** Seals `data` for `context` so that only the keyring behind `recipient` opens it. */
+export const sealFor = async (recipient: RecipientKey, context: string, data: Uint8Array) =>
+  new CompactEncrypt(data)
+    .setProtectedHeader({ ...delivery, kid: recipient.kid, ctx: context })
+    .encrypt(await importJWK(recipient, delivery.alg));
+
 export type OpenOptions = {
   /**
    * Accepts only the active key version. Bearer values that clients hold use
@@ -141,6 +168,67 @@ export const createSealing = (keyring: Keyring, namespace: string) => {
     return derived;
   };
 
+  const derivePair = async (version: KeyVersion, purpose: string) => {
+    const root = await crypto.subtle.importKey(
+      "raw",
+      new Uint8Array(base64url.decode(version.jwk.k)),
+      "HKDF",
+      false,
+      ["deriveBits"],
+    );
+
+    const seed = await crypto.subtle.deriveBits(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt,
+        info: encoder.encode(`widefleet ${namespace} ${purpose} x25519 v1`),
+      },
+      root,
+      256,
+    );
+
+    const framed = new Uint8Array([...x25519Framing, ...new Uint8Array(seed)]);
+
+    // Only the copy that yields the public half is extractable.
+    const { x } = z
+      .object({ x: z.string() })
+      .parse(
+        await crypto.subtle.exportKey(
+          "jwk",
+          await crypto.subtle.importKey("pkcs8", framed, "X25519", true, ["deriveBits"]),
+        ),
+      );
+
+    return {
+      privateKey: await crypto.subtle.importKey("pkcs8", framed, "X25519", false, ["deriveBits"]),
+      publicKey: recipientKey.parse({ kty: "OKP", crv: "X25519", kid: keyId(version, purpose), x }),
+    };
+  };
+
+  const pairs = new Map<string, ReturnType<typeof derivePair>>();
+
+  const pair = (version: KeyVersion, purpose: string) => {
+    const id = keyId(version, purpose);
+    let derived = pairs.get(id);
+
+    if (!derived) {
+      derived = derivePair(version, purpose);
+      pairs.set(id, derived);
+    }
+
+    return derived;
+  };
+
+  /** The version among `versions` that `kid` names for `purpose`. */
+  const named = (versions: readonly KeyVersion[], purpose: string, kid: string | undefined) => {
+    const version = versions.find((candidate) => keyId(candidate, purpose) === kid);
+
+    if (!version) throw new Error("The sealed value names an unknown key version or purpose");
+
+    return version;
+  };
+
   return {
     /** Whether `value` is sealed for `purpose` under the active key version. */
     isCurrent: (purpose: string, value: string) =>
@@ -163,16 +251,30 @@ export const createSealing = (keyring: Keyring, namespace: string) => {
 
       const { plaintext, protectedHeader } = await compactDecrypt(
         value,
-        (protectedHeader) => {
-          const version = versions.find(
-            (candidate) => keyId(candidate, purpose) === protectedHeader.kid,
-          );
-
-          if (!version) throw new Error("The sealed value names an unknown key version or purpose");
-
-          return key(version, purpose);
-        },
+        (protectedHeader) => key(named(versions, purpose, protectedHeader.kid), purpose),
         { keyManagementAlgorithms: [header.alg], contentEncryptionAlgorithms: [header.enc] },
+      );
+
+      if (protectedHeader["ctx"] !== context)
+        throw new Error("The sealed value belongs to another context");
+
+      return plaintext;
+    },
+
+    /** The public key that senders seal values for `purpose` to, under the active version. */
+    recipientKey: async (purpose: string) => (await pair(keyring[0], purpose)).publicKey,
+
+    /**
+     * Opens a value that a sender sealed with `sealFor` for `purpose` and
+     * `context`. A sender may hold a public key from before a rotation, so
+     * every key version opens.
+     */
+    receive: async (purpose: string, context: string, value: string) => {
+      const { plaintext, protectedHeader } = await compactDecrypt(
+        value,
+        async (protectedHeader) =>
+          (await pair(named(keyring, purpose, protectedHeader.kid), purpose)).privateKey,
+        { keyManagementAlgorithms: [delivery.alg], contentEncryptionAlgorithms: [delivery.enc] },
       );
 
       if (protectedHeader["ctx"] !== context)
