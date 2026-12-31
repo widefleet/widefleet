@@ -11,9 +11,9 @@ The AI writes the tool and deploys it to Widefleet. Every tool gets company sign
 
 [Try it locally](#try-it-locally) · [Deploy your first app](#deploy-your-first-app) · [Self-host](https://widefleet.com/docs/self-hosting/installation) · [Documentation](https://widefleet.com/docs)
 
-[![Deploy to AWS](.github/assets/deploy-aws.svg)](https://eu-north-1.console.aws.amazon.com/cloudformation/home?region=eu-north-1#/stacks/create/review?stackName=Widefleet&templateURL=https%3A%2F%2Fs3.eu-north-1.amazonaws.com%2Fwidefleet-releases-templates-xtvqemg0gmim%2Fcloudformation%2Fv0.10.2%2Fwidefleet-aws.yaml)
-[![Deploy to Azure](.github/assets/deploy-azure.svg)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.2%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json)
-[![Deploy to Google Cloud](.github/assets/deploy-google-cloud.svg)](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.2)
+[![Deploy to AWS](.github/assets/deploy-aws.svg)](https://eu-north-1.console.aws.amazon.com/cloudformation/home?region=eu-north-1#/stacks/create/review?stackName=Widefleet&templateURL=https%3A%2F%2Fs3.eu-north-1.amazonaws.com%2Fwidefleet-releases-templates-xtvqemg0gmim%2Fcloudformation%2Fv0.10.3%2Fwidefleet-aws.yaml)
+[![Deploy to Azure](.github/assets/deploy-azure.svg)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwidefleet%2Fwidefleet%2Fv0.10.3%2Finfra%2Fcloud%2Fazure%2Fazuredeploy.json)
+[![Deploy to Google Cloud](.github/assets/deploy-google-cloud.svg)](https://shell.cloud.google.com/cloudshell/editor?cloudshell_image=europe-west3-docker.pkg.dev%2Fwidefleet-cloud%2Fwidefleet-shell-probe%2Finstaller%3Av0.10.3)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/apps-dark.png">
