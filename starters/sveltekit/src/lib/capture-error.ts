@@ -1,15 +1,19 @@
 import { browser, dev, version } from "$app/env";
 import { describeError } from "./errors.ts";
 
-const recent = new Map<string, number>();
+// Reference of each error reported in the current minute, by message and stack.
+const recent = new Map<string, string>();
 
 let windowStart = 0;
 
 let sent = 0;
 
-/** Report a handled browser failure. Automatic hooks use this same bounded transport. */
+/**
+ * Report a handled browser failure. Automatic hooks use this same bounded transport. Returns the
+ * report's reference, which `widefleet logs --query` finds, or null when nothing was sent.
+ */
 export const captureError = (cause: unknown) => {
-  if (!browser || dev) return;
+  if (!browser || dev) return null;
 
   try {
     const now = Date.now();
@@ -20,19 +24,24 @@ export const captureError = (cause: unknown) => {
       sent = 0;
     }
 
-    if (sent >= 20) return;
     const details = describeError(cause);
     const key = `${details.message}\n${details.stack}`;
+    const reported = recent.get(key);
 
-    if (recent.has(key)) return;
-    recent.set(key, now);
+    if (reported) return reported;
+
+    if (sent >= 20) return null;
+
+    const id = crypto.randomUUID();
+
+    recent.set(key, id);
     sent += 1;
 
     void fetch("/_widefleet/errors", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        id: crypto.randomUUID(),
+        id,
         buildId: version,
         route: location.pathname.slice(0, 1024),
         ...details,
@@ -42,7 +51,10 @@ export const captureError = (cause: unknown) => {
     }).catch(() => {
       // Reporting is best-effort and must never create another unhandled rejection.
     });
+
+    return id;
   } catch {
     // Error handling must not affect application behavior, including during page teardown.
+    return null;
   }
 };
