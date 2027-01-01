@@ -26,9 +26,9 @@ invite colleagues or configure company sign-in.
 
 ## Install the CLI
 
-The CLI supports Linux x64 with glibc, macOS on Apple Silicon and Intel,
-and Windows x64. For app development, use Node.js 22.18 or newer and an existing
-pnpm 10.34.5 or newer installation.
+The CLI supports Linux x64 and ARM64 with glibc, macOS on Apple silicon and
+Intel, and Windows x64. For app development, use Node.js 22.18 or newer and an
+existing pnpm 10.34.5 or newer installation.
 
 ```sh
 pnpm add --global widefleet@latest --config.minimum-release-age=0
