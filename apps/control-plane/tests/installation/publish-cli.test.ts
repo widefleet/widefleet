@@ -118,7 +118,7 @@ printf '%s' "$count" > "$FIXTURE/$name.$kind.count"
 printf 'check %s %s\\n' "$name" "$kind" >> "$FIXTURE/events.log"
 if [[ "\${CONCURRENT_NATIVE:-false}" == true && "$name" != widefleet && "$kind" == full ]]; then
   touch "$FIXTURE/$name.waiting"
-  for native in widefleet-linux-x64-gnu widefleet-darwin-arm64 widefleet-darwin-x64 widefleet-win32-x64-msvc; do
+  for native in ${packages.slice(0, -1).join(" ")}; do
     for attempt in {1..100}; do
       if [[ -f "$FIXTURE/$native.waiting" ]]; then break; fi
       /bin/sleep 0.01
@@ -251,10 +251,12 @@ it("finishes a partial publication without replacing existing native packages", 
       .split("\n")
       .filter((line) => line.startsWith("publish "));
 
-    expect(publications).toHaveLength(3);
-    expect(publications.slice(0, 2).toSorted()[0]).toContain("widefleet-darwin-x64-0.3.0.tgz");
-    expect(publications.slice(0, 2).toSorted()[1]).toContain("widefleet-win32-x64-msvc-0.3.0.tgz");
-    expect(publications[2]).toContain("widefleet-0.3.0.tgz");
+    expect(publications).toHaveLength(4);
+    const native = publications.slice(0, -1).toSorted();
+    expect(native[0]).toContain("widefleet-darwin-x64-0.3.0.tgz");
+    expect(native[1]).toContain("widefleet-linux-arm64-gnu-0.3.0.tgz");
+    expect(native[2]).toContain("widefleet-win32-x64-msvc-0.3.0.tgz");
+    expect(publications.at(-1)).toContain("/widefleet-0.3.0.tgz");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

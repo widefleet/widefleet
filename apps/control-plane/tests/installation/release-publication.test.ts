@@ -16,10 +16,12 @@ const assets = [
   "azuredeploy.json",
   "widefleet-aws.yaml",
   "widefleet-linux-x64-gnu-0.3.0.tgz",
+  "widefleet-linux-arm64-gnu-0.3.0.tgz",
   "widefleet-darwin-arm64-0.3.0.tgz",
   "widefleet-darwin-x64-0.3.0.tgz",
   "widefleet-win32-x64-msvc-0.3.0.tgz",
   "widefleet-cli-0.3.0-linux-x64.tar.gz",
+  "widefleet-cli-0.3.0-linux-arm64.tar.gz",
   "widefleet-cli-0.3.0-darwin-arm64.tar.gz",
   "widefleet-cli-0.3.0-darwin-x64.tar.gz",
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
@@ -254,9 +256,11 @@ it("recovers after a lost publication response without modifying a published rel
 
 it.each([
   "widefleet-images-0.3.0.env",
+  "widefleet-linux-arm64-gnu-0.3.0.tgz",
   "widefleet-darwin-arm64-0.3.0.tgz",
   "widefleet-cli-0.3.0-win32-x64.tar.gz",
   "release.json",
+  "widefleet-cli-0.3.0-linux-arm64.tar.gz",
   "widefleet-aws.yaml",
   "azuredeploy.json",
 ])("keeps the release in draft if %s has an invalid checksum", async (asset) => {
