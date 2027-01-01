@@ -14,10 +14,14 @@ if docker container inspect widefleet-local-proxy >/dev/null 2>&1; then
 fi
 case "${1:-up}" in
   up)
-    if [[ "$(docker info --format '{{.OSType}}/{{.Architecture}}')" != linux/x86_64 ]]; then
-      echo 'The pinned workerd MVP requires a Linux x86-64 Docker engine.' >&2
-      exit 1
-    fi
+    engine="$(docker info --format '{{.OSType}}/{{.Architecture}}')"
+    case "$engine" in
+      linux/x86_64|linux/amd64|linux/aarch64|linux/arm64) ;;
+      *)
+        echo "The local demo requires a Linux x86-64 or ARM64 Docker engine. Found $engine." >&2
+        exit 1
+        ;;
+    esac
     mkdir -p "$WIDEFLEET_LOCAL_DATA"
     docker build -f infra/runtime/Dockerfile -t app-platform-runtime:0.1.0 .
     "${compose[@]}" build tools

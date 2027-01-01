@@ -162,7 +162,8 @@ const run = async (executable: string, args: string[], token?: string) => {
           externallyManaged: false,
           directory: null,
           sso: {
-            appIdentityType: "entra",
+            // Use the emulator's OIDC claims. Its tokens cannot query Microsoft Graph for groups.
+            appIdentityType: "oidc",
             providerId: "microsoft",
             domain: "example.test",
             issuer: `${authority}/${tenant}/v2.0`,
