@@ -106,6 +106,7 @@ it.each([
   ".pnpmfile.cjs",
   "patches/dependency.patch",
   "tools/cargo.sh",
+  "tools/install-cli.ts",
   "tools/package-cli.ts",
   "tools/cli-launcher.ts",
   "tools/cli-platforms.ts",
