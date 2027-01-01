@@ -9,7 +9,9 @@ provider and the **Team Notes** app with a database and private photo uploads.
 
 ## Prerequisites
 
-- Linux x86-64 with Docker Engine 29.8.1 and Docker Compose 2.20.0 or newer.
+- A local Linux Docker engine on x86-64 or ARM64 with Docker Compose 2.20.0 or
+  newer. On a Mac with Apple silicon, use Docker Desktop. On Linux, Widefleet
+  tests the demo with Docker Engine 29.8.1.
 - Bash, Git and an internet connection for the pinned dependencies.
 - Available ports `25450`, `25452` and `25453`.
 
@@ -18,14 +20,17 @@ installation, a company identity-provider registration, or a domain.
 
 ## Start the demo
 
+The demo builds Widefleet and its CLI from the checkout for your Docker
+engine's architecture. On Apple silicon, keep the default Linux ARM64 platform.
+
 ```sh
 git clone https://github.com/widefleet/widefleet.git
 cd widefleet
 ./dev up
 ```
 
-Open [the local management app](http://localhost:25450). Choose the Microsoft
-sign-in button and select `admin@example.test` in the local identity provider.
+Open [the local management app](http://localhost:25450). Choose **Sign in with Company SSO**
+and select `admin@example.test` in the local identity provider.
 
 Open **Team Notes** in management, choose **Open app**, and sign in with the same
 account. Add a note and a photo to try the app's database and private file storage.

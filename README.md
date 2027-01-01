@@ -31,7 +31,7 @@ The AI writes the tool and deploys it to Widefleet. Every tool gets company sign
 
 ## Try it locally
 
-Use **Linux x86-64**, **Docker Engine 29.8.1**, Docker Compose **2.20.0 or newer**, Bash, Git and an internet connection. Rootless Docker is supported. Keep ports `25450`, `25452` and `25453` available. No local Node.js, pnpm, Rust, company identity provider or DNS setup is needed.
+Use a local **Linux x86-64 or ARM64 Docker engine** with Docker Compose **2.20.0 or newer**, Bash, Git and an internet connection. On a Mac with Apple silicon, use Docker Desktop. On Linux, we test with Docker Engine **29.8.1** and support rootless Docker. Keep ports `25450`, `25452` and `25453` available. No local Node.js, pnpm, Rust, company identity provider or DNS setup is needed.
 
 ```sh
 git clone https://github.com/widefleet/widefleet.git
@@ -39,7 +39,7 @@ cd widefleet
 ./dev up
 ```
 
-1. Open **http://localhost:25450**, choose **Sign in with Microsoft** and select **admin@example.test** in the local identity provider.
+1. Open **http://localhost:25450**, choose **Sign in with Company SSO** and select **admin@example.test** in the local identity provider.
 2. Open **Team Notes** from management and sign in with the same account.
 3. Add a note and a photo to try the app's database and private file storage.
 
