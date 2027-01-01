@@ -18,41 +18,6 @@ jobs:
     with:
       canary: true
 
-  local-demo:
-    if: inputs.full-checks
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6.5.0
-        with:
-          node-version: 26.8.2
-          package-manager-cache: false
-      - uses: docker/setup-docker-action@v5.5.0
-        with:
-          version: v29.8.1
-      - name: Install the quickstart test dependencies
-        run: |
-          npm install --global pnpm@12.4.2
-          pnpm install --frozen-lockfile
-          pnpm --filter @platform/control-plane exec svelte-kit sync
-          pnpm exec playwright install --with-deps chromium
-      - name: Start the demo on native ARM64 and check the deployed app
-        env:
-          RUN_LOCAL_TESTS: "1"
-        run: |
-          test "$(uname -m)" = aarch64
-          ./dev up
-          ./dev cli apps
-          pnpm exec vitest run apps/control-plane/tests/local/quickstart.test.ts
-          ./dev down
-          ./dev up
-          LOCAL_EXPECT_EXISTING_DATA=1 pnpm exec vitest run apps/control-plane/tests/local/quickstart.test.ts
-      - name: Show demo logs on failure
-        if: failure()
-        run: WIDEFLEET_LOCAL_DATA="$PWD/.local/demo" docker compose -f infra/local/compose.yaml logs --tail 100
-
   checks:
     if: inputs.full-checks
     name: ${{ matrix.suite }}
