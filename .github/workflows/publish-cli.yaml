@@ -48,16 +48,16 @@ jobs:
         run: bash tools/prepare-release.sh
 
   build-native:
-    name: Build and test macOS and Windows CLI
+    name: Build and test Linux ARM64, macOS and Windows CLI
     needs: prepare
     cache-mode: read
     uses: ./.github/workflows/cli-platforms.yaml
     with:
       ref: ${{ needs.prepare.outputs.revision }}
-      platforms: '["darwin-arm64", "darwin-x64", "win32-x64-msvc"]'
+      platforms: '["linux-arm64-gnu", "darwin-arm64", "darwin-x64", "win32-x64-msvc"]'
 
   build-binaries:
-    name: Compile shared Linux release binaries
+    name: Compile shared Linux x64 release binaries
     needs: prepare
     runs-on: ubuntu-24.04
     cache-mode: read
@@ -92,7 +92,7 @@ jobs:
           overwrite: true
 
   build:
-    name: Build and test Linux CLI
+    name: Build and test Linux x64 CLI
     needs: [prepare, build-binaries]
     runs-on: ubuntu-24.04
     steps:

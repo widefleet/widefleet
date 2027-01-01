@@ -1,5 +1,6 @@
 export const cliPlatforms = [
   { name: "linux-x64-gnu", os: "linux", cpu: "x64", extension: "" },
+  { name: "linux-arm64-gnu", os: "linux", cpu: "arm64", extension: "" },
   { name: "darwin-arm64", os: "darwin", cpu: "arm64", extension: "" },
   { name: "darwin-x64", os: "darwin", cpu: "x64", extension: "" },
   { name: "win32-x64-msvc", os: "win32", cpu: "x64", extension: ".exe" },

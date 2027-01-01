@@ -10,7 +10,7 @@ case "$tag" in
   canary) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-canary\.([1-9][0-9]*)\.g[0-9a-f]{12}$ ]]; run_number=${BASH_REMATCH[1]} ;;
   *) echo "Unsupported npm dist-tag: $tag" >&2; exit 1 ;;
 esac
-native_packages=(widefleet-linux-x64-gnu widefleet-darwin-arm64 widefleet-darwin-x64 widefleet-win32-x64-msvc)
+native_packages=(widefleet-linux-x64-gnu widefleet-linux-arm64-gnu widefleet-darwin-arm64 widefleet-darwin-x64 widefleet-win32-x64-msvc)
 packages=("${native_packages[@]}" widefleet)
 
 # Check every tested artifact and immutable version before publishing anything.
@@ -28,6 +28,7 @@ for package in "${packages[@]}"; do
   if [[ "$package" != widefleet ]]; then
     case "$package" in
       widefleet-linux-x64-gnu) os=linux; cpu=x64; executable=widefleet; libc='["glibc"]' ;;
+      widefleet-linux-arm64-gnu) os=linux; cpu=arm64; executable=widefleet; libc='["glibc"]' ;;
       widefleet-darwin-arm64) os=darwin; cpu=arm64; executable=widefleet; libc=null ;;
       widefleet-darwin-x64) os=darwin; cpu=x64; executable=widefleet; libc=null ;;
       widefleet-win32-x64-msvc) os=win32; cpu=x64; executable=widefleet.exe; libc=null ;;
@@ -78,6 +79,7 @@ jq -e --arg version "$version" '
   .bin.widefleet == "./bin/widefleet.mjs" and
   .optionalDependencies == {
     "widefleet-linux-x64-gnu": $version,
+    "widefleet-linux-arm64-gnu": $version,
     "widefleet-darwin-arm64": $version,
     "widefleet-darwin-x64": $version,
     "widefleet-win32-x64-msvc": $version

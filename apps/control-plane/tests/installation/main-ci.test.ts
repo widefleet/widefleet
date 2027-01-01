@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { cliPlatforms } from "../../../../tools/cli-platforms.ts";
 
 const execute = promisify(execFile);
 
@@ -21,6 +22,7 @@ const workflow = z.object({
         .array(
           z.object({
             uses: z.string().optional(),
+            if: z.string().optional(),
             run: z.string().optional(),
             with: z.record(z.string(), z.unknown()).optional(),
           }),
@@ -45,6 +47,30 @@ const main = await load("publish-cli");
 const checks = await load("check");
 
 const suites = await load("check-suites");
+
+it("tests every published CLI target and uploads a single shared launcher", async () => {
+  const native = await load("cli-platforms");
+  const targets = cliPlatforms.map((platform) => platform.name);
+
+  const defaults = z
+    .object({
+      inputs: z.object({ platforms: z.object({ default: z.string() }) }),
+    })
+    .parse(native.on["workflow_call"]);
+
+  expect(JSON.parse(defaults.inputs.platforms.default)).toEqual(targets);
+
+  // The tag workflow builds Linux x64 separately in the runtime toolchain.
+  const tagged = z.string().parse(main.jobs["build-native"]?.with?.["platforms"]);
+
+  expect(JSON.parse(tagged)).toEqual(targets.filter((name) => name !== "linux-x64-gnu"));
+
+  const launcher = native.jobs["native"]?.steps?.find(
+    (step) => step.with?.["name"] === "cli-launcher",
+  );
+
+  expect(launcher?.if).toBe("matrix.platform == 'linux-x64-gnu'");
+});
 
 it("builds native CLI packages once per main push while preserving PR checks", () => {
   expect(checks.on["push"]).toBeUndefined();

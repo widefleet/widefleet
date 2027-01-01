@@ -8,10 +8,10 @@ images=${RELEASE_IMAGES:?}
 runtime=${RELEASE_RUNTIME:?}
 
 assets=("$cli/widefleet-$VERSION.tgz" "$cli/azuredeploy.json" "$cli/widefleet-aws.yaml")
-for platform in linux-x64-gnu darwin-arm64 darwin-x64 win32-x64-msvc; do
+for platform in linux-x64-gnu linux-arm64-gnu darwin-arm64 darwin-x64 win32-x64-msvc; do
   assets+=("$cli/widefleet-$platform-$VERSION.tgz")
 done
-for archive in linux-x64 darwin-arm64 darwin-x64 win32-x64; do
+for archive in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64; do
   assets+=("$cli/widefleet-cli-$VERSION-$archive.tar.gz")
 done
 for asset in "${assets[@]}"; do
