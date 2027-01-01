@@ -12,7 +12,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile && pnpm --filter @platform/control-plane build
 COPY --from=cli /source/target/release/widefleet /tmp/widefleet
 COPY --from=app-platform-runtime:0.1.0 /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN archive="$(node tools/package-cli.ts --binary /tmp/widefleet --output /opt/widefleet)" \
-    && ln -s "${archive%.tar.gz}/widefleet" /usr/local/bin/widefleet \
+RUN node tools/install-cli.ts --binary /tmp/widefleet --output /opt/widefleet \
+    && ln -s /opt/widefleet/widefleet /usr/local/bin/widefleet \
     && /usr/local/bin/widefleet --version
 WORKDIR /workspace/apps/control-plane

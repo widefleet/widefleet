@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { chmod, copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { build } from "esbuild";
 import { cliPlatform, cliPlatforms } from "./cli-platforms.ts";
-import { cliDistTag, esbuildBinary, runPnpm } from "./cli-tools.ts";
+import { cliDistTag } from "./cli-tools.ts";
+import { cliVersion, installCli } from "./install-cli.ts";
 
 const execute = promisify(execFile);
 
@@ -17,10 +18,6 @@ const { values } = parseArgs({
 });
 
 const platform = cliPlatform(process.platform, process.arch);
-
-const executableName = `widefleet${platform.extension}`;
-
-const bundlerName = `esbuild${platform.extension}`;
 
 if (!values.binary)
   await execute(
@@ -39,15 +36,11 @@ if (!values.binary)
     },
   );
 
-const binary = resolve(root, values.binary ?? `target/release/${executableName}`);
+const binary = resolve(root, values.binary ?? `target/release/widefleet${platform.extension}`);
 
-const version = (await execute(binary, ["--version"])).stdout.trim().replace(/^widefleet /, "");
+const version = await cliVersion(binary);
 
 const tag = cliDistTag(version);
-
-const esbuild = esbuildBinary();
-
-const esbuildVersion = (await execute(esbuild, ["--version"])).stdout.trim();
 
 const name = `widefleet-cli-${version}-${platform.os}-${platform.cpu}`;
 
@@ -57,72 +50,7 @@ const release = join(output, name);
 
 await mkdir(output, { recursive: true });
 
-// Refuse to replace an existing release, including locally produced artifacts.
-await mkdir(release);
-
-await copyFile(binary, join(release, executableName));
-
-await copyFile(esbuild, join(release, bundlerName));
-
-await chmod(join(release, executableName), 0o755);
-
-await chmod(join(release, bundlerName), 0o755);
-
-await writeFile(
-  join(release, "release.json"),
-  JSON.stringify({ format: 1, version, esbuild_version: esbuildVersion }, null, 2) + "\n",
-);
-
-for (const [name, target] of [
-  ["sveltekit", "starter"],
-  ["tanstack-start", "starters/tanstack-start"],
-] as const) {
-  const source = join(root, "starters", name);
-  const template = join(release, target);
-
-  await mkdir(template, { recursive: true });
-
-  for (const file of [
-    "src",
-    "tools",
-    "package.json",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-    "tsconfig.json",
-    "vite.config.ts",
-    "wrangler.jsonc",
-    "AGENTS.md",
-    "LICENSE",
-  ])
-    await cp(join(source, file), join(template, file), { recursive: true });
-
-  const entries = await readdir(source);
-
-  if (entries.includes("README.md"))
-    await copyFile(join(source, "README.md"), join(template, "README.md"));
-
-  // Static files such as the app icon: `static` in SvelteKit, `public` in Vite apps.
-  for (const directory of ["static", "public"])
-    if (entries.includes(directory))
-      await cp(join(source, directory), join(template, directory), { recursive: true });
-
-  for (const file of [".gitattributes", ".gitignore", ".oxlintrc.json", ".oxfmtrc.json"])
-    await copyFile(join(root, file), join(template, file));
-
-  await cp(join(root, "tools/oxlint"), join(template, "tools/oxlint"), { recursive: true });
-
-  // Verify each independent lockfile without resolving new versions during packaging.
-  await runPnpm(["install", "--lockfile-only", "--frozen-lockfile", "--ignore-scripts"], template);
-}
-
-await cp(join(root, "crates/platform-cli/licenses"), join(release, "licenses"), {
-  recursive: true,
-});
-
-await copyFile(
-  join(dirname(fileURLToPath(import.meta.resolve("esbuild/package.json"))), "LICENSE.md"),
-  join(release, "licenses/esbuild.txt"),
-);
+const { executableName, bundlerName } = await installCli(binary, version, release);
 
 const installationGuide = await readFile(
   join(root, "apps/docs/docs/getting-started/installation.md"),
@@ -135,8 +63,6 @@ await writeFile(
     .replace(/^---\n[\s\S]*?\n---\n/, "# Install the Widefleet CLI\n")
     .replaceAll("](/", "](https://widefleet.com/docs/"),
 );
-
-await copyFile(join(root, "LICENSE"), join(release, "LICENSE"));
 
 const archive = `${name}.tar.gz`;
 
